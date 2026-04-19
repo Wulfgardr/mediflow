@@ -1,0 +1,79 @@
+[
+  {
+    "id": "it-baseline-full-demographics",
+    "text": "Paziente: Xdemo Zcase, nato il 15/01/1984, Codice Fiscale CF_TEST_00001020, telefono 3000000003, email xdemo.zcase@example.invalid, indirizzo Via Demo 12, TestCityA.",
+    "expected": [
+      { "text": "Xdemo", "type": "name", "critical": true },
+      { "text": "Zcase", "type": "name", "critical": true },
+      { "text": "15/01/1984", "type": "date", "critical": true },
+      { "text": "CF_TEST_00001020", "type": "national_id", "critical": true },
+      { "text": "3000000003", "type": "phone", "critical": true },
+      { "text": "xdemo.zcase@example.invalid", "type": "email", "critical": true },
+      { "text": "Via Demo 12", "type": "address", "critical": true },
+      { "text": "TestCityA", "type": "city", "critical": false }
+    ]
+  },
+  {
+    "id": "it-caregiver-contacts",
+    "text": "Contatto caregiver: Xinput Casoy, residente in Piazza Demo G 8, TestCityD, tel. 0000000098, email case115@pec.example.invalid.",
+    "expected": [
+      { "text": "Xinput", "type": "name", "critical": true },
+      { "text": "Casoy", "type": "name", "critical": true },
+      { "text": "Piazza Demo G 8", "type": "address", "critical": true },
+      { "text": "TestCityD", "type": "city", "critical": false },
+      { "text": "0000000098", "type": "phone", "critical": true },
+      { "text": "case115@pec.example.invalid", "type": "email", "critical": true }
+    ]
+  },
+  {
+    "id": "it-referto-with-month-name",
+    "text": "Referto sintetico: la signora Xone Zsample (CF CF_TEST_00001029) e stata visitata il 3 marzo 2026. Cellulare: +39 3000000008. Email: case116@example.invalid.",
+    "expected": [
+      { "text": "Xone", "type": "name", "critical": true },
+      { "text": "Zsample", "type": "name", "critical": true },
+      { "text": "CF_TEST_00001029", "type": "national_id", "critical": true },
+      { "text": "3 marzo 2026", "type": "date", "critical": true },
+      { "text": "+39 3000000008", "type": "phone", "critical": true },
+      { "text": "case116@example.invalid", "type": "email", "critical": true }
+    ]
+  },
+  {
+    "id": "it-follow-up-address-and-phone",
+    "text": "Promemoria follow-up per Xset D'Ztest, nato il 22-11-1975, indirizzo Corso Demo C 44, TestCityG. Tel 0000000115.",
+    "expected": [
+      { "text": "Xset", "type": "name", "critical": true },
+      { "text": "D'Ztest", "type": "name", "critical": true },
+      { "text": "22-11-1975", "type": "date", "critical": true },
+      { "text": "Corso Demo C 44", "type": "address", "critical": true },
+      { "text": "TestCityG", "type": "city", "critical": false },
+      { "text": "0000000115", "type": "phone", "critical": true }
+    ]
+  },
+  {
+    "id": "it-plus-address-weak-spot",
+    "text": "Scheda contatto: Qaqq Zdemo, email qaqq.zdemo+trial@example.com, domicilio Viale Demo E 5, TestCityF, numero 3000000100, CF CF_TEST_00001024.",
+    "expected": [
+      { "text": "Qaqq", "type": "name", "critical": true },
+      { "text": "Zdemo", "type": "name", "critical": true },
+      { "text": "qaqq.zdemo+trial@example.com", "type": "email", "critical": true },
+      { "text": "Viale Demo E 5", "type": "address", "critical": true },
+      { "text": "TestCityF", "type": "city", "critical": false },
+      { "text": "3000000100", "type": "phone", "critical": true },
+      { "text": "CF_TEST_00001024", "type": "national_id", "critical": true }
+    ],
+    "notes": "Known weak spot candidate for Italian address detection."
+  },
+  {
+    "id": "it-visit-note-codice-fiscale",
+    "text": "Nota ambulatoriale: Xalpha Casoqaxx, nato il 7 luglio 1992, residente in Via Demo H 7, TestCityH. Telefono 0000000116. Codice Fiscale CF_TEST_00001023.",
+    "expected": [
+      { "text": "Xalpha", "type": "name", "critical": true },
+      { "text": "Casoqaxx", "type": "name", "critical": true },
+      { "text": "7 luglio 1992", "type": "date", "critical": true },
+      { "text": "Via Demo H 7", "type": "address", "critical": true },
+      { "text": "TestCityH", "type": "city", "critical": false },
+      { "text": "0000000116", "type": "phone", "critical": true },
+      { "text": "CF_TEST_00001023", "type": "national_id", "critical": true }
+    ]
+  }
+]

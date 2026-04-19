@@ -1,0 +1,180 @@
+[
+  {
+    "id": "redaction-discharge-note-full-pii",
+    "inputText": "La paziente Xdema Zcase, nata il 12/03/1978, residente in Via Demo B 14, TestCityA, CF CF_TEST_00001019, telefono 300 0000001, email xdema.zcase@example.invalid, riferisce cefalea persistente.",
+    "gold": {
+      "redactedText": "La paziente [PERSON], nata il [DATE], residente in [ADDRESS], CF [TAX_ID], telefono [PHONE], email [EMAIL], riferisce cefalea persistente.",
+      "entities": [
+        { "type": "person", "text": "Xdema Zcase", "critical": true },
+        { "type": "date", "text": "12/03/1978", "critical": true },
+        { "type": "address", "text": "Via Demo B 14, TestCityA", "critical": true },
+        { "type": "tax_id", "text": "CF_TEST_00001019", "critical": true },
+        { "type": "phone", "text": "300 0000001", "critical": true },
+        { "type": "email", "text": "xdema.zcase@example.invalid", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "Xdema Zcase",
+        "12/03/1978",
+        "Via Demo B 14, TestCityA",
+        "CF_TEST_00001019",
+        "300 0000001",
+        "xdema.zcase@example.invalid"
+      ]
+    }
+  },
+  {
+    "id": "redaction-referral-note-with-organization",
+    "inputText": "Inviare il sig. Xset Zsample il 05-11-1966 presso Poliambulatorio Nomess, Corso Demo C 88, TestCityC. Contatto: 00 0000076. Documento paziente: CF_TEST_00001027.",
+    "gold": {
+      "redactedText": "Inviare il sig. [PERSON] il [DATE] presso [ORGANIZATION], [ADDRESS]. Contatto: [PHONE]. Documento paziente: [TAX_ID].",
+      "entities": [
+        { "type": "person", "text": "Xset Zsample", "critical": true },
+        { "type": "date", "text": "05-11-1966", "critical": true },
+        { "type": "organization", "text": "Poliambulatorio Nomess", "critical": false },
+        { "type": "address", "text": "Corso Demo C 88, TestCityC", "critical": true },
+        { "type": "phone", "text": "00 0000076", "critical": true },
+        { "type": "tax_id", "text": "CF_TEST_00001027", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "Xset Zsample",
+        "05-11-1966",
+        "Corso Demo C 88, TestCityC",
+        "00 0000076",
+        "CF_TEST_00001027"
+      ]
+    }
+  },
+  {
+    "id": "redaction-clinical-mail-compact",
+    "inputText": "Mail del 21/09/2025: case101@example.invalid segnala che la paziente Xinput Casoy e rintracciabile al 3000000077 e vive in Piazza Demo D 3, TestCityB.",
+    "gold": {
+      "redactedText": "Mail del [DATE]: [EMAIL] segnala che la paziente [PERSON] e rintracciabile al [PHONE] e vive in [ADDRESS].",
+      "entities": [
+        { "type": "date", "text": "21/09/2025", "critical": true },
+        { "type": "email", "text": "case101@example.invalid", "critical": true },
+        { "type": "person", "text": "Xinput Casoy", "critical": true },
+        { "type": "phone", "text": "3000000077", "critical": true },
+        { "type": "address", "text": "Piazza Demo D 3, TestCityB", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "21/09/2025",
+        "case101@example.invalid",
+        "Xinput Casoy",
+        "3000000077",
+        "Piazza Demo D 3, TestCityB"
+      ]
+    }
+  },
+  {
+    "id": "redaction-written-date-and-pec",
+    "inputText": "Il paziente Xlogg Zrow, nato il 3 maggio 1982, recapito PEC case102@pec.example.invalid, abita in Viale Demo E 5, TestCityE.",
+    "gold": {
+      "redactedText": "Il paziente [PERSON], nato il [DATE], recapito PEC [EMAIL], abita in [ADDRESS].",
+      "entities": [
+        { "type": "person", "text": "Xlogg Zrow", "critical": true },
+        { "type": "date", "text": "3 maggio 1982", "critical": true },
+        { "type": "email", "text": "case102@pec.example.invalid", "critical": true },
+        { "type": "address", "text": "Viale Demo E 5, TestCityE", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "Xlogg Zrow",
+        "3 maggio 1982",
+        "case102@pec.example.invalid",
+        "Viale Demo E 5, TestCityE"
+      ]
+    }
+  },
+  {
+    "id": "redaction-cap-address-and-mobile",
+    "inputText": "Contattare Xone Blu al 3000000078 oppure via mail case103@example.invalid. Indirizzo: Via Demo F 12, 00187 TestCityE. CF CF_TEST_00001003.",
+    "gold": {
+      "redactedText": "Contattare [PERSON] al [PHONE] oppure via mail [EMAIL]. Indirizzo: [ADDRESS]. CF [TAX_ID].",
+      "entities": [
+        { "type": "person", "text": "Xone Blu", "critical": true },
+        { "type": "phone", "text": "3000000078", "critical": true },
+        { "type": "email", "text": "case103@example.invalid", "critical": true },
+        { "type": "address", "text": "Via Demo F 12, 00187 TestCityE", "critical": true },
+        { "type": "tax_id", "text": "CF_TEST_00001003", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "Xone Blu",
+        "3000000078",
+        "case103@example.invalid",
+        "Via Demo F 12, 00187 TestCityE",
+        "CF_TEST_00001003"
+      ]
+    }
+  },
+  {
+    "id": "redaction-two-persons-and-clinic-email",
+    "inputText": "La signora Enote Casoh accompagna Xlist Zkey alla visita del 14/02/2026. Per conferma scrivere a case104@example.invalid o chiamare 000000079.",
+    "gold": {
+      "redactedText": "La signora [PERSON] accompagna [PERSON] alla visita del [DATE]. Per conferma scrivere a [EMAIL] o chiamare [PHONE].",
+      "entities": [
+        { "type": "person", "text": "Enote Casoh", "critical": true },
+        { "type": "person", "text": "Xlist Zkey", "critical": true },
+        { "type": "date", "text": "14/02/2026", "critical": true },
+        { "type": "email", "text": "case104@example.invalid", "critical": true },
+        { "type": "phone", "text": "000000079", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "Enote Casoh",
+        "Xlist Zkey",
+        "14/02/2026",
+        "case104@example.invalid",
+        "000000079"
+      ]
+    }
+  },
+  {
+    "id": "redaction-clinic-referrals-mailbox",
+    "inputText": "Inviare gli esiti a case105@example.invalid per il paziente Xform Zform, nato il 01/01/1971.",
+    "gold": {
+      "redactedText": "Inviare gli esiti a [EMAIL] per il paziente [PERSON], nato il [DATE].",
+      "entities": [
+        { "type": "email", "text": "case105@example.invalid", "critical": true },
+        { "type": "person", "text": "Xform Zform", "critical": true },
+        { "type": "date", "text": "01/01/1971", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "case105@example.invalid",
+        "Xform Zform",
+        "01/01/1971"
+      ]
+    }
+  },
+  {
+    "id": "redaction-pec-followup-mailbox",
+    "inputText": "Follow-up del 18/07/2026: la signora Nomeb Cason richiede risposta via PEC a case106@pec.example.invalid.",
+    "gold": {
+      "redactedText": "Follow-up del [DATE]: la signora [PERSON] richiede risposta via PEC a [EMAIL].",
+      "entities": [
+        { "type": "date", "text": "18/07/2026", "critical": true },
+        { "type": "person", "text": "Nomeb Cason", "critical": true },
+        { "type": "email", "text": "case106@pec.example.invalid", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "18/07/2026",
+        "Nomeb Cason",
+        "case106@pec.example.invalid"
+      ]
+    }
+  },
+  {
+    "id": "redaction-two-mails-and-phone",
+    "inputText": "Per conferma inviare email a case107@example.invalid o a case108@pec.example.invalid; reperibilita 0000000114.",
+    "gold": {
+      "redactedText": "Per conferma inviare email a [EMAIL] o a [EMAIL]; reperibilita [PHONE].",
+      "entities": [
+        { "type": "email", "text": "case107@example.invalid", "critical": true },
+        { "type": "email", "text": "case108@pec.example.invalid", "critical": true },
+        { "type": "phone", "text": "0000000114", "critical": true }
+      ],
+      "forbiddenTokens": [
+        "case107@example.invalid",
+        "case108@pec.example.invalid",
+        "0000000114"
+      ]
+    }
+  }
+]
