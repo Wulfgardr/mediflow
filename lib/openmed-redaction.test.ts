@@ -55,6 +55,18 @@ test('parseSystemRedactionRequest rejects invalid payloads and accepts minimal e
     assert.equal(parsed.value.confidenceThreshold, 0.4);
 });
 
+test('parseSystemRedactionRequest preserves leading whitespace for upstream offsets', () => {
+    /* @Codex */
+    const parsed = parseSystemRedactionRequest({
+        action: 'extract',
+        text: '  Xdemo Zcase',
+    });
+
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    assert.equal(parsed.value.text, '  Xdemo Zcase');
+});
+
 test('normalizeOpenMedLabel compresses mixed upstream taxonomy to MediFlow types', () => {
     assert.equal(normalizeOpenMedLabel('FIRSTNAME'), 'person_name');
     assert.equal(normalizeOpenMedLabel('national_id'), 'national_id');
@@ -113,4 +125,27 @@ test('buildOpenMedUpstreamCall and normalizeOpenMedResponse keep a stable redact
         { text: 'CF_TEST_00001020', type: 'national_id', critical: true },
         { text: 'TestCityE', type: 'city', critical: false },
     ]);
+});
+
+test('normalizeOpenMedResponse preserves padded redacted text and original-space offsets', () => {
+    /* @Codex */
+    const config = resolveOpenMedRedactionConfig({});
+    const request = {
+        action: 'deidentify' as const,
+        text: '  Xdemo Zcase',
+    };
+
+    const upstream = buildOpenMedUpstreamCall(request, config);
+    assert.equal(upstream.payload.text, '  Xdemo Zcase');
+
+    const response = normalizeOpenMedResponse(request, config, {
+        deidentified_text: '  [FIRSTNAME] [LASTNAME]',
+        pii_entities: [
+            { text: 'Xdemo', label: 'FIRSTNAME', start: 2, end: 7, confidence: 0.98 },
+        ],
+    });
+
+    assert.equal(response.redactedText, '  [FIRSTNAME] [LASTNAME]');
+    assert.equal(response.entities[0]?.start, 2);
+    assert.equal(response.entities[0]?.end, 7);
 });
