@@ -38,11 +38,14 @@ final class LocalPatientsDataSourceTests: XCTestCase {
         XCTAssertTrue(outOfScope.isEmpty)
     }
 
-    func testFetchPatientDecryptsLocally() async throws {
+    /* @Codex */
+    func testFetchPatientPreservesRawEncryptedFieldsForModelParity() async throws {
         let detail = try await makeSource().fetchPatient(
             id: "fixture-1", credentials: credentials, sessionCookie: "", ambulatoryId: "AMB-1")
         XCTAssertEqual(detail.firstName, "Xdemo")
-        XCTAssertEqual(detail.address, "Via Demo 1, Test")  // decrypted in-core, no HTTP
+        /* @Codex */
+        XCTAssertTrue(detail.address?.hasPrefix(CryptoService.encPrefix) == true)
+        XCTAssertEqual(PatientFieldCrypto.decryptStringField(detail.address, masterKey: masterKey), "Via Demo 1, Test")
     }
 
     /* @Codex */
@@ -243,7 +246,9 @@ final class LocalPatientsDataSourceTests: XCTestCase {
         // Persisted locally + decrypts to the plaintext (no double-encryption).
         let detail = try await source.fetchPatient(
             id: "fixture-1", credentials: credentials, sessionCookie: "", ambulatoryId: "AMB-1")
-        XCTAssertEqual(detail.address, "Via DemoB 5")
+        /* @Codex */
+        XCTAssertTrue(detail.address?.hasPrefix(CryptoService.encPrefix) == true)
+        XCTAssertEqual(PatientFieldCrypto.decryptStringField(detail.address, masterKey: masterKey), "Via DemoB 5")
         XCTAssertEqual(detail.version, 2)
     }
 
@@ -283,7 +288,9 @@ final class LocalPatientsDataSourceTests: XCTestCase {
         XCTAssertTrue(list.contains { $0.id == created.id && $0.lastName == "Paziente" })
         let detail = try await source.fetchPatient(
             id: created.id, credentials: credentials, sessionCookie: "", ambulatoryId: "AMB-1")
-        XCTAssertEqual(detail.address, "Via Test 1")
+        /* @Codex */
+        XCTAssertTrue(detail.address?.hasPrefix(CryptoService.encPrefix) == true)
+        XCTAssertEqual(PatientFieldCrypto.decryptStringField(detail.address, masterKey: masterKey), "Via Test 1")
         XCTAssertEqual(detail.taxCode, "CF_TEST_00001008")
     }
 
