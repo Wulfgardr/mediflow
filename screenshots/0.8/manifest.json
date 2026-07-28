@@ -86,7 +86,7 @@
       "device": "MediFlow 0.8 Audit iPad 060a",
       "orientation": "landscape",
       "dynamicType": "default",
-      "transform": "lossless 90-degree orientation normalization",
+      "transform": "pixel-lossless 270-degree orientation normalization",
       "original": {
         "file": "original/ipados-workspace.png",
         "dimensions": "2752x2064",
