@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "release": "0.8.0",
   "capturedAt": "2026-07-28T23:41:00+02:00",
+  "updatedAt": "2026-07-29T11:40:00+02:00",
   "source": {
     "branch": "codex/mediflow-0.8-release-candidate-local",
     "head": "2355a46a4dde63b1956a2298d99ef0b5c4208222",
@@ -24,6 +25,41 @@
     "note": "Names, addresses, phone numbers, identifiers, diagnoses, medicines and clinical text are deterministic source-controlled demo data."
   },
   "assets": [
+    {
+      "scene": "macOS clinical home-base",
+      "device": "My Mac",
+      "orientation": "landscape",
+      "appearance": "light",
+      "dynamicType": "default",
+      "launchOverrides": [
+        "MEDIFLOW_APPLE_DEMO=1",
+        "MEDIFLOW_APPLE_UITEST_OPEN_PATIENT_INDEX=2"
+      ],
+      "source": {
+        "branch": "codex/mediflow-0.8-macos-media-tokens",
+        "baseHead": "0cef4f4ae41c2c04efd5e1343cf3049215f36c9e",
+        "state": "verified working tree before local commit"
+      },
+      "toolchain": {
+        "xcode": "27.0 beta (27A5194q)",
+        "destination": "macOS arm64",
+        "capture": "native app-window screencapture",
+        "optimization": "sips -Z 1600"
+      },
+      "original": {
+        "file": "original/macos-clinical-workspace.png",
+        "dimensions": "3200x1800",
+        "sha256": "cc7cf5aa18e5f1fd78b6dd1384977e8bc9c99e75aa83bb4fb18a76cc97a31651",
+        "assetKind": "privacy-placeholder"
+      },
+      "optimized": {
+        "file": "macos-clinical-workspace.png",
+        "dimensions": "1600x900",
+        "sha256": "fcd5541955a252f6eb1f766275f60fa1b271b556aea52363c93671bfb548c477",
+        "assetKind": "privacy-placeholder"
+      },
+      "altText": "MediFlow. The original demonstration screenshot has been replaced for privacy."
+    },
     {
       "scene": "iPhone patient worklist",
       "device": "MediFlow 0.8 Audit iPhone 060a",
