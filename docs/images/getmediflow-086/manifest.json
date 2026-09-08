@@ -1,49 +1,70 @@
 {
-  "schemaVersion": 1,
-  "date": "2026-09-07",
-  "sourceCommit": "e7f8a555ac697c36adc60a36132a776e39d19a72",
+  "schemaVersion": 2,
   "synthetic": true,
-  "capture": "Local production Web runtime; ordinary operator login. Patient and document fixtures invented for screenshots. No native platform or AI generation claim. Documents image shows actual manual AnyDoc text extraction, not OCR or AI synthesis. Images captured after visible geometry settled; no image retouching.",
+  "capture": "Authentic local Web runtime with invented patients and documents. No pixel editing, AI execution, native parity or release qualification is implied. Source and capture date are recorded per asset.",
   "files": [
     {
       "file": "worklist.png",
-      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
-      "width": 2880,
-      "height": 1800,
-      "assetKind": "privacy-placeholder"
-    },
-    {
-      "file": "record.png",
-      "sha256": "28df0347dcd6e74f371201534c67e4643683ddb1e47ce2bcc59e155bd7f2de8d",
-      "width": 2880,
-      "height": 2200,
-      "assetKind": "privacy-placeholder"
-    },
-    {
-      "file": "diary.png",
-      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
-      "width": 2880,
-      "height": 1800,
+      "sourceFile": "patients.png",
+      "sha256": "63573498ac20ffc40cc559a0d6547a5b26a9a5908c6904749c468126859a3d8d",
+      "width": 1440,
+      "height": 1000,
+      "title": "Elenco pazienti",
+      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
+      "capturedAt": "2026-09-07T23:58:59.652Z",
       "assetKind": "privacy-placeholder"
     },
     {
       "file": "documents.png",
-      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
-      "width": 2880,
-      "height": 1800,
+      "sourceFile": "documents.png",
+      "sha256": "63573498ac20ffc40cc559a0d6547a5b26a9a5908c6904749c468126859a3d8d",
+      "width": 1440,
+      "height": 1000,
+      "title": "Documenti",
+      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
+      "capturedAt": "2026-09-07T23:58:59.652Z",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "diary.png",
+      "sourceFile": "diary.png",
+      "sha256": "63573498ac20ffc40cc559a0d6547a5b26a9a5908c6904749c468126859a3d8d",
+      "width": 1440,
+      "height": 1000,
+      "title": "Diario",
+      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
+      "capturedAt": "2026-09-07T23:58:59.652Z",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "record.png",
+      "sourceFile": "therapies.png",
+      "sha256": "63573498ac20ffc40cc559a0d6547a5b26a9a5908c6904749c468126859a3d8d",
+      "width": 1440,
+      "height": 1000,
+      "title": "Terapie",
+      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
+      "capturedAt": "2026-09-07T23:58:59.652Z",
       "assetKind": "privacy-placeholder"
     },
     {
       "file": "access.png",
-      "sha256": "d2df2e078589295ce2496dafd579c5e110eb0028f9f4191fa68f5639572da0b8",
-      "width": 2880,
-      "height": 1800
+      "sourceFile": "settings.png",
+      "sha256": "e45c2d19206f64390ddd650897fb13c9406e7ffc7b6c1826895dfaaee6ed0cd2",
+      "width": 1440,
+      "height": 1000,
+      "title": "Panoramica impostazioni",
+      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
+      "capturedAt": "2026-09-07T23:58:59.652Z"
     },
     {
       "file": "analytics.png",
       "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
       "width": 2880,
       "height": 1800,
+      "sourceCommit": "e7f8a555ac697c36adc60a36132a776e39d19a72",
+      "captureDate": "2026-09-07",
+      "status": "Earlier capture preserved; not part of the updated UI set.",
       "assetKind": "privacy-placeholder"
     }
   ],
