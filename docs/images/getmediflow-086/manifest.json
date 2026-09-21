@@ -59,13 +59,13 @@
     },
     {
       "file": "athena-flow.png",
-      "sha256": "0758b804e5850ce905dafcf826cc5d602b949e5b354e9f064a9afd34f0c3c547",
-      "width": 1268,
-      "height": 594,
-      "title": "Treatment Reasoning interattivo nello stato di revisione",
-      "sourceCommit": "4cfd79a72d1c1494b59fd3a87106599fb91588e5",
-      "capturedAt": "2026-09-21T14:17:32Z",
-      "status": "Faithful Get MediFlow reproduction of the successful Treatment Reasoning panel with invented data; it does not run ATHENA or represent an active clinical result.",
+      "sha256": "bee504edb974dfb20bead2be762dcf8102b5d18614c44dbfa5c8e99504722982",
+      "width": 1408,
+      "height": 1085,
+      "title": "Treatment Intelligence con terapie, ATC e percorsi proposti",
+      "sourceCommit": "bb89ad0479ee468aea959ac5c76113c7c04d335b",
+      "capturedAt": "2026-09-21T14:39:48Z",
+      "status": "Faithful Get MediFlow reproduction of the successful Treatment Reasoning panel using synthetic polypharmacy: ATHENA prepares a source-linked review draft with limitations, cautions and proposed review pathways while medication, pathways and the record remain unchanged. It does not run ATHENA or represent an active clinical result.",
       "assetKind": "privacy-placeholder"
     },
     {
