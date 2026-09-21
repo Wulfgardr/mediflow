@@ -39,12 +39,12 @@
     {
       "file": "record.png",
       "sourceFile": "therapies.png",
-      "sha256": "63573498ac20ffc40cc559a0d6547a5b26a9a5908c6904749c468126859a3d8d",
-      "width": 1440,
-      "height": 1000,
-      "title": "Terapie",
-      "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
-      "capturedAt": "2026-09-07T23:58:59.652Z",
+      "sha256": "fa775395e748eb737c4a5a7f661a50941f98f1ad4ce5d31b102493112544c98b",
+      "width": 1920,
+      "height": 1200,
+      "title": "Terapie con Ramipril e ATC coerente",
+      "sourceCommit": "c7c741ccc65e9d5987e5f6dd720c1b21f544eeb2",
+      "capturedAt": "2026-09-21T12:40:13Z",
       "assetKind": "privacy-placeholder"
     },
     {
@@ -56,6 +56,28 @@
       "title": "Panoramica impostazioni",
       "sourceCommit": "ddff0a929fbe4d60f144b64c55269892ec2419f6",
       "capturedAt": "2026-09-07T23:58:59.652Z"
+    },
+    {
+      "file": "athena-flow.png",
+      "sha256": "bee504edb974dfb20bead2be762dcf8102b5d18614c44dbfa5c8e99504722982",
+      "width": 1408,
+      "height": 1085,
+      "title": "Treatment Intelligence con terapie, ATC e percorsi proposti",
+      "sourceCommit": "bb89ad0479ee468aea959ac5c76113c7c04d335b",
+      "capturedAt": "2026-09-21T14:39:48Z",
+      "status": "Faithful Get MediFlow reproduction of the successful Treatment Reasoning panel using synthetic polypharmacy: ATHENA prepares a source-linked review draft with limitations, cautions and proposed review pathways while medication, pathways and the record remain unchanged. It does not run ATHENA or represent an active clinical result.",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "headless-agent.png",
+      "sha256": "53d122a52501b52b9087d06e0d60c7fe408338660de4dd905d1dec84fd4866e5",
+      "width": 1268,
+      "height": 789,
+      "title": "Demo Codex headless con worklist e polifarmacia",
+      "sourceCommit": "4cfd79a72d1c1494b59fd3a87106599fb91588e5",
+      "capturedAt": "2026-09-21T14:17:32Z",
+      "status": "Headless access illustration from Get MediFlow; Mini remains a separate CLI path, and this is not a connected Codex session or 0.8.6 availability claim.",
+      "assetKind": "privacy-placeholder"
     },
     {
       "file": "analytics.png",
