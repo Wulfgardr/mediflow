@@ -58,6 +58,28 @@
       "capturedAt": "2026-09-07T23:58:59.652Z"
     },
     {
+      "file": "athena-flow.png",
+      "sha256": "2fdbaf9808bc412967c2d347524379ebaec5f1c5b316d8f7a1a516476dd7603f",
+      "width": 1252,
+      "height": 741,
+      "title": "Flusso sintetico ATHENA review-only",
+      "sourceCommit": "97e5303e612d5ffa50da77ed21dca15bd5802727",
+      "capturedAt": "2026-09-21T11:33:54Z",
+      "status": "Illustrative Get MediFlow UI captured from invented data; not an active ATHENA session or clinical result.",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "headless-agent.png",
+      "sha256": "0e901f21015dc3813ca3a0d0c0f6a77a9a668e0458c7b815df419b38d967cc68",
+      "width": 1252,
+      "height": 730,
+      "title": "Demo sintetica Mini e Codex Astra Low",
+      "sourceCommit": "97e5303e612d5ffa50da77ed21dca15bd5802727",
+      "capturedAt": "2026-09-21T11:33:54Z",
+      "status": "Roadmap 1.0 illustration from Get MediFlow; not a connected Codex session or 0.8.6 availability claim.",
+      "assetKind": "privacy-placeholder"
+    },
+    {
       "file": "analytics.png",
       "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
       "width": 2880,
