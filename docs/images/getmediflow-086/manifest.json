@@ -63,7 +63,7 @@
       "width": 1252,
       "height": 741,
       "title": "Flusso sintetico ATHENA review-only",
-      "sourceCommit": "97e5303e612d5ffa50da77ed21dca15bd5802727",
+      "sourceCommit": "6f7fd7384b016dfa6e6f90708549122df6ecf855",
       "capturedAt": "2026-09-21T11:33:54Z",
       "status": "Illustrative Get MediFlow UI captured from invented data; not an active ATHENA session or clinical result.",
       "assetKind": "privacy-placeholder"
@@ -74,7 +74,7 @@
       "width": 1252,
       "height": 730,
       "title": "Demo sintetica Mini e Codex Astra Low",
-      "sourceCommit": "97e5303e612d5ffa50da77ed21dca15bd5802727",
+      "sourceCommit": "6f7fd7384b016dfa6e6f90708549122df6ecf855",
       "capturedAt": "2026-09-21T11:33:54Z",
       "status": "Roadmap 1.0 illustration from Get MediFlow; not a connected Codex session or 0.8.6 availability claim.",
       "assetKind": "privacy-placeholder"
