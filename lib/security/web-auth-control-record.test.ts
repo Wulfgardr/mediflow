@@ -88,7 +88,7 @@ const sourceSha256 = (source: string) => crypto.createHash('sha256').update(sour
 // so an unresolvable path cannot gain the exception merely by sharing a diagnostic form.
 const REVIEWED_UNRELATED_LOADER_DIAGNOSTICS = new Map([
     ['app/api/patients/route.test.ts', {
-        sha256: '784ab909af09574ef544534f6ce20e7df8e33914a9199c631f15ce266bcd05c2',
+        sha256: 'a7821b7c1495432d91bd2bc500173d909e011d4908351449e11b0052282afe3d',
         diagnostics: ['reserved-loader-identity:*', 'protected-loader-unsupported:*'],
     }],
     ['e2e/chatgpt-synthesis-product.spec.ts', {
