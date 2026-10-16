@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 2,
+  "synthetic": true,
+  "capture": "Runtime Web locale di produzione (build standalone) con dodici persone inventate e il catalogo AIFA pubblico importato. Viewport 1440x900 a densita 2x, compressione PNG con pngquant, nessun ritocco dei pixel. Le funzioni AI risultano spente: nessuna esecuzione AI e nessuna parita nativa sono implicate.",
+  "files": [
+    {
+      "file": "agenda-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Agenda",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "agenda-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Agenda",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "analisi-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Analisi",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "analisi-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Analisi",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "diario-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Diario",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "diario-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Diario",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "modelli-locali-dark.png",
+      "sha256": "d801960eedbd72940c6e4a8caed46bed5d16aa39e60b7cf0dafc9794dadd388b",
+      "width": 2880,
+      "height": 1800,
+      "title": "Modelli locali",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16"
+    },
+    {
+      "file": "modelli-locali-light.png",
+      "sha256": "a5a1c83e5232020aadd434b4b6d28371464c5c6492414456036a35430e869018",
+      "width": 2880,
+      "height": 1800,
+      "title": "Modelli locali",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16"
+    },
+    {
+      "file": "pazienti-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Elenco pazienti",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "pazienti-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Elenco pazienti",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "primo-avvio-light.png",
+      "sha256": "9862c12438a078ed2eb37cc83d962fdcb77769a33325531b90f32753139f3add",
+      "width": 2880,
+      "height": 1800,
+      "title": "Primo avvio",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16"
+    },
+    {
+      "file": "repertori-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Repertori",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "repertori-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Repertori",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "scheda-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Scheda paziente",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "scheda-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Scheda paziente",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "terapie-dark.png",
+      "sha256": "28f00a71c041eeac56aae1396200c5cb0da1ee0e47f3b749b7ba5f035a7767a7",
+      "width": 2880,
+      "height": 1800,
+      "title": "Registro terapie",
+      "theme": "grafite",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "file": "terapie-light.png",
+      "sha256": "d37d36ef55419ce7b16c762fa5a9f888ced4eed0db601f20552401f9c5a1bba3",
+      "width": 2880,
+      "height": 1800,
+      "title": "Registro terapie",
+      "theme": "giorno",
+      "sourceCommit": "30f97b90bac304dd70ec31461be54bb1e9cb7ce1",
+      "capturedAt": "2026-10-16",
+      "assetKind": "privacy-placeholder"
+    }
+  ],
+  "assetNotice": "I dati di acquisizione descrivono la prova originale. Le voci con assetKind uguale a privacy-placeholder indicano le immagini sostitutive."
+}
