@@ -47,7 +47,7 @@
         "optimization": "sips -Z 1600"
       },
       "original": {
-        "file": "original/macos-clinical-workspace.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/macos-clinical-workspace.png",
         "dimensions": "3200x1800",
         "sha256": "cc7cf5aa18e5f1fd78b6dd1384977e8bc9c99e75aa83bb4fb18a76cc97a31651",
         "assetKind": "privacy-placeholder"
@@ -66,7 +66,7 @@
       "orientation": "portrait",
       "dynamicType": "default",
       "original": {
-        "file": "original/ios-iphone-worklist.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ios-iphone-worklist.png",
         "dimensions": "1206x2622",
         "sha256": "eb9c9500ce10b7c7ec41d927a911275ec1edc1bf5f0ccd060a3e40559a360cff",
         "assetKind": "privacy-placeholder"
@@ -85,7 +85,7 @@
       "orientation": "portrait",
       "dynamicType": "default",
       "original": {
-        "file": "original/ios-iphone-detail.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ios-iphone-detail.png",
         "dimensions": "1206x2622",
         "sha256": "eb9c9500ce10b7c7ec41d927a911275ec1edc1bf5f0ccd060a3e40559a360cff",
         "assetKind": "privacy-placeholder"
@@ -104,7 +104,7 @@
       "orientation": "portrait",
       "dynamicType": "default",
       "original": {
-        "file": "original/ios-iphone-therapies.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ios-iphone-therapies.png",
         "dimensions": "1206x2622",
         "sha256": "eb9c9500ce10b7c7ec41d927a911275ec1edc1bf5f0ccd060a3e40559a360cff",
         "assetKind": "privacy-placeholder"
@@ -124,7 +124,7 @@
       "dynamicType": "default",
       "transform": "lossless 90-degree orientation normalization",
       "original": {
-        "file": "original/ipados-workspace.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ipados-workspace.png",
         "dimensions": "2752x2064",
         "sha256": "50c34a1ecc5a818ee7ca0a22b0bf8313da8e7f0e6c45a8e24d5fb6a5e2067f37",
         "assetKind": "privacy-placeholder"
@@ -148,7 +148,7 @@
       ],
       "transform": "pixel-lossless 270-degree orientation normalization",
       "original": {
-        "file": "original/ipados-detail.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ipados-detail.png",
         "dimensions": "2752x2064",
         "sha256": "50c34a1ecc5a818ee7ca0a22b0bf8313da8e7f0e6c45a8e24d5fb6a5e2067f37",
         "assetKind": "privacy-placeholder"
@@ -173,7 +173,7 @@
       ],
       "transform": "lossless 180-degree orientation normalization",
       "original": {
-        "file": "original/ipados-scale.png",
+        "file": "https://github.com/Wulfgardr/mediflow/blob/v0.9.0/screenshots/0.8/original/ipados-scale.png",
         "dimensions": "2064x2752",
         "sha256": "da733b2e752b1b5c149147314071817af41998f7ffd65315fbee727a0a7dd623",
         "assetKind": "privacy-placeholder"
