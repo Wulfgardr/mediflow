@@ -1,0 +1,2 @@
+ POST /api/v1/network/patients/00000000-0000-4000-8000-000000000701/entries 201 in 46ms (next.js: 26ms, application-code: 21ms)
+ GET /api/v1/network/patients/00000000-0000-4000-8000-000000000701/entries/dd5236e1-1ed0-4cdd-bb86-ca2f1301c411 200 in 1050ms (next.js: 897ms, application-code: 154ms)
