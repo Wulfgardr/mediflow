@@ -7,7 +7,7 @@ fn patient_names_follow_surname_then_given_name_without_changing_identity() {
         "taxCode":"SYNTHETIC", "notes":null, "version":1, "isArchived":false
     }))
     .unwrap();
-    assert_eq!(patient.display_name(), "Zdemo Xset");
+    assert_eq!(patient.display_name().raw_for_search(), "Zdemo Xset");
     assert!(patient.matches_query("zdemo xset"));
     assert_eq!(patient.first_name, "Xset");
     assert_eq!(patient.last_name, "Zdemo");
