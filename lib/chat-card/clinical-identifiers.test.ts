@@ -75,6 +75,8 @@ test('a short known surname is compared whole, without hiding ordinary words', (
 test('a typo of a known name is still that name', () => {
     for (const text of ['Terapia invariata in Nqmex Cqsox.', 'Terapia invariata in Nmoex.', 'Controllo di Casix.']) assert.equal(flagged(text, ['Nomex', 'Casox']), true, text);
     assert.equal(flagged('Terapia invariata, dispnea stabile.', ['Nomex', 'Casox']), false);
+    for (const text of ['Terapia in Nq/mex.', 'Terapia in Ca-sox.', "Terapia in No'mex."]) assert.equal(flagged(text, ['Nomex', 'Casox']), true, text);
+    for (const [text, name] of [['Marcia regolare.', 'Macia'], ['Aria ambiente.', 'Qaria'], ['Esito varia nel tempo.', 'Qaria'], ['Dolore ai fianchi.', 'Zianchi'], ['Colorito roseo.', 'Roski']] as const) assert.equal(flagged(text, [name]), false, text);
 });
 for (const text of [
     'Assumere apixaban 5 mg alle 8.00 e alle 20.00. Evitare FANS e segnalare sanguinamenti.',
