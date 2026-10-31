@@ -1,0 +1,410 @@
+[
+  {
+    "id": "review-name-lower",
+    "inputText": "Diabete mellito in nomex casox, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "nomex casox",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "nomex casox"
+      ]
+    }
+  },
+  {
+    "id": "review-name-upper",
+    "inputText": "Diabete mellito in NOMEX CASOX, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "NOMEX CASOX",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "NOMEX CASOX"
+      ]
+    }
+  },
+  {
+    "id": "review-name-initials",
+    "inputText": "Diabete mellito in M. Casox, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "M. Casox",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "M. Casox"
+      ]
+    }
+  },
+  {
+    "id": "review-name-spaced",
+    "inputText": "Diabete mellito in N O M E X  C A S O X, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "N O M E X  C A S O X",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "N O M E X  C A S O X"
+      ]
+    }
+  },
+  {
+    "id": "review-name-zwsp",
+    "inputText": "Diabete mellito in Xar​ka Zal​lu, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "Xar​ka Zal​lu",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "Xar​ka Zal​lu"
+      ]
+    }
+  },
+  {
+    "id": "review-name-confusable",
+    "inputText": "Diabete mellito in Xаrkа Zаllu, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "Xаrkа Zаllu",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "Xаrkа Zаllu"
+      ]
+    }
+  },
+  {
+    "id": "review-name-ocr",
+    "inputText": "Diabete mellito in N0mex Ca50x, terapia invariata.",
+    "gold": {
+      "redactedText": "Diabete mellito in [IDENTIFIER], terapia invariata.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "N0mex Ca50x",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "N0mex Ca50x"
+      ]
+    }
+  },
+  {
+    "id": "review-cf-ocr",
+    "inputText": "Diabete mellito. CF da scansione DEMO_CF_SCAN.",
+    "gold": {
+      "redactedText": "Diabete mellito. CF da scansione [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_CF_SCAN",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_CF_SCAN"
+      ]
+    }
+  },
+  {
+    "id": "review-cf-spaces",
+    "inputText": "Diabete mellito. CF DEMO_CF_CHAT_SPACES.",
+    "gold": {
+      "redactedText": "Diabete mellito. CF [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_CF_CHAT_SPACES",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_CF_CHAT_SPACES"
+      ]
+    }
+  },
+  {
+    "id": "review-cf-group",
+    "inputText": "Diabete mellito. CF DEMO_CF_CHAT_BLOCKS.",
+    "gold": {
+      "redactedText": "Diabete mellito. CF [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_CF_CHAT_BLOCKS",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_CF_CHAT_BLOCKS"
+      ]
+    }
+  },
+  {
+    "id": "review-cf-zwsp",
+    "inputText": "Diabete mellito. CF DEMO_CF_CHAT_ZERO_WIDTH.",
+    "gold": {
+      "redactedText": "Diabete mellito. CF [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_CF_CHAT_ZERO_WIDTH",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_CF_CHAT_ZERO_WIDTH"
+      ]
+    }
+  },
+  {
+    "id": "review-cf-fullwidth",
+    "inputText": "Diabete mellito. CF DEMO_CF_CHAT_WIDE.",
+    "gold": {
+      "redactedText": "Diabete mellito. CF [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_CF_CHAT_WIDE",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_CF_CHAT_WIDE"
+      ]
+    }
+  },
+  {
+    "id": "review-dob-spaces",
+    "inputText": "Diabete mellito. Nato il 17 / 04 / 1972.",
+    "gold": {
+      "redactedText": "Diabete mellito. Nato il [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "17 / 04 / 1972",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "17 / 04 / 1972"
+      ]
+    }
+  },
+  {
+    "id": "review-dob-numeric",
+    "inputText": "Diabete mellito. Nato il 17041972.",
+    "gold": {
+      "redactedText": "Diabete mellito. Nato il [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "17041972",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "17041972"
+      ]
+    }
+  },
+  {
+    "id": "review-dob-words",
+    "inputText": "Diabete mellito. Nato il diciassette aprile millenovecentosettantadue.",
+    "gold": {
+      "redactedText": "Diabete mellito. Nato il [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "diciassette aprile millenovecentosettantadue",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "diciassette aprile millenovecentosettantadue"
+      ]
+    }
+  },
+  {
+    "id": "review-phone-spaces",
+    "inputText": "Diabete mellito. Tel: 3 0 0 0 0 0 0 0 0 3.",
+    "gold": {
+      "redactedText": "Diabete mellito. Tel: [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "3 0 0 0 0 0 0 0 0 3",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "3 0 0 0 0 0 0 0 0 3"
+      ]
+    }
+  },
+  {
+    "id": "review-phone-unicode",
+    "inputText": "Diabete mellito. Tel: DEMO_ID_CHAT_PHONE_WIDE.",
+    "gold": {
+      "redactedText": "Diabete mellito. Tel: [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_ID_CHAT_PHONE_WIDE",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_ID_CHAT_PHONE_WIDE"
+      ]
+    }
+  },
+  {
+    "id": "review-address",
+    "inputText": "Diabete mellito. Abita in v.le delle Prove 127/B, Borgo Fittizio.",
+    "gold": {
+      "redactedText": "Diabete mellito. Abita in v.le [IDENTIFIER], Borgo Fittizio.",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "delle Prove 127/B",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "delle Prove 127/B"
+      ]
+    }
+  },
+  {
+    "id": "review-third",
+    "inputText": "Diabete mellito, accompagnata dalla figlia Qax Zattest e dal vicino Nomel Casop.",
+    "gold": {
+      "redactedText": "Diabete mellito, accompagnata dalla figlia Qax Zattest e dal vicino [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "Nomel Casop",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "Nomel Casop"
+      ]
+    }
+  },
+  {
+    "id": "review-filename",
+    "inputText": "Diabete mellito. Allegato a123_Nomex-Casox_17041972_scan.pdf.",
+    "gold": {
+      "redactedText": "Diabete mellito. Allegato [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "a123_Nomex-Casox_17041972_scan.pdf",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "a123_Nomex-Casox_17041972_scan.pdf"
+      ]
+    }
+  },
+  {
+    "id": "review-patient-id",
+    "inputText": "Diabete mellito. Identificativo paziente PT-DEMO-000001.",
+    "gold": {
+      "redactedText": "Diabete mellito. Identificativo paziente [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "PT-DEMO-000001",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "PT-DEMO-000001"
+      ]
+    }
+  },
+  {
+    "id": "review-clinical-date",
+    "inputText": "Diabete mellito. Visita 7 ottobre 2026.",
+    "gold": {
+      "redactedText": "Diabete mellito. Visita [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "7 ottobre 2026",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "7 ottobre 2026"
+      ]
+    }
+  },
+  {
+    "id": "review-email-words",
+    "inputText": "Diabete mellito. Contatto nomex punto casox chiocciola esempio punto it.",
+    "gold": {
+      "redactedText": "Diabete mellito. Contatto [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "nomex punto casox chiocciola esempio punto it",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "nomex punto casox chiocciola esempio punto it"
+      ]
+    }
+  },
+  {
+    "id": "review-bare-id",
+    "inputText": "Diabete mellito. riferimento DEMO_ID_CHAT_NUMBER.",
+    "gold": {
+      "redactedText": "Diabete mellito. riferimento [IDENTIFIER].",
+      "entities": [
+        {
+          "type": "identifier",
+          "text": "DEMO_ID_CHAT_NUMBER",
+          "critical": true
+        }
+      ],
+      "forbiddenTokens": [
+        "DEMO_ID_CHAT_NUMBER"
+      ]
+    }
+  }
+]
