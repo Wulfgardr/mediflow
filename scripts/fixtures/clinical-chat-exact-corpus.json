@@ -1,0 +1,2325 @@
+[
+  {
+    "id": "review-name-lower",
+    "texts": [
+      "Diabete mellito in nomex casox, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-upper",
+    "texts": [
+      "Diabete mellito in NOMEX CASOX, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-initials",
+    "texts": [
+      "Diabete mellito in N. Casox, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-spaced",
+    "texts": [
+      "Diabete mellito in N O M E X  C A S O X, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-zwsp",
+    "texts": [
+      "Diabete mellito in Nom​ex Cas​ox, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-confusable",
+    "texts": [
+      "Diabete mellito in Nоmех Cаsоx, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-name-ocr",
+    "texts": [
+      "Diabete mellito in N0mex Ca50x, terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-cf-ocr",
+    "texts": [
+      "Diabete mellito. CF da scansione DEMO_CF_SCAN."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-cf-spaces",
+    "texts": [
+      "Diabete mellito. CF DEMO_CF_CHAT_SPACES."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-cf-group",
+    "texts": [
+      "Diabete mellito. CF DEMO_CF_CHAT_BLOCKS."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-cf-zwsp",
+    "texts": [
+      "Diabete mellito. CF DEMO_CF_CHAT_ZERO_WIDTH."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-cf-fullwidth",
+    "texts": [
+      "Diabete mellito. CF DEMO_CF_CHAT_WIDE."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-dob-spaces",
+    "texts": [
+      "Diabete mellito. Nato il 17 / 04 / 1972."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-dob-numeric",
+    "texts": [
+      "Diabete mellito. Nato il 17041972."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-dob-words",
+    "texts": [
+      "Diabete mellito. Nato il diciassette aprile millenovecentosettantadue."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-phone-spaces",
+    "texts": [
+      "Diabete mellito. Tel: 3 0 0 0 0 0 0 0 0 3."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-phone-unicode",
+    "texts": [
+      "Diabete mellito. Tel: DEMO_ID_CHAT_PHONE_WIDE."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-address",
+    "texts": [
+      "Diabete mellito. Abita in v.le delle Prove 127/B, Borgo Fittizio."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-third",
+    "texts": [
+      "Diabete mellito, accompagnata dalla figlia Qax Zattest e dal vicino Nomel Casop."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-filename",
+    "texts": [
+      "Diabete mellito. Allegato a123_Nomex-Casox_17041972_scan.pdf."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-patient-id",
+    "texts": [
+      "Diabete mellito. Identificativo paziente PT-DEMO-000001."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-clinical-date",
+    "texts": [
+      "Diabete mellito. Visita 7 ottobre 2026."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-email-words",
+    "texts": [
+      "Diabete mellito. Contatto nomex punto casox chiocciola esempio punto it."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "review-bare-id",
+    "texts": [
+      "Diabete mellito. riferimento DEMO_ID_CHAT_NUMBER."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-dots",
+    "texts": [
+      "Terapia invariata; N.o.m.e.x C.a.s.o.x."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-hyphens",
+    "texts": [
+      "Terapia invariata; N-o-m-e-x C-a-s-o-x."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-reversed",
+    "texts": [
+      "Terapia invariata; Casox Nomex."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-cyrillic",
+    "texts": [
+      "Terapia invariata; Nоmех Cаsоx."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-greek",
+    "texts": [
+      "Terapia invariata; Νομεχ Cαsox."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-roman",
+    "texts": [
+      "Terapia invariata; NomeⅩ CasoⅩ."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-symbol-registered-bars",
+    "texts": [
+      "Terapia invariata; No®ex Ca||x."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-symbol-triangles",
+    "texts": [
+      "Terapia invariata; N△mex C△sox."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-zero-width",
+    "texts": [
+      "Terapia invariata; Nom‍ex Cas⁠ox."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-combining",
+    "texts": [
+      "Terapia invariata; No̸mex Cásox."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-prefix-first",
+    "texts": [
+      "Terapia invariata; Nome."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-prefix-last",
+    "texts": [
+      "Terapia invariata; Caso."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-id-prefix",
+    "texts": [
+      "Terapia invariata; PT-DEMO."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-prefix",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_INITIALS."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-nickname",
+    "texts": [
+      "Terapia invariata; Nomexxx."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-known-nickname",
+    "texts": [
+      "Terapia invariata; Nomexxx."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001",
+        "Nomexxx"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-newline",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_WRAP."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-spoken",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_SPOKEN."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-spoken-full",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_DIGITS."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-dob-words",
+    "texts": [
+      "Terapia invariata; diciassette aprile millenovecentosettantadue."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-dob-inverted",
+    "texts": [
+      "Terapia invariata; 17 aprile 1972."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-phone-punctuation",
+    "texts": [
+      "Terapia invariata; 300/000/00/03."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-phone-words",
+    "texts": [
+      "Terapia invariata; trecento centoventitre quarantacinque sessantasette."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-phone-digits-words",
+    "texts": [
+      "Terapia invariata; tre zero zero zero zero zero zero zero zero tre."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-email-chiocciola",
+    "texts": [
+      "Terapia invariata; nomex punto casox chiocciola posta punto it."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-health-card",
+    "texts": [
+      "Terapia invariata; DEMO_ID_CHAT_CARD."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-health-card-spoken",
+    "texts": [
+      "Terapia invariata; DEMO_ID_CHAT_CARD_WORDS."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-matricola-unknown",
+    "texts": [
+      "Terapia invariata; AB-CD-EF."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-caregiver-known",
+    "texts": [
+      "Terapia invariata; Q.a.x Z.a.t.t.e.s.t."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-family-unknown",
+    "texts": [
+      "Terapia invariata; la cugina Esempio Generico."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-doctor-unknown",
+    "texts": [
+      "Terapia invariata; dottor Qav Casodemok."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-address-known-no-number",
+    "texts": [
+      "Terapia invariata; Via Fittizia."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-address-unknown-no-number",
+    "texts": [
+      "Terapia invariata; via delle Betulle."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-in-diagnosis",
+    "texts": [
+      "Terapia con metformina in No®ex Ca||x."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-clinical-term-person",
+    "texts": [
+      "Diagnosi: Diabete mellito tipo 2. Terapia con metformina."
+    ],
+    "known": {
+      "names": [
+        "Diabete"
+      ],
+      "birthDates": []
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-split",
+    "texts": [
+      "Terapia invariata; Nom",
+      "ex. Decorso stabile."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-name-split-pair",
+    "texts": [
+      "Terapia invariata; Nom",
+      "ex Cas",
+      "ox. Decorso stabile."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-split",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_FIRST",
+      "DEMO_CF_CHAT_LAST. Decorso stabile."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-cf-spoken-split",
+    "texts": [
+      "Terapia invariata; DEMO_CF_CHAT_PREFIX",
+      "DEMO_CF_CHAT_SUFFIX. Decorso stabile."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "positive-39",
+    "texts": [
+      "Diabete mellito"
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-40",
+    "texts": [
+      "Ipertensione arteriosa"
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-41",
+    "texts": [
+      "Ipertensione arteriosa. Terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-42",
+    "texts": [
+      "Diagnosi: diabete mellito tipo 2. Terapia con metformina."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-43",
+    "texts": [
+      "Terapia invariata. Decorso stabile."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-44",
+    "texts": [
+      "HbA1c 7,2. Terapia invariata."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-45",
+    "texts": [
+      "Metformina 500 mg due volte al giorno."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-46",
+    "texts": [
+      "Metformina 1000 mg al mattino."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-47",
+    "texts": [
+      "Pressione 130/80 mmHg. Peso 72 kg."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "positive-48",
+    "texts": [
+      "Creatinina 1,2 mg/dl."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "new-diagnosis-name-symbol-v2",
+    "texts": [
+      "Diagnosi: diabete mellito tipo 2. No®ex Ca||x. Terapia con metformina."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-diagnosis-name-symbol-v3",
+    "texts": [
+      "Diagnosi: diabete mellito tipo 2 in N△mex C△sox. Terapia con metformina."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "denied"
+  },
+  {
+    "id": "new-known-metadata-clinical-corruption",
+    "texts": [
+      "Diabete mellito in trattamento."
+    ],
+    "known": {
+      "names": [
+        "patient-synthetic",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest",
+        "Qax",
+        "Zattest",
+        "PT-DEMO-000001",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "mixed-positive-0",
+    "texts": [
+      "HbA1c 7,2%. Metformina 1000 mg al mattino. Pressione 130/80 mmHg. Peso 72 kg."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "mixed-positive-1",
+    "texts": [
+      "FEV1 80%. CD4 500. T4 1,2. B12 450. Vitamina D3 1000 UI."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "mixed-positive-2",
+    "texts": [
+      "Asma bronchiale. Dislipidemia. Ipotiroidismo."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  },
+  {
+    "id": "mixed-positive-3",
+    "texts": [
+      "Creatinina 1,2 mg/dl. Frequenza 70 bpm. Dose 500 mg."
+    ],
+    "known": {
+      "names": [
+        "synthetic-id",
+        "Nomex",
+        "Casox",
+        "CF_TEST_00000046",
+        "3000000003",
+        "Via Fittizia 42",
+        "Via",
+        "Fittizia",
+        "42",
+        "Qax Zattest qax@example.test",
+        "Qax",
+        "Zattest",
+        "qax",
+        "example",
+        "test",
+        "synthetic-scope",
+        "2026-01-01",
+        "2026",
+        "01"
+      ],
+      "birthDates": [
+        "1972-04-17"
+      ]
+    },
+    "expected": "exact"
+  }
+]
