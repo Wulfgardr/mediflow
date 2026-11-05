@@ -248,4 +248,12 @@ final class FHIRBundleGeneratorTests: XCTestCase {
         }
         XCTAssertEqual(resource["resourceType"], .string("Patient"))
     }
+
+    func testUndeclaredIdentifierTypeKeepsFiscalCodesThatStartWithSTP() {
+        XCTAssertEqual(FHIRBundleGenerator.inferredIdentifierType("CF_TEST_00000034"), "cf")
+        XCTAssertEqual(FHIRBundleGenerator.inferredIdentifierType("CF_TEST_00000037"), "cf")
+        XCTAssertEqual(FHIRBundleGenerator.inferredIdentifierType("STP_TEST_0000169"), "stp")
+        XCTAssertEqual(FHIRBundleGenerator.inferredIdentifierType("eni_test_0000170"), "eni")
+        XCTAssertEqual(FHIRBundleGenerator.inferredIdentifierType(" "), "none")
+    }
 }

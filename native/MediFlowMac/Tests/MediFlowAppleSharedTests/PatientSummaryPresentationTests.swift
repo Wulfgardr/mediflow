@@ -282,6 +282,8 @@ final class PatientSummaryPresentationTests: XCTestCase {
         XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("  "), "")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000034"), "CF")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000037"), "CF")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("STP_TEST_0000169", type: "cf"), "CF")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("AB1234567", type: "passport"), "Documento …234567")
     }
 
     func testCompactTaxCodeDoesNotExpandShortValues() {
