@@ -10,7 +10,7 @@ test('normalizePatientCreateInput stringifies structured fields and sets default
     const result = normalizePatientCreateInput({
         firstName: 'Qax',
         lastName: 'Zexample',
-        taxCode: 'CF_TEST_00001033',
+        taxCode: 'CF_TEST_00000001',
         birthDate: '1980-01-01',
         exemptions: ['E01'],
         diagnoses: [{ code: 'A00', description: 'Diag' }],
@@ -42,7 +42,7 @@ test('normalizePatientCreateInput rejects invalid birthDate', () => {
     const result = normalizePatientCreateInput({
         firstName: 'Qax',
         lastName: 'Zexample',
-        taxCode: 'CF_TEST_00001033',
+        taxCode: 'CF_TEST_00000001',
         birthDate: 'not-a-date',
     }, {
         id: 'pat-1',
@@ -222,10 +222,10 @@ test('create identity validates before fallback and preserves opaque strings exa
         assert.deepEqual(normalizePatientCreateInput({ id }, options), { ok: false, error: 'Invalid id' });
     }
     assert.equal(generated, 0);
-    const opaque = normalizePatientCreateInput({ id: ' opaque ID / 42 ' }, options);
+    const opaque = normalizePatientCreateInput({ id: ' opaque ID / 42 ', firstName: 'Qax', lastName: 'Sintetica', taxCode: 'CF_TEST_00000001' }, options);
     assert(opaque.ok); assert.equal(opaque.values.id, ' opaque ID / 42 ');
     assert.equal(generated, 0);
-    const omitted = normalizePatientCreateInput({}, options);
+    const omitted = normalizePatientCreateInput({ firstName: 'Qax', lastName: 'Sintetica', taxCode: 'CF_TEST_00000001' }, options);
     assert(omitted.ok); assert.equal(omitted.values.id, 'synthetic-generated-id');
     assert.equal(generated, 1);
 });

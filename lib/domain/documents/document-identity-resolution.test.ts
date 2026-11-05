@@ -23,10 +23,10 @@ const baseSource = {
 
 // Synthetic CF-like tokens: structurally valid AND checksum-valid, so the
 // resolver can promote them to high confidence (the check char gates high).
-const SYNTHETIC_PATIENT_CF = 'CF_TEST_00001017';
-const SYNTHETIC_PRESCRIBER_CF = 'CF_TEST_00001007';
-const SYNTHETIC_OPERATOR_CF = 'CF_TEST_00001010';
-const SYNTHETIC_FACILITY_CF = 'CF_TEST_00001005';
+const SYNTHETIC_PATIENT_CF = 'CF_TEST_00000054';
+const SYNTHETIC_PRESCRIBER_CF = 'CF_TEST_00000018';
+const SYNTHETIC_OPERATOR_CF = 'CF_TEST_00000036';
+const SYNTHETIC_FACILITY_CF = 'CF_TEST_00000122';
 // A structurally valid token with a wrong check char: never reaches high confidence.
 const SYNTHETIC_INVALID_CHECKSUM_CF = 'CF_TEST_00000139';
 
