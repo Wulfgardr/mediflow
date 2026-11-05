@@ -12,9 +12,33 @@ pub fn edit_code(code: &ClinicalCode) -> String {
     code.raw_for_editor().to_owned()
 }
 
+/// Nome breve dell'identificativo accanto al valore: un codice senza etichetta non
+/// dice che cosa sia. STP ed ENI solo se seguiti da 13 cifre: un codice fiscale
+/// può iniziare con le stesse lettere. Stessa regola del web (`lib/patient-identifier-label.ts`) e
+/// dell'app Apple (`PairedPatientsWorkspaceSupport.identifierLabel`).
+pub fn identifier_label(code: &ClinicalCode) -> &'static str {
+    let normalized = code.raw_for_clipboard().trim().to_uppercase();
+    for prefix in ["STP", "ENI"] {
+        let temporary = normalized
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.len() == 13 && rest.bytes().all(|b| b.is_ascii_digit()));
+        if temporary {
+            return prefix;
+        }
+    }
+    "CF"
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn identifier_carries_its_name() {
+        assert_eq!(identifier_label(&"CF_TEST_00000001".into()), "CF");
+        assert_eq!(identifier_label(&"STP_TEST_0000169".into()), "STP");
+        assert_eq!(identifier_label(&" eni_test_0000170".into()), "ENI");
+        assert_eq!(identifier_label(&"CF_TEST_00000034".into()), "CF");
+        assert_eq!(identifier_label(&"CF_TEST_00000037".into()), "CF");
+    }
     #[test]
     fn non_rendering_projections_preserve_original_text_except_search_case() {
         let name: PersonName = "D’Źalias Тесты".into();

@@ -132,7 +132,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
         let birth = try XCTUnwrap(HomeBaseDateCoding.parseISO8601("1951-07-20T00:00:00Z"))
         let now = try XCTUnwrap(HomeBaseDateCoding.parseISO8601("2026-10-29T12:00:00Z"))
         XCTAssertEqual(PairedPatientsWorkspaceSupport.patientMetadata(birthDate: birth, taxCode: "DEMO00000R0000X", at: now),
-                       "75 anni · nascita 20 lug 1951 · …R0000X")
+                       "75 anni · nascita 20 lug 1951 · CF …R0000X")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.patientMetadata(birthDate: nil, taxCode: ""), "")
     }
 
@@ -275,6 +275,15 @@ final class PatientSummaryPresentationTests: XCTestCase {
     }
 
     /* @Codex */
+    func testIdentifierCarriesItsName() {
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("CF_TEST_00000001"), "CF …1X001T")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("STP_TEST_0000169"), "STP …000123")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("eni_test_0000170"), "ENI …000123")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("  "), "")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000034"), "CF")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000037"), "CF")
+    }
+
     func testCompactTaxCodeDoesNotExpandShortValues() {
         XCTAssertEqual(PairedPatientsWorkspaceSupport.compactTaxCode("ABC123"), "ABC123")
     }
