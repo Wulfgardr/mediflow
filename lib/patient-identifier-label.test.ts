@@ -8,3 +8,9 @@ test('l’identificativo porta il proprio nome, come nell’app Apple', () => {
     assert.equal(patientIdentifierLabel(' eni_test_0000170 '), 'ENI');
     assert.equal(patientIdentifierLabel(undefined), 'CF');
 });
+
+test('un codice fiscale che inizia con STP o ENI resta un codice fiscale', () => {
+    assert.equal(patientIdentifierLabel('CF_TEST_00000034'), 'CF');
+    assert.equal(patientIdentifierLabel('CF_TEST_00000037'), 'CF');
+    assert.equal(patientIdentifierLabel('STP_TEST_00175'), 'CF');
+});
