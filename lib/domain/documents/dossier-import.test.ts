@@ -423,3 +423,30 @@ test('clinical abbreviations do not detach an ICD diagnosis from its family subj
     const own = candidates('Madre deceduta per ca. mammella. Diagnosi: ICD-10 E11 diabete');
     assert.deepEqual(own.filter((f) => f.kind === 'diagnosis').map((f) => f.values.code), ['E11']);
 });
+
+test('patient names are read only from a labelled line, as capitalised words', async () => {
+    const { collectDossierPatientNames, evaluateDossierGroupIdentity } = await import('./dossier-import');
+    assert.deepEqual(collectDossierPatientNames([
+        'Paziente: **Xdemo Zcase**, codice fiscale CF_TEST_00000007',
+        'Cognome e nome: ZCASE XDEMO nato il 01/01/1980',
+        'Assistita: Xalphà D’Ztest',
+        'Paziente: vigile, collaborante, orientato',
+        'Paziente: Collaborante e vigile',
+        'PAZIENTE: VIGILE E COLLABORANTE',
+        'Paziente: Vigile Collaborante',
+        'PAZIENTE: ALLETTATO, NON DEAMBULANTE',
+        'Assistito: Anziano Fragile',
+        'Il paziente: riferisce dolore',
+        'Ricoverato il paziente Xdemo Zcase',
+    ].join('\n')), [['xdemo', 'zcase'], ['zcase', 'xdemo'], ['xalpha', 'd', 'ztest']]);
+    const linked = [{ id: 'p', taxCode: '', firstName: 'Xalphà', lastName: "D'Ztest" }];
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: [], patientNames: [['xalpha', 'd', 'ztest']] }], linked, 'p').status, 'no_document_cf');
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: [], patientNames: [['xdemo', 'zcase']] }], linked, 'p').status, 'discordant_name');
+    // Prescrizione con due riquadri «Cognome e nome» (assistita e prescrittore), come nei moduli di protesica reali.
+    const twoBoxes = collectDossierPatientNames('COGNOME E NOME: D’ZTEST XALPHÀ          DATA DI NASCITA:\nCOGNOME E NOME: ZSAMPLE XSET          CODICE FISCALE: BN');
+    assert.deepEqual(twoBoxes, [['d', 'ztest', 'xalpha'], ['zsample', 'xset']]);
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: [], patientNames: twoBoxes }], linked, 'p').blocking, false);
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: [], patientNames: twoBoxes }, { taxCodes: [], patientNames: [['xdemo', 'zcase']] }], linked, 'p').status, 'discordant_name');
+    // Un'anagrafica senza nome completo non permette il confronto: resta la conferma.
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: [], patientNames: [['xdemo', 'zcase']] }], [{ id: 'p', taxCode: '', lastName: 'D’Ztest' }], 'p').blocking, false);
+});
