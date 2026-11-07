@@ -27,16 +27,16 @@
         "value": "Via Demo 1, Test",
         "json": "\"Via Demo 1, Test\"",
         "ivB64": "CgsMDQ4PEBESExQV",
-        "dataB64": "BTiedHWzXcRv4Zxm+serXojTIfXgo9c3Yz8Gy2xn3VgfvBSM",
-        "enc": "ENC:CgsMDQ4PEBESExQV:BTiedHWzXcRv4Zxm+serXojTIfXgo9c3Yz8Gy2xn3VgfvBSM"
+        "dataB64": "BTiedHWlV8Rh4Zxm+t6nQZ2f1qrRVAW+Un3nIPXa5nasjw==",
+        "enc": "ENC:CgsMDQ4PEBESExQV:BTiedHWlV8Rh4Zxm+t6nQZ2f1qrRVAW+Un3nIPXa5nasjw=="
       },
       {
         "name": "patient.phone",
         "value": "+39 00 0000001",
         "json": "\"+39 00 0000001\"",
         "ivB64": "CgsMDQ4PEBESExQV",
-        "dataB64": "BUXELHXRAIk/855+77z1EB9v97VX5VKotz6VQXm0zew=",
-        "enc": "ENC:CgsMDQ4PEBESExQV:BUXELHXRAIk/855+77z1EB9v97VX5VKotz6VQXm0zew="
+        "dataB64": "BUXELHXRAok+8Z166rrzECbKUtdsn68WjoQ3bGoQoYU=",
+        "enc": "ENC:CgsMDQ4PEBESExQV:BUXELHXRAok+8Z166rrzECbKUtdsn68WjoQ3bGoQoYU="
       },
       {
         "name": "patient.diagnoses",
@@ -68,6 +68,20 @@
         "ivB64": "CgsMDQ4PEBESExQV",
         "dataB64": "FkDFIKtm7P/mVcZPMWyA67DZHmc=",
         "enc": "ENC:CgsMDQ4PEBESExQV:FkDFIKtm7P/mVcZPMWyA67DZHmc="
+      },
+      {
+        "name": "patient.allergies",
+        "value": [
+          {
+            "substance": "Amoxicillina sintetica",
+            "reaction": "Orticaria sintetica",
+            "severity": "moderate"
+          }
+        ],
+        "json": "[{\"substance\":\"Amoxicillina sintetica\",\"reaction\":\"Orticaria sintetica\",\"severity\":\"moderate\"}]",
+        "ivB64": "CgsMDQ4PEBESExQV",
+        "dataB64": "fBXVZiCDQd1vr84v+LDgc4TSNr7qoG8LQcqRNeU86+ARcV6IRR5NLUZu5N+iG+2JdJ0nTWwPLdqxHBInv+jzn+jCw4to4OSHbzxmpg174ltIw6n1xN4cqX4JtMT9idw3PtUYcPgsQZ5f+QLgq+df",
+        "enc": "ENC:CgsMDQ4PEBESExQV:fBXVZiCDQd1vr84v+LDgc4TSNr7qoG8LQcqRNeU86+ARcV6IRR5NLUZu5N+iG+2JdJ0nTWwPLdqxHBInv+jzn+jCw4to4OSHbzxmpg174ltIw6n1xN4cqX4JtMT9idw3PtUYcPgsQZ5f+QLgq+df"
       }
     ]
   }
