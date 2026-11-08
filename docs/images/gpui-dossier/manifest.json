@@ -1,0 +1,47 @@
+{
+  "synthetic": true,
+  "renderer": "GPUI HeadlessAppContext, Metal, component dossier_import_view",
+  "scope": "Presentazione di stati sintetici. Le scritture sono provate separatamente dal transport, non dalle immagini.",
+  "images": [
+    {
+      "state": "applicato",
+      "file": "applicato.png",
+      "sha256": "207745c3eee6e7355a5fbc24fc6b50c276180455482db66dc2ef76383aadf176",
+      "width": 2200,
+      "height": 3000,
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "state": "falsificazione-fermata",
+      "file": "falsificazione-fermata.png",
+      "sha256": "207745c3eee6e7355a5fbc24fc6b50c276180455482db66dc2ef76383aadf176",
+      "width": 2200,
+      "height": 3000,
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "state": "host-locale-chiuso",
+      "file": "host-locale-chiuso.png",
+      "sha256": "2e42264f23ac4a74d550a303ce381e131176d3ad8612cc469e03ec69a1fcf067",
+      "width": 2200,
+      "height": 3000
+    },
+    {
+      "state": "identita-bloccata",
+      "file": "identita-bloccata.png",
+      "sha256": "207745c3eee6e7355a5fbc24fc6b50c276180455482db66dc2ef76383aadf176",
+      "width": 2200,
+      "height": 3000,
+      "assetKind": "privacy-placeholder"
+    },
+    {
+      "state": "pronto",
+      "file": "pronto.png",
+      "sha256": "207745c3eee6e7355a5fbc24fc6b50c276180455482db66dc2ef76383aadf176",
+      "width": 2200,
+      "height": 3000,
+      "assetKind": "privacy-placeholder"
+    }
+  ],
+  "assetNotice": "I dati di acquisizione descrivono la prova originale. Le voci con assetKind uguale a privacy-placeholder indicano le immagini sostitutive."
+}
