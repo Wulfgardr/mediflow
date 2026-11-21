@@ -238,3 +238,25 @@ test('an observation code absent from its cited source remains a proposal with a
         assert.match(review.proposalBlockers.join(' '), /Codice dell’osservazione/);
     } finally { query.mock.restore(); f.close(); }
 });
+
+test('WUL-925: REDACTED with specialist CF in header, footer, or signature passes without profile physician CF, while unlabeled CF blocks', async () => {
+    const specialistCf = 'CF_TEST_00000018';
+    const reports = [
+        `ASST Sintetica - U.O. Cardiologia - Medico refertante: Dott. Xset Zsample - C.F.: ${specialistCf}\nAssistito: Xdemo Zcase\nCodice fiscale assistito: ${cfA}`,
+        `REDACTED\nAssistito codice fiscale ${cfA}\nIl medico\nDott. Xset Zsample\nC.F.: ${specialistCf}`,
+        `REDACTED\nPaziente codice fiscale ${cfA}\nFirmato digitalmente da: ZSAMPLE XSET (CF: ${specialistCf})`,
+    ];
+    for (const text of reports) {
+        const f = await fixture(cfA);
+        try {
+            const review = await inspectAgentVisit(f.row, [patient(cfA), patient(cfB)], null, new AbortController().signal, pdfText(text));
+            assert.deepEqual(review.blockers, [], text);
+            assert.equal(review.patient?.taxCode, cfA);
+        } finally { f.close(); }
+    }
+    const f = await fixture(cfA);
+    try {
+        const blocked = await inspectAgentVisit(f.row, [patient(cfA), patient(cfB)], null, new AbortController().signal, pdfText(`Assistito codice fiscale ${cfA}\n${specialistCf}`));
+        assert.ok(blocked.blockers.length > 0);
+    } finally { f.close(); }
+});
