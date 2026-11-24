@@ -807,6 +807,7 @@ fn professional(code: &Value) -> bool {
             code["professionalLabelScope"].as_str(),
             Some(
                 "same_line"
+                    | "physician_stamp"
                     | "prescriber_block"
                     | "specialist_block"
                     | "signature_block"
@@ -1815,7 +1816,12 @@ mod tests {
             json!({"id":"pa","taxCode":"CF_TEST_00000007"}),
             json!({"id":"pb","taxCode":"CF_TEST_00000011"}),
         ];
-        for scope in ["specialist_block", "signature_block", "header_block"] {
+        for scope in [
+            "physician_stamp",
+            "specialist_block",
+            "signature_block",
+            "header_block",
+        ] {
             let docs = vec![json!({
                 "taxCodes": [
                     {"value":"CF_TEST_00000007","checksumValid":true,"role":"patient_cf"},
