@@ -319,7 +319,7 @@ const kitPatient: Patient = {
     caregiver: 'Nomedemoy Provasintetica',
     createdAt: new Date('2026-11-01T09:00:00Z'),
     updatedAt: new Date('2026-11-01T09:00:00Z'),
-    diagnoses: [{ description: 'Ipertensione, segnalata da Generico Generici', code: 'BA00', system: 'ICD-11' }],
+    diagnoses: [{ description: 'Ipertensione, segnalata da Generico Generici', code: 'BA00', system: 'ICD-11', date: new Date('2026-01-10T00:00:00Z') }],
     allergies: [{ substance: 'FANS', reaction: 'riferita al telefono 300 000 0003' }],
 };
 
@@ -340,7 +340,7 @@ async function exportThroughClient(patient: Patient) {
     const payload = await buildAgentPatientContextPayload({
         patient,
         entries,
-        therapies: [{ id: 'kt1', patientId: patient.id, drugName: 'Ramipril 5 mg', dosage: '1 cp, lo prepara Nomedemoy Provasintetica', status: 'active', createdAt: now }],
+        therapies: [{ id: 'kt1', patientId: patient.id, drugName: 'Ramipril 5 mg', dosage: '1 cp, lo prepara Nomedemoy Provasintetica', status: 'active', startDate: now, createdAt: now }],
         observations: [{ id: 'ko1', patientId: patient.id, codeSystem: 'LOINC', code: '29463-7', display: 'Peso misurato a Generico', unitSystem: 'UCUM', unitCode: 'kg', value: 70, observedAt: now, createdAt: now }],
         checkups: [{ id: 'kc1', patientId: patient.id, date: now, title: 'Chiamare Generici al 300 0000003', status: 'pending', createdAt: now }],
         exemptionCodes: ['031'],
