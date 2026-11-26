@@ -9,7 +9,7 @@ import { omocodicVariant, syntheticTaxCode } from './patient-identity.test-suppo
 const CF = syntheticTaxCode('nuova-scheda');
 const OTHER = syntheticTaxCode('altro-paziente');
 
-function source(key: string, options: { codes?: string[]; kind?: 'pdf' | 'image'; size?: number; status?: DossierDraftSource['status']; text?: string } = {}): DossierDraftSource {
+function source(key: string, options: { codes?: string[]; kind?: 'pdf' | 'image'; size?: number; status?: DossierDraftSource['status']; text?: string; transcript?: boolean } = {}): DossierDraftSource {
     return {
         key, group: '.', relativePath: key, fileName: key, size: options.size ?? 2048, sha256: key,
         classification: { kind: options.kind ?? 'pdf', mediaType: options.kind === 'image' ? 'image/png' : 'application/pdf', extractable: true, reason: '' },
@@ -17,7 +17,8 @@ function source(key: string, options: { codes?: string[]; kind?: 'pdf' | 'image'
         text: options.text ?? '', taxCodes: (options.codes ?? []).map((value) => ({ value, role: 'patient_cf' as const, checksumValid: true })),
         patientNames: [], documentDate: null as unknown as DossierDraftSource['documentDate'], facts: [],
         classificationResult: null as unknown as DossierDraftSource['classificationResult'], status: options.status ?? 'ready',
-        file: { name: key, size: 2048, type: 'application/pdf', lastModified: 0, relativePath: key, read: async () => new Uint8Array() },
+        file: { name: key, size: 2048, type: 'application/pdf', lastModified: 0, relativePath: key, read: async () => new Uint8Array(),
+            ...(options.transcript ? { origin: 'visit-transcript' as const } : {}) },
     };
 }
 const group = (...sources: DossierDraftSource[]): DossierDraftGroup => ({ key: '.', sources });
@@ -150,4 +151,52 @@ test('i documenti esclusi o illeggibili non propongono anagrafica', () => {
     ), 'lettera.pdf');
     assert.equal(allIdentityProposals(proposals).undecided.length, 0);
     assert.equal(proposals.some((item) => item.sourceName === 'escluso.pdf'), false);
+});
+
+const spokenNames = (text: string, transcript = true) => groupIdentityProposals(group(source('visita.pdf', { text, transcript })), 'visita.pdf')
+    .filter((proposal) => proposal.field === 'lastName' || proposal.field === 'firstName')
+    .map((proposal) => [proposal.field, proposal.value, proposal.excerpt]);
+
+test('trascrizione di una visita: nome e cognome detti senza due punti diventano proposte con il passaggio', () => {
+    assert.deepEqual(spokenNames('Medico: Mi dice cognome e nome?\nPaziente: Cognome Zsample. Nome Xone. Sono nata il 12 marzo 1951.'),
+        [['lastName', 'Zsample', 'Cognome Zsample'], ['firstName', 'Xone', 'Nome Xone']]);
+    assert.deepEqual(spokenNames('Paziente: Di cognome Zsample, di nome Xone Xdema.'),
+        [['lastName', 'Zsample', 'cognome Zsample'], ['firstName', 'Xone Xdema', 'nome Xone Xdema']]);
+    assert.deepEqual(spokenNames('Paziente: Il mio cognome è De Xset, il nome è Xone.'),
+        [['lastName', 'De Xset', 'cognome è De Xset'], ['firstName', 'Xone', 'nome è Xone']]);
+    assert.deepEqual(spokenNames('Paziente: Buongiorno, mi chiamo Xone Zsample.'),
+        [['lastName', 'Zsample', 'mi chiamo Xone Zsample'], ['firstName', 'Xone', 'mi chiamo Xone Zsample']]);
+    assert.deepEqual(spokenNames('Medico: La signora si chiama Xone Zsample, giusto?'),
+        [['lastName', 'Zsample', 'si chiama Xone Zsample'], ['firstName', 'Xone', 'si chiama Xone Zsample']]);
+    assert.deepEqual(spokenNames('Paziente: Cognome: Zsample. Nome: Xone.'),
+        [['lastName', 'Zsample', 'Cognome: Zsample'], ['firstName', 'Xone', 'Nome: Xone']]);
+});
+
+test('trascrizione di una visita: il nome di un familiare non diventa una proposta per il paziente', () => {
+    for (const text of [
+        'Paziente: Il cognome di mia moglie è Zcase.',
+        'Paziente: Mia moglie si chiama Xdema Zcase.',
+        'Paziente: Mio figlio di nome Xset abita qui vicino.',
+        'Paziente: Mia madre, di cognome Casoy, aveva il diabete.',
+        'Medico: Suo marito come si chiama? Paziente: Mio marito si chiama Xform Zrow.',
+        'Paziente: Il nome del farmaco è Ramipril.',
+        'Paziente: Prendo il Ramipril. Cognome del medico di prima Zsample.',
+    ]) assert.deepEqual(spokenNames(text), [], text);
+    assert.deepEqual(spokenNames('Paziente: Mia moglie si chiama Xdema Zcase. Io mi chiamo Xform Zrow.'),
+        [['lastName', 'Zrow', 'mi chiamo Xform Zrow'], ['firstName', 'Xform', 'mi chiamo Xform Zrow']]);
+});
+
+test('un documento che non è una trascrizione resta alle etichette scritte', () => {
+    assert.deepEqual(spokenNames('Paziente: Cognome Zsample. Nome Xone. Mi chiamo Xone Zsample.', false), []);
+    assert.deepEqual(spokenNames('Cognome: Zsample Nome: Xone', false), [['lastName', 'Zsample', 'Cognome: Zsample'], ['firstName', 'Xone', 'Nome: Xone']]);
+});
+
+test('le proposte dette passano dagli stessi controlli: valori diversi fra fonti e data fuori dal codice fiscale', () => {
+    const spoken = source('visita.pdf', { text: 'Paziente: Cognome Zsample. Nome Xone. Sono nata il 12 marzo 1951.', transcript: true, codes: [CF] });
+    const letter = source('lettera.pdf', { text: 'Cognome: Ztoken Nome: Xone' });
+    const all = allIdentityProposals(groupIdentityProposals(group(spoken, letter), 'visita.pdf'));
+    assert.ok(all.undecided.includes('lastName'));
+    assert.equal(all.values.firstName, 'Xone');
+    assert.equal(all.values.taxCode, CF);
+    if (!birthDateMatchesTaxCode(CF, '1951-03-12')) assert.ok(all.undecided.includes('birthDate'));
 });
