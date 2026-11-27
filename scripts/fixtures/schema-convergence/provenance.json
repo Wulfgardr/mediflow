@@ -5,7 +5,7 @@
       "tags": [
         {
           "tag": "v0.5.0",
-          "commit": "beedad764684b543c394da5b5ee3f859b56e0b98"
+          "commit": "9e923afb9765ecb54ff8ce8ae8b6f4d0ca3ad244"
         }
       ],
       "sqlSources": [
@@ -54,7 +54,7 @@
       "tags": [
         {
           "tag": "v0.6.0",
-          "commit": "751e55354de3ce53dc03f1fb44d8c1bc540e9e31"
+          "commit": "dc7c57f0e1fb7b797e88cf5196e00371437ee1fc"
         }
       ],
       "sqlSources": [
@@ -110,7 +110,7 @@
       "tags": [
         {
           "tag": "v0.7.0",
-          "commit": "1804b698c14450422eea2934b686c1acac429fdc"
+          "commit": "2d0f1bfd96622300302714ac6731d26e37e983de"
         }
       ],
       "sqlSources": [
@@ -169,7 +169,7 @@
       "tags": [
         {
           "tag": "v0.7.2",
-          "commit": "c704a6db8547d92631fe77c6a5396dc09d2dedcc"
+          "commit": "8580417771c6c25b02d5a6b4754f112121d66d0c"
         }
       ],
       "sqlSources": [
@@ -242,7 +242,7 @@
       "tags": [
         {
           "tag": "v0.7.3",
-          "commit": "3d6ab8c076936fb9bfc3ac7c94a32bba1f1d744b"
+          "commit": "e92ed98ab062feadcfafb674409acec70fb004a5"
         }
       ],
       "sqlSources": [
@@ -316,11 +316,11 @@
       "tags": [
         {
           "tag": "v0.8.0",
-          "commit": "0cef4f4ae41c2c04efd5e1343cf3049215f36c9e"
+          "commit": "7ccf986e5914764e6e7857ad19ff38e7c8ed1862"
         },
         {
           "tag": "v0.8.2",
-          "commit": "2cf432c854ef161eac32a713aa93e30920ef2b5d"
+          "commit": "ee8e83201b634b746eae0f9ecc9474358ddcea6a"
         }
       ],
       "sqlSources": [
@@ -412,7 +412,7 @@
       "tags": [
         {
           "tag": "v0.8.6",
-          "commit": "46296266c0a8ff4d4ab19216af7e761cddec7d78"
+          "commit": "71468b94b7b7b871ad64699e33e9b7cd383e8c13"
         }
       ],
       "sqlSources": [
