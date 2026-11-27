@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/Wulfgardr/mediflow",
-  "sourceCommit": "90fa7771fc0822475611c9affb9c22e212939399",
+  "sourceCommit": "6063073d1be74bb0b11d66e77e7c27ccad9c698b",
   "scope": "Due esempi del codice: lettura headless delle attività e conferma Web di una transizione checkup.",
   "limits": [
     "Mappa curata di relazioni nel sorgente, non tracciamento del runtime.",
