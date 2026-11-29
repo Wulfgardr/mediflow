@@ -99,31 +99,31 @@
     },
     {
       "suite": "lib/api-schemas/prescriptions.property.test.ts",
-      "sha": "a95938d999de607558e49c6e859a0e42f9260a72",
+      "sha": "a95938d999308a041fda60997a7d5696e4a123ca",
       "categoria": "altra_regola",
       "motivo": "Introduce parseStrictJson per validazione grant AI nativo (export assente prima del commit), altra regola rispetto a readBoundedJsonBody."
     },
     {
       "suite": "lib/api-schemas/prescriptions.property.test.ts",
-      "sha": "10b3f30cb9743d18d71c0fb8ef940cc356133a75",
+      "sha": "10b3f30cb95920c95da30b54d380c126b195bae2",
       "categoria": "altra_regola",
       "motivo": "Budget cumulativo multi-allegato su endpoint network, altra regola rispetto al limite per singola richiesta JSON."
     },
     {
       "suite": "lib/api-schemas/prescriptions.property.test.ts",
-      "sha": "fb9bf672a30a4c7899832f9a37432a9573f330f6",
+      "sha": "fb9bf672a36e1c2b00dcc77781930008c173628f",
       "categoria": "altra_regola",
       "motivo": "Cablaggio limite body JSON sulle rotte native/network (ADR 0124), altra regola rispetto al contratto puro di readBoundedJsonBody."
     },
     {
       "suite": "lib/entry-write-operation.property.test.ts",
-      "sha": "7861edd2104132a4f50d409e338c3830e965571e",
+      "sha": "7861edd21084461bce07746433b248b3554076e4",
       "categoria": "non_difetto",
       "motivo": "Refactoring dei nuclei sincroni di composizione scritture visita (#1007), nessun difetto funzionale sul contratto D02/D08."
     },
     {
       "suite": "lib/entry-write-operation.property.test.ts",
-      "sha": "a2cab441af633981534a546a202d5c1a36619d66",
+      "sha": "a2cab441aff5be3823b4d4ea08eed031701d14e5",
       "categoria": "altra_regola",
       "motivo": "Filtro pazienti per scale cliniche su iPad, altra regola rispetto al ciclo di vita CRUD diario D02/D08."
     },

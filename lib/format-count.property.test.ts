@@ -9,7 +9,7 @@ const seed = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
     : Number(process.env.MEDIFLOW_PROPERTY_SEED ?? DEFAULT_SEED);
 const numRuns = Number(process.env.MEDIFLOW_PROPERTY_NUM_RUNS ?? 100);
 const format = new Intl.NumberFormat('it-IT');
-const counts = fc.oneof(fc.constant(0, 1), fc.integer({ min: 2, max: 999_999 }));
+const counts = fc.oneof(fc.constantFrom(0, 1), fc.integer({ min: 2, max: 999_999 }));
 const nouns = fc.constantFrom(
     { singular: 'voce', plural: 'voci' },
     { singular: 'scheda', plural: 'schede' },
