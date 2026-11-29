@@ -132,6 +132,48 @@
       "sha": "c7fb635b6ce82c6ec0528759137463c1656358ff",
       "categoria": "altra_regola",
       "motivo": "Verifica paziente attivo nelle scale cliniche e replay frozen submissions, altra regola rispetto a D02/D08 su voci ordinarie."
+    },
+    {
+      "suite": "lib/ai-providers/ollama-locality.property.test.ts",
+      "sha": "516ff31a3f2b05200b73c1a8ffa5480beacd7256",
+      "categoria": "altra_regola",
+      "motivo": "Durata del caricamento a freddo, distinta dalla classificazione di endpoint, modelli e versioni."
+    },
+    {
+      "suite": "lib/ai-providers/ollama-locality.property.test.ts",
+      "sha": "b2e75eb8625a63806838ffeffa04d85326e8d7f9",
+      "categoria": "altra_regola",
+      "motivo": "Budget distinto per precaricamento e metadati, da verificare sul trasporto simulato."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "64b8ae6408d3cbabd1bbac9a1ba14038af137571",
+      "categoria": "altra_regola",
+      "motivo": "Numero e composizione dello schema di migrazione, distinti da permessi e apertura di percorsi."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "18f8e7db5052efa71d31dd56b8c5bebad13df607",
+      "categoria": "altra_regola",
+      "motivo": "Conservazione della provenienza dello storico alla riparazione, distinta dai permessi dei file."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "589fd669dfc9efaa386e35b14a131c9dce11b52a",
+      "categoria": "altra_regola",
+      "motivo": "Assegnazione della provenienza alle nuove righe, da verificare con una fixture di migrazione dello schema."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "750c1e86fcfb493ffde5f922be0b5d8e21003715",
+      "categoria": "altra_regola",
+      "motivo": "Conservazione dei record di revisione nella migrazione, distinta dai permessi e dall'apertura dei file."
+    },
+    {
+      "suite": "lib/sqlite-repair.property.test.ts",
+      "sha": "28d6cd01d739ccc875ff72f4843884b45583bda5",
+      "categoria": "non_difetto",
+      "motivo": "Introdotta la funzione di snapshot SQLite verificato ed esclusivo sotto test; manca un comportamento precedente della stessa funzione."
     }
   ]
 }
