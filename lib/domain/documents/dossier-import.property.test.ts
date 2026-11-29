@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fc from 'fast-check';
+import { collectDossierTaxCodes, evaluateDossierGroupIdentity } from './dossier-import.ts';
+
+const ODD_WEIGHTS: Record<string, number> = {
+    '0': 1, '1': 0, '2': 5, '3': 7, '4': 9, '5': 13, '6': 15, '7': 17, '8': 19, '9': 21,
+    A: 1, B: 0, C: 5, D: 7, E: 9, F: 13, G: 15, H: 17, I: 19, J: 21,
+    K: 2, L: 4, M: 18, N: 20, O: 11, P: 3, Q: 6, R: 8, S: 12, T: 14,
+    U: 16, V: 10, W: 22, X: 25, Y: 24, Z: 23,
+};
+
+const EVEN_WEIGHTS: Record<string, number> = {
+    '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
+    A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9,
+    K: 10, L: 11, M: 12, N: 13, O: 14, P: 15, Q: 16, R: 17, S: 18, T: 19,
+    U: 20, V: 21, W: 22, X: 23, Y: 24, Z: 25,
+};
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const MONTH_CODES = ['A', 'B', 'C', 'D', 'E', 'H', 'L', 'M', 'P', 'R', 'S', 'T'] as const;
+const CADASTRAL_PREFIXES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'L', 'M', 'Z'] as const;
+
+function withCheckDigit(prefix15: string): string {
+    let total = 0;
+    for (let i = 0; i < 15; i += 1) {
+        const ch = prefix15[i];
+        total += i % 2 === 0 ? ODD_WEIGHTS[ch] : EVEN_WEIGHTS[ch];
+    }
+    return `${prefix15}${LETTERS[total % 26]}`;
+}
+
+const syntheticTaxCodeArb = fc
+    .tuple(
+        fc.array(fc.constantFrom(...LETTERS), { minLength: 6, maxLength: 6 }),
+        fc.integer({ min: 0, max: 99 }),
+        fc.constantFrom(...MONTH_CODES),
+        fc.integer({ min: 1, max: 28 }),
+        fc.boolean(),
+        fc.constantFrom(...CADASTRAL_PREFIXES),
+        fc.integer({ min: 100, max: 999 }),
+    )
+    .map(([letters, year, month, day, female, cadPrefix, cadNum]) => {
+        const yy = String(year).padStart(2, '0');
+        const dd = String(day + (female ? 40 : 0)).padStart(2, '0');
+        return withCheckDigit(`${letters.join('')}${yy}${month}${dd}${cadPrefix}${cadNum}`);
+    });
+
+const syntheticDistinctTaxCodePairArb = fc
+    .tuple(syntheticTaxCodeArb, syntheticTaxCodeArb)
+    .filter(([a, b]) => a !== b);
+
+const syntheticWordArb = fc
+    .tuple(
+        fc.constantFrom('Alpha', 'Beta', 'Gamma', 'Delta', 'Kappa', 'Sigma', 'Omega', 'Prova', 'Sintetico'),
+        fc.constantFrom('Uno', 'Due', 'Tre', 'Quattro', 'Cinque', 'Test', 'Caso'),
+    )
+    .map(([first, second]) => `${first} ${second}`);
+
+const patientBreakLabelArb = fc.oneof(
+    syntheticWordArb.map((name) => `Paziente ${name}`),
+    syntheticWordArb.map((name) => `Assistito ${name}`),
+    syntheticWordArb.map((name) => `Paziente: ${name}`),
+    syntheticWordArb.map((name) => `Assistito: ${name}`),
+    fc.constantFrom('Referto clinico', 'Referto Clinico'),
+);
+
+const DEFAULT_SEED = 2026112901;
+const SEED = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
+    ? Date.now()
+    : Number(process.env.MEDIFLOW_PROPERTY_SEED ?? DEFAULT_SEED);
+const NUM_RUNS = Number(process.env.MEDIFLOW_PROPERTY_NUM_RUNS ?? 100);
+
+test('property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            patientBreakLabelArb,
+            fc.constantFrom('Medico prescrittore', 'Medico Prescrittore'),
+            fc.constantFrom('CF:', 'Codice fiscale:'),
+            ([cfA, cfB], breakLabel, prescriberHeading, cfLabel) => {
+                const patients = [
+                    { id: 'synthetic-patient-a', taxCode: cfA },
+                    { id: 'synthetic-patient-b', taxCode: cfB },
+                ];
+                const text = `Paziente CF ${cfA}\n${prescriberHeading}\n${breakLabel}\n${cfLabel} ${cfB}`;
+                const taxCodes = collectDossierTaxCodes(text);
+                const result = evaluateDossierGroupIdentity([{ taxCodes }], patients, 'synthetic-patient-a');
+                assert.equal(result.status, 'mixed');
+            },
+        ),
+        { seed: SEED, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: collectDossierTaxCodes is deterministic across repeated evaluations on synthetic documents', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            patientBreakLabelArb,
+            ([cfA, cfB], breakLabel) => {
+                const text = `Paziente CF ${cfA}\nMedico prescrittore\n${breakLabel}\nCF: ${cfB}`;
+                assert.deepEqual(collectDossierTaxCodes(text), collectDossierTaxCodes(text));
+            },
+        ),
+        { seed: SEED + 1, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
