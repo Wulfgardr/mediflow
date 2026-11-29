@@ -62,3 +62,42 @@ test('stale revision, changed retry, wrong proposer and plaintext metadata never
         assert.equal(f.rows()[0]!.revision, 2);
     } finally { f.database.close(); }
 });
+
+test('queued deliveries conserve revision, deposited items and audit across close', async t => {
+    const f = await agentCassetteFixture();
+    t.after(() => f.database.close());
+    const { sealAgentItemNode } = await import('../packages/agent-client/src/cassette-crypto');
+    function note() {
+        const id = randomUUID(), bytes = new TextEncoder().encode(JSON.stringify({ text: f.sentinel }));
+        return { ...f.item, id, envelope: sealAgentItemNode(f.mandate.publicKey,
+            { mandateRef: f.mandate.id, visitId: f.visitId, itemId: id, kind: 'note' }, bytes) };
+    }
+    const second = note(), late = note();
+    const add = (revision: number, item: typeof f.item) => f.run(() => f.store.add(f.principal, f.visitId, revision, item));
+    const close = (revision: number) => f.run(() => f.store.close(f.principal, f.visitId, revision));
+    const snapshot = () => ({
+        cassette: f.rows()[0]!,
+        audit: f.database.prepare('SELECT * FROM audit_events WHERE subject_ref=? ORDER BY rowid').all(f.visitId),
+    });
+    f.run(() => f.store.open(f.principal, f.visitId, f.anchor));
+    const first = add(1, f.item);
+    assert.equal(first.revision, 2, 'one deposited item advances exactly one revision');
+    const one = snapshot();
+    assert.throws(() => add(1, second), /AGENT_CASSETTE_DENIED/);
+    assert.deepEqual(add(1, f.item), first);
+    assert.deepEqual(snapshot(), one);
+    const two = add(2, second);
+    assert.equal(two.revision, 3);
+    const beforeClose = snapshot();
+    assert.throws(() => close(2), /AGENT_CASSETTE_DENIED/);
+    assert.deepEqual(snapshot(), beforeClose);
+    const closed = close(3);
+    assert.deepEqual([closed.status, closed.revision, closed.itemCount], ['closed', 4, 2]);
+    const afterClose = snapshot();
+    assert.deepEqual(JSON.parse(afterClose.cassette.itemsCiphertext), [f.item, second]);
+    assert.equal(f.database.prepare("SELECT count(*) FROM audit_events WHERE subject_ref=? AND event_type='agent.item.deposited'").pluck().get(f.visitId), 2);
+    for (const revision of [1, 3, 4]) assert.throws(() => add(revision, late), /AGENT_CASSETTE_DENIED/);
+    assert.deepEqual(add(2, second), closed);
+    assert.deepEqual(close(3), closed);
+    assert.deepEqual(snapshot(), afterClose);
+});
