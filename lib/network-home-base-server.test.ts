@@ -40,6 +40,7 @@ const { dbServer } = await import('./db-server.ts');
 const {
     authenticateNetworkPairedClient,
     confirmNetworkPairingIntent,
+    getNetworkPairingActivity,
     loadNetworkPairingState,
     mutateNetworkPairingState,
     postNetworkPairingIntent,
@@ -85,21 +86,24 @@ function pairedRequest(clientId: string, token: string): Request {
     });
 }
 
-test('only an authenticated client acquires a durable contact time', async () => {
-    writeStateDirectly({ intents: [], clients: [syntheticClient('contact-a', 'token-a'), syntheticClient('contact-b', 'token-b')] });
+test('paired contacts update the overview without writing pairing state', async t => {
+    const clientA = { ...syntheticClient('contact-a', 'token-a'), lastSeenAt: '2026-11-28T10:00:00.000Z' };
+    writeStateDirectly({ intents: [], clients: [clientA, syntheticClient('contact-b', 'token-b')] });
+    const pairingValue = () => dbServer.select().from(settings).where(eq(settings.key, NETWORK_PAIRING_STATE_KEY)).get()!.value;
+    const before = pairingValue();
+    const first = Date.parse('2026-11-29T10:00:00.000Z');
+    const clock = t.mock.method(Date, 'now', () => first);
     assert.equal(await authenticateNetworkPairedClient(pairedRequest('contact-a', 'wrong')), null);
-    assert.deepEqual((await loadNetworkPairingState()).clients.map(client => client.lastSeenAt), [null, null]);
+    assert.deepEqual(await getNetworkPairingActivity(), { pairedClientCount: 2, lastContactAt: null });
 
-    const before = Date.now();
-    await Promise.all([
-        authenticateNetworkPairedClient(pairedRequest('contact-a', 'token-a')),
-        authenticateNetworkPairedClient(pairedRequest('contact-b', 'token-b')),
-    ]);
-    const { clients } = await loadNetworkPairingState();
-    for (const client of clients) {
-        assert.ok(client.lastSeenAt !== null && Date.parse(client.lastSeenAt) >= before);
-    }
-    assert.deepEqual(clients.map(client => client.clientId), ['contact-a', 'contact-b']);
+    assert.ok(await authenticateNetworkPairedClient(pairedRequest('contact-a', 'token-a')));
+    clock.mock.mockImplementation(() => first + 500);
+    assert.ok(await authenticateNetworkPairedClient(pairedRequest('contact-b', 'token-b')));
+    assert.equal(pairingValue(), before);
+    assert.deepEqual(await getNetworkPairingActivity(), { pairedClientCount: 2, lastContactAt: new Date(first + 500).toISOString() });
+
+    writeStateDirectly({ intents: [], clients: [clientA] });
+    assert.deepEqual(await getNetworkPairingActivity(), { pairedClientCount: 1, lastContactAt: new Date(first).toISOString() });
 });
 
 test('la primitiva CAS rilegge dopo una scrittura interferente e preserva entrambi gli effetti', async () => {
@@ -202,8 +206,12 @@ test('archive replacement revokes persisted pairing grants without rewriting or 
     const request = pairedRequest('prior-archive-client', token);
     assert.ok(authenticatePairedClientRequest(request, (await loadNetworkPairingState()).clients));
     const original = dbServer.select().from(settings).where(eq(settings.key, NETWORK_PAIRING_STATE_KEY)).get()!.value;
+    assert.ok(await authenticateNetworkPairedClient(request));
+    assert.ok((await getNetworkPairingActivity()).lastContactAt);
     dbServer.$client.transaction(() => rotateSqliteArchiveGeneration(dbServer.$client)).immediate();
     assert.equal(authenticatePairedClientRequest(request, (await loadNetworkPairingState()).clients), null);
     assert.deepEqual((await loadNetworkPairingState()).clients, []);
     assert.equal(dbServer.select().from(settings).where(eq(settings.key, NETWORK_PAIRING_STATE_KEY)).get()!.value, original);
+    writeStateDirectly({ intents: [], clients: [syntheticClient('prior-archive-client', token)] });
+    assert.deepEqual(await getNetworkPairingActivity(), { pairedClientCount: 1, lastContactAt: null });
 });

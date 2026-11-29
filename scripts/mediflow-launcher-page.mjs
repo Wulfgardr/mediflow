@@ -17,7 +17,7 @@ function lanDetail(lan, port) {
   const devices = count === 0 ? 'Nessun dispositivo abbinato.' : count === 1 ? '1 dispositivo abbinato.' : `${count} dispositivi abbinati.`;
   const contact = lan.lastContactAt
     ? ` Ultimo contatto: ${new Date(lan.lastContactAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}.`
-    : count > 0 ? ' Nessun contatto.' : '';
+    : count > 0 ? ' Nessun contatto da questo avvio.' : '';
   const activity = `${devices}${contact}`;
   if (lan.state === 'on') {
     const discovery = lan.reason === 'discovery-unavailable' ? ' Ricerca automatica non disponibile. Usa il QR.' : '';

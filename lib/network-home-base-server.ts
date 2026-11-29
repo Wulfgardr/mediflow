@@ -39,7 +39,6 @@ import {
     serializePendingPairingIntents,
     type NetworkPairingState,
     type RemovePairedClientResult,
-    type StoredNetworkPairedClient,
 } from '@/lib/network-pairing-model';
 import { getNetworkAiRuntimeSummary as resolveNetworkAiRuntimeSummary } from '@/lib/network-ai-runtime';
 import { getNetworkIdentitySummary as resolveNetworkIdentitySummary } from '@/lib/network-identity';
@@ -140,16 +139,34 @@ export async function getNetworkIdentitySummary(
     return resolveNetworkIdentitySummary(session, activeAmbulatoryId);
 }
 
-export async function loadNetworkPairingState(): Promise<NetworkPairingState> {
-    const generation = currentArchiveGeneration();
+export async function loadNetworkPairingState(generation = currentArchiveGeneration()): Promise<NetworkPairingState> {
     const rawValue = await loadSettingValue(NETWORK_PAIRING_STATE_KEY);
     return pairingStateForGeneration(rawValue, generation);
 }
 
+const pairingContactsKey = Symbol.for('mediflow.network-pairing-contacts.v1');
+const pairingRuntime = globalThis as typeof globalThis & {
+    [pairingContactsKey]?: { generation: string; times: Map<string, number> };
+};
+
+function pairingContactTimes(generation: string, clients: NetworkPairingState['clients']) {
+    if (pairingRuntime[pairingContactsKey]?.generation !== generation) {
+        pairingRuntime[pairingContactsKey] = { generation, times: new Map() };
+    }
+    const { times } = pairingRuntime[pairingContactsKey];
+    const pairedIds = new Set(clients.map(({ clientId }) => clientId));
+    for (const clientId of times.keys()) {
+        if (!pairedIds.has(clientId)) times.delete(clientId);
+    }
+    return times;
+}
+
 export async function getNetworkPairingActivity() {
-    const { clients } = await loadNetworkPairingState();
-    const lastContactAt = clients.reduce<string | null>((latest, { lastSeenAt }) =>
-        lastSeenAt && (!latest || Date.parse(lastSeenAt) > Date.parse(latest)) ? lastSeenAt : latest, null);
+    const generation = currentArchiveGeneration();
+    const { clients } = await loadNetworkPairingState(generation);
+    if (currentArchiveGeneration() !== generation) return { pairedClientCount: 0, lastContactAt: null };
+    const times = pairingContactTimes(generation, clients);
+    const lastContactAt = times.size === 0 ? null : new Date(Math.max(...times.values())).toISOString();
     return { pairedClientCount: clients.length, lastContactAt };
 }
 
@@ -164,7 +181,6 @@ function pairingStateForGeneration(rawValue: string | null, generation: string):
 }
 
 const PAIRING_STATE_CAS_ATTEMPTS = 5;
-const MIN_PAIRED_CONTACT_WRITE_INTERVAL_MS = 1000;
 
 export type PairingStateMutationOutcome<T> =
     | { readonly write: true; readonly nextState: NetworkPairingState; readonly result: T; readonly commit?: (generation: string) => void }
@@ -185,10 +201,10 @@ export async function mutateNetworkPairingState<T>(
 
         const serialized = JSON.stringify({ ...JSON.parse(serializeNetworkPairingState(outcome.nextState)),
             archiveGeneration: generation });
-        const changed = dbServer.transaction(tx => {
-            assertArchiveGeneration(tx, generation);
+        const changed = runDbServerImmediateTransaction(() => {
+            assertArchiveGeneration(dbServer, generation);
             if (rawValue === null) {
-                const insertResult = tx
+                const insertResult = dbServer
                     .insert(settings)
                     .values({ key: NETWORK_PAIRING_STATE_KEY, value: serialized })
                     .onConflictDoNothing()
@@ -198,7 +214,7 @@ export async function mutateNetworkPairingState<T>(
                     return true;
                 }
             } else {
-                const updateResult = tx
+                const updateResult = dbServer
                     .update(settings)
                     .set({ value: serialized })
                     .where(and(
@@ -212,7 +228,7 @@ export async function mutateNetworkPairingState<T>(
                 }
             }
             return false;
-        }, { behavior: 'immediate' });
+        });
         if (changed) return { conflict: false, result: outcome.result };
     }
     return { conflict: true };
@@ -355,23 +371,13 @@ export async function getNetworkOperatingMode(): Promise<NetworkOperatingMode> {
 }
 
 export async function authenticateNetworkPairedClient(request: Request) {
-    const authenticated = await mutateNetworkPairingState<StoredNetworkPairedClient | null>(state => {
-        const client = authenticatePairedClientRequest(request, state.clients);
-        if (!client) return { write: false, result: null };
-
-        const now = Date.now();
-        if (client.lastSeenAt && now - Date.parse(client.lastSeenAt) < MIN_PAIRED_CONTACT_WRITE_INTERVAL_MS) {
-            return { write: false, result: client };
-        }
-
-        const contacted = { ...client, lastSeenAt: new Date(now).toISOString() };
-        return {
-            write: true,
-            nextState: { ...state, clients: state.clients.map(stored => stored === client ? contacted : stored) },
-            result: contacted,
-        };
-    });
-    return authenticated.conflict ? null : authenticated.result;
+    const generation = currentArchiveGeneration();
+    const { clients } = await loadNetworkPairingState(generation);
+    const client = authenticatePairedClientRequest(request, clients);
+    if (!client || currentArchiveGeneration() !== generation) return null;
+    const times = pairingContactTimes(generation, clients);
+    times.set(client.clientId, Math.max(times.get(client.clientId) ?? 0, Date.now()));
+    return client;
 }
 
 export function revokeNetworkPairedClient(clientId: string, actor: {
