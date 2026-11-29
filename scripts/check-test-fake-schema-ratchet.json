@@ -22,6 +22,7 @@
   "lib/security/host-credential-verification.test.ts": 1,
   "lib/security/physician-review-attestation-store.test.ts": 1,
   "lib/security/pin-change-service.test.ts": 3,
+  "lib/sqlite-inbound-reference-guard.test.ts": 1,
   "lib/sqlite-maintenance-admission.test.ts": 1,
   "lib/sqlite-observation-schema-upgrade.test.ts": 2,
   "scripts/check-schema-drift.test.ts": 2,

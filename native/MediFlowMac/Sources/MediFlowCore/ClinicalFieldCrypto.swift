@@ -158,6 +158,43 @@ public enum ClinicalFieldCrypto {
         )
     }
 
+    public static func decryptServicePrescription(_ p: HomeBaseServicePrescriptionSummary, masterKey: SymmetricKey?) -> HomeBaseServicePrescriptionSummary {
+        HomeBaseServicePrescriptionSummary(
+            id: p.id, patientId: p.patientId, prescribedAt: p.prescribedAt, status: p.status, category: p.category,
+            priority: p.priority, codeSystem: p.codeSystem, serviceCode: p.serviceCode,
+            serviceName: string(p.serviceName, masterKey) ?? "",
+            clinicalQuestion: string(p.clinicalQuestion, masterKey), provider: string(p.provider, masterKey),
+            scheduledAt: p.scheduledAt, performedAt: p.performedAt, reportReceivedAt: p.reportReceivedAt,
+            outcomeNote: string(p.outcomeNote, masterKey), requestReference: string(p.requestReference, masterKey),
+            source: p.source, documentRefs: string(p.documentRefs, masterKey), notes: string(p.notes, masterKey),
+            version: p.version, createdAt: p.createdAt, updatedAt: p.updatedAt
+        )
+    }
+
+    public static func decryptServicePrescriptionItem(_ i: HomeBaseServicePrescriptionItemSummary, masterKey: SymmetricKey?) -> HomeBaseServicePrescriptionItemSummary {
+        HomeBaseServicePrescriptionItemSummary(
+            id: i.id, patientId: i.patientId, prescriptionId: i.prescriptionId, ordinal: i.ordinal, status: i.status,
+            category: i.category, codeSystem: i.codeSystem, serviceCode: i.serviceCode,
+            serviceName: string(i.serviceName, masterKey) ?? "",
+            catalogEntryId: i.catalogEntryId, catalogDisplayName: string(i.catalogDisplayName, masterKey), matchStatus: i.matchStatus,
+            confidence: i.confidence, evidence: string(i.evidence, masterKey), notes: string(i.notes, masterKey),
+            scheduledAt: i.scheduledAt, performedAt: i.performedAt, reportReceivedAt: i.reportReceivedAt,
+            outcomeNote: string(i.outcomeNote, masterKey), version: i.version, createdAt: i.createdAt, updatedAt: i.updatedAt
+        )
+    }
+
+    public static func decryptProstheticPrescription(_ p: HomeBaseProstheticPrescriptionSummary, masterKey: SymmetricKey?) -> HomeBaseProstheticPrescriptionSummary {
+        HomeBaseProstheticPrescriptionSummary(
+            id: p.id, patientId: p.patientId, prescribedAt: p.prescribedAt, status: p.status, category: p.category,
+            isoCode: p.isoCode, description: string(p.description, masterKey) ?? "",
+            measures: string(p.measures, masterKey), clinicalReason: string(p.clinicalReason, masterKey),
+            regionalPrescriptionId: string(p.regionalPrescriptionId, masterKey), supplier: string(p.supplier, masterKey),
+            collaudoAt: p.collaudoAt, collaudoOutcome: string(p.collaudoOutcome, masterKey), source: p.source,
+            documentRefs: string(p.documentRefs, masterKey), notes: string(p.notes, masterKey),
+            version: p.version, createdAt: p.createdAt, updatedAt: p.updatedAt
+        )
+    }
+
     // S6 (Wave 5, ADR 0076 Classe A): attachments encrypt name/path/data/
     // summarySnapshot/parseEvidenceArtifactSnapshot (lib/db.ts ENCRYPTED_FIELDS);
     // type/size/ocrQueue*/ocrReplayArtifactSnapshot/createdAt stay plaintext, same
