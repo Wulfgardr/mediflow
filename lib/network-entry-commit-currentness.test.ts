@@ -116,21 +116,24 @@ test('a host-owned capability set is nonempty, closed to mutation and requires e
 
 test('a repeated mobile diary create returns the committed version without a second write', async () => {
     const authority = fixture();
+    const note = { ...createBody, id: 'synthetic-mobile-retry-entry' };
+    const createdEvents = dbServer.$client.prepare("SELECT count(*) FROM audit_events WHERE event_type = 'entry.created' AND subject_ref = ?").pluck();
+    assert.equal(createdEvents.get(note.id), 0);
     const url = `http://127.0.0.1/api/v1/network/patients/${PATIENT}/entries`;
     const submit = (body: typeof createBody) => invoke('create', new Request(url, {
         method: 'POST', headers: authority.request.headers, body: JSON.stringify(body),
     }));
-    const first = await submit(createBody);
+    const first = await submit(note);
     assert.equal(first.status, 201);
-    assert.deepEqual(await first.json(), { id: ENTRY, version: 1 });
+    assert.deepEqual(await first.json(), { id: note.id, version: 1 });
     const committed = snapshot();
-    assert.deepEqual(dbServer.$client.prepare('SELECT id, version FROM entries').all(), [{ id: ENTRY, version: 1 }]);
-    assert.equal(dbServer.$client.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'entry.created' AND subject_ref = ?").pluck().get(ENTRY), 1);
-    const retry = await submit(createBody);
+    assert.deepEqual(dbServer.$client.prepare('SELECT id, version FROM entries').all(), [{ id: note.id, version: 1 }]);
+    assert.equal(createdEvents.get(note.id), 1);
+    const retry = await submit(note);
     assert.equal(retry.status, 200);
-    assert.deepEqual(await retry.json(), { id: ENTRY, version: 1, idempotent: true });
+    assert.deepEqual(await retry.json(), { id: note.id, version: 1, idempotent: true });
     assert.deepEqual(snapshot(), committed);
-    const conflict = await submit({ ...createBody, content: 'ENC:c3ludGhldGlj:b3RoZXI=' });
+    const conflict = await submit({ ...note, content: 'ENC:c3ludGhldGlj:b3RoZXI=' });
     assert.equal(conflict.status, 409);
     assert.deepEqual(snapshot(), committed);
 });
