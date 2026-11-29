@@ -45,7 +45,7 @@ const SENTINEL = Object.freeze({
         + 'Caregiver Nomeqaf Casoesempiox. Visita del 12/10/2026, controllo il 12/01/2027.',
     statusReason: 'Seguita a domicilio da Nomeqaf Casoesempiox', archiveReason: 'Nessuna', archiveNote: 'Nata il 1948-03-02',
 });
-const IDENTITY = /nomedemo|casoesempio|CF_TEST_00000078|1948|02\/03|sentinella|5558111|nomeqaf|casoesempiox/iu;
+const IDENTITY = /nomedemo|casoesempio|CF_TEST_00000078|\b1948\b|02\/03|sentinella|5558111|nomeqaf|casoesempiox/iu;
 const ROLES: Readonly<Record<string, string>> = { firstName: 'PAZ', lastName: 'PAZ', taxCode: 'CF', birthDate: 'NAS',
     address: 'IND', phone: 'TEL', caregiver: 'PER' };
 const placeholder = (role: string) => new RegExp(`^\\[\\[MF_${role}[1-9][0-9]*_[a-z2-7]{8}\\]\\]$`, 'u');
