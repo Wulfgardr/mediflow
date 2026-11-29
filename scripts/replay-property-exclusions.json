@@ -1,90 +1,179 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "esclusioni": [
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "40126449fd72db55222cb97ed47ea0f7c489e48f",
-      "motivo": "Rilassamento validazione catalogSnapshot protesico (rimuove vincolo su originali protesici), fuori dalla regola di integrità/conservazione."
+      "categoria": "non_difetto",
+      "motivo": "Rilassamento validazione catalogSnapshot protesico (rimuove vincolo su originali protesici), non violazione della regola di integrità."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "df52e0d83eee9455969b76ccc2de3c07342715b0",
-      "motivo": "Introduce la collezione additiva auditEvents nel manifest di backup (estensione schema v1, non violazione del round-trip esistente)."
+      "categoria": "non_difetto",
+      "motivo": "Introduce la collezione additiva auditEvents nel manifest di backup (estensione schema v1, non difetto)."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "47b4c14bba3f9b5f372989a2ff481550fac1ed54",
-      "motivo": "Introduce la collezione additiva exemptionImportReceipts nel manifest di backup (estensione schema, non violazione della regola base)."
+      "categoria": "non_difetto",
+      "motivo": "Introduce la collezione additiva exemptionImportReceipts nel manifest di backup (estensione schema, non difetto)."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "89ffc2d8bb4fab97790791d1ed2875b63fd0967e",
-      "motivo": "Hardening specifico delle righe headlessSoapActiveRoleAttestations, richiede generatore dedicato fuori dalla regola di conservazione D03/D10."
+      "categoria": "altra_regola",
+      "motivo": "Hardening specifico delle righe headlessSoapActiveRoleAttestations, altra regola distinta dalla conservazione D03/D10."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "3457b11ad86d95f536ae4db0c150fef4ea8dd551",
-      "motivo": "Rifiuto righe di autorità review ostili, fuori dalla proprietà di round-trip e root."
+      "categoria": "altra_regola",
+      "motivo": "Rifiuto righe di autorità review ostili, altra regola distinta dal round-trip e root."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "410baf6cb13503607f4b67b247f69f81b51ca688",
+      "categoria": "altra_regola",
       "motivo": "Validazione righe durable review authority, dominio distinto dalla proprietà di conservazione D03/D10."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "782f5e91d83f371b0357cea04e9b0bd76bed3dfe",
-      "motivo": "Compatibilità con generazioni di collezioni legacy pre-authority nel manifest v1, non violazione del round-trip corrente."
+      "categoria": "non_difetto",
+      "motivo": "Compatibilità con generazioni di collezioni legacy pre-authority nel manifest v1 (estensione compatibilità, non difetto)."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "dc1c8caa1167eb29de30af5f0cba049c92b61e66",
-      "motivo": "Introduce le collezioni durableReviewPatientLinks e physicianReviewAttestations (classificazione schema additivo)."
+      "categoria": "non_difetto",
+      "motivo": "Introduce le collezioni additive durableReviewPatientLinks e physicianReviewAttestations (estensione schema, non difetto)."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "24b611846f3a2b2f80fdf621923ce8f6db44b020",
-      "motivo": "Introduce le collezioni additive durableReviewCommandStates e durableReviewCommandOperations."
+      "categoria": "non_difetto",
+      "motivo": "Introduce le collezioni additive durableReviewCommandStates e durableReviewCommandOperations (estensione schema, non difetto)."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "3fde4842d117975e008470c46d5802679a949142",
+      "categoria": "altra_regola",
       "motivo": "Validazione specifica del ledger review durevole (regex prefissi review_/ptr_/receipt_), dominio separato."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "2d3144dd467ee8bdf5b43438a090c4fff89336bc",
-      "motivo": "Vincolo specifico revocationGeneration === 1 su headlessSoapActiveRoleAttestations, fuori dalla regola di conservazione D03/D10."
+      "categoria": "altra_regola",
+      "motivo": "Vincolo specifico revocationGeneration === 1 su headlessSoapActiveRoleAttestations, altra regola rispetto a D03/D10."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "1b30b07cc13758794839526ff6411d271f9095d1",
-      "motivo": "Formato regex hsar_ su attestationRef in headlessSoapActiveRoleAttestations, fuori dalla regola di conservazione D03/D10."
+      "categoria": "altra_regola",
+      "motivo": "Formato regex hsar_ su attestationRef in headlessSoapActiveRoleAttestations, altra regola rispetto a D03/D10."
     },
     {
       "suite": "lib/backup-artifact.property.test.ts",
       "sha": "3135cf3c034da366019d48c884d21651cc7a672f",
-      "motivo": "Vincolo di coerenza patientRef tra operazioni replace del ledger durableReviewCommandOperations, dominio separato dalla regola D03/D10."
-    },
-    {
-      "suite": "lib/domain/documents/dossier-import.property.test.ts",
-      "sha": "53912224750de33eda16ac8891ef37e35fd391c0",
-      "motivo": "Regola di attribuzione soggetto ICD e abbreviazioni di frase clinica, distinta dalla proprietà di attribuzione codici fiscali."
+      "categoria": "altra_regola",
+      "motivo": "Vincolo di coerenza patientRef tra operazioni replace del ledger durableReviewCommandOperations, altra regola rispetto a D03/D10."
     },
     {
       "suite": "lib/domain/documents/dossier-import.property.test.ts",
       "sha": "5bc05974dc8713c29ffad406edc4ba9a3dd4153f",
-      "motivo": "Estensione estrazione sezioni e fatti clinici (dossier-sections), fuori dalla regola di attribuzione CF e rifiuto TXT."
+      "categoria": "non_difetto",
+      "motivo": "Estensione estrazione sezioni e fatti clinici (dossier-sections), aggiunta funzionale fuori dalla regola CF/TXT."
     },
     {
       "suite": "lib/fhir/clinical-adapter.property.test.ts",
       "sha": "80a1fb2321781ea4b7694b3ed17b9504aac2fa84",
+      "categoria": "non_difetto",
       "motivo": "Sola modifica di tipo TypeScript (endDate?: Date | string | null in lib/fhir/types.ts), nessun comportamento runtime."
     },
     {
       "suite": "lib/terminology.property.test.ts",
       "sha": "bfdf204de5c0520485e572ee21e44554279b992c",
-      "motivo": "Aggiunge la colonna derivata packagingSearch in parseAifaCsv, fuori dalla regola di idempotenza normalizzatore e manifest URL."
+      "categoria": "non_difetto",
+      "motivo": "Aggiunge la colonna derivata packagingSearch in parseAifaCsv (estensione additiva, non difetto)."
+    },
+    {
+      "suite": "lib/api-schemas/prescriptions.property.test.ts",
+      "sha": "a95938d999308a041fda60997a7d5696e4a123ca",
+      "categoria": "altra_regola",
+      "motivo": "Introduce parseStrictJson per validazione grant AI nativo (export assente prima del commit), altra regola rispetto a readBoundedJsonBody."
+    },
+    {
+      "suite": "lib/api-schemas/prescriptions.property.test.ts",
+      "sha": "10b3f30cb95920c95da30b54d380c126b195bae2",
+      "categoria": "altra_regola",
+      "motivo": "Budget cumulativo multi-allegato su endpoint network, altra regola rispetto al limite per singola richiesta JSON."
+    },
+    {
+      "suite": "lib/api-schemas/prescriptions.property.test.ts",
+      "sha": "fb9bf672a36e1c2b00dcc77781930008c173628f",
+      "categoria": "altra_regola",
+      "motivo": "Cablaggio limite body JSON sulle rotte native/network (ADR 0124), altra regola rispetto al contratto puro di readBoundedJsonBody."
+    },
+    {
+      "suite": "lib/entry-write-operation.property.test.ts",
+      "sha": "7861edd21084461bce07746433b248b3554076e4",
+      "categoria": "non_difetto",
+      "motivo": "Refactoring dei nuclei sincroni di composizione scritture visita (#1007), nessun difetto funzionale sul contratto D02/D08."
+    },
+    {
+      "suite": "lib/entry-write-operation.property.test.ts",
+      "sha": "a2cab441aff5be3823b4d4ea08eed031701d14e5",
+      "categoria": "altra_regola",
+      "motivo": "Filtro pazienti per scale cliniche su iPad, altra regola rispetto al ciclo di vita CRUD diario D02/D08."
+    },
+    {
+      "suite": "lib/entry-write-operation.property.test.ts",
+      "sha": "c7fb635b6ce82c6ec0528759137463c1656358ff",
+      "categoria": "altra_regola",
+      "motivo": "Verifica paziente attivo nelle scale cliniche e replay frozen submissions, altra regola rispetto a D02/D08 su voci ordinarie."
+    },
+    {
+      "suite": "lib/ai-providers/ollama-locality.property.test.ts",
+      "sha": "516ff31a3f2b05200b73c1a8ffa5480beacd7256",
+      "categoria": "altra_regola",
+      "motivo": "Durata del caricamento a freddo, distinta dalla classificazione di endpoint, modelli e versioni."
+    },
+    {
+      "suite": "lib/ai-providers/ollama-locality.property.test.ts",
+      "sha": "b2e75eb8625a63806838ffeffa04d85326e8d7f9",
+      "categoria": "altra_regola",
+      "motivo": "Budget distinto per precaricamento e metadati, da verificare sul trasporto simulato."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "64b8ae6408d3cbabd1bbac9a1ba14038af137571",
+      "categoria": "altra_regola",
+      "motivo": "Numero e composizione dello schema di migrazione, distinti da permessi e apertura di percorsi."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "18f8e7db5052efa71d31dd56b8c5bebad13df607",
+      "categoria": "altra_regola",
+      "motivo": "Conservazione della provenienza dello storico alla riparazione, distinta dai permessi dei file."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "589fd669dfc9efaa386e35b14a131c9dce11b52a",
+      "categoria": "altra_regola",
+      "motivo": "Assegnazione della provenienza alle nuove righe, da verificare con una fixture di migrazione dello schema."
+    },
+    {
+      "suite": "lib/sqlite-schema-open.property.test.ts",
+      "sha": "750c1e86fcfb493ffde5f922be0b5d8e21003715",
+      "categoria": "altra_regola",
+      "motivo": "Conservazione dei record di revisione nella migrazione, distinta dai permessi e dall'apertura dei file."
+    },
+    {
+      "suite": "lib/sqlite-repair.property.test.ts",
+      "sha": "28d6cd01d739ccc875ff72f4843884b45583bda5",
+      "categoria": "non_difetto",
+      "motivo": "Introdotta la funzione di snapshot SQLite verificato ed esclusivo sotto test; manca un comportamento precedente della stessa funzione."
     }
   ]
 }

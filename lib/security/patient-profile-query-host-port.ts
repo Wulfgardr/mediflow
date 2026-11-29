@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { ProfileProjection, ProfileQuery, ProfileResult } from '../../packages/patient-profile-contracts/src/query';
-import { acquireScopedPatientProfileHostPort, isCurrentScopedPatientProfileResult } from '../patient-profile-service';
+import { acquireScopedPatientProfileHostPort, isCurrentScopedPatientProfileResult, publishScopedPatientProfileAliases } from '../patient-profile-service';
 import type { ProfileRelease } from '../patient-profile-pseudonymization';
 import { HEADLESS_AGENT_KIND_ENV } from './headless-agent-kind.ts';
 
@@ -11,8 +11,8 @@ export type PatientProfileQueryHostPort = Readonly<{
 }>;
 
 export function acquirePatientProfileQueryHostPort(projection: ProfileProjection, expiresAt: number,
-    release: ProfileRelease): Promise<PatientProfileQueryHostPort | null> {
-    return acquireScopedPatientProfileHostPort(projection, expiresAt, release);
+    release: ProfileRelease, aliasTicket?: string): Promise<PatientProfileQueryHostPort | null> {
+    return acquireScopedPatientProfileHostPort(projection, expiresAt, release, aliasTicket);
 }
 
 export function headlessProfileRelease(environment: Readonly<Record<string, string | undefined>>): ProfileRelease {
@@ -20,3 +20,5 @@ export function headlessProfileRelease(environment: Readonly<Record<string, stri
 }
 
 export const isCurrentPatientProfileQueryResult = isCurrentScopedPatientProfileResult;
+
+export const publishPatientProfileQueryAliases = publishScopedPatientProfileAliases;

@@ -4,6 +4,8 @@ export const PROFILE_QUERY_RESULT_SCHEMA = 'mediflow.patient.profile-view.v1' as
 export const PROFILE_QUERY_MAX_RESULT_BYTES = 32 * 1024;
 export const PROFILE_QUERY_HANDLE_PATTERN = /^pph_[0-9a-f]{64}$/u;
 
+export const PATIENT_CHAT_ALIAS_PATTERN = /^Paziente-[a-f0-9]{24}$/u;
+
 export type ProfileProjection = 'profile' | 'notes';
 export type ProfileQuery =
     | Readonly<{ kind: 'open'; contractVersion: 1; projection: ProfileProjection; expectedSelectionEpoch: number }>
@@ -31,7 +33,7 @@ type ProfileResultBase = Readonly<{
     handle: string;
     currentness: ProfileCurrentness;
 }>;
-export type ProfileResult = ProfileResultBase & (
+export type ProfileResult = ProfileResultBase & Readonly<{ patientAlias?: string }> & (
     | Readonly<{ projection: 'profile'; profile: ProfileFields }>
     | Readonly<{ projection: 'notes'; profile: Readonly<{ notes: string | null }> }>
 );
@@ -101,15 +103,18 @@ export function parseProfileQuery(value: unknown): ProfileQuery | null {
 }
 
 export function isProfileResult(value: unknown): value is ProfileResult {
-    return isProfileResultWithFields(value, PROFILE_FIELD_NAMES);
+    return isProfileResultWithFields(value, PROFILE_FIELD_NAMES, true);
 }
 
 export function isHttpProfileResult(value: unknown): value is HttpProfileResult {
     return isProfileResultWithFields(value, HTTP_PROFILE_FIELD_NAMES);
 }
 
-function isProfileResultWithFields(value: unknown, profileFields: readonly string[]): boolean {
-    const result = exact(value, ['schemaVersion', 'operationId', 'contractVersion', 'handle', 'projection', 'currentness', 'profile']);
+function isProfileResultWithFields(value: unknown, profileFields: readonly string[], allowsAlias = false): boolean {
+    const keys = ['schemaVersion', 'operationId', 'contractVersion', 'handle', 'projection', 'currentness', 'profile'];
+    const aliased = allowsAlias ? exact(value, [...keys, 'patientAlias']) : null;
+    if (aliased && (typeof aliased.patientAlias !== 'string' || !PATIENT_CHAT_ALIAS_PATTERN.test(aliased.patientAlias))) return false;
+    const result = aliased ?? exact(value, keys);
     if (!result || result.schemaVersion !== PROFILE_QUERY_RESULT_SCHEMA || result.operationId !== PROFILE_QUERY_OPERATION_ID
         || result.contractVersion !== PROFILE_QUERY_CONTRACT_VERSION || typeof result.handle !== 'string'
         || !PROFILE_QUERY_HANDLE_PATTERN.test(result.handle)) return false;

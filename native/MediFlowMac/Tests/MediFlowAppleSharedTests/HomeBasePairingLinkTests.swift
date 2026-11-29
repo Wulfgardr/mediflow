@@ -112,6 +112,40 @@ final class HomeBasePairingLinkTests: XCTestCase {
     }
 
     @MainActor
+    func testRedemptionAcceptsOnlyTheIssuedEndpointStatusAndCredentialPair() async throws {
+        let offer = try XCTUnwrap(HomeBasePairingLink.parse(XCTUnwrap(URL(string: validLink))))
+        let id = "7d7c2b91-56ea-4a1a-a5f0-6c449db7f031"
+        let token = String(repeating: "z", count: 32)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PairingLinkMockURLProtocol.self]
+        defer { PairingLinkMockURLProtocol.handler = nil }
+        for (sameEndpoint, status, clientID, clientToken, admitted) in [
+            (true, 201, id, token, true),
+            (false, 201, id, token, false),
+            (true, 202, id, token, false),
+            (true, 201, "invalid", token, false),
+            (true, 201, id, "invalid", false),
+        ] {
+            PairingLinkMockURLProtocol.handler = { request in
+                let endpoint = try XCTUnwrap(request.url)
+                let responseURL = sameEndpoint ? endpoint : endpoint.appendingPathComponent("unrelated")
+                let response = try XCTUnwrap(HTTPURLResponse(url: responseURL, statusCode: status, httpVersion: nil, headerFields: nil))
+                let data = try JSONEncoder().encode(["clientId": clientID, "pairedClientToken": clientToken])
+                return (response, data)
+            }
+            do {
+                let connection = try await offer.redeem(sessionConfiguration: config)
+                XCTAssertTrue(admitted, "Unexpected pairing receipt")
+                XCTAssertEqual(connection.origin, offer.origin)
+                XCTAssertEqual(connection.credentials.clientId, id)
+                XCTAssertEqual(connection.credentials.clientToken, token)
+            } catch HomeBasePairingError.rejected {
+                XCTAssertFalse(admitted)
+            }
+        }
+    }
+
+    @MainActor
     func testFirstQRRedemptionCallsOnlyRedeemAndNeverAuthCheck() async throws {
         let offer = try XCTUnwrap(HomeBasePairingLink.parse(XCTUnwrap(URL(string: validLink))))
         let clientID = "7d7c2b91-56ea-4a1a-a5f0-6c449db7f031"

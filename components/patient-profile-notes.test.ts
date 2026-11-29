@@ -26,12 +26,17 @@ test('the dedicated access action defaults to no grant and sends only an explici
             activate: async (...values: unknown[]) => { calls.push(values); } };
         const harness = mountContract('components/patient-profile-access-action.tsx', 'PatientProfileAccessAction', {
             states: { 0: client, 1: projection }, props: { patientId: 'synthetic-patient', ambulatoryId: 'synthetic-ambulatory' },
-            imports: { '@/lib/security/intelligent-host-browser-adapter': { createIntelligentHostBrowserAdapter: () => client } },
+            imports: { '@/lib/security/intelligent-host-browser-adapter': { createIntelligentHostBrowserAdapter: () => client },
+                '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal } },
+                '@/lib/profile-chat-alias-browser': { subscribeToProfileChatAliases: async () => 'document-ticket' },
+                './privacy-blur': { default: 'PrivacyBlur' },
+            },
         });
         const tree = harness.render();
         const button = find(tree, node => node.type === 'button'); (button.props.onClick as () => void)(); await nextTurn();
         assert.equal(calls.length, 1); assert.equal(calls[0]![1], true);
         assert.equal(JSON.stringify(calls[0]![2]), projection === 'none' ? undefined : JSON.stringify({ projection }));
+        assert.equal(calls[0]![3], projection === 'none' ? undefined : 'document-ticket');
     }
 });
 

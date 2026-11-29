@@ -1,5 +1,8 @@
 // Codex: created 2026-02-01
 import fs from 'fs';
+import { spawn } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { allowsNetworkIngress, isAgentOnlyIngress } from '../lib/security/network-ingress-policy.mjs';
@@ -50,6 +53,57 @@ function isRateLimitedPairingRequest(method, targetUrl) {
     return PAIRING_RATE_LIMITED_PATHS.has(pathname);
 }
 
+const PUBLISH_UNTIL_PIPE_CLOSES = `
+exec 3<&0
+"$@" 3<&- </dev/null &
+publisher=$!
+( read -r _ <&3; kill "$publisher" 2>/dev/null ) &
+watchdog=$!
+wait "$publisher"
+status=$?
+kill "$watchdog" 2>/dev/null
+wait "$watchdog" 2>/dev/null
+exit "$status"
+`;
+
+function publishHomeBase(address, port, certificate) {
+    const pin = new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase();
+    const suffix = pin.slice(0, 12);
+    const name = `MediFlow ${suffix}`;
+    const host = `mediflow-${suffix}.local`;
+    const type = '_mediflow-homebase._tcp';
+    const txt = ['mode=network-home-base', `pin=${pin}`];
+    const commands = {
+        darwin: [['/usr/bin/dns-sd', '-P', name, type, 'local.', String(port), `${host}.`, address, ...txt]],
+        linux: [['avahi-publish', '-a', '-R', host, address], ['avahi-publish', '-s', '-H', host, name, type, String(port), ...txt]],
+    }[process.platform];
+    if (!commands) {
+        process.send?.({ type: 'home-base-discovery-unavailable' }, () => {});
+        return null;
+    }
+
+    const publishers = commands.map(command => spawn('/bin/sh', ['-c', PUBLISH_UNTIL_PIPE_CLOSES, 'mediflow-discovery', ...command], {
+        stdio: ['pipe', 'ignore', 'inherit'],
+    }));
+    let stopping = false;
+    const stop = () => {
+        stopping = true;
+        for (const publisher of publishers) publisher.stdin.end();
+        return closed;
+    };
+    const unavailable = () => {
+        if (stopping) return;
+        process.send?.({ type: 'home-base-discovery-unavailable' }, () => {});
+        void stop();
+    };
+    const closed = Promise.all(publishers.map(publisher => new Promise(resolve => {
+        publisher.stdin.on('error', unavailable);
+        publisher.once('error', unavailable);
+        publisher.once('close', () => { unavailable(); resolve(); });
+    })));
+    return stop;
+}
+
 function startProxyFromEnv() {
     const certPath = process.env.MEDIFLOW_TLS_CERT_PATH;
     const keyPath = process.env.MEDIFLOW_TLS_KEY_PATH;
@@ -89,8 +143,6 @@ function startProxyFromEnv() {
         && !loopbackHosts.has(bindHost)
         && bindHost !== '0.0.0.0'
         && bindHost !== '::';
-
-    if (process.connected) process.once('disconnect', () => process.exit(0));
 
     const handleRequest = (req, res) => {
         const loopbackPeer = isLoopbackAddress(req.socket.remoteAddress);
@@ -148,19 +200,33 @@ function startProxyFromEnv() {
 
     const server = https.createServer(options, handleRequest);
     const loopbackServer = enableLoopbackProbe ? https.createServer(options, handleRequest) : null;
+    let stopDiscovery;
+    let shuttingDown = false;
 
     const announce = (listeningPort) => {
+        if (shuttingDown) return;
+        if (process.connected && process.env.MEDIFLOW_TLS_DISCOVERY === '1' && networkMode === 'network-home-base'
+            && isIPv4(bindHost) && bindHost !== '0.0.0.0' && !isLoopbackAddress(bindHost)) {
+            stopDiscovery = publishHomeBase(bindHost, listeningPort, options.cert);
+        }
         console.log(`TLS proxy listening on https://${bindHost}:${listeningPort}`);
         console.log(`Forwarding to ${target.toString()}`);
         console.log(`Transport mode: ${networkMode}`);
     };
 
-    const shutdown = () => {
-        loopbackServer?.close();
-        server.close(() => process.exit(0));
+    const shutdown = async () => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        const listeners = [server, loopbackServer].filter(Boolean);
+        await Promise.all([stopDiscovery?.(), ...listeners.map(listener => new Promise(resolve => {
+            listener.close(resolve);
+            listener.closeAllConnections();
+        }))]);
+        process.exit(0);
     };
     process.once('SIGTERM', shutdown);
     process.once('SIGINT', shutdown);
+    if (process.connected) process.once('disconnect', shutdown);
 
     server.listen(port, bindHost, () => {
         const listeningPort = server.address().port;

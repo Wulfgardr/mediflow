@@ -10,6 +10,7 @@ import styles from './patient-header.module.css';
 type Props = {
     patientId: string;
     ambulatoryId: string | null;
+    patientLabel: string;
     checkups: readonly {id:string;title:string;status?:string;version?:number}[];
     editHref: string;
     canShareFhirFile: boolean;
@@ -19,7 +20,7 @@ type Props = {
     onSendToCodex?: () => void;
 };
 
-export function PatientHeaderActions({patientId,ambulatoryId,checkups,...actions}:Props) {
+export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,...actions}:Props) {
     const [panel,setPanel]=useState<'assistant'|'checkup'|null>(null);
     const [position,setPosition]=useState<CSSProperties>();
     const triggerRef=useRef<HTMLButtonElement>(null);
@@ -64,7 +65,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,checkups,...actions
         {panel ? <button type="button" tabIndex={-1} aria-label="Chiudi pannello azioni" style={position} className={styles.panelBackdrop} onClick={close}/> : null}
         <div style={position} role="dialog" aria-label="Accesso assistente" tabIndex={-1} hidden={panel!=='assistant'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Accesso assistente</h2>
-            <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} embedded/>
+            <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/>
             <Button variant="text" onClick={close}>Chiudi</Button>
         </div>
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>

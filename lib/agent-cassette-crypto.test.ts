@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { agentBase64, agentBytes, openAgentItem, sealAgentItem, type AgentCipherContext } from './agent-cassette-crypto';
+import { AGENT_ITEM_KINDS, agentBase64, agentBytes, openAgentItem, sealAgentItem, type AgentCipherContext } from './agent-cassette-crypto';
 import { openAgentItemNode, sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 
 async function fixture() {
@@ -53,4 +53,34 @@ test('another mandate key, added plaintext fields and unsupported versions canno
             await assert.rejects(openAgentItem(f.privateKey, f.context, changed as typeof sealed), /AGENT_CIPHER_UNREADABLE/u);
         }
     } finally { f.privateBytes.fill(0); other.privateBytes.fill(0); }
+});
+
+test('each cassette kind opens only with its recipient and complete original context in both runtimes', async () => {
+    const first = await fixture(), second = await fixture();
+    try {
+        for (const kind of AGENT_ITEM_KINDS) {
+            const context = { ...first.context, kind };
+            const nextKind = AGENT_ITEM_KINDS[(AGENT_ITEM_KINDS.indexOf(kind) + 1) % AGENT_ITEM_KINDS.length];
+            const plaintext = new TextEncoder().encode('Synthetic item ' + kind);
+            const envelopes = [await sealAgentItem(first.publicKey, context, plaintext), sealAgentItemNode(first.publicKey, context, plaintext)];
+            for (const envelope of envelopes) {
+                for (const mandateRef of [first.context.mandateRef, second.context.mandateRef])
+                    for (const visitId of [first.context.visitId, second.context.visitId])
+                        for (const itemId of [first.context.itemId, second.context.itemId])
+                            for (const candidateKind of [kind, nextKind])
+                                for (const recipient of [first, second]) {
+                                    const candidate = { mandateRef, visitId, itemId, kind: candidateKind };
+                                    const matches = recipient === first && mandateRef === context.mandateRef && visitId === context.visitId
+                                        && itemId === context.itemId && candidateKind === context.kind;
+                                    if (matches) {
+                                        assert.deepEqual(await openAgentItem(recipient.privateKey, candidate, envelope), plaintext);
+                                        assert.deepEqual(new Uint8Array(openAgentItemNode(recipient.privateBytes, candidate, envelope)), plaintext);
+                                    } else {
+                                        await assert.rejects(openAgentItem(recipient.privateKey, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
+                                        assert.throws(() => openAgentItemNode(recipient.privateBytes, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
+                                    }
+                                }
+            }
+        }
+    } finally { first.privateBytes.fill(0); second.privateBytes.fill(0); }
 });
