@@ -165,7 +165,7 @@ export async function answerLocalVoiceModelRequest(installer, frame) {
     if (frame.command === 'start') return reply(await installer.start());
     if (frame.command === 'cancel') return reply(installer.cancel());
     const current = installer.state();
-    if (current.phase !== 'idle') return reply(current);
+    if (current.phase === 'running') return reply(current);
     const plan = await installer.plan();
     return reply({ ...current, plan: { status: plan.status, total: plan.total, source: plan.source } });
   } catch (error) {
