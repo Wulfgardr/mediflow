@@ -144,6 +144,45 @@ function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
     );
 }
 
+function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
+    const modelDir = path.join(ROOT, 'docs/formal/first-visit-recipient');
+    verifyCoverageHashes(path.join(modelDir, 'coverage.json'));
+    const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
+    const model = { modelDir, tlaFile: 'FirstVisitRecipient.tla' };
+    runTlc(jar, outputDir, 'first-recipient-current', { ...model, configText: config });
+    for (const [flag, rule] of [['CheckRecipient', 'FirstRecipient'], ['CheckGeneration', 'OriginalArchive']]) {
+        runTlc(jar, outputDir, 'first-recipient-mutant-' + flag, {
+            ...model, configText: config.replace(flag + ' = TRUE', flag + ' = FALSE'), expectViolation: rule,
+        });
+    }
+    for (const witness of ['NoValidCommitWitness', 'NoVersionConflictWitness', 'NoReplacementConflictWitness']) {
+        runTlc(jar, outputDir, 'first-recipient-reach-' + witness, {
+            ...model, configText: config.replace(/^INVARIANTS .*$/m, 'INVARIANT ' + witness), expectViolation: witness,
+        });
+    }
+    const file = 'lib/agent-incoming.test.ts';
+    const title = 'first visit recipient follows the reviewed chart across selection and archive changes';
+    const runner = 'scripts/run-strip-types.mjs';
+    const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
+    const env = { MEDIFLOW_DATA_DIR: dataDir };
+    runCommand(outputDir, 'first-recipient-code-current', process.execPath, [runner, ...args, file],
+        (status, log) => status === 0 && log.includes(' - ' + title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+    const scratch = fs.mkdtempSync(path.join(outputDir, 'first-recipient-code-'));
+    try {
+        for (const dir of ['lib', 'packages', 'scripts', 'components', 'native/contracts']) fs.cpSync(path.join(ROOT, dir), path.join(scratch, dir), { recursive: true });
+        fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+        const source = path.join(scratch, 'lib/agent-incoming.ts');
+        const original = fs.readFileSync(source, 'utf8');
+        const comparison = 'plan.patientId !== existing.patient.id || ';
+        if (original.split(comparison).length !== 2) throw new Error('Review the first recipient comparison before updating its mutant');
+        fs.writeFileSync(source, original.replace(comparison, ''));
+        runCommand(outputDir, 'first-recipient-code-mutant', process.execPath, [path.join(scratch, runner), ...args, path.join(scratch, file)],
+            (status, log) => status === 1 && log.includes('ERR_ASSERTION') && log.includes('a different first recipient must never be presented'), env);
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+    }
+}
+
 async function main() {
     const jar = await resolveTlaJar();
     const outputDir = externalDirectory(process.env.MEDIFLOW_FORMAL_OUTPUT_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-formal-models-')));
@@ -257,6 +296,8 @@ async function main() {
         (status, log) => status === 0 && /# fail 0/.test(log),
         { MEDIFLOW_DATA_DIR: confirmData },
     );
+
+    verifyFirstVisitRecipient(jar, outputDir, dataDir);
 
     console.log('All formal models, bug-replay mutants, witnesses, and runtime proofs passed.');
 }
