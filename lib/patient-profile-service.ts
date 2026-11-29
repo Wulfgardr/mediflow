@@ -1,4 +1,3 @@
-import { rejectLockedFieldWrite } from './locked-field-write-admission';
 /** Host admission and the existing patient profile application service. */
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -682,7 +681,7 @@ export type PatientProfileUpdateContext = {
     // These callbacks come from the admitted host adapter, never a decoded body.
     audit: () => RequiredAuditContext;
 } & (
-    | { scopeAmbulatoryId?: undefined; prepareCommitGuard?: undefined; surface?: 'v1' }
+    | { scopeAmbulatoryId?: undefined; prepareCommitGuard?: undefined }
     | { scopeAmbulatoryId: string; prepareCommitGuard: () => Promise<NetworkPatientCommitGuard> }
 );
 
@@ -696,10 +695,6 @@ export async function updatePatientProfile(
         const existing = await dbServer.select({ id: patients.id }).from(patients)
             .where(and(eq(patients.id, context.patientId), activePatients())).get();
         if (!existing) return { status: 404, value: { error: 'Not found' } };
-        if (context.surface !== 'v1') {
-            const refused = rejectLockedFieldWrite('patients', body);
-            if (refused) return refused;
-        }
     }
     const normalized = normalizePatientUpdateInput(body, { expectedVersion: context.expectedVersion });
     if (!normalized.ok) return { status: 400, value: { error: normalized.error } };
