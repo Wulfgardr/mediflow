@@ -1743,20 +1743,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    func clearNewEntryAttachmentReferences() {
-        newEntryAttachmentIds = []
-    }
-
     func toggleEditEntryAttachmentReference(_ attachmentId: String) {
         if editEntryAttachmentIds.contains(attachmentId) {
             editEntryAttachmentIds.remove(attachmentId)
         } else {
             editEntryAttachmentIds.insert(attachmentId)
         }
-    }
-
-    func clearEditEntryAttachmentReferences() {
-        editEntryAttachmentIds = []
     }
 
     /// Resolves an entry's referenced attachment ids (decrypted, D4) against
