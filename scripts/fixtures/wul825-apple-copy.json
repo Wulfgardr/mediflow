@@ -27,61 +27,24 @@
     ]
   },
   {
-    "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/HostAdminWorkspaceView.swift",
-    "removed": [
-      "Backup e ripristino, riparazione database, correzione orfani, migrazione many-to-many, import repertori AIFA ed esenzioni, conversazioni AI e Smart Import esistono sull'host e si usano da localhost. Sono operazioni che modificano o esportano l'archivio clinico: qui arrivano con conferma esplicita e prova di esito, non prima.",
-      "Collega l'home-base per leggere lo stato dell'host.",
-      "L'host limita questa lettura a 200 eventi: i conteggi qui sopra descrivono gli ultimi 200, non l'intero periodo.",
-      "Non supportata su questo host",
-      "Runtime AI",
-      "Supportata su questo host",
-      "modelli AI"
-    ],
-    "added": [
-      "Backup e ripristino, riparazione database, correzione orfani, migrazione many-to-many, import repertori AIFA ed esenzioni, conversazioni IA e Smart Import esistono sull'home-base e si usano da localhost. Sono operazioni che modificano o esportano l'archivio clinico: qui arrivano con conferma esplicita e prova di esito, non prima.",
-      "Collega l'home-base per leggere lo stato dell'home-base.",
-      "L'home-base limita questa lettura a 200 eventi: i conteggi qui sopra descrivono gli ultimi 200, non l'intero periodo.",
-      "Non supportata su questo home-base",
-      "Runtime IA",
-      "Supportata su questo home-base",
-      "modelli IA"
-    ]
-  },
-  {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/NativeAIConfigurationView.swift",
     "removed": [
-      "Associazione da verificare sull’host.",
       "Collega l’host e accedi con il PIN operatore.",
-      "Conferma configurazione dell’host",
-      "Conferma e salva sull’host",
       "Configurazione letta dall’host.",
       "L’amministratore deve autorizzare questo operatore e questo Mac sul computer host.",
       "L’host è cambiato dopo il salvataggio. Mostro la configurazione riletta.",
-      "Preferenze per tutti gli operatori dell’host. La disponibilità di un modello non prova che l’inferenza sia pronta.",
       "Preferenze salvate e rilette dall’host.",
       "Questo host non espone ancora la configurazione AI nativa.",
-      "Rileggi preferenze dall’host",
-      "Sessione o pairing non più validi. Accedi nuovamente.",
-      "Valore configurato sull’host",
-      "Valore host",
-      "Verifica sull’host…"
+      "Sessione o pairing non più validi. Accedi nuovamente."
     ],
     "added": [
-      "Associazione da verificare sull’home-base.",
       "Collega l’home-base e accedi con il PIN operatore.",
-      "Conferma configurazione dell’home-base",
-      "Conferma e salva sull’home-base",
       "Configurazione letta dall’home-base.",
       "L’amministratore deve autorizzare questo operatore e questo Mac sull’home-base.",
       "L’home-base è cambiato dopo il salvataggio. Mostro la configurazione riletta.",
-      "Preferenze per tutti gli operatori dell’home-base. La disponibilità di un modello non prova che l’inferenza sia pronta.",
       "Preferenze salvate e rilette dall’home-base.",
       "Questo home-base non espone ancora la configurazione IA nativa.",
-      "Rileggi preferenze dall’home-base",
-      "Sessione o abbinamento non più validi. Accedi nuovamente.",
-      "Valore configurato sull’home-base",
-      "Valore home-base",
-      "Verifica sull’home-base…"
+      "Sessione o abbinamento non più validi. Accedi nuovamente."
     ]
   },
   {
@@ -247,19 +210,6 @@
     ]
   },
   {
-    "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/RepertoriWorkspaceView.swift",
-    "removed": [
-      "La configurazione non prova che WHO risponda. Esegui una ricerca specifica o un controllo codice; se fallisce, verifica il servizio sull’host.",
-      "Nessuna voce corrisponde alla ricerca. Se il repertorio non è mai stato importato sull’host, l’elenco è vuoto per qualunque termine.",
-      "WHO disabilitato sull’host"
-    ],
-    "added": [
-      "La configurazione non prova che WHO risponda. Esegui una ricerca specifica o un controllo codice; se fallisce, verifica il servizio sull’home-base.",
-      "Nessuna voce corrisponde alla ricerca. Se il repertorio non è mai stato importato sull’home-base, l’elenco è vuoto per qualunque termine.",
-      "WHO disabilitato sull’home-base"
-    ]
-  },
-  {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/SettingsWorkspaceView.swift",
     "removed": [
       "Collega l'home-base e accedi con il PIN operatore per consultare le funzioni AI.",
@@ -267,7 +217,6 @@
       "I dati sono cambiati sull'host. La lista è stata aggiornata.",
       "Patient Insight",
       "Piano AI",
-      "Preferenze AI",
       "Stato dei servizi AI in sola lettura."
     ],
     "added": [
@@ -275,7 +224,6 @@
       "Funzioni IA",
       "I dati sono cambiati sull'home-base. La lista è stata aggiornata.",
       "Piano IA",
-      "Preferenze IA",
       "Quadro paziente",
       "Stato dei servizi IA in sola lettura."
     ]
@@ -305,17 +253,6 @@
       "Read/write non-IA dipendono da boundary paired",
       "Runtime locale e IA plane",
       "macOS packaged runtime home-base"
-    ]
-  },
-  {
-    "file": "native/MediFlowMac/Sources/MediFlowAppleShared/HomeBaseHostAdminClient.swift",
-    "removed": [
-      "L'host riserva questa lettura alla console web. Un client nativo abbinato non vi accede, nemmeno con un account amministratore: si consulta da localhost.",
-      "La sessione operatore è scaduta. Accedi di nuovo per gestire l'host."
-    ],
-    "added": [
-      "L'home-base riserva questa lettura alla console web. Un client nativo abbinato non vi accede, nemmeno con un account amministratore: si consulta da localhost.",
-      "La sessione operatore è scaduta. Accedi di nuovo per gestire l'home-base."
     ]
   },
   {
