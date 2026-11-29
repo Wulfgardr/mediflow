@@ -204,16 +204,23 @@ test('CU-1 verticale: risposta tardiva e pacchetto disattivato dopo possibile at
     assert.equal((await f.service.reconcile(fresh)).state, 'confirmed'); assert.equal(sends(f), 1); assert.equal(rows(f).length, 1);
 });
 
-test('CU-1 verticale: errore audit prescrizione annulla le righe e conserva la ricevuta per solo recupero locale', async t => {
-    const f = await fixture(t), cap = await authorized(f);
-    f.db.exec("CREATE TRIGGER reject_outcome BEFORE INSERT ON audit_events WHEN NEW.event_type='service.prescription.updated' BEGIN SELECT RAISE(ABORT,'demo'); END");
-    await assert.rejects(f.service.execute(cap));
-    assert.equal(f.service.inspect(f.plan.operationId).state, 'confirmed_pending_recording');
-    assert.equal(rows(f).length, 0); assert.equal(f.db.prepare('SELECT count(*) FROM service_prescription_items').pluck().get(), 0);
-    const count = f.portal.traffic.length; f.db.exec('DROP TRIGGER reject_outcome'); f.reopen();
-    const fresh = f.service.resume(f.plan.operationId); assert.equal((await f.service.reconcile(fresh)).state, 'confirmed');
-    assert.equal(f.portal.traffic.length, count); assert.equal(sends(f), 1); assert.equal(rows(f).length, 1);
-});
+for (const timing of ['BEFORE', 'AFTER'] as const) {
+    for (const event of ['service.prescription.updated', 'service.prescription_item.created']) {
+        test(`CU-1: il guasto ${timing} su ${event} annulla le righe e permette il recupero locale`, async t => {
+            const f = await fixture(t), cap = await authorized(f);
+            const audits = () => f.db.prepare("SELECT event_id FROM audit_events WHERE event_type IN ('service.prescription.updated', 'service.prescription_item.created') ORDER BY event_id").all();
+            const before = audits();
+            f.db.exec(`CREATE TRIGGER reject_outcome ${timing} INSERT ON audit_events WHEN NEW.event_type='${event}' BEGIN SELECT RAISE(ABORT,'demo'); END`);
+            await assert.rejects(f.service.execute(cap));
+            assert.equal(f.service.inspect(f.plan.operationId).state, 'confirmed_pending_recording');
+            assert.equal(rows(f).length, 0); assert.equal(f.db.prepare('SELECT count(*) FROM service_prescription_items').pluck().get(), 0);
+            const count = f.portal.traffic.length; f.db.exec('DROP TRIGGER reject_outcome'); f.reopen();
+            assert.deepEqual(audits(), before);
+            const fresh = f.service.resume(f.plan.operationId); assert.equal((await f.service.reconcile(fresh)).state, 'confirmed');
+            assert.equal(f.portal.traffic.length, count); assert.equal(sends(f), 1); assert.equal(rows(f).length, 1);
+        });
+    }
+}
 
 test('CU-1 verticale: writer nega paziente inattivo e pacchetto disattivo al confine transazionale', async t => {
     const f = await fixture(t), cap = await authorized(f); await f.service.execute(cap);

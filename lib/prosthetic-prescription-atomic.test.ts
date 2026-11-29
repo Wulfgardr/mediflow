@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -61,10 +62,10 @@ async function invoke(op: Operation, ids: { patientId: string; id: string }, ver
     if (op === 'paired-create') return writer.createNetworkScopedProstheticPrescription({ ...paired, patientId: ids.patientId }, body);
     return writer.updateNetworkScopedProstheticPrescription({ ...paired, prescriptionId: ids.id }, { version, description: 'ENC:synthetic:update', notes: null });
 }
-async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = false) {
+async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = false, timing: 'BEFORE' | 'AFTER' = 'BEFORE') {
     const ids = seed(); if (op.includes('update') || op.includes('delete')) insert(ids);
     const before = read(ids.id);
-    if (fault) sql.exec(`CREATE TRIGGER synthetic_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit failure'" : ''}); END`);
+    if (fault) sql.exec(`CREATE TRIGGER synthetic_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit failure'" : ''}); END`);
     if (domainIgnore) sql.exec(`CREATE TRIGGER synthetic_domain_ignore BEFORE ${op.includes('create') ? 'INSERT' : op.includes('delete') ? 'DELETE' : 'UPDATE'} ON prosthetic_prescriptions BEGIN SELECT RAISE(IGNORE); END`);
     let result: Awaited<ReturnType<typeof invoke>> | null = null; let error: string | null = null;
     try { result = await invoke(op, ids); } catch (cause) { error = String(cause); }
@@ -130,8 +131,8 @@ test('a declared catalog admits every ordinary prosthetic mutation in every pres
 });
 
 test('audit FAIL and IGNORE roll back every ordinary mutation', async () => {
-    for (const op of operations) for (const fault of ['FAIL', 'IGNORE'] as const) {
-        const x = await capture(op, fault);
+    for (const op of operations) for (const [timing, fault] of auditInsertFaults) {
+        const x = await capture(op, fault, false, timing);
         if (!baseline) { assert.ok(x.error, `${op}/${fault} must throw`); assert.deepEqual(x.after, x.before, `${op}/${fault} must roll back`); }
     }
 });

@@ -40,6 +40,12 @@ export function patientDiaryMoment(date: Date | string, metadata: unknown): Pati
     return { day: new Date(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()), dateTime: value.toISOString().slice(0, 10), timed: false };
 }
 
+const SETTING_SOURCES: Readonly<Record<string, string>> = {
+    home: 'Assistenza domiciliare',
+    hospital: 'Ospedale',
+    ambulatory: 'Ambulatorio',
+};
+
 export function patientDiarySource(metadata: unknown, setting?: string): string {
     const read = readPatientDiaryMetadata(metadata);
     if (read.state === 'unreadable') return 'Fonte non disponibile';
@@ -47,7 +53,7 @@ export function patientDiarySource(metadata: unknown, setting?: string): string 
         const value = read.value?.[key];
         if (typeof value === 'string' && value.trim()) return value.trim();
     }
-    return ({ home: 'Assistenza domiciliare', hospital: 'Ospedale', ambulatory: 'Ambulatorio' } as Record<string, string>)[setting ?? ''] ?? 'Diario locale';
+    return setting && Object.hasOwn(SETTING_SOURCES, setting) ? SETTING_SOURCES[setting] : 'Diario locale';
 }
 
 export type PatientDiaryWorkflowState = 'draft' | 'signed' | 'recorded' | 'unrecognized' | 'unreadable';
@@ -78,7 +84,8 @@ export function patientDiaryWorkflowState(metadata: unknown): PatientDiaryWorkfl
     for (const key of ['workflowStatus', 'status']) {
         const value = read.value?.[key];
         if (typeof value === 'string' && value.trim()) {
-            return WORKFLOW_VALUES[value.trim().toLocaleLowerCase('it-IT')] ?? 'unrecognized';
+            const normalized = value.trim().toLocaleLowerCase('it-IT');
+            return Object.hasOwn(WORKFLOW_VALUES, normalized) ? WORKFLOW_VALUES[normalized] : 'unrecognized';
         }
     }
     return 'recorded';

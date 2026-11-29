@@ -1,0 +1,15 @@
+# Recupero dopo la sostituzione del file SQLite
+
+La pubblicazione del marcatore durevole decide quale archivio riaprire. Fino a quel punto il recupero conserva una copia indipendente dell’originale. Dopo il commit riapre il file corrente, che può già contenere scritture successive alla validazione. Durante la pulizia, un journal incompleto può richiedere un intervento anche se il file corrente è integro.
+
+| Proprietà | Controllo |
+| --- | --- |
+| `MarkerChoice` | Il lato scelto dopo il riavvio concorda con il commit dello swap. |
+| `OriginalAvailable` | Se l’originale ha lasciato il percorso attivo prima del commit, la sua copia rimane disponibile. |
+| `Survivor` | Almeno un’immagine integra rimane disponibile anche durante la pulizia. |
+
+TLC interrompe la preparazione, il ritiro, l’installazione, la validazione, il commit e la pulizia. Il modello distingue il marcatore di manutenzione dalla decisione originaria, così una pulizia ripetuta dopo rollback conserva l’originale. Tre mutanti cambiano rispettivamente la scelta, la conservazione della copia e la conservazione del file attivo. I testimoni raggiungono rollback, riapertura del sostituto e sospensione durante la pulizia.
+
+In `lib/sqlite-swap-recovery.test.ts` il processo che sostituisce SQLite termina in undici punti. Il processo superstite confronta il digest SHA-256 delle righe ordinate di ciascuna tabella e apre ogni valore con la chiave sintetica del lato atteso. Ripete la lettura dopo la pulizia. Le due chiavi e i contenuti differiscono, mentre schema, ID e conteggi coincidono. Con un journal ambiguo verifica anche che il recupero conservi i file. Il mutante eseguibile sospende un recupero per il quale le evidenze sono sufficienti.
+
+La prova riguarda l’interruzione di processo su storage locale. Le operazioni durevoli completate sono atomiche nel modello. Le prove SQLite preesistenti coprono anche errori di sincronizzazione, WAL e interruzione del ripristino. Il diniego di una vecchia conferma clinica sul sostituto ha una prova in [first-visit-recipient](../first-visit-recipient/README.md).

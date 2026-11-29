@@ -150,16 +150,16 @@ async function invoke(op: Operation, x: Ids, version = 3) {
         case 'paired-update': return paired.updateNetworkAmbulatory(pairedContext(), x.target, update);
     }
 }
-type Fault = 'AUDIT_FAIL' | 'AUDIT_IGNORE' | 'SECOND_PATIENT_AUDIT_FAIL'
+type Fault = 'AUDIT_FAIL' | 'AUDIT_AFTER_FAIL' | 'AUDIT_IGNORE' | 'SECOND_PATIENT_AUDIT_FAIL'
     | 'PRIMARY_DML_IGNORE' | 'SECONDARY_DML_IGNORE' | 'SECOND_PATIENT_DML_IGNORE'
     | 'MEMBERSHIP_DELETE_IGNORE';
 function installFault(fault: Fault, op: Operation, x: Ids) {
-    const signal = fault === 'AUDIT_FAIL' || fault === 'SECOND_PATIENT_AUDIT_FAIL'
+    const signal = fault === 'AUDIT_FAIL' || fault === 'AUDIT_AFTER_FAIL' || fault === 'SECOND_PATIENT_AUDIT_FAIL'
         ? "RAISE(FAIL, 'synthetic failure')" : 'RAISE(IGNORE)';
     if (fault.startsWith('AUDIT_') || fault === 'SECOND_PATIENT_AUDIT_FAIL') {
         const predicate = fault === 'SECOND_PATIENT_AUDIT_FAIL'
             ? `WHEN NEW.event_type='patient.deleted' AND NEW.subject_ref='${x.testOnlyB}'` : '';
-        sql.exec(`CREATE TRIGGER synthetic_fault BEFORE INSERT ON audit_events ${predicate} BEGIN SELECT ${signal}; END`);
+        sql.exec(`CREATE TRIGGER synthetic_fault ${fault === 'AUDIT_AFTER_FAIL' ? 'AFTER' : 'BEFORE'} INSERT ON audit_events ${predicate} BEGIN SELECT ${signal}; END`);
     } else if (fault === 'PRIMARY_DML_IGNORE') {
         const verb = op.endsWith('create') ? 'INSERT' : op.endsWith('delete') ? 'DELETE' : 'UPDATE';
         const predicate = op.endsWith('create') ? `WHEN NEW.id='${x.target}'` : `WHEN OLD.id='${x.target}'`;
@@ -251,7 +251,7 @@ test('eight baseline successes and audit FAIL/IGNORE outcomes', async () => {
             assert.ok(memberships.some(row => row.patient_id === success.ids.staleLegacy && row.ambulatory_id === success.ids.otherTest));
             assert.deepEqual(success.after.children, success.before.children);
         }
-        for (const fault of ['AUDIT_FAIL', 'AUDIT_IGNORE'] as const) {
+        for (const fault of ['AUDIT_FAIL', 'AUDIT_AFTER_FAIL', 'AUDIT_IGNORE'] as const) {
             const observed = await capture(op, fault);
             if (!baseline) {
                 assert.ok(observed.error, `${op}/${fault}`);

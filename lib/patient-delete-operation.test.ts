@@ -96,14 +96,16 @@ function del(route: Route, body: string | Request) {
 }
 
 for (const [name, route] of [['web', web], ['v1', v1]] as const) {
-    test(`${name}: audit FAIL rolls back the tombstone`, async () => {
-        reset();
-        const before = snapshot();
-        sql.exec("CREATE TRIGGER c05_delete_audit_fail BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END");
-        const response = await del(route, JSON.stringify({ version: 3 }));
-        assert.equal(response.status, 500);
-        assert.deepEqual(snapshot(), before);
-    });
+    for (const timing of ['BEFORE', 'AFTER'] as const) {
+        test(`${name}: audit FAIL ${timing} rolls back the tombstone`, async () => {
+            reset();
+            const before = snapshot();
+            sql.exec(`CREATE TRIGGER c05_delete_audit_fail ${timing} INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END`);
+            const response = await del(route, JSON.stringify({ version: 3 }));
+            assert.equal(response.status, 500);
+            assert.deepEqual(snapshot(), before);
+        });
+    }
 
     test(`${name}: audit IGNORE also rolls back the tombstone`, async () => {
         reset();
