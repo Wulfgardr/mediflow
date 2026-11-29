@@ -17,7 +17,7 @@ import { dbServer } from './db-server';
 import { readPatientOpenLoopProjection } from './patient-open-loops-read';
 import { updateObservationOperationInTransaction } from './observation-write-operation';
 import { activePatients, ofActivePatient } from './patient-lifecycle';
-import { firstUnsealedField, unsealedFieldRefusal } from './unsealed-field';
+import { firstUnsealedField, unsealedPrescriptionRefusal } from './unsealed-field';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import { isServicePrescriptionTransitionAllowed, statusTransitionDenial } from './clinical-status-transitions';
@@ -795,7 +795,7 @@ export async function deleteHostServicePrescriptionItem(context: HostContext & {
 
 export async function createNetworkScopedServicePrescription(context: NetworkPatientContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescriptions', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = servicePrescriptionCreateSchema.safeParse({ ...rawBody, patientId: context.patientId });
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeServicePrescriptionCreate(parsed.data);
@@ -819,7 +819,7 @@ export async function createNetworkScopedServicePrescription(context: NetworkPat
 
 export async function updateNetworkScopedServicePrescription(context: NetworkPrescriptionContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescriptions', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = servicePrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescription({ ...context, id: context.prescriptionId }, parsed.data, 'network');
@@ -827,7 +827,7 @@ export async function updateNetworkScopedServicePrescription(context: NetworkPre
 
 export async function createNetworkScopedServicePrescriptionItem(context: NetworkWriteContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescription_items', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = servicePrescriptionItemCreateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return createServicePrescriptionItem(context, parsed.data, 'network');
@@ -835,7 +835,7 @@ export async function createNetworkScopedServicePrescriptionItem(context: Networ
 
 export async function updateNetworkScopedServicePrescriptionItem(context: NetworkItemContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescription_items', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem({ ...context, id: context.itemId }, parsed.data, 'network');
