@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openVersionedSqliteDatabase } from '../sqlite-schema-open';
+import { readSqliteArchiveGeneration } from '../archive-generation';
 
 import bcrypt from 'bcryptjs';
 import Database from 'better-sqlite3';
@@ -19,8 +24,8 @@ import {
 } from './pin-change-service';
 import { verifyHostCredentials, verifyUnlockCredentials } from './host-credential-verification';
 import { validatePassphraseAdoptionPayload, validatePassphraseChangePayload, validatePassphraseRecoveryPayload } from './passphrase-adoption-validation';
-import { generateMasterKey } from './security';
-import { createRecoveryWrapping, createUnlockWrapping, deriveUnlockMaterial, hashAccessVerifier, openUnlockWrapping } from './unlock-credential';
+import { decryptData, encryptData, generateMasterKey } from './security';
+import { createRecoveryWrapping, createUnlockWrapping, deriveUnlockMaterial, hashAccessVerifier, openRecoveryWrapping, openUnlockWrapping } from './unlock-credential';
 import {
     abortNativeLegacyUserRetirement,
     captureNativeLoginSessionFence,
@@ -1309,4 +1314,99 @@ test('credential CAS rejects archive B with the same account and credentials aft
             assert.equal(commits, 0, mode);
         } finally { sqlite.close(); }
     }
+});
+
+test('both credential paths open the original corpus after rotation and archive reopen', async t => {
+    const folder = mkdtempSync(join(tmpdir(), 'mediflow-wrapping-proof-'));
+    const file = join(folder, 'medical.db');
+    let sqlite = openVersionedSqliteDatabase(file);
+    let db = drizzle(sqlite) as TestDatabase;
+    t.after(() => { if (sqlite.open) sqlite.close(); rmSync(folder, { recursive: true, force: true }); });
+    const archiveGeneration = readSqliteArchiveGeneration(sqlite);
+    const corpus = [{ fixture: 'alpha', revision: 1 }, { fixture: 'beta', revision: 3 }];
+    const master = await generateMasterKey();
+    const ciphertext = await Promise.all(corpus.map(row => encryptData(row, master)));
+    sqlite.prepare('INSERT INTO settings (key,value) VALUES (?,?)').run('synthetic-corpus', JSON.stringify(ciphertext));
+    await seedUser(db);
+    async function kit(key: CryptoKey) {
+        const phrase = randomUUID();
+        const unlock = await createUnlockWrapping(key, phrase);
+        const recovery = await createRecoveryWrapping(key);
+        return { phrase, unlock, recovery };
+    }
+    let current = await kit(master);
+    function credentials(value: typeof current) {
+        const { wrappedMasterKey, salt, verifier } = value.recovery;
+        return { ...value.unlock, recovery: { wrappedMasterKey, salt, verifier } };
+    }
+    async function readBoth(expected: typeof current) {
+        const row = storedUser(db);
+        const material = await deriveUnlockMaterial(expected.phrase, Buffer.from(row.salt, 'base64'));
+        const ordinary = await openUnlockWrapping(row.encryptedMasterKey, material.kek);
+        const fallback = await openRecoveryWrapping(row.recoveryWrappedMasterKey!, row.recoverySalt!, expected.recovery.recoveryKey);
+        assert.ok(await hashAccessVerifier(material.verifier) === row.unlockVerifierHash, 'ordinary verifier belongs to this kit');
+        assert.ok(await hashAccessVerifier(fallback.verifier) === row.recoveryVerifierHash, 'recovery verifier belongs to this kit');
+        const stored = sqlite.prepare('SELECT value FROM settings WHERE key=?').get('synthetic-corpus') as { value: string };
+        const sealed: typeof ciphertext = JSON.parse(stored.value);
+        assert.deepEqual(sealed, ciphertext);
+        for (const key of [ordinary, fallback.masterKey]) {
+            assert.deepEqual(await Promise.all(sealed.map(row => decryptData(row.data, row.iv, key))), corpus);
+        }
+        return { ordinary, recovery: fallback.masterKey };
+    }
+    function reopen() {
+        sqlite.close();
+        sqlite = openVersionedSqliteDatabase(file);
+        db = drizzle(sqlite) as TestDatabase;
+    }
+    const dependencies = () => ({ db, writeAuditEvent: testAuditWriter(db), ...webRetirement() });
+    const adopted = validatePassphraseAdoptionPayload({ ...credentials(current), currentPin: SEEDED_PIN });
+    assert.ok(adopted);
+    assert.equal((await adoptPassphrase({ archiveGeneration, session: session('user-1'), request: adoptionRequest(), payload: adopted },
+        { ...dependencies(), retirePinEraResidues: residueRemoval().retirePinEraResidues })).kind, 'success');
+    await readBoth(current);
+    for (const mode of ['change', 'recovery', 'unconfirmed'] as const) {
+        reopen();
+        const opened = await readBoth(current);
+        const proposed = await kit(mode === 'change' ? opened.ordinary : opened.recovery);
+        if (mode === 'change') {
+            const payload = validatePassphraseChangePayload({ ...credentials(proposed), currentVerifier: current.unlock.verifier });
+            assert.ok(payload);
+            const input = { archiveGeneration, session: session('user-1'), request: adoptionRequest(), payload };
+            const interrupted = await changePassphrase(input, { ...dependencies(), prepareNativeSessionsForUserRetirement: () => null });
+            assert.equal(interrupted.kind, 'failure');
+            reopen();
+            await readBoth(current);
+            const result = await changePassphrase(input, dependencies());
+            assert.equal(result.kind, 'success', 'a complete replacement kit must commit');
+        } else {
+            const payload = validatePassphraseRecoveryPayload({ ...credentials(proposed), username: TEST_USERNAME, recoveryVerifier: current.recovery.verifier });
+            assert.ok(payload);
+            const result = await recoverPassphrase({ archiveGeneration, request: recoveryRequest(), payload, openSession: recoverySession().openSession },
+                { ...dependencies(), ...webRetirement(mode === 'unconfirmed' ? 'failed' : 'completed') });
+            if (mode === 'unconfirmed') {
+                assert.equal(result.kind === 'failure' && result.code, PIN_CHANGE_AUTHORITY_RETIREMENT_UNCONFIRMED_CODE);
+            } else {
+                assert.equal(result.kind, 'success', 'a complete recovery kit must commit');
+            }
+        }
+        await readBoth(proposed);
+        reopen();
+        await readBoth(proposed);
+        current = proposed;
+    }
+    const opened = await readBoth(current);
+    const [forChange, forRecovery] = await Promise.all([kit(opened.ordinary), kit(opened.recovery)]);
+    const change = validatePassphraseChangePayload({ ...credentials(forChange), currentVerifier: current.unlock.verifier });
+    const recovery = validatePassphraseRecoveryPayload({ ...credentials(forRecovery), username: TEST_USERNAME, recoveryVerifier: current.recovery.verifier });
+    assert.ok(change && recovery);
+    const [changed, recovered] = await Promise.all([
+        changePassphrase({ archiveGeneration, session: session('user-1'), request: adoptionRequest(), payload: change }, dependencies()),
+        recoverPassphrase({ archiveGeneration, openSession: recoverySession().openSession, request: recoveryRequest(), payload: recovery }, dependencies()),
+    ]);
+    assert.equal(Number(changed.kind === 'success') + Number(recovered.kind === 'success'), 1);
+    const winner = changed.kind === 'success' ? forChange : forRecovery;
+    await readBoth(winner);
+    reopen();
+    await readBoth(winner);
 });
