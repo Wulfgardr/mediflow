@@ -1304,3 +1304,7 @@ combina i digest di `lib/recovery-backup-server.ts` (WUL-930),
 `lib/security/client-auth-api.ts` (WUL-898/WUL-931) e
 `components/therapy-manager.tsx` (WUL-894), con esecuzione completa di
 `npm run verify:therapy-status`.
+
+## Raccordo WUL-993: classificazione prudente solo all'introduzione dell'indice
+
+`lib/sqlite-schema-open.ts` chiama `freezeUnattestedBackupHistory` solo nel passaggio in cui `portable_import_origins` non esisteva ancora prima del DDL, come chiede ADR 0173. Prima la chiamata si ripeteva a ogni aggiornamento successivo e segnava `unattested` le voci locali scritte dopo un ripristino. Transizioni, CAS, ledger, ricevute e il passaggio che introduce l'indice non cambiano. È aggiornato il solo digest di `lib/sqlite-schema-open.ts`; la prova è in `lib/portable-import-migration.test.ts`.
