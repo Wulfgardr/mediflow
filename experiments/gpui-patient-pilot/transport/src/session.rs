@@ -317,7 +317,6 @@ pub(crate) enum CatalogRoute {
     Exemptions,
     TerminologySystems,
     TerminologySearch,
-    TerminologyResolve,
     WhoReadiness,
     WhoSearch,
 }
@@ -329,7 +328,6 @@ impl CatalogRoute {
             Self::Exemptions => &["api", "v1", "network", "exemptions"],
             Self::TerminologySystems => &["api", "v1", "network", "terminology", "systems"],
             Self::TerminologySearch => &["api", "v1", "network", "terminology", "search"],
-            Self::TerminologyResolve => &["api", "v1", "network", "terminology", "resolve"],
             Self::WhoReadiness => crate::who::READINESS_PATH,
             Self::WhoSearch => &["api", "v1", "network", "terminology", "who", "search"],
         }
@@ -341,7 +339,6 @@ impl CatalogRoute {
             Self::Exemptions => matches!(key, "q" | "limit" | "count" | "codes"),
             Self::TerminologySystems => false,
             Self::TerminologySearch => matches!(key, "q" | "system" | "limit"),
-            Self::TerminologyResolve => matches!(key, "system" | "code"),
             Self::WhoReadiness => false,
             Self::WhoSearch => key == "q",
         }
