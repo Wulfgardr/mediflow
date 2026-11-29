@@ -25,12 +25,18 @@ function walkPropertyTests(rootDir) {
   return results.sort();
 }
 
+const HARNESS_INFRA_MODULES = new Set([
+  'lib/db-server.ts',
+  'lib/schema.ts',
+  'lib/archive-generation.ts',
+]);
+
 export function extractTargetModules(rootDir, suiteRelPath) {
   const absSuite = path.join(rootDir, suiteRelPath);
   const src = fs.readFileSync(absSuite, 'utf8');
   const suiteDir = path.dirname(absSuite);
   const targets = new Set();
-  const importRe = /(?:from|import)\s+['"](\.\.?\/[^'"]+)['"]/g;
+  const importRe = /(?:from\s+|import\s*\(\s*|import\s+)['"](\.\.?\/[^'"]+)['"]/g;
   let match;
   while ((match = importRe.exec(src)) !== null) {
     const rawRel = match[1];
@@ -49,7 +55,8 @@ export function extractTargetModules(rootDir, suiteRelPath) {
       }
     }
   }
-  return [...targets].sort();
+  const nonInfra = [...targets].filter((rel) => !HARNESS_INFRA_MODULES.has(rel));
+  return (nonInfra.length > 0 ? nonInfra : [...targets]).sort();
 }
 
 function getTouchedFiles(repoDir, sha) {

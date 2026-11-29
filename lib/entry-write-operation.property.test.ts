@@ -237,10 +237,9 @@ test('property (D02/D08): diary create, idempotent replay, version conflict, den
         rmSync(dataDir, { recursive: true, force: true });
     });
 
-    const actorLogin = `${ACTOR_ID}_login`;
     dbServer.insert(users).values({
         id: ACTOR_ID,
-        username: actorLogin,
+        username: 'synthetic-pbt-clinician',
         displayName: 'Medico Sintetico',
         passwordHash: 'synthetic-hash',
         encryptedMasterKey: 'synthetic-key',

@@ -65,16 +65,14 @@ test('property: static catalog search is deterministic, bounded by limit, and ev
 });
 
 test('property: validateAifaManifestInput admits only official HTTPS aifa.gov.it URLs without credentials', () => {
-    const httpScheme = 'http://';
-    const httpsScheme = 'https://';
     const badUrls = [
-        `${httpScheme}drive.aifa.gov.it/farmaci.csv`,
-        `${httpsScheme}example.invalid/farmaci.csv`,
-        `${httpsScheme}user:pass@drive.aifa.gov.it/farmaci.csv`,
+        'http://drive.aifa.gov.it/farmaci.csv',
+        'https://example.invalid/farmaci.csv',
+        'https://user:pass@drive.aifa.gov.it/farmaci.csv',
     ];
     const goodUrls = [
-        `${httpsScheme}drive.aifa.gov.it/farmaci/confezioni.csv`,
-        `${httpsScheme}aifa.gov.it/catalogo.csv`,
+        'https://drive.aifa.gov.it/farmaci/confezioni.csv',
+        'https://aifa.gov.it/catalogo.csv',
     ];
     fc.assert(
         fc.property(

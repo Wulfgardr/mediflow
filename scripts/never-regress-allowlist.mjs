@@ -207,8 +207,38 @@ export const NEVER_REGRESS_ALLOWLIST = {
             pattern: "username:\\s*'synthetic-sql-user'",
             reason: 'Patient service tests use a synthetic owner identity with an in-memory SQL fixture.',
         },
+        {
+            path: 'lib/entry-write-operation.property.test.ts',
+            pattern: "^\\s*username:\\s*'synthetic-pbt-clinician',$",
+            reason: 'WUL-988: synthetic clinician username fixture in temporary SQLite property test; no live credential.',
+        },
     ],
     externalUrls: [
+        {
+            path: 'lib/terminology.property.test.ts',
+            pattern: "^\\s*'http://drive\\.aifa\\.gov\\.it/farmaci\\.csv',$",
+            reason: 'WUL-988: synthetic non-HTTPS AIFA URL input to validateAifaManifestInput rejection property; never fetched.',
+        },
+        {
+            path: 'lib/terminology.property.test.ts',
+            pattern: "^\\s*'https://example\\.invalid/farmaci\\.csv',$",
+            reason: 'WUL-988: reserved invalid-domain URL input to validateAifaManifestInput off-host rejection property; never fetched.',
+        },
+        {
+            path: 'lib/terminology.property.test.ts',
+            pattern: "^\\s*'https://user:pass@drive\\.aifa\\.gov\\.it/farmaci\\.csv',$",
+            reason: 'WUL-988: synthetic embedded-credentials URL input to validateAifaManifestInput rejection property; never fetched.',
+        },
+        {
+            path: 'lib/terminology.property.test.ts',
+            pattern: "^\\s*'https://drive\\.aifa\\.gov\\.it/farmaci/confezioni\\.csv',$",
+            reason: 'WUL-988: official HTTPS AIFA catalog URL input to validateAifaManifestInput acceptance property; never fetched.',
+        },
+        {
+            path: 'lib/terminology.property.test.ts',
+            pattern: "^\\s*'https://aifa\\.gov\\.it/catalogo\\.csv',$",
+            reason: 'WUL-988: official HTTPS AIFA root-domain URL input to validateAifaManifestInput acceptance property; never fetched.',
+        },
         {
             path: 'lib/territorial/lombardia/service-packages/diabetes-type2.ts',
             pattern: "^const\\ ALLEGATO_8_URL\\ =\\ 'https://www\\.regione\\.lombardia\\.it/content/dam/rl/canali\\-tematici\\-servizi/01\\-sanita/07\\-ticket\\-ed\\-esenzioni/ticket\\-esenzioni\\-prerstazioni\\-ssr/allegati/allegato\\-8\\-elenco\\-malattie\\-condizioni\\-croniche\\-ed\\-invalidanti\\-30\\-10\\-2026\\.pdf';$",
