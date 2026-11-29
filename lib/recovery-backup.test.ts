@@ -279,11 +279,11 @@ test(`initialized destination rejects ${mutation} without changing any bytes`, a
     } finally { f.cleanup(); }
 });
 
-function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[]): void {
+function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[], introducesOriginIndex = true): void {
     const originalIds = new Set(expected.map(row => row.event_id));
     for (const row of expected) assert.deepEqual(actual.find(candidate => candidate.event_id === row.event_id), { ...row, proposer_ref: null, mandate_ref: null, model_provider: null });
     const added = actual.filter(row => !originalIds.has(row.event_id));
-    assert.deepEqual(added.map(row => row.event_type).sort(), ['backup.provenance.unattested', 'territorial.packs.preserved']);
+    assert.deepEqual(added.map(row => row.event_type).sort(), introducesOriginIndex ? ['backup.provenance.unattested', 'territorial.packs.preserved'] : ['territorial.packs.preserved']);
 }
 
 for (const alteration of ['none', 'column', 'index', 'trigger', 'extra-table', 'wrong-version', 'v5-missing-ledger'] as const)
@@ -577,7 +577,7 @@ for (const version of [11, 12, 13, 14, 15, 16, 17]) test(`encrypted v${version} 
         try {
             assert.equal(restored.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION);
             for (const table of ['users', 'patients', 'entries', 'therapy_status_commands', 'ambulatory_destructive_commands']) assert.deepEqual(contents(restored)[table], expected[table]);
-            assertPredecessorAuditHistory(contents(restored).audit_events as Record<string, unknown>[], expected.audit_events as Record<string, unknown>[]);
+            assertPredecessorAuditHistory(contents(restored).audit_events as Record<string, unknown>[], expected.audit_events as Record<string, unknown>[], false);
         } finally { restored.close(); }
         assert.deepEqual(fs.readFileSync(file), bytes);
     } finally { f.cleanup(); }

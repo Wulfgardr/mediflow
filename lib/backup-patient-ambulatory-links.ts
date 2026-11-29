@@ -93,6 +93,7 @@ function parseAssignedAt(value: unknown, fallback: Date): Date {
 
 export function derivePatientAmbulatoryLinks(
     patientsPayload: BackupRowArtifact['payload']['patients'],
+    undatedAssignment: Date,
 ): RestoredPatientAmbulatoryLink[] {
     const links: RestoredPatientAmbulatoryLink[] = [];
     for (const patient of patientsPayload) {
@@ -103,8 +104,8 @@ export function derivePatientAmbulatoryLinks(
             ? new Date(patient.updatedAt)
             : typeof patient.createdAt === 'string'
                 ? new Date(patient.createdAt)
-                : new Date();
-        const normalizedAssignedAt = Number.isNaN(assignedAt.getTime()) ? new Date() : assignedAt;
+                : undatedAssignment;
+        const normalizedAssignedAt = Number.isNaN(assignedAt.getTime()) ? undatedAssignment : assignedAt;
         const memberships = new Map<string, Date>();
         for (const membership of parseAssignedAmbulatoryMemberships(patient.assignedAmbulatoryMemberships)) {
             memberships.set(membership.ambulatoryId, parseAssignedAt(membership.assignedAt, normalizedAssignedAt));

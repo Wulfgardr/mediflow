@@ -8,7 +8,7 @@ export type DurableStatusState<T> = {
     patientLabel: string; original?: T; target?: Status; current?: T; conflict: boolean;
     reason?: 'admission' | 'journal' | 'therapy'; newAttemptNotSent?: boolean; checking?: boolean;
     origin?: BackupOrigin;
-    readFailed?: boolean; writePending?: boolean; historical?: boolean; legacy?: boolean;
+    readFailed?: boolean; writePending?: boolean; historical?: boolean; legacy?: boolean; replaced?: boolean;
     receipt?: TherapyStatusReceipt; command?: TherapyStatusCommand;
 };
 type Environment = { storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>; archive: () => string; locks: () => Pick<LockManager, 'request'> };
@@ -82,7 +82,7 @@ export function createDurableTherapyStatusConfirmation<T extends StatusTherapy>(
         await ports.journal.remove(command);
         if (!current(token, signal)) return;
         publish({ ...state!, command: undefined, current: item, receipt: response.receipt, origin: response.origin, historical: response.historical,
-            phase: response.receipt.outcome === 'applied' && response.origin === 'local' && !response.historical && item?.version === response.receipt.resultVersion && item?.status === response.receipt.target ? 'registered' : 'reviewed', writePending: false });
+            phase: !state!.replaced && response.receipt.outcome === 'applied' && response.origin === 'local' && !response.historical && item?.version === response.receipt.resultVersion && item?.status === response.receipt.target ? 'registered' : 'reviewed', writePending: false });
         ports.refreshed();
     }
     async function inspect(items: T[], patientLabel: string) {
@@ -97,7 +97,7 @@ export function createDurableTherapyStatusConfirmation<T extends StatusTherapy>(
             }
             const command = await ports.journal.inspect(ports.patientId);
             if (!current(token, signal) || !command || state?.command?.commandId === command.commandId) return;
-            publish({ phase: 'uncertain', command, original: items.find(item => item.id === command.therapyId), patientLabel, conflict: false });
+            publish({ phase: 'uncertain', command, original: items.find(item => item.id === command.therapyId), patientLabel, conflict: false, replaced: !!state?.command });
         } catch { if (current(token, signal)) unavailable('journal', patientLabel, false); }
     }
     async function resolve(operation: 'receipt' | 'close') {
