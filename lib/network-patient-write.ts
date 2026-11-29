@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import {
     requestIdFromRequest,
@@ -102,6 +103,8 @@ export async function updateNetworkScopedPatient(
     const boundaryError = validateNetworkPatientMutationBoundary(body, context.scopeAmbulatoryId);
     if (boundaryError) return boundaryError;
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return refused;
     const profile = Object.fromEntries(NETWORK_PATIENT_PROFILE_FIELDS
         .filter((field) => hasOwn(body, field)).map((field) => [field, body[field]]));
     const commit = await updatePatientProfile({

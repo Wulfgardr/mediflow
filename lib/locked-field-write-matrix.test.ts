@@ -163,8 +163,7 @@ for (const namespace of ['v1', 'v1/network'] as const) {
                 }, legacyRefusal: true });
         } else if (cell.table === 'patients') {
             cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true,
-                fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients.filter(field =>
-                    !(scoped && cell.method === 'PUT' && field === 'deletionReason')),
+                fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients,
                 body: id => {
                     const body = cell.body(id);
                     if (scoped && cell.method === 'POST') delete body.ambulatoryId;
@@ -246,7 +245,12 @@ for (const cell of cells) {
                     assert.ok(result.status === 400 || result.status === 422, JSON.stringify(result));
                 }
 
-                if (!cell.legacyRefusal) assert.equal(result.value.code, 'LOCKED_FIELD_PLACEHOLDER_REJECTED', JSON.stringify(result));
+                const newPatientRefusal = cell.route.startsWith('v1/network/patients') && cell.table === 'patients'
+                    && cell.method !== 'DELETE' && field === 'deletionReason';
+                if (!cell.legacyRefusal || newPatientRefusal) {
+                    assert.equal(result.value.code, 'LOCKED_FIELD_PLACEHOLDER_REJECTED', JSON.stringify(result));
+                }
+
             });
         }
     });
