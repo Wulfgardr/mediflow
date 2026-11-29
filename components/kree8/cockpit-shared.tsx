@@ -670,20 +670,18 @@ function compactClinicalText(value: string | null | undefined): string {
 function buildGlobalDiaryState(
   entries: ClinicalEntry[],
   patients: Kree8Patient[],
+  includeEntries = true,
 ): Kree8DiaryClientState {
-  const patientById = new Map(patients.map((patient) => [patient.id, patient]));
   const recentEntries = entries.slice(0, 50);
-  let activeCount = 0;
-  const patientIds = new Set<string>();
+  const activeCount = recentEntries.filter(entry => !entry.deletedAt).length;
+  const patientCount = new Set(recentEntries.map(entry => entry.patientId)).size;
+  if (!includeEntries) return { status: 'ready', entries: [], activeCount, patientCount };
 
+  const patientById = new Map(patients.map((patient) => [patient.id, patient]));
   const mappedEntries = recentEntries.map((entry) => {
     const patient = patientById.get(entry.patientId);
     const deleted = Boolean(entry.deletedAt);
     const date = entry.date ? new Date(entry.date) : null;
-    if (!deleted) {
-      activeCount += 1;
-    }
-    patientIds.add(entry.patientId);
 
     const projection = {
       id: entry.id,
@@ -711,7 +709,7 @@ function buildGlobalDiaryState(
     status: 'ready',
     entries: mappedEntries,
     activeCount,
-    patientCount: patientIds.size,
+    patientCount,
   };
 }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import MediFlowAppleShared
@@ -23,7 +24,43 @@ final class HomeBaseEntryFetchTests: XCTestCase {
             let expected = item["name"] as? String == "operatore" ? "Ada Sintetica" : nil
             XCTAssertEqual(entry.recordedBy, expected)
             XCTAssertEqual(ClinicalFieldCrypto.decryptEntry(entry, masterKey: nil).recordedBy, expected)
+            let key = SymmetricKey(size: .bits256)
+            var wire = try XCTUnwrap(item["entry"] as? [String: Any])
+            let jsonTitle = try XCTUnwrap(CryptoService.jsonEncode(entry.title))
+            let protectedTitle = try XCTUnwrap(CryptoService.encryptField(jsonTitle, masterKey: key))
+            wire["title"] = protectedTitle
+            let encrypted = try decoder.decode(HomeBaseEntrySummary.self, from: JSONSerialization.data(withJSONObject: wire))
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let reloaded = try decoder.decode(HomeBaseEntrySummary.self, from: encoder.encode(encrypted))
+            XCTAssertEqual(reloaded.title, protectedTitle)
+            let opened = ClinicalFieldCrypto.decryptEntry(reloaded, masterKey: key)
+            XCTAssertEqual(opened.title, entry.title)
+            XCTAssertEqual(opened.recordedBy, expected)
+            let label = PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: opened.recordedBy, createdAt: opened.createdAt)
+            if let expected {
+                XCTAssertTrue(label.contains(" da " + expected))
+            } else {
+                XCTAssertFalse(label.contains(" da "))
+            }
             XCTAssertEqual(entry.createdAt, ISO8601DateFormatter().date(from: "2026-11-07T14:35:00Z"))
+        }
+    }
+
+    func testRegistrationDateAcrossMidnightWithoutAnAuthor() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        for (zone, expected) in [("UTC", "31 ottobre 2026 alle 23:30"), ("Europe/Rome", "01 novembre 2026 alle 00:30")] {
+            let timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body().utf8)) as? [String: Any])
+            wire["date"] = "2026-10-29T00:00:00Z"
+            for timestamp in ["2026-10-31T23:30:00Z", nil] {
+                wire["createdAt"] = timestamp
+                let entry = try decoder.decode(HomeBaseEntrySummary.self, from: JSONSerialization.data(withJSONObject: wire))
+                XCTAssertEqual(entry.date, ISO8601DateFormatter().date(from: "2026-10-29T00:00:00Z"))
+                let label = PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: entry.createdAt, timeZone: timeZone)
+                XCTAssertEqual(label, timestamp == nil ? "Registrata" : "Registrata il " + expected)
+            }
         }
     }
 
@@ -52,7 +89,12 @@ final class HomeBaseEntryFetchTests: XCTestCase {
             } catch HomeBaseClientError.httpStatus(let code, _) { XCTAssertEqual(code, status) }
             XCTAssertEqual(requests, 1)
         }
-        for record in [body(id: "different-entry"), body(patientId: "different-patient")] {
+        let exact = client { _ in (200, self.body()) }
+        let accepted = try await exact.fetchEntry(patientId: "synthetic-patient", entryId: "synthetic-old-entry", credentials: .init(clientId: "synthetic-client", clientToken: "synthetic-token"), sessionCookie: "mediflow_session=synthetic", ambulatoryId: "synthetic-ambulatory")
+        XCTAssertEqual(accepted.patientId, "synthetic-patient")
+        XCTAssertEqual(accepted.id, "synthetic-old-entry")
+        for record in [body(id: "different-entry"), body(patientId: "different-patient"),
+                       body(id: "different-entry", patientId: "different-patient")] {
             let source = client { _ in (200, record) }
             do {
                 _ = try await source.fetchEntry(patientId: "synthetic-patient", entryId: "synthetic-old-entry", credentials: .init(clientId: "synthetic-client", clientToken: "synthetic-token"), sessionCookie: "mediflow_session=synthetic", ambulatoryId: "synthetic-ambulatory")

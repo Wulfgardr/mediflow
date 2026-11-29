@@ -64,8 +64,12 @@ export async function startLanProxy({ root, dataDir, target, port = LAN_PROXY_DE
     env: { PATH: process.env.PATH ?? '', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       MEDIFLOW_DATA_DIR: dataDir, MEDIFLOW_TLS_CERT_PATH: certPath, MEDIFLOW_TLS_KEY_PATH: keyPath, MEDIFLOW_TLS_PORT: String(port),
       MEDIFLOW_TLS_BIND_HOST: resolvedBindHost, MEDIFLOW_TLS_LOOPBACK_PROBE: loopbackProbe ? '1' : '0',
-      MEDIFLOW_TLS_NETWORK_MODE: 'network-home-base', MEDIFLOW_HTTP_TARGET: targetUrl.origin } });
+      MEDIFLOW_TLS_NETWORK_MODE: 'network-home-base', MEDIFLOW_TLS_DISCOVERY: '1', MEDIFLOW_HTTP_TARGET: targetUrl.origin } });
   child.channel?.unref();
+  let discoveryUnavailable = process.platform === 'win32';
+  child.on('message', message => {
+    if (message?.type === 'home-base-discovery-unavailable') discoveryUnavailable = true;
+  });
   const exited = new Promise(resolve => child.once('exit', code => resolve(code)));
   let stderr = '';
   child.stderr.setEncoding('utf8');
@@ -86,16 +90,11 @@ export async function startLanProxy({ root, dataDir, target, port = LAN_PROXY_DE
       if (match) { clearTimeout(timer); resolve(Number(match[1])); }
     });
   });
-  fs.writeFileSync(pidFile, `${child.pid}\n`, { mode: 0o600 });
-  fs.writeFileSync(statusFile, `${JSON.stringify({ generatedAt: new Date().toISOString(), baseURL: `https://localhost:${listening}/api/v1`,
-    tlsPin: pin, networkMode: 'network-home-base', port: listening, bindHost: resolvedBindHost, loopbackProbe, httpTarget: targetUrl.origin, certPath,
-    proxyPidPath: pidFile, owner: 'launcher' }, null, 2)}\n`, { mode: 0o600 });
   const publishedPid = () => { try { return fs.readFileSync(pidFile, 'utf8').trim(); } catch { return null; } };
   const unpublish = () => {
     if (publishedPid() !== String(child.pid)) return;
     fs.rmSync(statusFile, { force: true }); fs.rmSync(pidFile, { force: true });
   };
-  void exited.then(unpublish);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
@@ -105,7 +104,18 @@ export async function startLanProxy({ root, dataDir, target, port = LAN_PROXY_DE
     }
     unpublish();
   };
-  return { port: listening, bindHost: resolvedBindHost, pin, pid: /** @type {number} */ (child.pid), exited, stop };
+  try {
+    fs.writeFileSync(pidFile, `${child.pid}\n`, { mode: 0o600 });
+    fs.writeFileSync(statusFile, `${JSON.stringify({ generatedAt: new Date().toISOString(), baseURL: `https://localhost:${listening}/api/v1`,
+      tlsPin: pin, networkMode: 'network-home-base', port: listening, bindHost: resolvedBindHost, loopbackProbe, httpTarget: targetUrl.origin, certPath,
+      proxyPidPath: pidFile, owner: 'launcher' }, null, 2)}\n`, { mode: 0o600 });
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  void exited.then(unpublish);
+  return { port: listening, bindHost: resolvedBindHost, pin, pid: /** @type {number} */ (child.pid), exited, stop,
+    discoveryUnavailable: () => discoveryUnavailable };
 }
 
 function isOrphanLanProxyProcess(pid) {
@@ -151,12 +161,6 @@ export async function stopOrphanLanProxy(dataDir, activePid = null) {
   return stopped;
 }
 
-/**
- * The launcher keeps the LAN proxy on exactly while the Web is in home-base mode: the Web setting stays the
- * single switch, and the proxy never listens on the network while the archive is local-only.
- * @param {{ root: string, dataDir: string, port?: number, readOverview: (target: string) => Promise<{ operatingMode: string, hasPairedClients: boolean } | null>,
- *   log?: (message: string) => void, start?: typeof startLanProxy, attempts?: number }} options
- */
 export function createLanProxyController({
   root,
   dataDir,
@@ -168,17 +172,19 @@ export function createLanProxyController({
   attempts = 3,
 }) {
   let proxy = null, target = null, busy = null, pending = false, failures = 0;
-  /** @type {{ state: 'off' | 'on' | 'error' | 'unknown', paired: boolean, port: number | null, reason: string | null }} */
-  let status = { state: 'unknown', paired: false, port: null, reason: null };
+  const empty = { pairedClientCount: 0, lastContactAt: null };
+  /** @type {{ state: 'off' | 'on' | 'error' | 'unknown', pairedClientCount: number, lastContactAt: string | null, port: number | null, reason: string | null }} */
+  let status = { state: 'unknown', ...empty, port: null, reason: null };
   const halt = async () => { const current = proxy; proxy = null; await current?.stop(); };
   const sync = async () => {
     let overview = null;
     try { overview = target ? await readOverview(target) : null; } catch { overview = null; }
+    const contact = overview ? { pairedClientCount: overview.pairedClientCount, lastContactAt: overview.lastContactAt } : empty;
     const wanted = !!target && overview?.operatingMode === 'network-home-base';
     if (!wanted) {
       await halt();
       await stopOrphanLanProxy(dataDir, null);
-      status = { state: overview ? 'off' : 'unknown', paired: false, port: null, reason: null };
+      status = { state: overview ? 'off' : 'unknown', ...contact, port: null, reason: null };
       return;
     }
     let nextBindHost = null;
@@ -189,7 +195,7 @@ export function createLanProxyController({
       await stopOrphanLanProxy(dataDir, null);
       failures = 0;
       if (hadProxy) log('Rete non disponibile: collegamento per iPhone e iPad spento.');
-      status = { state: 'off', paired: overview.hasPairedClients, port: null, reason: 'no-network' };
+      status = { state: 'off', ...contact, port: null, reason: 'no-network' };
       return;
     }
     if (proxy && proxy.bindHost !== nextBindHost) {
@@ -213,12 +219,12 @@ export function createLanProxyController({
         });
       } catch (error) {
         failures++;
-        status = { state: 'error', paired: overview.hasPairedClients, port: null, reason: error.code === 'LAN_PROXY_PORT_BUSY' ? 'port' : error.code === 'LAN_PROXY_CERTIFICATE' ? 'certificate' : 'stopped' };
+        status = { state: 'error', ...contact, port: null, reason: error.code === 'LAN_PROXY_PORT_BUSY' ? 'port' : error.code === 'LAN_PROXY_CERTIFICATE' ? 'certificate' : 'stopped' };
         log(`Collegamento per iPhone e iPad non acceso: ${error.message}`);
         return;
       }
     }
-    status = proxy ? { state: 'on', paired: overview.hasPairedClients, port: proxy.port, reason: null } : { ...status, paired: overview.hasPairedClients };
+    status = proxy ? { state: 'on', ...contact, port: proxy.port, reason: null } : { ...status, ...contact };
   };
   const run = () => {
     if (busy) { pending = true; return busy; }
@@ -233,8 +239,8 @@ export function createLanProxyController({
   return {
     follow: async url => { target = url; failures = 0; await run(); },
     refresh: run,
-    detach: async () => { target = null; pending = false; await busy; await halt(); await stopOrphanLanProxy(dataDir, null); status = { state: 'unknown', paired: false, port: null, reason: null }; },
-    status: () => status,
+    detach: async () => { target = null; pending = false; await busy; await halt(); await stopOrphanLanProxy(dataDir, null); status = { state: 'unknown', ...empty, port: null, reason: null }; },
+    status: () => proxy?.discoveryUnavailable?.() ? { ...status, reason: 'discovery-unavailable' } : status,
     pid: () => proxy?.pid ?? null,
   };
 }
@@ -244,11 +250,14 @@ export async function readNetworkOverview(url, dataDir) {
   const token = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
   if (!token) {
     const check = await fetch(new URL('/api/auth/check', url), { signal: AbortSignal.timeout(2000) }).then(response => response.json()).catch(() => null);
-    if (check?.isSetup === true) await fetch(new URL('/api/system/network-overview', url), { signal: AbortSignal.timeout(2000) }).then(response => response.body?.cancel()).catch(() => {});
-    return null;
+    if (check?.isSetup !== true) return null;
   }
-  const response = await fetch(new URL('/api/system/network-overview', url), { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2000) });
+  const response = await fetch(new URL('/api/system/network-overview?view=launcher', url), {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined, signal: AbortSignal.timeout(2000),
+  });
   if (!response.ok) { await response.body?.cancel(); return null; }
-  const { session } = await response.json();
-  return typeof session?.operatingMode === 'string' ? { operatingMode: session.operatingMode, hasPairedClients: session.pairingState === 'paired' } : null;
+  const { operatingMode, pairedClientCount, lastContactAt } = await response.json();
+  if (!['local-only', 'network-home-base'].includes(operatingMode) || !Number.isSafeInteger(pairedClientCount) || pairedClientCount < 0) return null;
+  return { operatingMode, pairedClientCount,
+    lastContactAt: typeof lastContactAt === 'string' && Number.isFinite(Date.parse(lastContactAt)) ? lastContactAt : null };
 }

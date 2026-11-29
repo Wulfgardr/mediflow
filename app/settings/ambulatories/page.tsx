@@ -10,7 +10,7 @@ import styles from '@/components/settings/maintenance-pages.module.css';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { ViewState } from '@/components/ui/view-state';
 import { AmbulatoryDestructiveDialog } from '@/components/settings/ambulatory-destructive-dialog';
-import { prepareAmbulatoryCommand, type WebAmbulatoryPlan, type WebAmbulatoryReceipt } from '@/lib/web-ambulatory-destructive-client';
+import { prepareAmbulatoryCommand, readAmbulatoriesAfterCommand, type AmbulatoryReadback, type WebAmbulatoryPlan, type WebAmbulatoryReceipt } from '@/lib/web-ambulatory-destructive-client';
 import type { AmbulatoryDestructiveOperation } from '@/lib/ambulatory-destructive-command-contract';
 
 const commandRefusals: Record<string, string> = {
@@ -129,6 +129,17 @@ export default function AmbulatoryManagerPage() {
 
     const handleClear = (id: string) => openCommand('ambulatory.clear-test.v1', id);
 
+    const readCommandState = async (plan: WebAmbulatoryPlan): Promise<AmbulatoryReadback> => {
+        const list = await readAmbulatoriesAfterCommand();
+        setAmbulatories(list);
+        setReadError('');
+        setActionError('');
+        const site = list.find(item => item.id === plan.target.id);
+        if (!site) return 'missing';
+        if (plan.operation === 'ambulatory.delete.v1') return 'present';
+        return site.hasPatients ? 'occupied' : 'empty';
+    };
+
     // Helper to build tree
     interface AmbulatoryNodeData extends Ambulatory {
         children: AmbulatoryNodeData[];
@@ -233,6 +244,7 @@ export default function AmbulatoryManagerPage() {
             </section>
             {command && <AmbulatoryDestructiveDialog key={command.reference} plan={command} onClose={() => setCommand(null)}
                 onApplied={handleCommandApplied}
+                onReadback={readCommandState}
                 onFailed={code => { const operation = command.operation; setCommand(null); setActionError(commandFailure(operation, code)); }} />}
         </section>
     );

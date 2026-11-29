@@ -7,285 +7,29 @@ read_when:
 
 # Documentazione MediFlow
 
-Per conoscere il prodotto e avviarlo dai sorgenti, parti dal
-[README](../README.md) o da [Inizia qui](./start-here.md).
-In questa mappa ho raccolto i documenti di riferimento per ogni tema e il loro ordine
-di precedenza. L'[indice completo](./markdown-index.md) elenca i singoli file.
+## Per capire se ti serve
 
-## Versioni pubblicate
+Il [README](../README.md) presenta la cartella clinica e spiega come provare la versione uscita. Il [contratto di prodotto](../PRODUCT.md) entra nei compiti dell'ambulatorio e nei limiti d'uso.
 
-Per installare MediFlow, scegli la release e segui le istruzioni per il tuo sistema. Ogni nota identifica il tag e i profili verificati. [Ultima release](https://github.com/Wulfgardr/mediflow/releases/latest)
+## Per usarlo
 
-### Versione pubblicata: 0.9.0
+- Il [manuale](./MANUALE.md) segue l'avvio, la scheda ed il lavoro con i documenti.
+- I [limiti noti](./known-limitations.md) distinguono le funzioni provate dalle condizioni ancora da verificare.
+- La [pagina delle release](https://github.com/Wulfgardr/mediflow/releases/latest) dà istruzioni e perimetro della versione disponibile. Il [CHANGELOG](../CHANGELOG.md) distingue le modifiche pubblicate da quelle in preparazione.
 
-La 0.9.0 distribuisce codice sorgente per l'applicazione Web locale e
-l'accesso per agenti (Headless), con Node 24. I profili provati sono macOS
-Apple Silicon, Windows 11 ARM con Node x64 emulato e Omarchy/Arch ARM su
-Parallels. L'avvio verificato richiede un checkout Git pulito del tag
-`v0.9.0`. Gli archivi ZIP e TAR.GZ di GitHub non includono `.git` e il loro
-avvio non è qualificato. App native e installer firmati non sono inclusi.
+## Per modificarlo
 
-La [release GitHub](https://github.com/Wulfgardr/mediflow/releases/tag/v0.9.0)
-riporta commit, verifiche e limiti, comprese le prove delegate accettate e
-le quarantene fino al 23 ottobre 2026 alle 00:00 UTC. Le prove su dati
-sintetici non autorizzano l'uso clinico. L'ammissione dell'installazione e
-dei flussi resta una decisione del professionista o dell'organizzazione.
-
-Lo [stato del sistema](./STATE_OF_THE_SYSTEM.md#supporto-capacità-e-protezione-correnti)
-descrive l'implementazione corrente. Il [CHANGELOG](../CHANGELOG.md)
-distingue la versione pubblicata dalle modifiche successive su `main`.
-I documenti delle versioni precedenti conservano date, revisioni, prove e
-limiti originari. Non attestano lo stato delle versioni successive.
+- Parti dalla [mappa del codice](./repository-topology.md) se hai già in mente un compito. Per seguire un dato dal browser all'archivio usa l'[architettura](../ARCHITECTURE.md).
+- Consulta la [guida ai contributi](../CONTRIBUTING.md) per avvio, prove e PR. Per l'interfaccia usa il [contratto di design](../DESIGN.md).
+- Se tocchi accessi, scritture o invii, leggi la [politica di sicurezza](../SECURITY.md) ed il contratto dell'operazione. La [specifica OpenAPI](./openapi/mediflow-v1.yaml) riguarda l'API locale.
+- Gli [ADR](./adr/README.md) registrano le decisioni ed il loro stato. L'[ADR 0200](./adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) spiega la scelta del Web ed il ritiro dei client desktop.
+- Nella [pagina sullo sviluppo assistito](./development-usage.md) trovi ruoli, attribuzioni e consumi dei modelli. Nei [crediti](../CREDITS.md) trovi le fonti e le licenze.
 
 ## Pianificazione corrente
 
-La rotta del prodotto è descritta nell’[ADR 0185](./adr/0185-rotta-di-mediflow.md).
-Le tappe 0.9.0–1.0 sono nel
-[registro incrementale Linear](https://linear.app/wulfgardr/document/mediflow-incremental-release-ledger-090-to-10-ee0392f27b72).
-Il [contratto U0 approvato della 0.9.1](./releases/0.9.1-contract.md) registra
-le mie decisioni del 23 ottobre 2026: W=36, G=10, C/P/I/Q, soglia
-6/6 con al massimo un intervento e GPUI sul solo Mac fissato (dal 9 novembre
-2026 MacBook Pro M5 Max/48 GB, macOS 27.3). L'[emendamento del 30 ottobre 2026](./releases/0.9.1-contract.md#emendamento-del-30-ottobre-2026-athena-e-conservazione)
-rinvia ATHENA e Treatment Reasoning oltre la 0.9.1: I-3, I-3b e I-7 escono dai
-requisiti e Treatment Reasoning resta non disponibile su ogni superficie, anche
-con i pesi presenti. Le decisioni ancora aperte sono nominate nel contratto. U0
-e pilota chiuso non attestano il completamento della release.
-La [prima analisi I-3b](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/analysis/2026-10-26-athena-method.md) ricostruisce
-metodo, fonti e runner ATHENA con REA e prove locali. Resta come base per la
-ripresa dopo la 0.9.1 secondo l'ADR 0166 Proposed.
-Il [censimento GPUI G-0](./analysis/2026-10-23-gpui-census.md) documenta il
-candidato `e964e4382` del 12 novembre 2026. Copre 66 righe di parità, route Web,
-consumer nativi, scritture e specifica Punto d’inchiostro. Distingue i test
-di trasporto e dei servizi dalle prove d’uso del bundle installato.
+La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione per il browser con launcher locale. L'app iPhone e iPad resta nel repository. Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
 
-Nel censimento le esclusioni da X01 a X16 figurano come proposte. Il
-13 novembre 2026 le ho approvate per il client GPUI. La nota di rilascio
-della 0.9.1 le elencherà una per una. Il Web resta disponibile per le
-funzioni previste.
-
-Il [filone CU](./analysis/2026-10-23-computer-use-procedures.md), aggiunto in coda il 23 ottobre, propone procedure clinico-amministrative con identità locale: [contratti](./analysis/2026-10-23-computer-use-procedure-contracts.md), [fonti verificate e limiti](./analysis/2026-10-23-computer-use-sources.md), [ADR 0162 Proposed](./adr/0162-local-computer-use-executor.md). Il [nucleo CU-1a](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/local-operation-core.md) implementa il protocollo e il servizio locale con adapter simulato. CU-1b deve completare la verticale PRREG sintetica. CU-1 resta incompleta fino all'accettazione di entrambe e nessun servizio istituzionale è qualificato.
-
-L’[elenco dei writer audit](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/audit-writers.md) classifica obblighi, stato corrente
-e residui clinici consegnati da C04 a C05. Il [roster delle scritture cliniche](./clinical-write-roster.md)
-collega ciascun ingresso a validazione, transazione, audit e prove C05. Il
-[CSV canonico](./clinical-write-surfaces.csv) tiene mutazioni e caller. La
-[mappa autorità C01](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/authority-census.md) tiene owner, differenze e disposizioni.
-Il [comando durevole di stato terapia](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/therapy-status-command.md) distingue
-execute/read/close del nuovo percorso Web, marker legacy e conservazione delle
-receipt storiche dopo restore (ADR0168). Non concede scrittura dalla chat.
-La [matrice dei dati a riposo](./data-at-rest-matrix.md) dice colonna per colonna e
-file per file che cosa si legge senza la chiave, e quali esposizioni restano da decidere in C06.
-
-Il [deposito della visita da un client agente](./agent-visit.md) descrive
-collegamento, CLI, ripresa e trasporto MCP secondo ADR 0190.
-
-La [selezione dei test](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/test-selection.md) descrive il controllo che impedisce
-a un file di test di restare fuori da ogni suite. Non attesta l’esecuzione delle
-prove sulle piattaforme installate.
-
-La 0.9.0 consolida il prodotto attuale. Servizi condivisi, Rust,
-interoperabilità e distribuzione nativa hanno tappe successive distinte.
-I precedenti rinvii generici alla 1.0 restano storia, non il piano corrente.
-
-[ADR 0137](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0137-rust-boundary-pilot-proposal.md) resta Proposed.
-Non sostituisce i prerequisiti 0.9.0/0.9.1 né autorizza una migrazione runtime.
-
-Il [pilota nativo avviabile](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/experiments/gpui-patient-pilot/README.md)
-porta lo stato del client in Rust, con revisione e rilettura su dati inventati.
-La migrazione del writer e la decisione IPC/FFI restano nel percorso
-0.9.1/0.9.2. Il successivo [ADR 0145](./adr/0145-rust-gpui-connected-client.md)
-definisce il client Rust/GPUI collegato: interfaccia coerente con la release,
-sessione paired v3, piattaforme Windows/Linux esplicite e confronto old/new.
-L'integrazione del client non equivale alla sostituzione del writer o delle
-superfici mobile.
-L'[ADR 0147](./adr/0147-canonical-patient-profile-update-dispatch.md) definisce
-il comando canonico di aggiornamento e il dispatch unico verso il writer Node
-esistente: deduplicazione interna per esecuzione, senza idempotenza durevole
-tra richieste, prova umana o migrazione di scritture a Rust.
-L'[ADR 0148](./adr/0148-profile-notes-review-dry-run.md) compone la revisione
-umana delle sole note in una prova Web di sviluppo: comando e contenuto ENC
-unici, PIN fresco, attestazione e selezione correnti, consumo monouso.
-L'esito della prova non viene accettato dal writer e non modifica la cartella.
-L'[ADR 0149](./adr/0149-reviewed-profile-notes-commit.md) delimita il successivo
-salvataggio Web delle sole note: permesso distinto, ammissione corrente nel
-writer esistente e ricevuta recuperabile nello stesso audit del commit.
-L'[ADR 0150 / BT-06](./adr/0150-patient-profile-pilot-recovery.md) separa l'identità
-durevole della ricevuta dall'autorizzazione corrente e documenta il drill C15
-prima e dopo il pilota, con dati sintetici e sessioni precedenti invalidate.
-Gli [ADR 0151](./adr/0151-profile-contract-package-topology.md) e
-[0152](./adr/0152-profile-contract-platform-boundary.md) delimitano l'estrazione
-dei contratti provati in un pacchetto puro, con conformità Node 24 sui tre
-sistemi e dipendenze di piattaforma conservate negli adapter host.
-L'[ADR 0153](./adr/0153-paired-scale-preparation-and-diary-currentness.md)
-porta catalogo e preparazione delle Scale al servizio TypeScript condiviso,
-in sola lettura, e ricontrolla l'autorità corrente nel writer del diario paired.
-La soglia e la rilettura GPUI restano parte della composizione client.
-L'[ADR 0154](./adr/0154-population-demographics-read-boundary.md) propone la
-lettura host della demografia nello scope paired corrente: aggregatore TS
-canonico, calendario client esplicito e nessuna lettura di diagnosi o audit.
-L'[ADR 0155](./adr/0155-account-profile-read-and-conditional-update.md) definisce
-la lettura del profilo dell'account e la sua PUT condizionale: versione derivata
-dal contenuto, archivio e sessione verificati nel commit, audit nella stessa transazione.
-Web e Apple leggono la versione corrente e conservano la bozza in caso di conflitto.
-La PUT senza versione è rifiutata, quindi i client precedenti richiedono un aggiornamento.
-I job di build Web Core, E2E e Cross-platform `build-start` sui tre sistemi
-usano un checkout sparse non-cone della stessa revisione: non materializzano
-soltanto la fixture SQLite dei test Swift.
-Commit, albero Git e tutti gli altri sorgenti restano invariati. I checkout
-completi conservano la fixture e la selezione Swift. Questa provenienza
-di build non concede eccezioni al controllo dei file privati del runtime.
-Il `prebuild` canonico applica l'ammissione metadata prima di caricare il
-verificatore delle dipendenze. Gli ingressi diretti di build e packaging la
-ripetono prima di tracing/copia. La [guida nativa](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/native-launch.md) descrive
-gli input ammessi e la DerivedData esterna, senza rimuovere dati dal checkout.
-
-## Percorsi di lettura
-
-- **Prodotto e uso:** [Inizia qui](./start-here.md),
-  [README](../README.md) e [manuale](./MANUALE.md).
-- **Dati e responsabilità:** [privacy, GDPR e governance AI](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/privacy-and-ai-governance.md),
-  [sicurezza](../SECURITY.md) e contratti richiamati.
-- **Contribuzione:** [topologia della repository](./repository-topology.md),
-  [architettura](../ARCHITECTURE.md), [guida ai contributi](../CONTRIBUTING.md)
-  e contratto del componente.
-
-## Trasparenza sullo sviluppo
-
-In [Sviluppo assistito e consumi](./development-usage.md) spiego chi decide e chi
-scrive il codice, con i miei principi, e conservo lo storico pubblico dei
-token per provider, modello ed effort registrato, con fonti, dati aggregati e
-limiti di attribuzione. Non descrive i consumi del runtime clinico.
-
-## Audit di sicurezza pubblici
-
-L’[indice degli audit di sicurezza](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/security-audits/README.md) raccoglie
-rapporti sanitizzati riferiti a revisioni esatte. `SECURITY.md` resta la policy
-canonica. Un rapporto registra prove e limiti del proprio perimetro e non
-certifica la sicurezza generale, la distribuzione o l’idoneità clinica.
-
-## Preferenze modello per esperienza
-
-Per ogni funzione puoi scegliere quale strumento ammesso usare, oppure
-lasciarla spenta. [ADR 0129](./adr/0129-function-model-catalog-preferences.md) definisce il
-contratto WUL-691: catalogo dell’host, preferenze e preset con controllo CAS,
-override per la singola preview. Il catalogo limita la scelta e l’host ne
-conserva l’autorità. Una preferenza non abilita da sola un provider.
-
-Il contributo backend, il picker, una prova sintetica e un’inferenza remota
-sono risultati diversi. Il collegamento ChatGPT mantiene separati controllo
-account, tentativo di esecuzione, consenso e ammissione dei dati: né il
-catalogo informativo né il login attestano una funzione pronta.
-
-## Consegna 0.8.6
-
-La pubblicazione sorgente del 20 settembre 2026 e la CI sul commit
-`46296266c0a8ff4d4ab19216af7e761cddec7d78` sono descritte nello Stato del
-sistema. Su main risultano sei workflow e sette controlli richiesti
-completati senza bypass o rerun dei workflow. Playwright conta 159 passati e
-51 skip previsti, senza flaky, fallimenti o retry. Nella PR353 due casi erano
-passati al retry automatico: l’assenza di retry su main non ne dimostra la
-causa risolta. L’harness ChatGPT conta 26 passati, compresi 10 casi di
-conformance, senza una nuova qualifica live consumer del candidato finale.
-
-La [Promozione della UI web](./adr/0123-official-web-ui-navigation-compositions.md) stabilisce B predefinita e A selezionabile,
-separando il confronto sintetico.
-
-[Stato funzioni](./adr/0121-function-status-projection.md) e
-[setup host Ollama](./adr/0122-local-provider-host-setup.md) distinguono configurazione, ammissione e singola
-esecuzione. La [matrice regolatoria](./analysis/2026-09-06-086-regulatory-evidence.md) raccoglie
-copertura, controlli e gap, senza certificare conformità o adozione
-organizzativa.
-
-Per i documenti, [ADR 0119](./adr/0119-anydoc-apple-vision-current-source.md) separa AnyDoc e fallback PDF Apple Vision
-dal catalogo Fabric. [ADR 0128](./adr/0128-local-desktop-ocr.md) descrive il candidato Tesseract WASM e i
-profili renderer Windows/Linux. La qualifica dei target resta distinta.
-Per WHO, [ADR 0115](./adr/0115-icd11-who-reference-data-adapter.md) e [setup](./icd-who-setup.md) governano Search
-locale opt-in, con provisioning e prova sul target non attestati dal solo
-contratto. Lookup e cross-check restano fuori dal candidato.
-
-## Contratti per componente
-
-Consulta gli ADR pertinenti al tema e verifica stato ed emendamenti.
-La sola data non rende una decisione applicabile a ogni componente.
-
-Gli approfondimenti seguenti mantengono nomi e riferimenti tecnici per
-rendere reperibili i contratti. «Proposto», «candidato» e «storico» qualificano
-il documento o la prova nominati, non l’intero prodotto.
-
-- Scale cliniche source-bound e invio completo: [ADR 0118](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0118-tinetti-poma28-source-bound-submission.md) (candidato, con storico preservato e nessuna classificazione automatica del rischio per la nuova Tinetti).
-
-- Contratto prodotto: [PRODUCT.md](../PRODUCT.md)
-- Contratto design multipiattaforma: [DESIGN.md](../DESIGN.md)
-- Riferimenti per le proposte Apple: [Breccia, criteri e adattamenti](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/design/2026-09-06-breccia-apple-reference.md), con fonti, copertura e limiti distinti dai contratti.
-- Mappa completa markdown: [docs/markdown-index.md](./markdown-index.md)
-- Governance repository e topologia runtime/publication: [docs/repository-topology.md](./repository-topology.md)
-- Vetro Clinico, baseline storica e transitoria di design: [docs/design/vetro-clinico/README.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/design/vetro-clinico/README.md)
-- Lume, lingua di design attiva con token DTCG nella release sorgente v0.8. I gate di parity restano separati: [docs/design/lume/README.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/design/lume/README.md)
-- Lettura completa dello stato corrente: [docs/STATE_OF_THE_SYSTEM.md](./STATE_OF_THE_SYSTEM.md)
-- Parity localhost/Apple: [docs/parity-matrix.md](./parity-matrix.md), [docs/apple-parity-matrix.json](./apple-parity-matrix.json) e [docs/apple-wide-qa-manifest.json](./apple-wide-qa-manifest.json)
-- Limiti noti della 0.8.5: [docs/known-limitations.md](./known-limitations.md)
-- Run record recovery UI/parity 0.8: [docs/analysis/2026-07-27-parity-0.8-recovery-run.md](https://github.com/Wulfgardr/mediflow/blob/v0.9.0/docs/analysis/2026-07-27-parity-0.8-recovery-run.md)
-- Contratto OpenAPI `/api/v1`: [docs/openapi/mediflow-v1.yaml](./openapi/mediflow-v1.yaml), [docs/openapi/README.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/openapi/README.md), [docs/adr/0010-openapi-spec-first-for-api-v1.md](./adr/0010-openapi-spec-first-for-api-v1.md), [docs/adr/0052-network-patient-profile-write-boundary.md](./adr/0052-network-patient-profile-write-boundary.md), [docs/adr/0053-network-diary-entry-write-boundary.md](./adr/0053-network-diary-entry-write-boundary.md), [docs/adr/0054-network-therapy-write-boundary.md](./adr/0054-network-therapy-write-boundary.md), [docs/adr/0055-network-checkup-write-boundary.md](./adr/0055-network-checkup-write-boundary.md), [docs/adr/0056-network-observation-write-boundary.md](./adr/0056-network-observation-write-boundary.md)
-- Limiti JSON native/network e risposta 413: [ADR 0124](./adr/0124-bounded-native-network-json.md).
-- Limite proposto POST/PUT checkup locali: [ADR 0141](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0141-local-checkup-json-body-bound.md).
-- Aggiornamento AIFA con un clic, proposta da implementare e verificare: [ADR 0125](./adr/0125-explicit-aifa-catalog-download.md).
-- Import locale esenzioni, contratto candidato WUL-690: [ADR 0127](./adr/0127-atomic-local-exemption-import.md).
-- Repertorio protesica locale, contratto candidato WUL-693: [ADR 0133](./adr/0133-local-prosthetics-catalog-import.md).
-- Corpus documentale SISS/FSE 2.0: [docs/siss-fse-docs-corpus.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/siss-fse-docs-corpus.md)
-- Integrazione ATHENA-style Treatment Reasoning: [docs/treatment-reasoning-athena-integration.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/treatment-reasoning-athena-integration.md), [ADR 0073, storico](https://github.com/Wulfgardr/mediflow/blob/28c17d07f937ac663638c90070490a88927d6d9b/docs/adr/0073-treatment-reasoning-athena-boundary.md)
-- Astrazione provider AI e boundary egress: [ADR 0077](./adr/0077-ai-provider-abstraction-and-egress-anonymization-boundary.md)
-- Matrice task, modelli e serving gate post-0.8: [docs/ai-runtime-serving-matrix.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/ai-runtime-serving-matrix.md)
-- Contratto export FHIR R4 v0: [ADR 0081](./adr/0081-fhir-r4-export-v0-contract.md)
-- Registro persistente delle attese v0: [ADR 0082](./adr/0082-persistent-expectations-register-v0.md)
-- Diagnosi da documento review-only: [ADR 0084](./adr/0084-document-diagnoses-review-only.md)
-- Scaffold intelligente e automazione graduata: [ADR 0086](./adr/0086-intelligent-scaffold-and-graded-automation-boundary.md)
-- Foundation persistente delle proposte diagnostiche documentali: [ADR 0087](./adr/0087-registro-proposte-diagnostiche-documentali.md)
-- Routing PDF deterministico per pagina: [ADR 0088](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0088-deterministic-pdf-page-router.md)
-- Limite digest-bound della readiness AI locale: [ADR 0092](./adr/0092-limite-digest-bound-readiness-ai-locale.md)
-- Lifecycle Web P3 per logout, PIN e setup: [ADR 0106](./adr/0106-web-auth-logout-pin-setup-lifecycle.md)
-- Piano canonico Headless read-only 0.8.5: [ADR 0108](./adr/0108-piano-canonico-headless-read-only-085.md)
-- Assunzione di integrita del processo per l'auth web H1a: [ADR 0105](./adr/0105-web-auth-process-integrity-assumption.md)
-- Fence di revoca Web lock e trasporto credenziali: [ADR 0104](./adr/0104-web-lock-revocation-fence-and-credential-transport.md)
-- Scrittura SOAP Headless autorizzata dal medico: [ADR 0103](./adr/0103-headless-clinician-authorized-soap-entry-write.md)
-- Piani Fabric e Headless semantico: [ADR 0100](./adr/0100-fabric-vs-headless-semantic-plane.md)
-- Confini del programma Fabric/Headless 0.8.5: [ADR 0109](./adr/0109-confini-programma-intelligence-fabric-headless-085.md)
-- Riapertura governata del programma intelligente 0.8.5: [ADR 0110](./adr/0110-riapertura-governata-programma-intelligente-085.md)
-- Routing OCR selettivo DeepSeek-OCR 2: [ADR 0111](./adr/0111-deepseek-ocr2-selective-page-routing.md)
-- Provider v2, secret broker e adapter OpenAI/Anthropic: [ADR 0112](./adr/0112-provider-v2-secret-broker-and-official-cloud-adapters.md)
-- Recording visita e trascrizione locale Apple: [ADR 0113](./adr/0113-recording-visita-trascrizione-locale-085.md)
-- Isolamento Intelligent Host, AIP e MCP: [ADR 0114](./adr/0114-intelligent-host-aip-mcp-isolation.md)
-- Adapter ICD-11 verso sidecar WHO locale opt-in: [ADR 0115](./adr/0115-icd11-who-reference-data-adapter.md)
-- Configurazione ICD-11 WHO e readiness governata: [setup WHO](./icd-who-setup.md)
-- Transizione agentica governata dello stato checkup: [ADR 0116](./adr/0116-agentic-checkup-status-transition.md)
-- Headless locale: [capacità, client provato e confine dei dati](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/headless-local-client.md).
-- Headless portabile agent-first e Fabric capability-first: [ADR 0117](./adr/0117-headless-portable-agent-first-and-capability-first-fabric.md)
-- Contratto Intelligence Fabric e headless 0.8.5, con quattro smart path generativi e capability Fabric `ocr=unavailable` distinta dal fallback AnyDoc: [ADR 0094](./adr/0094-intelligence-fabric-headless-contract-085.md)
-- Crosswalk runtime Fabric del candidato 0.8.5: [docs/capability-mapping/fabric-generative-runtime-crosswalk.v1.json](./capability-mapping/fabric-generative-runtime-crosswalk.v1.json)
-- Receipt storica Fabric non integrata: [docs/capability-mapping/fabric-product-crosswalk-receipt.v1.json](./capability-mapping/fabric-product-crosswalk-receipt.v1.json)
-- Broker di projection e servizi host per capability: [ADR 0095](./adr/0095-broker-projection-e-servizi-host-per-capability.md)
-- Owner di sessione, selezione e lifetime del broker: [ADR 0096](./adr/0096-owner-sessione-selezione-e-lifetime-broker.md)
-- Autorita per la decisione terminale di review medica: [ADR 0098](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0098-physician-terminal-review-authority.md)
-- Autorita della sorgente per Document Synthesis: [ADR 0102](./adr/0102-document-synthesis-source-authority.md)
-- Locator storico OCR e currentness della sorgente documentale: [ADR 0099](./adr/0099-ocr-document-locator-and-source-currentness.md)
-- Estrazione locale unica degli allegati con AnyDoc, prevalente sul runtime OCR: [ADR 0107](./adr/0107-anydoc-local-attachment-extraction.md)
-
-## 🧭 Ordine di lettura consigliato
-
-Se vuoi leggere tutto, questo ordine porta dal motivo del progetto al
-suo funzionamento e infine all’inventario. Per un intervento circoscritto
-bastano i contratti pertinenti e [CONTRIBUTING.md](../CONTRIBUTING.md).
-
-1. [README.md](../README.md)
-2. [docs/STATE_OF_THE_SYSTEM.md](./STATE_OF_THE_SYSTEM.md)
-3. [ARCHITECTURE.md](../ARCHITECTURE.md)
-4. [SECURITY.md](../SECURITY.md)
-5. [CONTRIBUTING.md](../CONTRIBUTING.md)
-6. [docs/repository-topology.md](./repository-topology.md)
-7. [docs/adr/](./adr/README.md) (pertinenti al tema, con i successivi emendamenti)
-8. [Manuale utente medico](./MANUALE.md)
-9. [docs/markdown-index.md](./markdown-index.md)
-
-## 🧱 Convenzione stato documenti
+## Stato dei documenti
 
 `CANONICAL` indica il documento di riferimento da aggiornare quando cambia
 il tema. `SECONDARY` indica un approfondimento utile che non prevale in caso di
@@ -297,7 +41,10 @@ release, tag o promozione. `RELEASE_SCOPE_EXCLUDED` identifica un componente
 non pronto escluso dalla patch: non è una funzione consegnata, un requisito
 implicito o una voce di roadmap già realizzata.
 
-## 📚 Fonte autorevole per tema
+<details>
+<summary>Indice dei contratti e delle evidenze per tema</summary>
+
+## Fonte autorevole per tema
 
 In questa tabella trovi dove cercare una decisione e dove aggiornarla. Le voci
 riferite a una prima slice o a una versione precedente ne conservano
@@ -311,7 +58,7 @@ installato, clinicamente qualificato o pubblicato.
 | Contratto prodotto | [PRODUCT.md](../PRODUCT.md) | `CANONICAL` | Definisce finalità, destinatari, compiti e ruoli delle piattaforme. Separa limiti, anti-goal e direzione successiva alla 0.8. |
 | Contratto design | [DESIGN.md](../DESIGN.md) | `CANONICAL` | Principi Lume condivisi, adattamenti per piattaforma, stati, accessibilità ed eccezioni intenzionali. |
 | Governance e topologia repository | [docs/repository-topology.md](./repository-topology.md) | `CANONICAL` | Indica l’unica repository pubblica operativa e separa runtime, sito di presentazione e artefatti locali che devono restare fuori da Git. |
-| Stato completo del sistema | [docs/STATE_OF_THE_SYSTEM.md](./STATE_OF_THE_SYSTEM.md) | `CANONICAL` | Distingue la release sorgente 0.8.6 pubblicata, i contratti implementativi e le prove storiche con i propri SHA. Mantiene aperta la decisione sul deployment clinico. |
+| Stato completo del sistema | [docs/STATE_OF_THE_SYSTEM.md](./STATE_OF_THE_SYSTEM.md) | `CANONICAL` | Distingue versioni, contratti implementativi e prove legate a una revisione. Mantiene aperta la decisione sul deployment clinico. |
 | Visione architetturale stabile | [ARCHITECTURE.md](../ARCHITECTURE.md) | `CANONICAL` | Spiega perché dati, interfacce e funzioni intelligenti abbiano responsabilità separate, fissando i principi stabili. |
 | Sicurezza e oscuramento dei dati | [SECURITY.md](../SECURITY.md) | `CANONICAL` | Definisce minacce considerate, protezione dei dati, oscuramento degli identificativi e limiti di log e audit. |
 | Processi che elaborano i documenti | [ADR 0198](./adr/0198-document-child-platform-boundary.md) | `PROPOSED` | Propone la ricetta di avvio per Web e Headless. Il 19 novembre 2026 Leonardo ha approvato l’isolamento di rete imposto dal sistema prima della consegna del profilo Windows 11 ARM. L’ADR registra le prove del pacchetto per i tre profili. |
@@ -427,13 +174,15 @@ installato, clinicamente qualificato o pubblicato.
 | ADR local evidence absorption layer | [docs/adr/0057-local-evidence-absorption-layer.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0057-local-evidence-absorption-layer.md) | `CANONICAL` | Proposed ADR per `WUL-213`: introduce il layer locale di assorbimento/retrieval sopra allegati e diario, senza training, cloud runtime, PHI in repo o auto-write clinici da testo libero. |
 | ADR manual evidence reabsorb affordance | [docs/adr/0058-manual-evidence-reabsorb-affordance.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0058-manual-evidence-reabsorb-affordance.md) | `CANONICAL` | Proposed ADR per `WUL-220`: definisce una futura affordance manuale e auditabile per riassorbire singole fonti invalidated/superseded senza job opachi, PHI nei log o scritture cliniche strutturate. |
 
-## 🗂️ File sovrapposti o secondari
+</details>
+
+## File sovrapposti o secondari
 
 `docs/index.html` resta una
 pagina visuale legacy per consultazione rapida. Per le decisioni architetturali
 consulta invece i documenti di riferimento.
 
-## ⚙️ Regole rapide di mantenimento
+## Manutenzione dei documenti
 
 Registra le decisioni durature nelle ADR. Per la direzione del prodotto, consulta
 l’[ADR 0185](./adr/0185-rotta-di-mediflow.md). Quando un `.md` viene aggiunto, rimosso o

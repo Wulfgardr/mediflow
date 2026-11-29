@@ -769,11 +769,16 @@ test('choice page serves locally, rejects cross-origin actions and redirects onl
 
 test('same-folder receipt reuses an exact running instance and refuses changed sources', async (t) => {
     const target = await fakeRuntime(t);
-    const page = await createChoiceServer({ root: repoRoot, state: () => ({ ready: true, url: target }),
+    let active = target;
+    const page = await createChoiceServer({ root: repoRoot, state: () => ({ ready: true, url: active }),
         choose: () => {}, install: () => {}, stop: async () => {} });
     t.after(page.close);
     const receipt = { pid: process.pid, checkoutPath: repoRoot, choiceUrl: page.url };
     assert.equal((await findExistingInstance(receipt, cleanIdentity)).url, target);
+    active = await fakeRuntime(t, 'different-synthetic-build');
+    await assert.rejects(findExistingInstance(receipt, cleanIdentity), /non corrisponde/u);
+    active = target;
+    assert.deepEqual(await findExistingInstance(receipt, cleanIdentity), { url: target, choiceUrl: page.url });
     assert.equal(await findExistingInstance({ ...receipt, checkoutPath: '/another/folder' }, cleanIdentity), null);
     await assert.rejects(findExistingInstance(receipt, { ...cleanIdentity, sourceFingerprint: 'changed' }), /non corrisponde/u);
     await assert.rejects(requireFreePort(Number(new URL(target).port)), /non è disponibile/u);
@@ -1978,12 +1983,14 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
                     res.end(JSON.stringify({ok})); return; }
                 if (_req.url === '/fixture-lock') { live = false; pairing().snapshot(); res.end('{}'); return; }
                 if (_req.url === '/fixture-env') { res.end(JSON.stringify(process.env)); return; }
-                if (_req.url === '/api/system/network-overview') {
+                if (_req.url === '/api/system/network-overview?view=launcher') {
                     const token = fs.existsSync(process.env.MEDIFLOW_DATA_DIR + '/local-api-token') ? fs.readFileSync(process.env.MEDIFLOW_DATA_DIR + '/local-api-token', 'utf8').trim() : null;
                     if (!token || _req.headers.authorization !== 'Bearer ' + token) { res.writeHead(401); res.end('{}'); return; }
                     const mode = fs.existsSync(process.env.MEDIFLOW_DATA_DIR + '/fixture-network-mode') ? fs.readFileSync(process.env.MEDIFLOW_DATA_DIR + '/fixture-network-mode', 'utf8').trim() : 'local-only';
                     res.setHeader('Content-Type', 'application/json');
-                    res.end(JSON.stringify({ session: { operatingMode: mode, pairingState: 'required' } })); return;
+                    const activityPath = process.env.MEDIFLOW_DATA_DIR + '/fixture-paired-activity';
+                    const activity = fs.existsSync(activityPath) ? JSON.parse(fs.readFileSync(activityPath, 'utf8')) : { pairedClientCount: 0, lastContactAt: null };
+                    res.end(JSON.stringify({ operatingMode: mode, ...activity })); return;
                 }
                 if (_req.url === '/fixture-voice') {
                     const endpoint = localVoiceEndpointFromEnv();
@@ -3959,14 +3966,14 @@ test('launcher keeps the iPhone proxy on only while the Web is in home-base mode
     const state = async () => (await fetch(new URL('state', receipt.choiceUrl))).json();
     const settle = async predicate => { for (let i = 0; i < 200; i++) { const value = await state(); if (predicate(value)) return value; await new Promise(r => setTimeout(r, 50)); } assert.fail(JSON.stringify(await state()) + f.output()); };
     const off = await settle(value => value.lan.state === 'off');
-    assert.deepEqual(off.services.find(row => row.id === 'lan'), { id: 'lan', title: 'iPhone e iPad', detail: 'Spento. Si accende con «Abilita home-base» nelle Impostazioni.', ready: false });
+    assert.deepEqual(off.services.find(row => row.id === 'lan'), { id: 'lan', title: 'iPhone e iPad', detail: 'Spento. Nessun dispositivo abbinato. Si accende con «Abilita home-base» nelle Impostazioni.', ready: false });
     assert.equal(existsSync(path.join(f.data, 'runtime-status.json')), false);
     assert.ok(!f.observations().some(event => event.type === 'lan-proxy-created'));
 
     writeFileSync(path.join(f.data, 'fixture-network-mode'), 'network-home-base');
     const on = await settle(value => value.lan.state === 'on');
     assert.equal(on.lan.port, tlsPort);
-    assert.equal(on.services.find(row => row.id === 'lan').detail, 'Acceso. Nessun dispositivo abbinato: «Collega un dispositivo» nelle Impostazioni.');
+    assert.match(on.services.find(row => row.id === 'lan').detail, /^Acceso\. Nessun dispositivo abbinato\./u);
     const { readPairingAddress } = await import('../lib/network-pairing-address.mjs');
     const expectedBindHost = await readPairingAddress('0.0.0.0');
     const published = JSON.parse(readFileSync(path.join(f.data, 'runtime-status.json'), 'utf8'));
@@ -3981,8 +3988,17 @@ test('launcher keeps the iPhone proxy on only while the Web is in home-base mode
     });
     assert.deepEqual(forwarded, { status: 200, pin: published.tlsPin });
 
+    writeFileSync(path.join(f.data, 'fixture-paired-activity'), JSON.stringify({ pairedClientCount: 2, lastContactAt: null }));
+    const withoutContact = await settle(value => value.lan.pairedClientCount === 2);
+    assert.match(withoutContact.services.find(row => row.id === 'lan').detail, /2 dispositivi abbinati\. Nessun contatto da questo avvio\./u);
+    const lastContactAt = '2026-11-29T09:01:00.000Z';
+    writeFileSync(path.join(f.data, 'fixture-paired-activity'), JSON.stringify({ pairedClientCount: 2, lastContactAt }));
+    const paired = await settle(value => value.lan.lastContactAt === lastContactAt);
+    const displayedContact = new Date(lastContactAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    assert.ok(paired.services.find(row => row.id === 'lan').detail.startsWith(`Acceso. 2 dispositivi abbinati. Ultimo contatto: ${displayedContact}.`));
     writeFileSync(path.join(f.data, 'fixture-network-mode'), 'local-only');
-    await settle(value => value.lan.state === 'off');
+    const stopped = await settle(value => value.lan.state === 'off');
+    assert.ok(stopped.services.find(row => row.id === 'lan').detail.startsWith(`Spento. 2 dispositivi abbinati. Ultimo contatto: ${displayedContact}.`));
     assert.equal(existsSync(path.join(f.data, 'runtime-status.json')), false);
     writeFileSync(path.join(f.data, 'fixture-network-mode'), 'network-home-base');
     await settle(value => value.lan.state === 'on');
@@ -4029,6 +4045,51 @@ test('the iPhone proxy ends and frees its port when the launcher that started it
     assert.equal(await accepts(), false, `port ${port} still accepts connections`);
 });
 
+test('Bonjour advertises the actual TLS address and withdraws it when the proxy stops or dies', { skip: process.platform !== 'darwin', timeout: 30_000 }, async t => {
+    const { startLanProxy } = await import('./launcher-lan-proxy.mjs');
+    const { readPairingAddress } = await import('../lib/network-pairing-address.mjs');
+    const bindHost = await readPairingAddress('0.0.0.0');
+    assert.ok(bindHost);
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-bonjour-'));
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+    const type = '_mediflow-homebase._tcp';
+    const browse = spawn('/usr/bin/dns-sd', ['-B', type, 'local.']);
+    t.after(() => browse.kill());
+    let events = '';
+    browse.stdout.on('data', chunk => { events += chunk; });
+
+    async function waitFor(predicate, describe) {
+        const deadline = Date.now() + 5000;
+        while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+        assert.ok(predicate(), describe());
+    }
+
+    for (const stop of [proxy => proxy.stop(), async proxy => { process.kill(proxy.pid, 'SIGKILL'); await proxy.exited; }]) {
+        const proxy = await startLanProxy({ root: repoRoot, dataDir, target: 'http://127.0.0.1:9', port: 0, bindHost });
+        t.after(() => proxy.stop());
+        const suffix = proxy.pin.slice(0, 12);
+        const name = `MediFlow ${suffix}`;
+        const host = `mediflow-${suffix}.local.`;
+        const hasEvent = event => events.split('\n').some(line => line.includes(` ${event} `) && line.trimEnd().endsWith(` ${name}`));
+        await waitFor(() => hasEvent('Add'), () => `Missing service ${name}\n${events}`);
+        const resolve = spawn('/usr/bin/dns-sd', ['-L', name, type, 'local.']);
+        t.after(() => resolve.kill());
+        let service = '';
+        resolve.stdout.on('data', chunk => { service += chunk; });
+        await waitFor(() => service.includes(`${host}:${proxy.port}`) && service.includes(`pin=${proxy.pin}`), () => service);
+        const lookup = spawn('/usr/bin/dns-sd', ['-G', 'v4', host]);
+        t.after(() => lookup.kill());
+        let address = '';
+        lookup.stdout.on('data', chunk => { address += chunk; });
+        await waitFor(() => address.includes(` ${bindHost} `), () => address);
+        resolve.kill();
+        lookup.kill();
+        await stop(proxy);
+        await waitFor(() => hasEvent('Rmv'), () => `Service ${name} still advertised\n${events}`);
+        events = '';
+    }
+});
+
 test('LAN proxy controller terminates an orphan proxy when archive is local-only and cleans stale files', { skip: process.platform === 'win32' || spawnSync('openssl', ['version'], { windowsHide: true }).error ? 'openssl non disponibile' : false, timeout: 30_000 }, async t => {
     const { startLanProxy, createLanProxyController } = await import('./launcher-lan-proxy.mjs');
     const data = mkdtempSync(path.join(tmpdir(), 'mediflow-lan-orphan-local-'));
@@ -4039,10 +4100,10 @@ test('LAN proxy controller terminates an orphan proxy when archive is local-only
         root: repoRoot,
         dataDir: data,
         port: orphan.port,
-        readOverview: async () => ({ operatingMode: 'local-only', hasPairedClients: false }),
+        readOverview: async () => ({ operatingMode: 'local-only', pairedClientCount: 0, lastContactAt: null }),
     });
     await controller.follow('http://127.0.0.1:9');
-    assert.deepEqual(controller.status(), { state: 'off', paired: false, port: null, reason: null });
+    assert.deepEqual(controller.status(), { state: 'off', pairedClientCount: 0, lastContactAt: null, port: null, reason: null });
     assert.throws(() => process.kill(orphan.pid, 0), { code: 'ESRCH' });
     assert.equal(existsSync(path.join(data, 'runtime-status.json')), false);
     assert.equal(existsSync(path.join(data, 'local-api-tls-proxy.pid')), false);
@@ -4060,7 +4121,7 @@ test('LAN proxy controller re-syncs and stops the proxy if mode switches to loca
             root: repoRoot,
             dataDir: data,
             port: 0,
-            readOverview: async () => ({ operatingMode: mode, hasPairedClients: false }),
+            readOverview: async () => ({ operatingMode: mode, pairedClientCount: 0, lastContactAt: null }),
             start: async () => {
                 await startGate;
                 return { port: 43443, pin: 'a'.repeat(64), pid: 999999, exited: new Promise(() => {}), stop: async () => { stopCalled += 1; } };
@@ -4072,7 +4133,7 @@ test('LAN proxy controller re-syncs and stops the proxy if mode switches to loca
         const refreshDuringBusy = controller.refresh();
         releaseStart();
         await Promise.all([firstFollow, refreshDuringBusy]);
-        assert.deepEqual(controller.status(), { state: 'off', paired: false, port: null, reason: null });
+        assert.deepEqual(controller.status(), { state: 'off', pairedClientCount: 0, lastContactAt: null, port: null, reason: null });
         assert.equal(controller.pid(), null);
         assert.equal(stopCalled, 1);
     } finally {
@@ -4092,7 +4153,7 @@ test('LAN proxy controller moves listening address on network change and stays o
             root: repoRoot,
             dataDir: data,
             port: 3443,
-            readOverview: async () => ({ operatingMode: 'network-home-base', hasPairedClients: false }),
+            readOverview: async () => ({ operatingMode: 'network-home-base', pairedClientCount: 0, lastContactAt: null }),
             resolveBindHost: async () => currentAddress,
             start: async ({ bindHost }) => {
                 startedHosts.push(bindHost);
@@ -4110,28 +4171,78 @@ test('LAN proxy controller moves listening address on network change and stays o
         await controller.follow('http://127.0.0.1:9');
         assert.deepEqual(startedHosts, ['172.20.10.3']);
         assert.deepEqual(stoppedHosts, []);
-        assert.deepEqual(controller.status(), { state: 'on', paired: false, port: 3443, reason: null });
+        assert.deepEqual(controller.status(), { state: 'on', pairedClientCount: 0, lastContactAt: null, port: 3443, reason: null });
 
         currentAddress = '192.168.1.44';
         await controller.refresh();
         assert.deepEqual(startedHosts, ['172.20.10.3', '192.168.1.44']);
         assert.deepEqual(stoppedHosts, ['172.20.10.3']);
-        assert.deepEqual(controller.status(), { state: 'on', paired: false, port: 3443, reason: null });
+        assert.deepEqual(controller.status(), { state: 'on', pairedClientCount: 0, lastContactAt: null, port: 3443, reason: null });
 
         currentAddress = null;
         await controller.refresh();
         assert.deepEqual(stoppedHosts, ['172.20.10.3', '192.168.1.44']);
-        assert.deepEqual(controller.status(), { state: 'off', paired: false, port: null, reason: 'no-network' });
+        assert.deepEqual(controller.status(), { state: 'off', pairedClientCount: 0, lastContactAt: null, port: null, reason: 'no-network' });
         assert.deepEqual(
             launcherServices({ lan: controller.status(), lanPort: 3443 }).find(row => row.id === 'lan'),
-            { id: 'lan', title: 'iPhone e iPad', detail: 'Spento: nessuna rete disponibile.', ready: false },
+            { id: 'lan', title: 'iPhone e iPad', detail: 'Spento: nessuna rete disponibile. Nessun dispositivo abbinato.', ready: false },
         );
 
         currentAddress = '10.0.0.15';
         await controller.refresh();
         assert.deepEqual(startedHosts, ['172.20.10.3', '192.168.1.44', '10.0.0.15']);
-        assert.deepEqual(controller.status(), { state: 'on', paired: false, port: 3443, reason: null });
+        assert.deepEqual(controller.status(), { state: 'on', pairedClientCount: 0, lastContactAt: null, port: 3443, reason: null });
     } finally {
         rmSync(data, { recursive: true, force: true });
     }
+});
+
+test('home-base interface changes retire the listener before publishing its successor', async t => {
+    const { createLanProxyController } = await import('./launcher-lan-proxy.mjs');
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-proxy-handoff-'));
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+    const events = [];
+    let address = '192.0.2.11';
+    let mode = 'network-home-base';
+    const stopping = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const lan = createLanProxyController({
+        root: repoRoot, dataDir, resolveBindHost: async () => address,
+        readOverview: async () => ({ operatingMode: mode, pairedClientCount: 0, lastContactAt: null, hasPairedClients: false }),
+        start: async ({ bindHost, port }) => {
+            events.push('start ' + bindHost);
+            const exited = Promise.withResolvers();
+            return { port, bindHost, exited: exited.promise, stop: async () => {
+                if (bindHost === '192.0.2.11') {
+                    stopping.resolve();
+                    await release.promise;
+                }
+                events.push('stop ' + bindHost);
+                exited.resolve();
+            } };
+        },
+    });
+    await lan.follow('http://127.0.0.1:3000');
+    address = '192.0.2.12';
+    const changed = lan.refresh();
+    try {
+        await stopping.promise;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(events, ['start 192.0.2.11']);
+    } finally {
+        release.resolve();
+        await changed;
+    }
+    assert.deepEqual(events, ['start 192.0.2.11', 'stop 192.0.2.11', 'start 192.0.2.12']);
+    address = null;
+    await lan.refresh();
+    assert.deepEqual(events.slice(3), ['stop 192.0.2.12']);
+    assert.equal(lan.status().state, 'off');
+    address = '192.0.2.13';
+    await lan.refresh();
+    mode = 'local-only';
+    await lan.refresh();
+    assert.deepEqual(events.slice(4), ['start 192.0.2.13', 'stop 192.0.2.13']);
+    assert.equal(lan.status().port, null);
+    await lan.detach();
 });

@@ -3,6 +3,7 @@ import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 // Codex: created 2026-02-06
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { entries } from '@/lib/schema';
 import { and, eq } from 'drizzle-orm';
@@ -29,7 +30,7 @@ export async function GET(
     try {
         const { id, entryId } = await params;
         const entry = await dbServer.select().from(entries)
-            .where(and(eq(entries.id, entryId), eq(entries.patientId, id)))
+            .where(and(eq(entries.id, entryId), eq(entries.patientId, id), ofActivePatient(entries.patientId)))
             .get();
 
         if (!entry) {

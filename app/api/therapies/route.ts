@@ -1,6 +1,7 @@
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { therapies } from '@/lib/schema';
 import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const filters: SQL[] = [isNull(therapies.deletedAt)];
+        const filters: SQL[] = [isNull(therapies.deletedAt), ofActivePatient(therapies.patientId)];
         if (patientId) filters.push(eq(therapies.patientId, patientId));
         const whereClause = and(...filters);
 

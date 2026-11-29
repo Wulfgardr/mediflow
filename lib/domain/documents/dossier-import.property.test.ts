@@ -5,6 +5,8 @@ import {
     classifyDossierSource,
     collectDossierTaxCodes,
     evaluateDossierGroupIdentity,
+    extractDossierCandidates,
+    splitDossierUnits,
 } from './dossier-import.ts';
 
 const ODD_WEIGHTS: Record<string, number> = {
@@ -146,4 +148,76 @@ test('property: collectDossierTaxCodes is deterministic across repeated evaluati
         ),
         { seed: SEED + 1, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
+});
+
+test('property: a tax code repeated outside any explicit professional label is never excluded as professional_cf', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            ([cfA, cfB]) => {
+                const text = `Paziente CF ${cfA}\nCodice fiscale medico: ${cfB}\n\nNote aggiuntive: ${cfB}`;
+                const codes = collectDossierTaxCodes(text);
+                const found = codes.find((c) => c.value === cfB);
+                assert.ok(found !== undefined);
+                assert.notEqual(found.role, 'professional_cf');
+            },
+        ),
+        { seed: SEED + 4, numRuns: 60, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: a professional label separated from the tax code by unrelated lines never marks it as professional_cf', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            fc.constantFrom('Codice fiscale operatore:', 'Codice fiscale compilatore:'),
+            ([cfA, cfB], label) => {
+                const text = `Paziente CF ${cfA}\n${label}\nSezione intermedia sintetica\n${cfB}`;
+                const codes = collectDossierTaxCodes(text);
+                const found = codes.find((c) => c.value === cfB);
+                assert.ok(found !== undefined);
+                assert.notEqual(found.role, 'professional_cf');
+            },
+        ),
+        { seed: SEED + 5, numRuns: 60, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: clinical abbreviations preserve the family subject of a diagnosis', () => {
+    const fragments = fc.constantFrom(
+        { phrase: 'deceduta per ca. Mammella', code: 'C50' },
+        { phrase: 'dec. per IMA', code: 'I21' },
+        { phrase: 'con diab. mell. tipo 2', code: 'E11' },
+    );
+    fc.assert(fc.property(fragments, fc.constantFrom('Madre', 'Padre'), fc.boolean(),
+        ({ phrase, code }, relative, withPatientDiagnosis) => {
+            const own = withPatientDiagnosis ? '. Diagnosi: ICD-10 I10 ipertensione' : '';
+            const text = `${relative} ${phrase} ICD-10 ${code}${own}`;
+            const { units } = splitDossierUnits(text, null);
+            const { facts } = extractDossierCandidates({
+                fileName: 'anamnesi-sintetica.pdf', text, units, documentDate: null, exemptionCodes: new Set(),
+            });
+            assert.deepEqual(facts.filter((fact) => fact.kind === 'diagnosis').map((fact) => fact.values.code),
+                withPatientDiagnosis ? ['I10'] : []);
+            assert.ok(facts.some((fact) => fact.kind === 'anamnesis' && fact.values.subject === 'familiare'));
+        },
+    ), { seed: SEED + 6, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 });
+});
+
+test('property: punctuation alone cannot attribute family ICD codes to the patient', () => {
+    fc.assert(fc.property(fc.constantFrom('Madre', 'Padre'), fc.constantFrom('. ', '; '),
+        fc.constantFrom('ICD-10 E11 diabete', 'ICD-10 I21 infarto', 'ICD-10 C50 carcinoma'),
+        (relative, separator, code) => {
+            const family = `${relative} con patologia${separator}${code}`;
+            for (const text of [family, `${family}. Diagnosi: ICD-10 I10 ipertensione`]) {
+                const { units } = splitDossierUnits(text, null);
+                const { facts } = extractDossierCandidates({
+                    fileName: 'anamnesi-sintetica.pdf', text, units, documentDate: null, exemptionCodes: new Set(),
+                });
+                assert.deepEqual(facts.filter((fact) => fact.kind === 'diagnosis').map((fact) => fact.values.code),
+                    text === family ? [] : ['I10']);
+                assert.ok(facts.some((fact) => fact.kind === 'anamnesis' && fact.values.subject === 'familiare'));
+            }
+        },
+    ), { seed: SEED + 7, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 });
 });
