@@ -162,7 +162,7 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         let patient = detail(id: "p1")
         let source = S6MockDataSource(details: ["p1": patient])
         let model = await makeModel(source: source)
-        await model.configurePairedOnlineForTests(selectedPatient: patient)
+        await model.configurePairedOnlineForTests(masterKey: Self.operatorKey, selectedPatient: patient)
         await MainActor.run {
             model.newServiceName = "Prestazione sintetica"
             model.newProstheticDescription = "Ausilio sintetico"
@@ -183,6 +183,94 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         XCTAssertEqual(prostheticPayload?.status, "prescribed")
         XCTAssertEqual(prostheticPayload?.category, "standard")
         XCTAssertEqual(prostheticPayload?.source, "manual")
+    }
+
+    func testPrescriptionCreatesSealEveryClassifiedFieldAndReadsOpenWebAndHistoricalValues() async throws {
+        let patient = detail(id: "p1")
+        let source = S6MockDataSource(details: ["p1": patient])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(masterKey: Self.operatorKey, selectedPatient: patient)
+        await MainActor.run {
+            model.newServiceName = "Prestazione sintetica"
+            model.newServiceClinicalQuestion = "Quesito sintetico"
+            model.newServiceProvider = "Erogatore sintetico"
+            model.newServiceOutcomeNote = "Esito sintetico"
+            model.newServiceRequestReference = "Riferimento sintetico"
+            model.newServiceDocumentRefs = "Documento sintetico"
+            model.newServiceNotes = "Nota sintetica"
+            model.newProstheticDescription = "Ausilio sintetico"
+            model.newProstheticMeasures = "Misure sintetiche"
+            model.newProstheticClinicalReason = "Motivo sintetico"
+            model.newProstheticRegionalPrescriptionId = "Pratica sintetica"
+            model.newProstheticSupplier = "Fornitore sintetico"
+            model.newProstheticCollaudoOutcome = "Collaudo sintetico"
+            model.newProstheticDocumentRefs = "Documento protesico sintetico"
+            model.newProstheticNotes = "Nota protesica sintetica"
+        }
+        await model.createServicePrescriptionForSelectedPatient()
+        await model.createProstheticPrescriptionForSelectedPatient()
+
+        let recordedService = await source.lastServiceCreatePayload
+        let recordedItem = await source.lastServiceItemCreatePayload
+        let recordedProsthetic = await source.lastProstheticCreatePayload
+        let servicePayload = try XCTUnwrap(recordedService)
+        let itemPayload = try XCTUnwrap(recordedItem)
+        let prostheticPayload = try XCTUnwrap(recordedProsthetic)
+        let sent: [(String?, String)] = [
+            (servicePayload.serviceName, "Prestazione sintetica"), (servicePayload.clinicalQuestion, "Quesito sintetico"),
+            (servicePayload.provider, "Erogatore sintetico"), (servicePayload.outcomeNote, "Esito sintetico"),
+            (servicePayload.requestReference, "Riferimento sintetico"), (servicePayload.documentRefs, "Documento sintetico"),
+            (servicePayload.notes, "Nota sintetica"), (itemPayload.serviceName, "Prestazione sintetica"), (itemPayload.outcomeNote, "Esito sintetico"),
+            (prostheticPayload.description, "Ausilio sintetico"), (prostheticPayload.measures, "Misure sintetiche"),
+            (prostheticPayload.clinicalReason, "Motivo sintetico"), (prostheticPayload.regionalPrescriptionId, "Pratica sintetica"),
+            (prostheticPayload.supplier, "Fornitore sintetico"), (prostheticPayload.collaudoOutcome, "Collaudo sintetico"),
+            (prostheticPayload.documentRefs, "Documento protesico sintetico"), (prostheticPayload.notes, "Nota protesica sintetica"),
+        ]
+        for (value, plain) in sent {
+            let sealed = try XCTUnwrap(value)
+            XCTAssertTrue(CryptoService.isCiphertext(sealed), "\(plain) left the device unsealed")
+            XCTAssertEqual(PatientFieldCrypto.decryptStringField(sealed, masterKey: Self.operatorKey), plain)
+        }
+
+        let reader = S6MockDataSource(
+            details: ["p1": patient],
+            services: [sealedService(id: "rx-sealed"), service(id: "rx-plain", date: Date(timeIntervalSince1970: 1_700_000_000), status: "prescribed", version: 1)],
+            serviceItems: [sealedItem(id: "i-sealed", prescriptionId: "rx-sealed")],
+            prosthetics: [sealedProsthetic(id: "pt-sealed"), prosthetic(id: "pt-plain", status: "prescribed", version: 1)]
+        )
+        let readerModel = await makeModel(source: reader)
+        await readerModel.configurePairedOnlineForTests(masterKey: Self.operatorKey, selectedPatient: patient)
+        await readerModel.loadSelectedPatientServicePrescriptions()
+        await readerModel.loadSelectedPatientProstheticPrescriptions()
+        let services = await readerModel.servicePrescriptions
+        let items = await readerModel.servicePrescriptionItems
+        let prosthetics = await readerModel.prostheticPrescriptions
+        XCTAssertEqual(services.first { $0.id == "rx-sealed" }?.serviceName, "Prestazione sigillata")
+        XCTAssertEqual(services.first { $0.id == "rx-sealed" }?.notes, "Nota sigillata")
+        XCTAssertEqual(services.first { $0.id == "rx-plain" }?.serviceName, "Visita cardiologica")
+        XCTAssertEqual(items.first { $0.id == "i-sealed" }?.serviceName, "Voce sigillata")
+        XCTAssertEqual(prosthetics.first { $0.id == "pt-sealed" }?.description, "Ausilio sigillato")
+        XCTAssertEqual(prosthetics.first { $0.id == "pt-sealed" }?.supplier, "Fornitore sigillato")
+        XCTAssertEqual(prosthetics.first { $0.id == "pt-plain" }?.description, "Ausilio")
+        let shown = services.map { $0.serviceName } + items.map { $0.serviceName } + prosthetics.map { $0.description }
+        XCTAssertFalse(shown.contains { CryptoService.isCiphertext($0) })
+    }
+
+    func testPrescriptionCreateWithoutOperatorKeySendsNothing() async {
+        let patient = detail(id: "p1")
+        let source = S6MockDataSource(details: ["p1": patient])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(selectedPatient: patient)
+        await MainActor.run {
+            model.newServiceName = "Prestazione sintetica"
+            model.newProstheticDescription = "Ausilio sintetico"
+        }
+        await model.createServicePrescriptionForSelectedPatient()
+        await model.createProstheticPrescriptionForSelectedPatient()
+        let service = await source.lastServiceCreatePayload
+        let prosthetic = await source.lastProstheticCreatePayload
+        XCTAssertNil(service)
+        XCTAssertNil(prosthetic)
     }
 
     func testFHIRExportValidationBranches() async throws {
@@ -1033,6 +1121,39 @@ private func prosthetic(id: String, status: String, version: Int) -> HomeBasePro
         createdAt: nil,
         updatedAt: nil
     )
+}
+
+private func sealedText(_ text: String) -> String {
+    guard case .sealed(let value) = CryptoService.seal(text, masterKey: PairedPatientsWorkspaceModelS6Tests.operatorKey), let value else {
+        preconditionFailure("synthetic seal failed")
+    }
+    return value
+}
+
+private func sealedService(id: String) -> HomeBaseServicePrescriptionSummary {
+    HomeBaseServicePrescriptionSummary(id: id, patientId: "p1", prescribedAt: Date(timeIntervalSince1970: 1_750_000_000), status: "prescribed",
+        category: "visit", priority: nil, codeSystem: nil, serviceCode: nil, serviceName: sealedText("Prestazione sigillata"),
+        clinicalQuestion: sealedText("Quesito sigillato"), provider: nil, scheduledAt: nil, performedAt: nil, reportReceivedAt: nil,
+        outcomeNote: nil, requestReference: nil, source: "manual", documentRefs: nil, notes: sealedText("Nota sigillata"),
+        version: 1, createdAt: nil, updatedAt: nil)
+}
+
+private func sealedItem(id: String, prescriptionId: String) -> HomeBaseServicePrescriptionItemSummary {
+    HomeBaseServicePrescriptionItemSummary(id: id, patientId: "p1", prescriptionId: prescriptionId, ordinal: 1, status: "prescribed",
+        category: nil, codeSystem: nil, serviceCode: nil, serviceName: sealedText("Voce sigillata"), catalogEntryId: nil,
+        catalogDisplayName: nil, matchStatus: "manual", confidence: nil, evidence: nil, notes: sealedText("Nota della voce sigillata"),
+        scheduledAt: nil, performedAt: nil, reportReceivedAt: nil, outcomeNote: nil, version: 1, createdAt: nil, updatedAt: nil)
+}
+
+private func sealedProsthetic(id: String) -> HomeBaseProstheticPrescriptionSummary {
+    HomeBaseProstheticPrescriptionSummary(id: id, patientId: "p1", prescribedAt: Date(timeIntervalSince1970: 1_750_000_000), status: "prescribed",
+        category: "standard", isoCode: nil, description: sealedText("Ausilio sigillato"), measures: sealedText("Misure sigillate"),
+        clinicalReason: nil, regionalPrescriptionId: nil, supplier: sealedText("Fornitore sigillato"), collaudoAt: nil,
+        collaudoOutcome: nil, source: "manual", documentRefs: nil, notes: nil, version: 1, createdAt: nil, updatedAt: nil)
+}
+
+extension PairedPatientsWorkspaceModelS6Tests {
+    static let operatorKey = SymmetricKey(data: Data(repeating: 7, count: 32))
 }
 
 private extension PairedPatientsWorkspaceModelS6Tests {

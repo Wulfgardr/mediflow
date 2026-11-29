@@ -34,6 +34,8 @@ after(() => {
     console.log(`[network-home-base-prescriptions-write] Report written to ${REPORT_PATH}`);
 });
 
+const SEALED = 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtcHJlc2NyaXB0aW9ucy13cml0ZS1zbW9rZQ==';
+
 test('paired prescriptions and prosthetics write smoke covers capability, scope, version, catalog, and absent remote delete', async () => {
     await assertServerReady();
 
@@ -115,7 +117,7 @@ test('paired prescriptions and prosthetics write smoke covers capability, scope,
                 ...pairedHeaders(writerClient),
                 ...sessionHeaders,
             },
-            body: servicePrescriptionItemPayload(servicePrescriptionId, 1, 'Emocromo completo', '90.62.2'),
+            body: servicePrescriptionItemPayload(servicePrescriptionId, 1, '90.62.2'),
         });
         assert.equal(itemA.response.status, 201);
         assert.equal(itemA.json?.version, 1);
@@ -125,7 +127,7 @@ test('paired prescriptions and prosthetics write smoke covers capability, scope,
                 ...pairedHeaders(writerClient),
                 ...sessionHeaders,
             },
-            body: servicePrescriptionItemPayload(servicePrescriptionId, 2, 'Creatinina', '90.16.3'),
+            body: servicePrescriptionItemPayload(servicePrescriptionId, 2, '90.16.3'),
         });
         assert.equal(itemB.response.status, 201);
         assert.equal(itemB.json?.version, 1);
@@ -164,7 +166,7 @@ test('paired prescriptions and prosthetics write smoke covers capability, scope,
                 status: 'performed',
                 performedAt: '2026-07-08T09:30:00.000Z',
                 reportReceivedAt: '2026-07-08T10:30:00.000Z',
-                outcomeNote: 'Referto ricevuto smoke test',
+                outcomeNote: SEALED,
             },
         });
         assert.equal(serviceUpdate.response.status, 200);
@@ -294,7 +296,7 @@ test('paired prescriptions and prosthetics write smoke covers capability, scope,
                 version: 1,
                 status: 'tested',
                 collaudoAt: '2026-07-08T11:00:00.000Z',
-                collaudoOutcome: 'Collaudo registrato in MediFlow.',
+                collaudoOutcome: SEALED,
             },
         });
         assert.equal(prostheticUpdate.response.status, 200);
@@ -378,16 +380,16 @@ function servicePrescriptionPayload(patientId) {
         priority: 'routine',
         codeSystem: 'NTR',
         serviceCode: '90.62.2',
-        serviceName: 'Esami ematochimici smoke',
-        clinicalQuestion: 'Controllo periodico smoke',
-        provider: 'Ambulatorio smoke',
-        requestReference: 'W2-S3-SMOKE',
+        serviceName: SEALED,
+        clinicalQuestion: SEALED,
+        provider: SEALED,
+        requestReference: SEALED,
         source: 'manual',
-        notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtcHJlc2NyaXB0aW9ucy13cml0ZS1zbW9rZQ==',
+        notes: SEALED,
     };
 }
 
-function servicePrescriptionItemPayload(prescriptionId, ordinal, serviceName, serviceCode) {
+function servicePrescriptionItemPayload(prescriptionId, ordinal, serviceCode) {
     return {
         prescriptionId,
         ordinal,
@@ -395,12 +397,12 @@ function servicePrescriptionItemPayload(prescriptionId, ordinal, serviceName, se
         category: 'lab',
         codeSystem: 'NTR',
         serviceCode,
-        serviceName,
-        catalogDisplayName: serviceName,
+        serviceName: SEALED,
+        catalogDisplayName: SEALED,
         matchStatus: 'manual',
         confidence: 'high',
-        evidence: 'smoke test',
-        notes: `item ${ordinal}`,
+        evidence: SEALED,
+        notes: SEALED,
     };
 }
 
@@ -411,14 +413,14 @@ function prostheticPrescriptionPayload(patientId) {
         status: 'submitted',
         category: 'standard',
         isoCode: '12.22.03.003',
-        description: 'Ausilio protesico smoke',
-        measures: 'Taglia M',
-        clinicalReason: 'Supporto funzionale smoke',
-        regionalPrescriptionId: 'RL-SMOKE-001',
-        supplier: 'Fornitore smoke',
+        description: SEALED,
+        measures: SEALED,
+        clinicalReason: SEALED,
+        regionalPrescriptionId: SEALED,
+        supplier: SEALED,
         collaudoAt: null,
         source: 'manual',
-        notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtcHJlc2NyaXB0aW9ucy13cml0ZS1zbW9rZQ==',
+        notes: SEALED,
     };
 }
 
@@ -507,7 +509,7 @@ async function createSeedPatient(ambulatoryId, lastName = 'Prescriptions') {
             lastName,
             taxCode: `NPS${suffix}`,
             ambulatoryId,
-            notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtcHJlc2NyaXB0aW9ucy13cml0ZS1zbW9rZQ==',
+            notes: SEALED,
             isAdi: false,
             isArchived: false,
         },
