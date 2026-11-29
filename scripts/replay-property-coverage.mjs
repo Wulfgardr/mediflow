@@ -122,6 +122,30 @@ function extractPassingTestNames(output) {
   return names;
 }
 
+function extractFailureEvidenceByTest(output) {
+  const evidence = new Map();
+  let current = null;
+  for (const line of output.split('\n')) {
+    const header = line.match(/^✖\s+(.+?)\s+\(\d+(?:\.\d+)?ms\)\s*$/u);
+    if (header) {
+      current = header[1].trim();
+      continue;
+    }
+    if (current === null) continue;
+    if (/^\S/u.test(line)) {
+      current = null;
+      continue;
+    }
+    const entry = evidence.get(current) ?? { seme: null, controesempio: null };
+    const seed = line.match(/\{\s*seed:\s*(-?\d+)/u);
+    const counter = line.match(/Counterexample:\s*(.+)$/u);
+    if (seed && entry.seme === null) entry.seme = Number(seed[1]);
+    if (counter && entry.controesempio === null) entry.controesempio = counter[1].trim();
+    evidence.set(current, entry);
+  }
+  return evidence;
+}
+
 function classifyFailure(output, timedOut) {
   if (timedOut) {
     return { stato: 'non_eseguibile', motivo: 'timeout esecuzione (>30s)' };
@@ -146,13 +170,10 @@ function classifyFailure(output, timedOut) {
     return { stato: 'non_eseguibile', motivo: firstErr.trim().slice(0, 140) };
   }
 
-  const seedMatch = output.match(/\{\s*seed:\s*(-?\d+)/u);
-  const counterMatch = output.match(/Counterexample:\s*([^\n]+)/u);
   return {
     stato: 'provato',
-    seme: seedMatch ? Number(seedMatch[1]) : null,
-    controesempio: counterMatch ? counterMatch[1].trim() : null,
     failingTests: extractFailingTestNames(output),
+    evidenceByTest: extractFailureEvidenceByTest(output),
   };
 }
 
@@ -271,10 +292,13 @@ function runReplayCase({ repoDir, suiteRelPath, sha, logsDir, timeoutMs }) {
     };
   }
 
+  const fixedEvidence = passedAfterFix
+    .map((name) => classified.evidenceByTest.get(name))
+    .find((entry) => entry && (entry.seme !== null || entry.controesempio !== null));
   const result = {
     stato: 'provato',
-    seme: classified.seme,
-    controesempio: classified.controesempio,
+    seme: fixedEvidence?.seme ?? null,
+    controesempio: fixedEvidence?.controesempio ?? null,
   };
 
   if (logsDir) {
