@@ -3982,6 +3982,9 @@ test('launcher keeps the iPhone proxy on only while the Web is in home-base mode
     });
     assert.deepEqual(forwarded, { status: 200, pin: published.tlsPin });
 
+    writeFileSync(path.join(f.data, 'fixture-paired-activity'), JSON.stringify({ pairedClientCount: 2, lastContactAt: null }));
+    const withoutContact = await settle(value => value.lan.pairedClientCount === 2);
+    assert.match(withoutContact.services.find(row => row.id === 'lan').detail, /2 dispositivi abbinati\. Nessun contatto da questo avvio\./u);
     const lastContactAt = '2026-11-29T09:01:00.000Z';
     writeFileSync(path.join(f.data, 'fixture-paired-activity'), JSON.stringify({ pairedClientCount: 2, lastContactAt }));
     const paired = await settle(value => value.lan.lastContactAt === lastContactAt);

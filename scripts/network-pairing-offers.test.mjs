@@ -91,6 +91,7 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     assert.equal(result.status, 201);
     assert.ok(!result.headers['set-cookie']);
     const { clientId, pairedClientToken } = JSON.parse(result.text);
+    const pairingBeforeContact = setting(pairingKey);
     const paired = { 'x-mediflow-paired-client-id': clientId, 'x-mediflow-paired-client-token': pairedClientToken };
     assert.equal((await redeem(offer)).status, 404);
     assert.equal((await fixture.lan('/api/v1/network/patients', { headers: paired })).status, 401);
@@ -106,7 +107,7 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     assert.equal(overview.status, 200);
     const { lastContactAt } = await overview.json();
     assert.match(lastContactAt ?? '', /^\d{4}-\d{2}-\d{2}T/u);
-    assert.equal(lastContactAt, JSON.parse(setting(pairingKey)).clients.find(client => client.clientId === clientId).lastSeenAt);
+    assert.equal(setting(pairingKey), pairingBeforeContact);
     const launcherOverview = overviewURL + '?view=launcher';
     assert.equal((await fetch(launcherOverview)).status, 401);
     assert.equal((await fixture.lan('/api/system/network-overview?view=launcher', { headers: overviewHeaders })).status, 403);
@@ -120,7 +121,10 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     assert.equal(login.status, 200);
     const cookie = login.headers['set-cookie'].find(value => value.startsWith('mediflow_session=')).split(';')[0];
     const session = { ...paired, Cookie: cookie };
+    const auditBeforeRead = audit();
     assert.equal((await fixture.lan('/api/v1/network/patients', { headers: session })).status, 200);
+    assert.equal(setting(pairingKey), pairingBeforeContact);
+    assert.deepEqual(audit(), auditBeforeRead);
 
     const listed = await fetch(fixture.httpOrigin + adminRoute, { headers: fixture.webHeaders });
     assert.equal(listed.status, 200);

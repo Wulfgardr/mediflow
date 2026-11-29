@@ -70,7 +70,7 @@ Una sezione corta nella pagina di avvio. Entra una riga solo se cambia quello ch
 | Aggiornamento | Versione installata e, se dichiarata, versione disponibile | `lib/update-awareness.ts`: versione del pacchetto e manifesto locale (`MEDIFLOW_UPDATE_MANIFEST_PATH`) |
 | Registrazione della visita | Pronta, modello mancante o incompleto, non attiva, non installata (solo macOS) | Servizio della voce avviato e sorvegliato dal launcher (ADR 0204), `GET /v1/status` campo `model` |
 
-Il proxy acceso dal launcher pubblica con Bonjour `_mediflow-homebase._tcp`, risolto all’indirizzo e alla porta su cui ascolta. Usa `dns-sd` su macOS e `avahi-publish` su Linux. Su Windows e in assenza di un pubblicatore funzionante, il launcher indica che la ricerca automatica non è disponibile. Spegnere il collegamento o arrestare il launcher ritira l’annuncio. Il server aggiorna `lastSeenAt` quando autentica le credenziali del dispositivo, al massimo una volta al secondo per dispositivo. L’ultimo contatto è il più recente tra gli abbinamenti ancora validi.
+Il proxy acceso dal launcher pubblica con Bonjour `_mediflow-homebase._tcp`, risolto all’indirizzo e alla porta su cui ascolta. Usa `dns-sd` su macOS e `avahi-publish` su Linux. Su Windows e in assenza di un pubblicatore funzionante, il launcher indica che la ricerca automatica non è disponibile. Spegnere il collegamento o arrestare il launcher ritira l’annuncio. Il server tiene in memoria l’ora dell’ultima autenticazione di ciascun dispositivo abbinato. La riga mostra il contatto più recente tra gli abbinamenti dell’archivio corrente. Il riavvio del server azzera le ore di contatto. Le letture dei dispositivi non scrivono nel database o nell’audit.
 
 Proposte, fuori dalla specifica finché manca la fonte:
 
