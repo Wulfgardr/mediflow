@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localVoiceModelView } from './model-install-view.ts';
+import { localVoiceModelJustInstalled, localVoiceModelView } from './model-install-view.ts';
 
 const plan = { status: 'missing', total: 574_926_293, source: 'huggingface.co' };
 
@@ -34,4 +34,21 @@ test('an installed model reads as done', () => {
     assert.deepEqual(localVoiceModelView({ phase: 'idle', received: 0, total: 0, reason: null, plan: { ...plan, status: 'ready' } }),
         { kind: 'done', status: 'Modello della voce installato.' });
     assert.equal(localVoiceModelView({ phase: 'done', received: 1, total: 1, reason: null })?.kind, 'done');
+});
+
+test('the end of an installation is announced once, so the recorder can read the voice again', () => {
+    const running = { phase: 'running', received: 5, total: 10, reason: null, plan };
+    const done = { phase: 'done', received: 10, total: 10, reason: null };
+    assert.equal(localVoiceModelJustInstalled(running, done), true);
+    assert.equal(localVoiceModelJustInstalled(done, done), false);
+    assert.equal(localVoiceModelJustInstalled(null, done), false);
+    assert.equal(localVoiceModelJustInstalled(running, { ...running, received: 6 }), false);
+    assert.equal(localVoiceModelJustInstalled(running, { phase: 'cancelled', received: 0, total: 10, reason: 'cancelled', plan }), false);
+});
+
+test('a model the recorder found invalid is offered again even when its sizes look ready', () => {
+    const looksReady = { phase: 'idle', received: 0, total: 0, reason: null, plan: { ...plan, status: 'ready' } };
+    assert.equal(localVoiceModelView(looksReady)?.kind, 'done');
+    assert.deepEqual(localVoiceModelView(looksReady, { repair: true }),
+        { kind: 'offer', outcome: null, plan: 'Il modello pesa 575 MB e si scarica da huggingface.co.', action: 'Installa il modello' });
 });
