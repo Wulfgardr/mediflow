@@ -139,10 +139,35 @@ export async function getNetworkIdentitySummary(
     return resolveNetworkIdentitySummary(session, activeAmbulatoryId);
 }
 
-export async function loadNetworkPairingState(): Promise<NetworkPairingState> {
-    const generation = currentArchiveGeneration();
+export async function loadNetworkPairingState(generation = currentArchiveGeneration()): Promise<NetworkPairingState> {
     const rawValue = await loadSettingValue(NETWORK_PAIRING_STATE_KEY);
     return pairingStateForGeneration(rawValue, generation);
+}
+
+const pairingContactsKey = Symbol.for('mediflow.network-pairing-contacts.v1');
+const pairingRuntime = globalThis as typeof globalThis & {
+    [pairingContactsKey]?: { generation: string; times: Map<string, number> };
+};
+
+function pairingContactTimes(generation: string, clients: NetworkPairingState['clients']) {
+    if (pairingRuntime[pairingContactsKey]?.generation !== generation) {
+        pairingRuntime[pairingContactsKey] = { generation, times: new Map() };
+    }
+    const { times } = pairingRuntime[pairingContactsKey];
+    const pairedIds = new Set(clients.map(({ clientId }) => clientId));
+    for (const clientId of times.keys()) {
+        if (!pairedIds.has(clientId)) times.delete(clientId);
+    }
+    return times;
+}
+
+export async function getNetworkPairingActivity() {
+    const generation = currentArchiveGeneration();
+    const { clients } = await loadNetworkPairingState(generation);
+    if (currentArchiveGeneration() !== generation) return { pairedClientCount: 0, lastContactAt: null };
+    const times = pairingContactTimes(generation, clients);
+    const lastContactAt = times.size === 0 ? null : new Date(Math.max(...times.values())).toISOString();
+    return { pairedClientCount: clients.length, lastContactAt };
 }
 
 function pairingStateForGeneration(rawValue: string | null, generation: string): NetworkPairingState {
@@ -346,8 +371,13 @@ export async function getNetworkOperatingMode(): Promise<NetworkOperatingMode> {
 }
 
 export async function authenticateNetworkPairedClient(request: Request) {
-    const pairingState = await loadNetworkPairingState();
-    return authenticatePairedClientRequest(request, pairingState.clients);
+    const generation = currentArchiveGeneration();
+    const { clients } = await loadNetworkPairingState(generation);
+    const client = authenticatePairedClientRequest(request, clients);
+    if (!client || currentArchiveGeneration() !== generation) return null;
+    const times = pairingContactTimes(generation, clients);
+    times.set(client.clientId, Math.max(times.get(client.clientId) ?? 0, Date.now()));
+    return client;
 }
 
 export function revokeNetworkPairedClient(clientId: string, actor: {
