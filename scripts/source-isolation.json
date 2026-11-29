@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "who-guide-no-host-authority",
+      "file": "components/settings/who-local-setup-guide.tsx",
+      "forbidden": [
+        { "pattern": "\\b(fetch|spawn|exec|require)\\s*\\(|child_process|['\"]node:|localStorage|sessionStorage|document\\.cookie|process\\.env", "flags": "u", "example": "const status = await fetch('/api/who');" },
+        { "pattern": "userAgent|navigator\\.platform", "flags": "u", "example": "const mac = navigator.platform.startsWith('Mac');" },
+        { "pattern": "eslint-disable|return \\(\\) => \\{[^}]*copyLifetime\\.current", "flags": "u", "example": "return () => { copyLifetime.current += 1; };" }
+      ],
+      "solution": "La guida Web mostra e copia comandi fissi. Processi, rete, storage del browser, variabili d'ambiente e rilevamento della piattaforma stanno in scripts/who-local-onboarding.mjs o nell'host; la durata della copia negli appunti si governa nel gestore del clic, non nel cleanup."
+    },
+    {
+      "id": "compliance-inventory-offline",
+      "file": "lib/compliance-evidence-inventory.ts",
+      "forbidden": [
+        { "pattern": "\\b(?:fetch|XMLHttpRequest|WebSocket)\\s*\\(", "flags": "u", "example": "const live = await fetch(record.href);" }
+      ],
+      "solution": "L'inventario di conformità è un dato statico: i riferimenti esterni restano link da aprire, non risorse da scaricare. Se serve un dato remoto, aggiungilo all'inventario con revisione."
+    },
+    {
+      "id": "compliance-settings-static",
+      "file": "app/settings/compliance/page.tsx",
+      "forbidden": [
+        { "pattern": "['\"]use client['\"]", "flags": "u", "example": "'use client';" },
+        { "pattern": "<(?:form|button|input|select|textarea)\\b", "flags": "iu", "example": "<button type=\"button\">Aggiorna</button>" },
+        { "pattern": "\\b(?:fetch|db\\.)\\s*\\(", "flags": "u", "example": "const rows = await fetch('/api/compliance');" }
+      ],
+      "solution": "La pagina Impostazioni di conformità è statica e di sola lettura: rende COMPLIANCE_EVIDENCE_INVENTORY sul server. Un'azione o un dato vivo va in una pagina o in una route dedicate."
+    }
+  ]
+}

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { isExternalUrlLiteralAllowed } from '../scripts/check-never-regress.mjs';
@@ -79,13 +78,4 @@ test('le eccezioni URL restano limitate ai riferimenti e ai file dell’inventar
         }
         assert.equal(isExternalUrlLiteralAllowed('lib/unrelated.ts', href, `href: '${href}',`), false);
     }
-    const source = readFileSync('lib/compliance-evidence-inventory.ts', 'utf8');
-    assert.doesNotMatch(source, /\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(/u);
-});
-
-test('la superficie Impostazioni e statica, sola lettura e dichiara il proprio limite', () => {
-    const page = readFileSync('app/settings/compliance/page.tsx', 'utf8');
-    assert.doesNotMatch(page, /['"]use client['"]/u);
-    assert.doesNotMatch(page, /<(?:form|button|input|select|textarea)\b/iu);
-    assert.doesNotMatch(page, /\b(?:fetch|db\.)\s*\(/u);
 });

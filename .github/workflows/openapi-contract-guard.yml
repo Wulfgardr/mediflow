@@ -80,6 +80,11 @@ jobs:
         run: |
           npm run test:use-effect-ratchet
           npm run check:use-effect-ratchet
+      - name: Source isolation guard and tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run test:source-isolation
+          npm run check:source-isolation
       - name: Button system ratchet and tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
