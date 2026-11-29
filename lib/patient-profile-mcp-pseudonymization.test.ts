@@ -264,7 +264,7 @@ test('M1: an identity value too long for the redactor refuses the read instead o
 
 test('M2: the substitution happens in the Web owner, so the IPC frame toward the Supervisor carries no identity value', async () => {
     reset(); const selected = await select();
-    const port = await acquirePatientProfileQueryHostPort('profile', Date.now() + 60_000, 'pseudonymized'); assert.ok(port);
+    const port = await acquirePatientProfileQueryHostPort('profile', Date.now() + 60_000, headlessProfileRelease({ MEDIFLOW_HEADLESS_AGENT_KIND: 'mcp' })); assert.ok(port);
     try {
         const { supervisor, webFrames } = ipcChain(port);
         const opened = await supervisor.executeProfileQuery(open(selected.currentness.selectionEpoch));
@@ -272,8 +272,17 @@ test('M2: the substitution happens in the Web owner, so the IPC frame toward the
         assert.equal(webFrames.length, 2);
         for (const frame of webFrames) {
             assert.equal(JSON.parse(frame).outcome, 'completed');
-            assert.equal(IDENTITY.test(frame), false, frame.match(IDENTITY)?.[0]);
+            assert.doesNotMatch(residualText(frame), IDENTITY);
         }
+        const profile = JSON.parse(webFrames[0]).result.profile as ProfileFields;
+        for (const [field, role] of Object.entries(ROLES)) {
+            assert.match(String(profile[field as keyof ProfileFields]), placeholder(role), field);
+        }
+        assert.ok(profile.notes);
+        assert.ok(profile.notes.includes(profile.firstName));
+        assert.ok(profile.notes.includes(profile.phone!));
+        assert.match(profile.notes, /Caregiver/u);
+        assert.deepEqual(JSON.parse(webFrames[1]).result.profile, { notes: profile.notes });
     } finally { port.dispose(); }
 });
 
