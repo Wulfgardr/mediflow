@@ -23,3 +23,11 @@ test('a long Web gesture keeps its original median tolerance', () => {
     ['median', 16.7, false],
   ]);
 });
+
+test('a baseline below five milliseconds compares only the median', () => {
+  const before = report({ search: { n: 20, median: 4.9, p95: 5 } });
+  const after = report({ search: { n: 20, median: 5.5, p95: 18 } });
+  assert.deepEqual(compareGestureReports(before, after).map(row => [row.metric, row.regression]), [['median', false]]);
+  const boundary = report({ search: { n: 20, median: 5, p95: 5 } });
+  assert.equal(compareGestureReports(boundary, after).at(-1).regression, true);
+});

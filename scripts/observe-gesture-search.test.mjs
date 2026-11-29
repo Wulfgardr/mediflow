@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { installSearchObservation } from './observe-gesture-search.mjs';
 
-test('the search stops at the first matching visible result even when the reader runs after GC', () => {
+test('the DOM and frame clocks stop in the browser before the reader runs', () => {
   let now = 100;
   let input;
   let mutate;
   let disconnected = false;
   let visible = false;
+  const frames = [];
   let count = '3.000 risultati';
   const worklist = {
     querySelector(selector) {
@@ -18,6 +19,7 @@ test('the search stops at the first matching visible result even when the reader
   };
   const browser = {
     performance: { now: () => now },
+    requestAnimationFrame: callback => frames.push(callback),
     document: {
       addEventListener(event, callback) { if (event === 'input') input = callback; },
       querySelector: () => worklist,
@@ -38,7 +40,13 @@ test('the search stops at the first matching visible result even when the reader
   count = '1 risultato';
   visible = true;
   mutate();
-  now = 129;
-  assert.deepEqual(browser.searchObservation.sample, { ms: 6 });
+  assert.equal(browser.searchObservation.sample, null);
+  now = 110;
+  frames.shift()();
+  assert.equal(browser.searchObservation.sample, null);
+  now = 126;
+  frames.shift()();
+  now = 145;
+  assert.deepEqual(browser.searchObservation.sample, { ms: 6, frameMs: 26 });
   assert.equal(disconnected, true);
 });
