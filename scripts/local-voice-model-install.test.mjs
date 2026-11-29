@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import {
   answerLocalVoiceModelRequest, createLocalVoiceModelInstaller, hostAllowed, isLocalVoiceModelRequest, localVoiceInstallProfile,
@@ -101,7 +102,7 @@ printf '{"event":"done","status":"ready","received":1000,"total":1000}\\n'
 
 const settle = async (installer, phase) => { for (let i = 0; i < 400 && installer.state().phase !== phase; i++) await new Promise(resolve => setTimeout(resolve, 25)); };
 
-test('a start runs the verified binary under Seatbelt, ends ready, and a repeat does not run it again', { skip: !darwin && 'Seatbelt solo su macOS' }, async () => {
+test('a start runs the verified binary under Seatbelt, ends ready, and a repeat runs it again to verify the files', { skip: !darwin && 'Seatbelt solo su macOS' }, async () => {
   const root = temp('installa');
   try {
     const { installer, models, proxied, runs } = fakeInstaller(root, 'done');
@@ -113,8 +114,10 @@ test('a start runs the verified binary under Seatbelt, ends ready, and a repeat 
     assert.deepEqual(installer.state(), { phase: 'done', received: 1000, total: 1000, reason: null });
     assert.equal(readFileSync(path.join(models, 'a.bin'), 'utf8'), 'sintetico');
     assert.equal(runs(), 1);
-    assert.equal((await installer.start()).phase, 'done');
-    assert.equal(runs(), 1);
+    assert.equal((await installer.plan()).status, 'ready');
+    assert.equal((await installer.start()).phase, 'running');
+    await settle(installer, 'done');
+    assert.equal(runs(), 2);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -205,4 +208,83 @@ test('the voice row keeps its generic detail without a plan and carries the acti
   assert.deepEqual(localVoiceServiceRow('stopped', 'Non attiva.', undefined), { id: 'voice', title: 'Registrazione della visita', detail: 'Non attiva.', ready: false });
   const row = localVoiceServiceRow('missing', 'Manca il modello della voce.', { phase: 'idle', received: 0, total: 0, reason: null, plan: { total: 885_098, source: 'huggingface.co' } });
   assert.deepEqual(row.action, { command: 'start', label: 'Installa il modello (1 MB da huggingface.co)' });
+});
+
+function scriptedInstaller(root, { status = 'missing', proxyDelay = 20, proxyFailures = 0 } = {}) {
+  const binary = path.join(root, 'mediflow-voice');
+  writeFileSync(binary, 'programma sintetico', { mode: 0o755 });
+  const models = path.join(root, 'modelli');
+  const installs = [];
+  const spawnImpl = (command, args) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stdin = new PassThrough();
+    child.stdin.text = '';
+    child.stdin.on('data', chunk => { child.stdin.text += chunk; });
+    if (args.at(-1) === 'plan') {
+      setImmediate(() => {
+        child.stdout.end(JSON.stringify({ event: 'plan', status, directory: models, total: 10, source: 'huggingface.co', hosts: HOSTS, files: [] }) + '\n');
+        child.emit('exit', 0);
+      });
+    } else installs.push(child);
+    return child;
+  };
+  let failures = proxyFailures;
+  const proxy = async () => {
+    await new Promise(resolve => setTimeout(resolve, proxyDelay));
+    if (failures > 0) { failures -= 1; throw new Error('proxy-sintetico'); }
+    return { port: 4100, close: async () => {} };
+  };
+  let ended = 0;
+  const installer = createLocalVoiceModelInstaller({ binary, expectedSha256: crypto.createHash('sha256').update('programma sintetico').digest('hex'),
+    models, home: root, platform: 'darwin', spawnImpl, proxy, onFinish: () => { ended += 1; } });
+  const finish = async (child, event) => {
+    const before = ended;
+    child.stdout.end(JSON.stringify(event) + '\n');
+    setImmediate(() => child.emit('exit', 0));
+    for (let i = 0; i < 400 && ended === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  return { installer, installs, finish };
+}
+
+test('two concurrent starts run one installation and the second gets the state of the first', async () => {
+  const root = temp('concorrenti');
+  try {
+    const { installer, installs, finish } = scriptedInstaller(root);
+    const [first, second] = await Promise.all([installer.start(), installer.start()]);
+    assert.equal(installs.length, 1);
+    assert.deepEqual(second, first);
+    assert.equal(first.phase, 'running');
+    installer.cancel();
+    assert.equal(installs[0].stdin.text, 'cancel\n');
+    await finish(installs[0], { event: 'failed', reason: 'cancelled' });
+    assert.equal(installer.state().phase, 'cancelled');
+    await installer.start();
+    assert.equal(installs.length, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a start that fails releases the reservation, and a cancel during the start reaches the process', async () => {
+  const root = temp('prenotazione');
+  try {
+    const { installer, installs } = scriptedInstaller(root, { proxyFailures: 1 });
+    await assert.rejects(installer.start(), /proxy-sintetico/u);
+    assert.equal(installs.length, 0);
+    const started = installer.start();
+    installer.cancel();
+    await started;
+    assert.equal(installs.length, 1);
+    assert.equal(installs[0].stdin.text, 'cancel\n');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a model whose sizes look ready is still verified by the installer on an explicit request', async () => {
+  const root = temp('impronte');
+  try {
+    const { installer, installs, finish } = scriptedInstaller(root, { status: 'ready' });
+    assert.equal((await installer.start()).phase, 'running');
+    assert.equal(installs.length, 1);
+    await finish(installs[0], { event: 'done', status: 'ready', received: 10, total: 10 });
+    assert.equal(installer.state().phase, 'done');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

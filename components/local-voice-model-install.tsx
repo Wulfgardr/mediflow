@@ -5,15 +5,15 @@ import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-m
 import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
 import styles from './local-voice-recorder.module.css';
 
-type LocalVoiceModelInstallViewProps = ReturnType<typeof useLocalVoiceModelInstall>;
+type LocalVoiceModelInstallViewProps = ReturnType<typeof useLocalVoiceModelInstall> & { repair?: boolean };
 
 /** Install the voice model from this page: size and source first, then progress, cancel and outcome. */
-export function LocalVoiceModelInstall() {
-    return <LocalVoiceModelInstallView {...useLocalVoiceModelInstall()} />;
+export function LocalVoiceModelInstall({ repair = false, onInstalled }: { repair?: boolean; onInstalled?: () => void }) {
+    return <LocalVoiceModelInstallView {...useLocalVoiceModelInstall(onInstalled)} repair={repair} />;
 }
 
-export function LocalVoiceModelInstallView({ state, busy, command }: LocalVoiceModelInstallViewProps) {
-    const view = localVoiceModelView(state);
+export function LocalVoiceModelInstallView({ state, busy, command, repair = false }: LocalVoiceModelInstallViewProps) {
+    const view = localVoiceModelView(state, { repair });
     if (!view) return null;
     if (view.kind === 'running') {
         return <div className={styles.actions} data-testid="local-voice-model" data-phase="running">
