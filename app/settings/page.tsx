@@ -8,8 +8,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { DevicePairingPanel, readDevicePairingList } from '@/components/settings/device-pairing-panel';
 import type { DevicePairingList } from '@/lib/network-pairing-offer-contract';
 import { Disclosure } from '@/components/disclosure';
-import { useLocalVoiceConfigured } from '@/components/local-voice-configured';
-import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
+import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
+import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
+import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
 import { ViewState } from '@/components/ui/view-state';
 import { SettingsThemeControl } from '@/components/settings/settings-theme-control';
 import surface from '@/components/record-surface.module.css';
@@ -47,7 +48,7 @@ async function readNetworkOverview(): Promise<NetworkOverviewPayload> {
 /* LUME-110/68 */
 export default function SettingsPage() {
     const router = useRouter();
-    const voiceConfigured = useLocalVoiceConfigured();
+    const voiceModel = useLocalVoiceModelInstall();
     const [pairings, setPairings] = useState<DevicePairingList | null>(null);
     const [networkOverview, setNetworkOverview] = useState<NetworkOverviewPayload | null>(null);
     const [confirmedNetworkMode, setConfirmedNetworkMode] = useState<
@@ -203,13 +204,13 @@ export default function SettingsPage() {
                             onClientsChange={clients => setPairings({ clients })} />
                     </section>
                 )}
-                {voiceConfigured && (
+                {localVoiceModelView(voiceModel.state) && (
                     <section className={surface.island} aria-labelledby="settings-voice-title" data-settings-section="local-voice">
                         <div className={surface.islandHeader}>
                             <span className={surface.islandIcon}><Mic size={16} aria-hidden="true" /></span>
                             <h2 id="settings-voice-title">Voce locale</h2>
                         </div>
-                        <LocalVoiceModelInstall showUnavailable />
+                        <LocalVoiceModelInstallView {...voiceModel} />
                     </section>
                 )}
                 <section className={`${surface.island} ${overviewStyles.appearance}`} aria-labelledby="settings-appearance-title"
