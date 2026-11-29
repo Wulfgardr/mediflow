@@ -15,6 +15,7 @@ import { deriveUnlockMaterial, hashAccessVerifier, openRecoveryWrapping, openUnl
 import { decryptData } from './security/security';
 import { readTerritorialPacks, requireTerritorialPack } from './territorial-pack-store';
 import { decryptRecoveryBackup, type RecoveryKit } from './recovery-backup';
+import { normalizeAifaSearchText } from './aifa-catalog';
 import { prostheticsIdentity } from './reference-data/prosthetics-catalog-contract';
 
 const fixtureRoot = path.resolve('lib/fixtures/archive-v090');
@@ -200,4 +201,147 @@ test('archive-v090: a failed upgrade leaves schema 3 untouched, removes the atte
         retried.close();
         assert.equal(originals(w.directory).length, 1);
     } finally { w.cleanup(); }
+});
+
+type FixtureCell = string | number | null | { hex: string };
+type FixtureSnapshot = { schema: Record<string, string>; rows: Record<string, FixtureCell[][]> };
+type VersionDelta = {
+    parent: number | 'base';
+    schema: Record<string, string | null>;
+    tables: Record<string, { length: number; rows: Record<number, [number, [number, FixtureCell][]]> }>;
+};
+
+function fixtureSnapshot(db: Database.Database): FixtureSnapshot {
+    const definitions = db.prepare("SELECT name, type, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'").all() as
+        { name: string; type: string; sql: string }[];
+    const snapshot: FixtureSnapshot = { schema: {}, rows: {} };
+    for (const { name, type, sql } of definitions) {
+        snapshot.schema[name] = sql;
+        if (type !== 'table') continue;
+        const rows = db.prepare('SELECT * FROM ' + quote(name)).raw().all() as (string | number | null | Buffer)[][];
+        if (rows.length) snapshot.rows[name] = rows.map(row => row.map(cell => Buffer.isBuffer(cell) ? { hex: cell.toString('hex') } : cell));
+    }
+    return snapshot;
+}
+
+function historicalFixture(parent: FixtureSnapshot, delta: VersionDelta): FixtureSnapshot {
+    const result = structuredClone(parent);
+    for (const [name, ddl] of Object.entries(delta.schema)) {
+        if (ddl === null) delete result.schema[name];
+        else result.schema[name] = ddl;
+    }
+    for (const [table, patch] of Object.entries(delta.tables)) {
+        const rows = result.rows[table] ?? [];
+        rows.length = patch.length;
+        for (const [indexText, [length, changes]] of Object.entries(patch.rows)) {
+            const index = Number(indexText);
+            const row = rows[index] ?? [];
+            row.length = length;
+            for (const [column, cell] of changes) row[column] = cell;
+            rows[index] = row;
+        }
+        if (rows.length) result.rows[table] = rows;
+        else delete result.rows[table];
+    }
+    return result;
+}
+
+function createHistoricalArchive(file: string, version: number, snapshot: FixtureSnapshot) {
+    const db = new Database(file);
+    try {
+        db.pragma('foreign_keys = OFF');
+        db.transaction(() => {
+            const ddl = Object.values(snapshot.schema);
+            const isTable = (sql: string) => /^CREATE TABLE\b/iu.test(sql);
+            for (const sql of ddl.filter(isTable)) db.exec(sql);
+            for (const [table, rows] of Object.entries(snapshot.rows)) {
+                const insert = db.prepare('INSERT INTO ' + quote(table) + ' VALUES (' + rows[0].map(() => '?').join(',') + ')');
+                for (const row of rows) insert.run(...row.map(cell => typeof cell === 'object' && cell !== null ? Buffer.from(cell.hex, 'hex') : cell));
+            }
+            for (const sql of ddl.filter(sql => !isTable(sql))) db.exec(sql);
+            db.pragma('user_version = ' + version);
+        })();
+        assert.deepEqual(db.pragma('foreign_key_check'), []);
+    } finally { db.close(); }
+}
+
+function assertPreservedTables(before: Record<string, Row[]>, after: Record<string, Row[]>) {
+    for (const [table, rows] of Object.entries(before)) {
+        if (!(table in after)) {
+            assert.ok(DROPPED_EMPTY_TABLES.includes(table), table);
+            assert.deepEqual(rows, [], table);
+            continue;
+        }
+        const key = table === 'settings' ? 'key' : table === 'audit_events' ? 'event_id' : undefined;
+        const ids = new Set(rows.map(row => key && row[key]));
+        const kept = after[table].filter(row => {
+            if (!key || ids.has(row[key])) return true;
+            assert.ok(table === 'settings' ? NEW_SETTINGS.includes(String(row.key)) : NEW_AUDIT_EVENTS.includes(String(row.event_type)), table);
+            return false;
+        });
+        const columns = Object.keys(rows[0] ?? {});
+        const project = (row: Row) => Object.fromEntries(columns.map(column => [column, row[column]]));
+        const expected = rows.map(row => {
+            if (table === 'prosthetics_catalog_entries' && !row.source_id) return expectedRow(table, row);
+            if (table === 'drugs' && row.packaging_search === null)
+                return { ...row, packaging_search: normalizeAifaSearchText(String(row.packaging ?? '')) };
+            return row;
+        });
+        assert.deepEqual(byJson(kept.map(project)), byJson(expected.map(project)), table);
+    }
+    for (const [table, rows] of Object.entries(after)) {
+        if (table in before) continue;
+        if (table === 'archive_generation') {
+            assert.equal(rows.length, 1);
+            assert.equal(rows[0].id, 1);
+            assert.match(String(rows[0].generation), /^[0-9a-f-]{36}$/u);
+        } else if (table === 'prosthetics_catalog_sources') {
+            assert.deepEqual(rows.map(row => row.id).sort(), [...new Set(after.prosthetics_catalog_entries.map(row => row.source_id))].sort());
+        } else assert.deepEqual(rows, [], table);
+    }
+}
+
+test('historical archive contents survive each supported upgrade and reopening', async t => {
+    const frozen = await dataFolder();
+    t.after(frozen.cleanup);
+    const baseDb = new Database(frozen.file);
+    let base: FixtureSnapshot;
+    try {
+        baseDb.prepare("DELETE FROM settings WHERE key GLOB 'archive.restore.receipt.*'").run();
+        base = fixtureSnapshot(baseDb);
+    } finally { baseDb.close(); }
+    const deltas = JSON.parse(fs.readFileSync(path.resolve('lib/fixtures/archive-upgrades/versions.json'), 'utf8')) as Record<number, VersionDelta>;
+    const snapshots = new Map<number | 'base', FixtureSnapshot>([['base', base]]);
+    for (const version of [3, 2, 1, 0, ...Array.from({ length: 14 }, (_, index) => index + 4)]) {
+        const delta = deltas[version];
+        snapshots.set(version, historicalFixture(snapshots.get(delta.parent)!, delta));
+    }
+    for (let version = 0; version < CURRENT_SQLITE_SCHEMA_VERSION; version++) {
+        await t.test('schema ' + version, () => {
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-history-'));
+            try {
+                const file = path.join(directory, 'medical.db');
+                createHistoricalArchive(file, version, snapshots.get(version)!);
+                const before = readOnly(file, tables);
+                const db = openVersionedSqliteDatabase(file);
+                let after: Record<string, Row[]>;
+                try {
+                    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION);
+                    assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+                    assert.deepEqual(db.pragma('foreign_key_check'), []);
+                    after = tables(db);
+                } finally { db.close(); }
+                const copies = originals(directory);
+                assert.equal(copies.length, 1, 'verified original');
+                readOnly(path.join(directory, copies[0]), original => {
+                    assert.equal(original.pragma('user_version', { simple: true }), version);
+                    assert.deepEqual(tables(original), before);
+                });
+                assertPreservedTables(before, after);
+                const reopened = openVersionedSqliteDatabase(file);
+                try { assert.deepEqual(tables(reopened), after); } finally { reopened.close(); }
+                assert.deepEqual(originals(directory), copies);
+            } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+        });
+    }
 });
