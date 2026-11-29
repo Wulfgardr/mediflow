@@ -304,6 +304,7 @@ for (const cell of cells) {
                     && cell.method !== 'DELETE' && field === 'deletionReason';
                 if (!cell.legacyRefusal || newPatientRefusal) {
                     assert.equal(result.value.code, 'LOCKED_FIELD_PLACEHOLDER_REJECTED', JSON.stringify(result));
+                    assert.equal(result.value.error, 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.');
                 }
 
             });
