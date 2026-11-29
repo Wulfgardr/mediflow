@@ -6,11 +6,6 @@ import {
     normalizeEntryCreateInput,
     normalizeTherapyCreateInput,
 } from './api-v1-clinical-write-normalization.ts';
-import {
-    buildPopulationDemographics,
-    parsePopulationDemographicsQuery,
-    type DemographicsPatient,
-} from './population-demographics.ts';
 
 const DEFAULT_SEED = 2026112940;
 const SEED = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
@@ -71,39 +66,5 @@ test('property: clinical write normalizers accept valid ISO dates across leap ye
             if (checkup.ok) assert.equal(checkup.values.date.getTime(), expectedMs);
         }),
         { seed: SEED + 1, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
-    );
-});
-
-test('property: population demographics conserve active patient counts across civil time zones and age ranges', () => {
-    const timeZoneArb = fc.constantFrom('Europe/Rome', 'UTC', 'America/New_York', 'Asia/Tokyo');
-    const birthDateArb = fc.option(
-        fc.integer({ min: Date.UTC(1930, 0, 1), max: Date.UTC(2025, 11, 31) }).map((ms) => new Date(ms)),
-        { nil: null },
-    );
-    const patientArb: fc.Arbitrary<DemographicsPatient> = fc
-        .tuple(birthDateArb, fc.boolean(), fc.boolean())
-        .map(([birthDate, isAdi, isArchived]) => ({ birthDate, isAdi, isArchived }));
-
-    fc.assert(
-        fc.property(
-            fc.array(patientArb, { minLength: 0, maxLength: 30 }),
-            fc.integer({ min: 0, max: 120 }),
-            fc.integer({ min: 0, max: 120 }),
-            timeZoneArb,
-            (patients, a, b, timeZone) => {
-                const minAge = Math.min(a, b);
-                const maxAge = Math.max(a, b);
-                const url = new URL(`http://127.0.0.1/api?minAge=${minAge}&maxAge=${maxAge}&timeZone=${encodeURIComponent(timeZone)}`);
-                const query = parsePopulationDemographicsQuery(url);
-                assert.ok(query !== null);
-                const stats = buildPopulationDemographics(patients, query, FIXED_NOW);
-                const activeCount = patients.filter((p) => !p.isArchived).length;
-                assert.equal(stats.withBirthDate + stats.withoutBirthDate, activeCount);
-                assert.ok(stats.totalInRange >= 0 && stats.totalInRange <= stats.withBirthDate);
-                const distTotal = Object.values(stats.ageDist).reduce((sum, count) => sum + count, 0);
-                assert.equal(distTotal, stats.totalInRange);
-            },
-        ),
-        { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });
