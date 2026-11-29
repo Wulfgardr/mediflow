@@ -519,19 +519,11 @@ struct SettingsWorkspaceView: View {
     }
 
     private var sidebarWidth: CGFloat {
-        #if os(macOS)
-        176
-        #else
         240
-        #endif
     }
 
     private var usesSidebar: Bool {
-        #if os(macOS)
-        !dynamicTypeSize.isAccessibilitySize
-        #else
         horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-        #endif
     }
 
     private var settingsDetail: some View {
@@ -548,9 +540,6 @@ struct SettingsWorkspaceView: View {
                 case .profile: profileContent
                 case .ambulatories: ambulatoryContent
                 case .ai: aiFunctionsContent
-                #if os(macOS)
-                case .aiPreferences: NativeAIConfigurationView(workspaceModel: workspaceModel)
-                #endif
                 case .appearance: appearanceContent
                 case .privacy: privacyContent
                 }
@@ -563,9 +552,6 @@ struct SettingsWorkspaceView: View {
 
     private enum SettingsArea: String, CaseIterable, Identifiable {
         case connection, access, profile, ambulatories, ai
-        #if os(macOS)
-        case aiPreferences
-        #endif
         case appearance, privacy
         var id: String { rawValue }
         var title: String {
@@ -575,9 +561,6 @@ struct SettingsWorkspaceView: View {
             case .profile: "Profilo"
             case .ambulatories: "Ambulatori"
             case .ai: "Funzioni IA"
-            #if os(macOS)
-            case .aiPreferences: "Preferenze IA"
-            #endif
             case .appearance: "Aspetto"
             case .privacy: "Privacy"
             }
@@ -589,9 +572,6 @@ struct SettingsWorkspaceView: View {
             case .profile: "person"
             case .ambulatories: "building.2"
             case .ai: "sparkles"
-            #if os(macOS)
-            case .aiPreferences: "slider.horizontal.3"
-            #endif
             case .appearance: "circle.lefthalf.filled"
             case .privacy: "hand.raised"
             }
@@ -705,11 +685,6 @@ struct SettingsWorkspaceView: View {
 
     @ViewBuilder
     private var aiFunctionsContent: some View {
-        #if os(macOS)
-        if #unavailable(macOS 26) {
-            settingsMessage("L’ascolto non è disponibile su questo computer. Puoi scrivere la voce a mano.")
-        }
-        #endif
         Text("Stato dei servizi IA in sola lettura.")
             .font(.subheadline)
             .foregroundStyle(.secondary)

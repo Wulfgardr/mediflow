@@ -33,6 +33,6 @@ export function macosWebRuntimePayloadFailure(standaloneDir, platform = process.
   const root = fs.realpathSync(standaloneDir);
   const missing = macosWebRuntimeRequiredFiles(arch).filter((relative) => !isContainedFile(root, relative));
   if (missing.length === 0) return null;
-  return 'Standalone runtime lacks files that scripts/check-macos-web-runtime-native-payload.sh requires in MediFlow.app: '
+  return 'Standalone Web runtime on macOS lacks required files: '
     + `${missing.join(', ')}. Trace them into the standalone build (next.config.ts) or drop them from scripts/macos-web-runtime-payload.mjs.`;
 }
