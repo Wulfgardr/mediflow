@@ -52,13 +52,14 @@ struct MobilePatientSectionNavigation: View {
         Button { selection = section } label: {
             Text(shortTitle(section))
                 .font(.subheadline.weight(selection == section ? .semibold : .regular))
-                .foregroundStyle(selection == section ? .primary : .secondary)
-                .padding(.horizontal, 8)
+                .foregroundStyle(selection == section ? PlatformColors.freshInk : PlatformColors.secondaryInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .frame(minWidth: 44, minHeight: 44)
                 .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(selection == section ? Color.accentColor : .clear)
-                        .frame(height: 2)
+                    if selection == section {
+                        Rectangle().fill(PlatformColors.freshInk).frame(height: 2)
+                    }
                 }
                 .contentShape(Rectangle())
         }
