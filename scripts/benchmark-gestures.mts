@@ -8,7 +8,7 @@ import { cpus, platform, release } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { chromium, expect, request, type APIRequestContext, type APIResponse, type Browser, type CDPSession, type Page } from '@playwright/test';
+import { chromium, expect, request, type APIRequestContext, type APIResponse, type Browser, type CDPSession, type Page, type Request } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { isolatedChromeLaunch } from '../e2e/fixtures/secure-browser.ts';
@@ -44,12 +44,24 @@ const { values } = parseArgs({ options: {
   volumes: { type: 'string', default: '300,3000' },
   out: { type: 'string' },
   profile: { type: 'boolean' },
+  budget: { type: 'string' },
 } });
 const runs = Number(values.runs);
 const volumes = values.volumes.split(',').map(Number);
 assert(Number.isSafeInteger(runs) && runs >= 1 && runs <= 100, '--runs must be an integer from 1 to 100');
 assert(volumes.every(n => Number.isSafeInteger(n) && n >= 20 && n <= 30_000), '--volumes must contain integers from 20 to 30000');
 assert(new Set(volumes).size === volumes.length, '--volumes must be distinct');
+const counters = ['patientReads', 'decryptions', 'patientResponseBytes'] as const;
+type UnlockCounters = Record<typeof counters[number], number>;
+const budgets: Record<string, UnlockCounters> | undefined = values.budget
+  ? JSON.parse(await readFile(values.budget, 'utf8')) : undefined;
+if (budgets) for (const volume of volumes) {
+  for (const counter of counters) {
+    const limit = budgets[volume]?.[counter];
+    assert(Number.isSafeInteger(limit) && limit > 0, `Invalid budget for ${volume}/${counter}`);
+  }
+}
+
 const bundle = standaloneDirectory(root);
 const identity = JSON.parse(await readFile(path.join(bundle, 'mediflow-build-identity.json'), 'utf8'));
 const contract = JSON.parse(await readFile(path.join(bundle, 'mediflow-runtime-contract.json'), 'utf8'));
@@ -72,9 +84,11 @@ type Sample = {
   responseBytes?: number;
   requests?: ServerRequest[];
   browser?: BrowserSample;
+  unlockCounters?: UnlockCounters;
 };
 type BrowserSample = {
   ms: number;
+  decryptions: number;
   crypto: Record<string, { calls: number; spanMs: number }>;
   resources: { path: string; firstByteMs: number; ms: number; bytes: number }[];
 };
@@ -155,15 +169,17 @@ async function withServer<T>(data: string, action: (origin: string, requests: Se
   }
 }
 
-function installBrowserProbe(profile: boolean) {
+function installBrowserProbe({ profile, budget }: { profile: boolean; budget: boolean }) {
   let start = 0;
   let armed = '';
   let active = false;
+  let decryptions = 0;
   let cryptoSpans: Record<string, { calls: number; first: number; last: number }> = {};
   const begin = () => {
     active = true;
     start = performance.now();
     cryptoSpans = {};
+    decryptions = 0;
   };
   for (const event of ['click', 'input', 'change']) {
     document.addEventListener(event, () => {
@@ -172,14 +188,16 @@ function installBrowserProbe(profile: boolean) {
       begin();
     }, { capture: true });
   }
-  if (profile) {
+  if (profile || budget) {
     const methods = ['deriveBits', 'deriveKey', 'encrypt', 'decrypt'] as const;
     const subtle = Object.getPrototypeOf(crypto.subtle);
-    for (const name of methods) {
+    for (const name of profile ? methods : ['decrypt'] as const) {
       const original = subtle[name] as (...args: unknown[]) => Promise<unknown>;
       subtle[name] = function (...args: unknown[]) {
         const pending = original.apply(this, args);
         if (!active) return pending;
+        if (name === 'decrypt') decryptions++;
+        if (!profile) return pending;
         const algorithm = args[0] as { name?: string } | string;
         const key = name + ':' + (typeof algorithm === 'string' ? algorithm : algorithm?.name);
         const span = cryptoSpans[key] ??= { calls: 0, first: performance.now(), last: 0 };
@@ -209,7 +227,7 @@ function installBrowserProbe(profile: boolean) {
           return [{ path: url.pathname.replace(/\/patients\/[^/]+/u, '/patients/:id') + (rsc ? ' (RSC)' : ''),
             firstByteMs: entry.responseStart - start, ms: entry.duration, bytes: entry.encodedBodySize }];
         }) : [];
-      return { ms: end - start, resources, crypto: Object.fromEntries(Object.entries(cryptoSpans).map(([name, span]) =>
+      return { ms: end - start, decryptions, resources, crypto: Object.fromEntries(Object.entries(cryptoSpans).map(([name, span]) =>
         [name, { calls: span.calls, spanMs: Math.max(0, span.last - span.first) }])) };
     },
   };
@@ -251,7 +269,7 @@ async function sampleWeb(page: Page, requests: ServerRequest[], cdp: CDPSession 
   const end = absoluteNow();
   const after = await browserMetrics(cdp);
   const fields = ['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'TaskDuration'];
-  return { ms: browser.ms, ...(values.profile ? {
+  return { ms: browser.ms, ...(budgets ? { browser } : {}), ...(values.profile ? {
     browser, requests: inWindow(requests, start, end),
     phases: Object.fromEntries(fields.map(field => [field, 1000 * ((after.get(field) ?? 0) - (before.get(field) ?? 0))])),
   } : {}) };
@@ -303,7 +321,7 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(timeout);
-    await page.addInitScript(installBrowserProbe, Boolean(values.profile));
+    await page.addInitScript(installBrowserProbe, { profile: Boolean(values.profile), budget: Boolean(budgets) });
     const cdp = values.profile ? await context.newCDPSession(page) : undefined;
     await cdp?.send('Performance.enable');
     await lockedPage(page);
@@ -312,9 +330,31 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     const measure = (trigger: string, act: () => Promise<unknown>, ready: () => Promise<unknown>) =>
       sampleWeb(page, requests, cdp, trigger, act, ready);
 
+    const reads: Request[] = [];
+    const onRequest = (request: Request) => {
+      if (request.method() === 'GET' && pathOf(request.url()) === '/api/patients') reads.push(request);
+    };
+    if (budgets) page.on('request', onRequest);
     const unlock = await measure('click', () => page.getByRole('button', { name: 'Sblocca', exact: true }).click(), () =>
       waitDom(page, ['[data-testid="lume-worklist"] span', cohort.patients + ' risultati', true], [searchSelector + ':enabled'], [rows]));
+    page.off('request', onRequest);
+    if (budgets) {
+      assert(reads.length > 0, 'No patient directory request observed');
+      const sizes = await Promise.all(reads.map(async request => {
+        const response = await request.response();
+        assert(response && response.ok(), 'Patient directory request did not succeed');
+        return (await response.body()).byteLength;
+      }));
+      assert(unlock.browser && unlock.browser.decryptions > 0, 'No unlock decryption observed');
+      unlock.unlockCounters = { patientReads: reads.length, decryptions: unlock.browser.decryptions,
+        patientResponseBytes: sizes.reduce((total, bytes) => total + bytes, 0) };
+    }
     save('unlockList', unlock);
+    if (budgets && unlock.unlockCounters) for (const counter of counters) {
+      const actual = unlock.unlockCounters[counter];
+      const limit = budgets[cohort.patients][counter];
+      assert(actual <= limit, `Unlock budget exceeded for ${cohort.patients}/${counter}: ${actual} > ${limit}`);
+    }
 
     const target = patient(iteration % cohort.patients);
     save('search', await measure('input', () => page.locator(searchSelector).fill(target.firstName), () =>
