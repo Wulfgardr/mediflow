@@ -100,6 +100,19 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     const pairedCheck = await fixture.lan('/api/auth/check', { headers: paired });
     assert.equal(pairedCheck.status, 200);
     assert.ok(pairedCheck.text.includes('archiveGeneration'));
+    const overviewURL = fixture.httpOrigin + '/api/system/network-overview';
+    const overviewHeaders = { Authorization: 'Bearer ' + fixture.localApiToken };
+    const overview = await fetch(overviewURL, { headers: overviewHeaders });
+    assert.equal(overview.status, 200);
+    const { lastContactAt } = await overview.json();
+    assert.match(lastContactAt ?? '', /^\d{4}-\d{2}-\d{2}T/u);
+    assert.equal(lastContactAt, JSON.parse(setting(pairingKey)).clients.find(client => client.clientId === clientId).lastSeenAt);
+    const launcherOverview = overviewURL + '?view=launcher';
+    assert.equal((await fetch(launcherOverview)).status, 401);
+    assert.equal((await fixture.lan('/api/system/network-overview?view=launcher', { headers: overviewHeaders })).status, 403);
+    const aggregate = await fetch(launcherOverview, { headers: overviewHeaders });
+    assert.equal(aggregate.status, 200);
+    assert.deepEqual(await aggregate.json(), { operatingMode: 'network-home-base', pairedClientCount: 1, lastContactAt });
     const login = await fixture.lan('/api/auth/native/login', { method: 'POST',
         headers: { ...paired, 'Content-Type': 'application/json' },
         body: JSON.stringify({ verifier: fixture.verifier }),
@@ -118,6 +131,9 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     assert.equal((await fixture.lan('/api/v1/network/patients', { headers: session })).status, 401);
     assert.equal((await fixture.lan('/api/v1/network/node', { headers: paired })).status, 401);
     assert.equal((await fixture.lan('/api/auth/check', { headers: paired })).status, 401);
+    assert.deepEqual(await (await fetch(launcherOverview, { headers: overviewHeaders })).json(), {
+        operatingMode: 'network-home-base', pairedClientCount: 0, lastContactAt: null,
+    });
     const records = audit();
     assert.deepEqual(records.map(record => record.event_type), [
         'network.pairing.offer.created', 'network.pairing.offer.redeemed', 'network.pairing.client.revoked',

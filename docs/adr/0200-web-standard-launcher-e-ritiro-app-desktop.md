@@ -66,13 +66,14 @@ Una sezione corta nella pagina di avvio. Entra una riga solo se cambia quello ch
 | MediFlow | Avviato, in avvio con il passo corrente, oppure fermo con il motivo | Stato del processo posseduto dal launcher (`scripts/mediflow.mjs`, ricevuta esclusiva e passi di avvio) |
 | Archivio | Pronto, assente, da aggiornare o non leggibile | `GET /api/auth/check`, campo `db.state` (`ready`, `missing`, `schema-missing`, `unavailable`), senza sessione |
 | Motori locali | Pronti oppure non pronti, con il motivo (Ollama spento, modello mancante, versione non ammessa) | `GET /api/ai/fabric/status` con il token locale (`buildFabricStatusSnapshot`, ciclo di vita di Ollama) |
-| iPhone e iPad | Collegamento acceso o spento; almeno un dispositivo abbinato oppure nessuno | `GET /api/system/network-overview` con il token locale (`session.operatingMode`, `hasPairedClients`); proxy da `runtime-status.json` e `local-api-tls-proxy.pid` |
+| iPhone e iPad | Collegamento acceso o spento, numero di dispositivi abbinati, ultimo contatto | `GET /api/system/network-overview?view=launcher` da loopback con il token locale (`operatingMode`, `pairedClientCount`, `lastContactAt`) e stato del proxy posseduto dal launcher |
 | Aggiornamento | Versione installata e, se dichiarata, versione disponibile | `lib/update-awareness.ts`: versione del pacchetto e manifesto locale (`MEDIFLOW_UPDATE_MANIFEST_PATH`) |
 | Registrazione della visita | Pronta, modello mancante o incompleto, non attiva, non installata (solo macOS) | Servizio della voce avviato e sorvegliato dal launcher (ADR 0204), `GET /v1/status` campo `model` |
 
+Il proxy acceso dal launcher pubblica con Bonjour `_mediflow-homebase._tcp`, risolto all’indirizzo e alla porta su cui ascolta. Usa `dns-sd` su macOS e `avahi-publish` su Linux. Su Windows e in assenza di un pubblicatore funzionante, il launcher indica che la ricerca automatica non è disponibile. Spegnere il collegamento o arrestare il launcher ritira l’annuncio. Il server aggiorna `lastSeenAt` quando autentica le credenziali del dispositivo, al massimo una volta al secondo per dispositivo. L’ultimo contatto è il più recente tra gli abbinamenti ancora validi.
+
 Proposte, fuori dalla specifica finché manca la fonte:
 
-- **iPhone raggiungibile adesso.** `lastSeenAt` dei dispositivi abbinati non viene mai scritto e `network-overview` restituisce `lastContactAt: null`. Serve prima che il server registri l'ultimo contatto.
 - **Ultima copia di sicurezza.** Esito e ora dell'ultima copia pianificata esistono (`run.lastRunAt`, `run.lastRunStatus` in `lib/backup-scheduler.ts`), ma `GET /api/system/backup-scheduler` chiede la sessione del medico. Serve una lettura con il token locale limitata a ora ed esito.
 - **Aggiornamento disponibile dalla rete.** Oggi esiste solo il manifesto locale; un controllo remoto richiede una decisione su fonte, firma e consenso alla rete.
 

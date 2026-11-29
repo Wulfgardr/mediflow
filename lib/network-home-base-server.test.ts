@@ -38,6 +38,7 @@ bootstrapDatabase();
 const { currentArchiveGeneration } = await import('./security/archive-session-generation');
 const { dbServer } = await import('./db-server.ts');
 const {
+    authenticateNetworkPairedClient,
     confirmNetworkPairingIntent,
     loadNetworkPairingState,
     mutateNetworkPairingState,
@@ -83,6 +84,23 @@ function pairedRequest(clientId: string, token: string): Request {
         },
     });
 }
+
+test('only an authenticated client acquires a durable contact time', async () => {
+    writeStateDirectly({ intents: [], clients: [syntheticClient('contact-a', 'token-a'), syntheticClient('contact-b', 'token-b')] });
+    assert.equal(await authenticateNetworkPairedClient(pairedRequest('contact-a', 'wrong')), null);
+    assert.deepEqual((await loadNetworkPairingState()).clients.map(client => client.lastSeenAt), [null, null]);
+
+    const before = Date.now();
+    await Promise.all([
+        authenticateNetworkPairedClient(pairedRequest('contact-a', 'token-a')),
+        authenticateNetworkPairedClient(pairedRequest('contact-b', 'token-b')),
+    ]);
+    const { clients } = await loadNetworkPairingState();
+    for (const client of clients) {
+        assert.ok(client.lastSeenAt !== null && Date.parse(client.lastSeenAt) >= before);
+    }
+    assert.deepEqual(clients.map(client => client.clientId), ['contact-a', 'contact-b']);
+});
 
 test('la primitiva CAS rilegge dopo una scrittura interferente e preserva entrambi gli effetti', async () => {
     const tokenA = 'synthetic-token-a';
