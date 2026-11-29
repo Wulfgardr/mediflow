@@ -1,0 +1,14 @@
+{
+  "files": {
+    "docs/formal/document-create-tuple/DocumentCreateTuple.tla": "039eabcb7462d322f8acd1680cca0e3b617dad92f1d88884cc2453f8a10ca346",
+    "docs/formal/document-create-tuple/MC.cfg": "60c3a2d178f0cbd861efefcb1c9560ca828cc9bd75980d2f52eaf0543250aaaa",
+    "lib/native-chat-write-approval.ts": "5233c19676c69872307d8db64c6a055b3e4216f0751e42affc5610d13ca91a29",
+    "lib/patient-document-create-command.test.ts": "76f4b736edc8b968243a480be3092349dc2e3c6e09ffded990a055770fca3a29",
+    "lib/patient-document-create-command.ts": "0938ecb96caf30ca9216b6c111509c3bdd45c9ed4bb856a0c79c7d74f8683359",
+    "lib/patient-document-create-journal.ts": "897ff51591c98b14af5b3791fefeda248f97ca027262d1a49872a85cf24abc3e",
+    "lib/patient-document-create-process.fixture.ts": "f22835eb820d412bb8bcc047170d9e978f4cc3bb46b56717cf9f1254a9ee196d",
+    "lib/patient-document-create-process.test.ts": "7ab9d26e8ce13635006ac6d11b349a9068c5f0ba0c5bfb6059da0fccae8401cf",
+    "lib/security/audit.ts": "32686b96696f91175b3655158d1839574eb737711ce734760c92f73604d43c04"
+  },
+  "filesSha256": "224087108cd1c4256bff0193816d36211a9775c3cde00a273c7b4f6a39731022"
+}
