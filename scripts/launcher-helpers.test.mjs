@@ -3855,7 +3855,7 @@ test('launcher refuses a voice binary altered by one byte and explains why in th
     assert.deepEqual(state.services, [{
         id: 'voice',
         title: 'Registrazione della visita',
-        detail: 'Il programma della voce manca o non corrisponde: reinstalla MediFlow.',
+        detail: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
         ready: false,
     }]);
     assert.deepEqual(liveVoicePids(f), []);
@@ -3872,7 +3872,7 @@ test('launcher refuses MEDIFLOW_LOCAL_VOICE_BINARY without a matching pinned SHA
     assert.deepEqual(state.services, [{
         id: 'voice',
         title: 'Registrazione della visita',
-        detail: 'Il programma della voce manca o non corrisponde: reinstalla MediFlow.',
+        detail: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
         ready: false,
     }]);
     assert.deepEqual(liveVoicePids(f), []);
@@ -3886,7 +3886,7 @@ test('without the voice binary the Web gets no voice address, even one inherited
     const { state, web } = await launcherVoice(f);
     assert.deepEqual(web, { url: null, available: false, status: null });
     assert.equal(state.voice, process.platform === 'darwin' ? 'absent' : 'unsupported');
-    assert.deepEqual(state.services.map(row => row.detail), process.platform === 'darwin' ? ['Il programma della voce manca o non corrisponde: reinstalla MediFlow.'] : []);
+    assert.deepEqual(state.services.map(row => row.detail), process.platform === 'darwin' ? ['La registrazione della visita non è disponibile: reinstalla MediFlow.'] : []);
 });
 
 test('launcher with the real voice binary and the installed model', { skip: voiceSkip || (process.env.MEDIFLOW_LOCAL_VOICE_REAL_BINARY ? false : 'MEDIFLOW_LOCAL_VOICE_REAL_BINARY non impostato'), timeout: 120_000 }, async t => {

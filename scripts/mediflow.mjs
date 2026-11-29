@@ -18,7 +18,7 @@ import { createRuntimeLeases, acquireRuntimeLease, recordChildOwner, verifyChild
 import { prepareLauncherState, localUiArchiveLock } from './launcher-state.mjs';
 import { launcherBuildEnvironment, launcherNativeEnvironment, launcherOllamaEnvironment, launcherRuntimeEnvironment, launcherSystemEnvironment } from './launcher-child-env.mjs';
 import { verifyOwnedWeb } from './local-ui-web-identity.mjs';
-import { localVoiceBinary, pinnedLocalVoiceEntry, superviseLocalVoiceService, verifyLocalVoiceBinary } from './local-voice-service.mjs';
+import { localVoiceBinary, pinnedLocalVoiceEntry, superviseLocalVoiceService, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
 import { LOCAL_VOICE_ENDPOINT_FRAME, LOCAL_VOICE_ENDPOINT_REQUEST } from './local-voice-web-endpoint.mjs';
 import { localVoiceClient } from '../lib/local-voice/client.mjs';
 import { LAN_PROXY_DEFAULT_PORT, createLanProxyController, readNetworkOverview } from './launcher-lan-proxy.mjs';
@@ -511,8 +511,8 @@ export async function main(args = process.argv.slice(2)) {
   let child = null, chooser = null, closing = false, installApproval = null, failedBuild = null, generation = 0;
   let terminal = null, useTerminal = false, webSecret = null, instance = null;
   let voiceChild = null;
-  if (!voiceCheck.ok && ['mismatch', 'invalid', 'manifest-invalid', 'version-mismatch'].includes(voiceCheck.reason)) {
-    log(`Voce locale non avviata: verifica del programma fallita (${voiceCheck.reason}).`);
+  if (!voiceCheck.ok && ['absent', 'mismatch', 'invalid', 'manifest-invalid', 'version-mismatch'].includes(voiceCheck.reason)) {
+    log(`Voce locale non avviata: ${localVoiceProgramDiagnosis(voiceCheck.reason)}.`);
   }
   const voice = voiceCheck.ok && voicePinned.ok ? superviseLocalVoiceService({
     binary: voiceBinary, expectedSha256: voicePinned.entry.sha256, expectedBytes: voicePinned.entry.bytes,

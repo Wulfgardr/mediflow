@@ -106,6 +106,10 @@ export function verifyLocalVoiceBinary(binary, { root, expectedSha256, expectedB
   return { ok: true, sha256: actualSha256, bytes: read.bytes };
 }
 
+export function localVoiceProgramDiagnosis(reason) {
+  return reason === 'absent' ? 'programma assente' : reason === 'mismatch' ? 'impronta diversa dal manifesto' : `verifica del programma fallita (${reason})`;
+}
+
 export function localVoiceBinary(root, env = process.env) {
   return env.MEDIFLOW_LOCAL_VOICE_BINARY || path.join(root, LOCAL_VOICE_BINARY_RELATIVE);
 }

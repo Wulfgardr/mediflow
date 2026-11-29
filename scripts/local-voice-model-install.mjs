@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { localVoiceBinary, localVoiceExecutables, pinnedLocalVoiceEntry, stageVerifiedBinary, verifyLocalVoiceBinary } from './local-voice-service.mjs';
+import { localVoiceBinary, localVoiceExecutables, pinnedLocalVoiceEntry, stageVerifiedBinary, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
 import { LOCAL_VOICE_MODEL_COMMANDS, LOCAL_VOICE_MODEL_REQUEST, LOCAL_VOICE_MODEL_RESULT } from '../lib/local-voice/model-install.mjs';
 
 const CURL = '/usr/bin/curl';
@@ -209,7 +209,7 @@ export async function runLocalVoiceModelInstallCli({ root, version, log, env = p
     expectedBytes: pinned.entry.bytes, models: env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, home: env.HOME ?? '', log });
   let plan;
   try { plan = await installer.plan(); }
-  catch { log('Il programma della voce manca o non corrisponde: reinstalla MediFlow.'); return 1; }
+  catch (error) { log(`Voce locale non disponibile: ${localVoiceProgramDiagnosis(/^local-voice-binary-(.+)$/u.exec(error instanceof Error ? error.message : '')?.[1] ?? 'invalid')}.`); return 1; }
   if (plan.status === 'ready') { log('Il modello della voce è già installato.'); return 0; }
   log(`Scarico il modello della voce: ${megabytes(plan.total)} da ${plan.source}. Ctrl+C annulla.`);
   const cancel = () => installer.cancel();
