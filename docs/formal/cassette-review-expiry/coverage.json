@@ -6,7 +6,7 @@
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
     "lib/agent-registration-store.ts": "879dbecf39ab68d56d0f366492d23eb712582a35b155c92ca47c2806207e7cc0",
     "lib/agent-visit-application-contract.ts": "55eb5645c3fbef64cad1084b5b85911f393492eb90db001f4394aa357d72a673",
-    "lib/agent-visit-application.test.ts": "b2a44dee95e7f65d2701d3e7cdf030da77ca9320d2a84485b28599143c414ab8",
+    "lib/agent-visit-application.test.ts": "8ae73ea6d4c7025c1d60f5395490ce40eae3ebaa2097b0095d502b4e3c1a65be",
     "lib/agent-visit-application.ts": "f36419fbc05e4f2a0167528752c2babf4ce982030198d289e267181698f55944"
   },
   "filesSha256": "9c332a05d61fd8522c7e99b1e0a70b1a7b41cebbec41c9b3f9d5dc56024c6c02"
