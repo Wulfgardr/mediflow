@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { CheckupSummary } from './api/v1/types';
 import { checkups, patientsToAmbulatories } from './schema';
+import { ofActivePatient } from './patient-lifecycle';
 import { normalizeCheckupStatus, checkupStatusFilterValues } from './status-normalization';
 
 type NetworkCheckupListFilters = {
@@ -47,7 +48,7 @@ export async function listNetworkScopedCheckups(
         : null;
     const whereFilters = [
         eq(checkups.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
     ];
     if (statusFilterValues) whereFilters.push(inArray(checkups.status, statusFilterValues));
     if (filters.dateFrom) whereFilters.push(gte(checkups.date, filters.dateFrom));
@@ -72,7 +73,7 @@ export async function listNetworkScopedCheckupsForAmbulatory(
     const statusFilterValues = statusValues
         .filter((status): status is string => Boolean(status))
         .flatMap((status) => checkupStatusFilterValues(status));
-    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)];
+    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId)];
     if (statusFilterValues.length > 0) whereFilters.push(inArray(checkups.status, statusFilterValues));
     if (filters.dateFrom) whereFilters.push(gte(checkups.date, filters.dateFrom));
     if (filters.dateTo) whereFilters.push(lte(checkups.date, filters.dateTo));
@@ -100,7 +101,7 @@ export async function getNetworkScopedCheckup(
         .where(and(
             eq(checkups.id, checkupId),
             eq(checkups.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .get();
 

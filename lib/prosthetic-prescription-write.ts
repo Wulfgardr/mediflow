@@ -12,7 +12,7 @@ import {
 import { dbServer, openDbServer } from './db-server';
 import { readTerritorialPacks } from './territorial-pack-store';
 import { territorialPackActive } from './territorial-pack-contract';
-import { activePatients } from './patient-lifecycle';
+import { activePatients, ofActivePatient } from './patient-lifecycle';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import {
@@ -237,19 +237,16 @@ function prostheticAuditInput(
 }
 
 export async function listProstheticPrescriptions(patientId: string | null) {
-    let query = dbServer.select().from(prostheticPrescriptions);
-    if (patientId) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        query = query.where(eq(prostheticPrescriptions.patientId, patientId)) as any;
-    }
-    return query.orderBy(desc(prostheticPrescriptions.prescribedAt));
+    return dbServer.select().from(prostheticPrescriptions)
+        .where(and(ofActivePatient(prostheticPrescriptions.patientId), patientId ? eq(prostheticPrescriptions.patientId, patientId) : undefined))
+        .orderBy(desc(prostheticPrescriptions.prescribedAt));
 }
 
 export async function listNetworkScopedProstheticPrescriptions(patientId: string, scopeAmbulatoryId: string) {
     const rows = await dbServer.select({ item: prostheticPrescriptions })
         .from(prostheticPrescriptions)
         .innerJoin(patientsToAmbulatories, eq(prostheticPrescriptions.patientId, patientsToAmbulatories.patientId))
-        .where(and(eq(prostheticPrescriptions.patientId, patientId), eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)))
+        .where(and(eq(prostheticPrescriptions.patientId, patientId), eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(prostheticPrescriptions.patientId)))
         .orderBy(desc(prostheticPrescriptions.prescribedAt));
     return rows.map((row) => row.item);
 }
