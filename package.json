@@ -62,6 +62,8 @@
     "test:new-comments": "node --test scripts/check-new-comments.test.mjs",
     "check:use-effect-ratchet": "node scripts/use-effect-ratchet.mjs",
     "test:use-effect-ratchet": "node --test scripts/use-effect-ratchet.test.mjs",
+    "check:source-isolation": "node scripts/source-isolation.mjs",
+    "test:source-isolation": "node --test scripts/source-isolation.test.mjs",
     "check:pairing-state-writers": "node scripts/check-pairing-state-writers.mjs",
     "test:pairing-state-writers": "node --test scripts/check-pairing-state-writers.test.mjs",
     "check:test-fake-schema-ratchet": "node scripts/check-test-fake-schema-ratchet.mjs",
