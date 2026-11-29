@@ -55,17 +55,25 @@ struct PairedDiaryComposerView: View {
             Label("Modifica voce", systemImage: "pencil")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            TextField("Titolo", text: $model.editEntryTitle)
-                .focused($focusedTitle, equals: .editedEntry)
-                .accessibilityLabel("Titolo")
-                .accessibilityIdentifier("homebase-edit-entry-title-field")
+            if model.editingEntryLockedFields.contains(.title) {
+                ProtectedFormField(label: "Titolo", identifier: "homebase-edit-entry-title-field")
+            } else {
+                TextField("Titolo", text: $model.editEntryTitle)
+                    .focused($focusedTitle, equals: .editedEntry)
+                    .accessibilityLabel("Titolo")
+                    .accessibilityIdentifier("homebase-edit-entry-title-field")
+            }
             entryTypePicker(selection: $model.editEntryType, identifier: "homebase-edit-entry-type-picker")
-            ClinicalRichTextEditorView(
-                document: $model.editEntryEditorDocument,
-                accessibilityPrefix: "homebase-edit-entry-content"
-            )
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("homebase-edit-entry-content-field")
+            if model.editingEntryLockedFields.contains(.content) {
+                ProtectedFormField(label: "Testo", identifier: "homebase-edit-entry-content-field")
+            } else {
+                ClinicalRichTextEditorView(
+                    document: $model.editEntryEditorDocument,
+                    accessibilityPrefix: "homebase-edit-entry-content"
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("homebase-edit-entry-content-field")
+            }
             if capabilities.hasCapability("network.replica.readonly-documents") {
                 attachmentReferences(
                     selectedIds: $model.editEntryAttachmentIds,

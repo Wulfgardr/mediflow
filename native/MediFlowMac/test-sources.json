@@ -108,6 +108,7 @@
     "TherapyFilteringTests.swift",
     "TherapyPlanDocumentTests.swift",
     "TreatmentReasoningPresentationTests.swift",
+    "UnreadableFieldEditMatrixTests.swift",
     "VersionConflictPresentationTests.swift"
   ]
 }

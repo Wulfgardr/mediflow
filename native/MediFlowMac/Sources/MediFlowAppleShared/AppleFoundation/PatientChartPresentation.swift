@@ -207,6 +207,20 @@ struct PatientChartField: View {
     }
 }
 
+struct ProtectedFormField: View {
+    let label: String
+    let identifier: String
+
+    var body: some View {
+        LabeledContent(label) {
+            Label("Dato protetto", systemImage: "lock.fill")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 struct PatientChartProse: View {
     let text: String
     var body: some View {

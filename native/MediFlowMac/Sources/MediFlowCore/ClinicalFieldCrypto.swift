@@ -133,7 +133,8 @@ public enum ClinicalFieldCrypto {
             diagnosisCode: t.diagnosisCode, diagnosisName: t.diagnosisName, status: t.status,
             startDate: t.startDate, endDate: t.endDate, version: t.version,
             createdAt: t.createdAt, updatedAt: t.updatedAt, deletedAt: t.deletedAt,
-            deletionReason: string(t.deletionReason, masterKey)
+            deletionReason: string(t.deletionReason, masterKey),
+            lockedFields: PatientFieldCrypto.isLocked(t.motivation, masterKey: masterKey) ? .motivation : []
         )
     }
 
@@ -143,7 +144,8 @@ public enum ClinicalFieldCrypto {
             notes: string(c.notes, masterKey),
             status: c.status, source: c.source, version: c.version,
             createdAt: c.createdAt, updatedAt: c.updatedAt, deletedAt: c.deletedAt,
-            deletionReason: string(c.deletionReason, masterKey)
+            deletionReason: string(c.deletionReason, masterKey),
+            lockedFields: PatientFieldCrypto.isLocked(c.notes, masterKey: masterKey) ? .notes : []
         )
     }
 
@@ -154,7 +156,8 @@ public enum ClinicalFieldCrypto {
             notes: string(o.notes, masterKey),
             observedAt: o.observedAt, source: o.source, version: o.version,
             createdAt: o.createdAt, updatedAt: o.updatedAt, deletedAt: o.deletedAt,
-            deletionReason: string(o.deletionReason, masterKey)
+            deletionReason: string(o.deletionReason, masterKey),
+            lockedFields: PatientFieldCrypto.isLocked(o.notes, masterKey: masterKey) ? .notes : []
         )
     }
 
