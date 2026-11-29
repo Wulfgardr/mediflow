@@ -37,7 +37,7 @@ export function presentAccount(view: AccountBrowserView, active: boolean) {
             : view.kind === 'error' ? 'Stato non disponibile' : 'Lettura dello stato…'),
         operation,
         planLabel: !locked && !view.error && view.status?.state === 'connected'
-            ? planLabels[view.status.plan ?? 'unknown'] ?? 'Non disponibile' : null,
+            ? (view.status.plan && Object.hasOwn(planLabels, view.status.plan) ? planLabels[view.status.plan] : 'Non disponibile') : null,
         // WUL-684: this card is informational, not the ordinary execution
         // session or an admission decision. Account/plan/demo never grant use.
         executionLabel: 'Account informativo · non abilita le funzioni',

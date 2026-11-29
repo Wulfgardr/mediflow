@@ -890,3 +890,63 @@ test('internal filename and directory whitespace retains its exact filesystem id
         await runWithSqliteMaintenance(target, {}, () => {});
     } finally { f.cleanup(); }
 });
+
+test('physical replacement drains both participants and rejects the old generation at commit', async t => {
+    const { replaceSqliteDatabase } = await import('./sqlite-repair');
+    const { openVersionedSqliteDatabase } = await import('./sqlite-schema-open');
+    const { ArchiveReplacedError, readSqliteArchiveGeneration, assertArchiveGeneration, rotateSqliteArchiveGeneration } = await import('./archive-generation');
+    const { drizzle } = await import('drizzle-orm/better-sqlite3');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-physical-swap-'));
+    const f = { dir, target: path.join(dir, 'medical.db') };
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const seed = openVersionedSqliteDatabase(f.target);
+    try { seed.exec('CREATE TABLE synthetic_values (id INTEGER PRIMARY KEY, value TEXT NOT NULL)'); } finally { seed.close(); }
+    const source = path.join(f.dir, 'source.db');
+    const writer = openAdmittedSqlite(f.target);
+    t.after(() => { if (writer.database.open) writer.closeSync(); });
+    const expected = readSqliteArchiveGeneration(writer.database);
+    const retained = writer.database.prepare('INSERT INTO synthetic_values(value) VALUES (?)');
+    retained.run('original');
+    const other = openAdmittedSqlite(f.target);
+    t.after(() => { if (other.database.open) other.closeSync(); });
+    const copy = openVersionedSqliteDatabase(source);
+    try {
+        copy.exec('CREATE TABLE synthetic_values (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+        copy.prepare('INSERT INTO synthetic_values VALUES (1, ?)').run('replacement');
+    } finally { copy.close(); }
+    await assert.rejects(runWithSqliteMaintenance(f.target, { timeoutMs: 30 }, () => assert.fail('occupied archive entered maintenance')), /drain_timeout/);
+    await runWithSqliteMaintenance(f.target, { timeoutMs: 5000, drain: async () => {
+        assert.throws(() => openAdmittedSqlite(f.target), /maintenance_pending/);
+        await writer.close();
+        assert.equal(other.database.open, true);
+        await other.close();
+    } }, async () => {
+        assert.deepEqual([writer.database.open, other.database.open], [false, false]);
+        assert.throws(() => openAdmittedSqlite(f.target), /maintenance_pending/);
+        const live = new Database(f.target);
+        let candidate: Database.Database | undefined;
+        try {
+            await replaceSqliteDatabase({ sourcePath: source, destPath: f.target, connection: live,
+                prepareReplacement: staging => {
+                    const db = new Database(staging);
+                    try { db.transaction(() => rotateSqliteArchiveGeneration(db)).immediate(); } finally { db.close(); }
+                },
+                reopenConnection: () => { candidate = new Database(f.target); return candidate; },
+            });
+        } finally { if (candidate?.open) candidate.close(); if (live.open) live.close(); }
+    });
+    const fresh = openAdmittedSqlite(f.target);
+    try {
+        assert.throws(() => retained.run('delayed'), /closed|not open/i);
+        const generation = readSqliteArchiveGeneration(fresh.database);
+        assert.notEqual(generation, expected);
+        const write = (bound: string) => drizzle(fresh.database).transaction(tx => {
+            assertArchiveGeneration(tx, bound);
+            fresh.database.prepare('INSERT INTO synthetic_values(value) VALUES (?)').run('current');
+        }, { behavior: 'immediate' });
+        assert.throws(() => write(expected), ArchiveReplacedError);
+        assert.deepEqual(fresh.database.prepare('SELECT value FROM synthetic_values').pluck().all(), ['replacement']);
+        assert.doesNotThrow(() => write(generation), 'the replacement admits its current generation');
+        assert.deepEqual(fresh.database.prepare('SELECT value FROM synthetic_values ORDER BY id').pluck().all(), ['replacement', 'current']);
+    } finally { await fresh.close(); }
+});
