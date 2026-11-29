@@ -53,11 +53,22 @@ struct MobilePairedStatusView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     let presentation: MobilePairedStatusPresentation
+    var showsCompactSetup = false
     let onPrimaryAction: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if dynamicTypeSize.isAccessibilitySize {
+        HStack(alignment: showsCompactSetup && presentation.phase == .notLoaded ? .center : .top, spacing: 12) {
+            if showsCompactSetup && presentation.phase == .notLoaded {
+                statusSymbol.accessibilityHidden(true)
+                Text("Home-base da collegare")
+                    .font(.subheadline)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                Button("Configura", action: onPrimaryAction)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PlatformColors.freshInk)
+                    .frame(minHeight: 44)
+            } else if dynamicTypeSize.isAccessibilitySize {
                 // The outer element retains the complete status and detail for
                 // assistive technologies. Keeping only the state symbol and its
                 // action on screen preserves the first patient row at AX sizes.
@@ -83,9 +94,9 @@ struct MobilePairedStatusView: View {
                 primaryActionButton()
             }
         }
-        .padding(dynamicTypeSize.isAccessibilitySize || isShortViewport ? 8 : 14)
+        .padding(showsCompactSetup && presentation.phase == .notLoaded ? 0 : (dynamicTypeSize.isAccessibilitySize || isShortViewport ? 8 : 14))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .lumeSurface(zone: .field)
+        .background(showsCompactSetup && presentation.phase == .notLoaded ? .clear : PlatformColors.chartCardSurface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Stato operativo")
         .accessibilityValue("\(presentation.title). \(presentation.detail)")

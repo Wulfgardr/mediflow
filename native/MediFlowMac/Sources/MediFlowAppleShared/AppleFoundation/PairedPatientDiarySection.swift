@@ -18,14 +18,13 @@ enum PairedPatientDiaryListContent: Equatable {
 
 struct PairedPatientDiarySection: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ScaledMetric(relativeTo: .body) private var proseWidth: CGFloat = 480
 
     private var usesDiaryMargin: Bool {
         #if os(macOS)
         !dynamicTypeSize.isAccessibilitySize
         #else
-        horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        false
         #endif
     }
     @ObservedObject var model: PairedPatientsWorkspaceModel
@@ -37,6 +36,7 @@ struct PairedPatientDiarySection: View {
     @Binding var entryDeletionCandidate: HomeBaseEntrySummary?
     @Binding var presentingScale: ClinicalScaleDraft?
     @Binding var attachmentDetailCandidate: HomeBaseAttachmentSummary?
+    var usesRegionalControls = false
 
     /* the final layout keeps labels visible at narrow and AX widths. */
     @ViewBuilder
@@ -83,9 +83,21 @@ struct PairedPatientDiarySection: View {
 
     private var diaryHeaderTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
+            #if os(iOS)
+            if model.activePatientSection != .diary {
+                Text("Diario clinico")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if model.entries.count >= PairedPatientsWorkspaceSupport.clinicalPreviewCap {
+                Text("Ultime \(PairedPatientsWorkspaceSupport.clinicalPreviewCap) voci")
+                    .chartMetadata()
+            }
+            #else
             ClinicalSectionTitle("Diario clinico", systemImage: "list.bullet.clipboard", accent: .diario)
             Text("Ultime \(PairedPatientsWorkspaceSupport.clinicalPreviewCap) voci")
                 .chartMetadata()
+            #endif
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -182,15 +194,42 @@ struct PairedPatientDiarySection: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        if usesRegionalControls {
+            VStack(spacing: 0) {
+                regionalDiaryControls
+                    .padding(.horizontal, 16)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        diaryContent
+                            .padding(16)
+                            .id("patient-spread-diary-top")
+                    }
+                    .clipped()
+                    .onChange(of: isCreatingEntry) { _, _ in
+                        scroll.scrollTo("patient-spread-diary-top", anchor: .top)
+                    }
+                }
+            }
+        } else {
+            diaryContent
+        }
+        #else
+        diaryContent
+        #endif
+    }
+
+    private var diaryContent: some View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.groupSpacing) {
-            diaryHeader
+            diaryHeading
 
             if isCreatingEntry || model.isEditingEntry || model.isWorking {
                 PairedDiaryComposerView(
                     model: model,
                     capabilities: capabilities,
                     confirmsReplacingEntryTemplate: $confirmsReplacingEntryTemplate,
-                    isCreatingEntry: $isCreatingEntry
+                    isCreatingEntry: $isCreatingEntry,
+                    showsNewEntryHeading: !usesRegionalControls
                 )
             }
 
@@ -223,8 +262,12 @@ struct PairedPatientDiarySection: View {
                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                 : AnyLayout(HStackLayout(spacing: 8))
                             metadataLayout {
-                                if let type = PairedDiaryEntryType(rawValue: entry.type) {
+                                if let type = visibleEntryType(entry) {
+                                    #if os(iOS)
+                                    Text(type.title).font(.caption).foregroundStyle(.secondary)
+                                    #else
                                     Text(type.title).inkRegister(weight: .semibold)
+                                    #endif
                                 }
                                 if let setting = entry.setting?.trimmingCharacters(in: .whitespacesAndNewlines), !setting.isEmpty {
                                     Text(setting).font(.caption).foregroundStyle(.secondary)
@@ -245,8 +288,10 @@ struct PairedPatientDiarySection: View {
                                 .accessibilityIdentifier("entry-content-locked-\(entry.id)")
                         } else {
                             ClinicalContentText(entry.content, foregroundStyle: entry.deletedAt == nil && !isCreatingEntry ? .primary : .secondary)
+                                #if os(macOS)
                                 .inkVoice(17, relativeTo: .body)
                                 .lineSpacing(5)
+                                #endif
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(minWidth: 0, maxWidth: proseWidth, alignment: .leading)
                                 .accessibilityIdentifier("entry-prose-\(entry.id)")
@@ -275,10 +320,14 @@ struct PairedPatientDiarySection: View {
                             .accessibilityIdentifier("entry-row-attachments-\(entry.id)")
                         }
                         HStack(spacing: 6) {
-                            Label(PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: entry.createdAt), systemImage: "circle.fill")
+                            Label(registrationCaption(entry), systemImage: "circle.fill")
                         }
                         .font(.caption)
+                        #if os(iOS)
+                        .foregroundStyle(PlatformColors.secondaryInk)
+                        #else
                         .foregroundStyle(PlatformColors.ink)
+                        #endif
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("entry-registration-\(entry.id)")
                         if let deletedAt = entry.deletedAt {
@@ -330,8 +379,8 @@ struct PairedPatientDiarySection: View {
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }
                         #if os(iOS)
-                        // Each dated entry is a readable document block.
-                        .padding(.vertical, 20)
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) { Divider() }
                         #else
@@ -344,21 +393,105 @@ struct PairedPatientDiarySection: View {
                         .accessibilityIdentifier("entry-row-\(entry.id)")
                     }
                 }
-
+                #if os(iOS)
+                .lumeSurface(zone: .field, cornerRadius: LumeGeometry.controlRadius)
+                #endif
             }
         }
     }
 
+    @ViewBuilder
+    private var diaryHeading: some View {
+        #if os(iOS)
+        if usesRegionalControls {
+            if entryTypeFilter != .all {
+                Text("Tipo voce: \(entryTypeFilter.title)").chartMetadata()
+            }
+            if model.entries.count >= PairedPatientsWorkspaceSupport.clinicalPreviewCap {
+                Text("Ultime \(PairedPatientsWorkspaceSupport.clinicalPreviewCap) voci").chartMetadata()
+            }
+        } else {
+            diaryHeader
+        }
+        #else
+        diaryHeader
+        #endif
+    }
+
+    #if os(iOS)
+    private var regionalDiaryControls: some View {
+        HStack(spacing: 12) {
+            if isCreatingEntry {
+                Text("Nuova voce").font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                MobileNewDiaryEntryButton(model: model)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PlatformColors.freshInk)
+            }
+            Spacer(minLength: 0)
+            regionalDiaryMenu
+        }
+        .frame(minHeight: 44)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var regionalDiaryMenu: some View {
+        Menu {
+            diaryTypeFilter
+            diaryScaleMenu
+            diaryRefreshButton
+            diaryDeletedToggle
+        } label: {
+            Label("Azioni diario", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(entryTypeFilter.title)
+        .accessibilityIdentifier("diary-actions-overflow")
+    }
+    #endif
+
+    private func visibleEntryType(_ entry: HomeBaseEntrySummary) -> PairedDiaryEntryType? {
+        let type = PairedDiaryEntryType(rawValue: entry.type)
+        #if os(iOS)
+        guard let type else { return nil }
+        guard !entry.lockedFields.contains(.title) else { return type }
+        let words = entry.title.split { !$0.isLetter && !$0.isNumber }
+        if words.contains(where: { String($0).caseInsensitiveCompare(type.title) == .orderedSame }) { return nil }
+        if type == .phone && words.contains(where: { $0.lowercased().hasPrefix("telefon") }) { return nil }
+        #endif
+        return type
+    }
+
+    private func registrationCaption(_ entry: HomeBaseEntrySummary) -> String {
+        #if os(iOS)
+        let distinctRegistration = entry.createdAt.flatMap { date -> Date? in
+            Calendar.current.isDate(date, equalTo: entry.date, toGranularity: .minute) ? nil : date
+        }
+        return PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: distinctRegistration)
+        #else
+        return PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: entry.createdAt)
+        #endif
+    }
 
     private func entryChronology(_ entry: HomeBaseEntrySummary) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(entry.date, format: .dateTime.day().month(.abbreviated).year())
-            Text(entry.date, format: .dateTime.hour().minute())
+        Group {
+            #if os(iOS)
+            Text(ClinicalDatePresentation.timestamp.string(from: entry.date))
+            #else
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.date, format: .dateTime.day().month(.abbreviated).year())
+                Text(entry.date, format: .dateTime.hour().minute())
+            }
+            .frame(width: usesDiaryMargin ? 84 : nil, alignment: .leading)
+            #endif
         }
         .font(.caption)
         .monospacedDigit()
         .foregroundStyle(.secondary)
-        .frame(width: usesDiaryMargin ? 84 : nil, alignment: .leading)
         .accessibilityIdentifier("entry-date-\(entry.id)")
     }
 
@@ -370,6 +503,25 @@ struct PairedPatientDiarySection: View {
         )
     }
 }
+
+#if os(iOS)
+struct MobileNewDiaryEntryButton: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+
+    var body: some View {
+        Button {
+            model.activePatientSection = .diary
+            model.isDiaryComposerOpen = true
+        } label: {
+            Label(model.hasNewEntryDraft ? "Riprendi nuova voce" : "Nuova voce", systemImage: "square.and.pencil")
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .disabled(model.isWorking)
+        .accessibilityIdentifier("homebase-open-new-entry-button")
+    }
+}
+#endif
 
 struct PairedPatientScalesSection: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
