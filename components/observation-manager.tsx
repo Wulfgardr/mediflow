@@ -3,7 +3,7 @@
 import { DisclosureControl } from '@/components/disclosure';
 import styles from './clinical-register.module.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQueryState } from '@/lib/live-query';
+import type { LiveQueryState } from '@/lib/live-query';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/choice-field';
 import { ViewState } from '@/components/ui/view-state';
@@ -13,7 +13,7 @@ import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { formatCountLabel } from '@/lib/format-count';
 import { v4 as uuidv4 } from 'uuid';
 import { Activity, Minus, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 'lucide-react';
-import { ApiConflictError, db } from '@/lib/db';
+import { ApiConflictError, db, type Observation } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
 import { formatMeasureValue, formatUnitForDisplay, searchStaticTerminology } from '@/lib/terminology';
 import { classifyObservationRange, formatReferenceRange } from '@/lib/observation-range';
@@ -90,11 +90,13 @@ export default function ObservationManager({
     embedded = false,
     prefill,
     surfaceClassName = '',
+    query,
 }: {
     patientId: string;
     embedded?: boolean;
     prefill?: ObservationPrefill;
     surfaceClassName?: string;
+    query: LiveQueryState<Observation[]>;
 }) {
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -185,18 +187,7 @@ export default function ObservationManager({
     const italianLoincLabel = (analyteCode: string, fallback: string) =>
         loincOptions.find((item) => item.code === analyteCode)?.displayIt ?? fallback;
 
-    const { data: observations, loading: observationsLoading, error: observationsError, refresh } = useLiveQueryState(
-        async () => {
-            if (!patientId) return [];
-            const items = await db.observations.query({ patientId }).toArray({ rejectAuthUnavailable: true });
-            return items.sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['observations'],
-    );
-
-    type Observation = NonNullable<typeof observations>[number];
+    const { data: observations, loading: observationsLoading, error: observationsError, refresh } = query;
 
     const groups = useMemo(() => {
         if (!observations) return undefined;

@@ -1,4 +1,5 @@
 'use client';
+import { useWorkspaceSheetTab } from '@/components/runtime-twin-workspace';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { useEntryDraftMarker, useEntryDraftWords } from '@/hooks/use-entry-local-draft';
 import { patientAgeLabel } from '@/lib/patient-identity';
@@ -40,13 +41,13 @@ import { patientAllergiesForHeader } from '@/lib/patient-allergies';
 import { PatientHeaderActions } from '@/components/patient-header-actions';
 import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-summary';
 import { PatientSmartImportFabricPreviewCard } from '@/components/patient-smart-import-fabric-preview-card';
-import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-manager';
-import ServicePrescriptionManager from '@/components/service-prescription-manager';
+import { ProstheticPrescriptionRegister } from '@/components/prosthetic-prescription-manager';
+import { ServicePrescriptionRegister } from '@/components/service-prescription-manager';
 import ServicePackageProposals from '@/components/service-package-proposals';
 import SissWorkspace from '@/components/siss-workspace';
 import FseFolderHandoff from '@/components/fse-folder-handoff';
 import sissStyles from '@/components/siss-workspace.module.css';
-import TherapyManager from '@/components/therapy-manager';
+import { TherapyRegister } from '@/components/therapy-manager';
 import TreatmentReasoningPanel from '@/components/treatment-reasoning-panel';
 import Timeline from '@/components/timeline';
 import { Kree8WorkspaceShell, type Kree8WorkspaceNavItem } from '@/components/kree8/kree8-workspace-shell';
@@ -183,6 +184,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const { showToast } = useToast();
 
     const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
+    useWorkspaceSheetTab(patient);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
         async () => {
             const items = await db.entries.query({ patientId: id, includeDeleted: true }).toArray({ rejectAuthUnavailable: true });
@@ -229,12 +231,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     /* WUL-UIUX Fase 7: array completi per buildPatientWorkspaceFromRecords,
        le stesse letture che il cockpit fa per il Quadro (tutte le terapie e tutte
        le osservazioni del paziente, senza filtri). */
-    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = useLiveQueryState(
+    const therapyQuery = useLiveQueryState(
         async () => ({ records: await db.therapies.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
         [id],
         undefined,
         ['therapies'],
     );
+    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = therapyQuery;
     const therapies = therapySnapshot?.records;
     // La sintesi usa la stessa lettura, mantenendo solo le terapie attive
     // e l'ordine per inizio terapia; il workspace riceve l'insieme completo.
@@ -248,12 +251,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             }),
         [therapies],
     );
-    const { data: observationSnapshot, loading: observationsLoading, error: observationsError } = useLiveQueryState(
+    const observationQuery = useLiveQueryState(
         async () => ({ records: await db.observations.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
         [id],
         undefined,
         ['observations'],
     );
+    const { data: observationSnapshot, loading: observationsLoading, error: observationsError } = observationQuery;
     const observations = observationSnapshot?.records;
     const comparisonReadAt = new Date(Math.max(currentTimestampMs,
         diarySnapshot?.readAt.getTime() ?? 0, therapySnapshot?.readAt.getTime() ?? 0,
@@ -264,12 +268,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         undefined,
         ['service_prescription_items'],
     );
-    const servicePrescriptions = useLiveQuery(
+    const servicePrescriptionQuery = useLiveQueryState(
         async () => db.servicePrescriptions.query({ patientId: id }).toArray(),
         [id],
         undefined,
         ['service_prescriptions'],
     );
+    const servicePrescriptions = servicePrescriptionQuery.data;
     const serviceCatalogItemIds = (servicePrescriptionItems ?? [])
         .map((item) => item.catalogEntryId)
         .filter((catalogEntryId): catalogEntryId is string => Boolean(catalogEntryId))
@@ -295,12 +300,11 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const latestObservation = datedObservations === undefined ? undefined : datedObservations[0] ?? null;
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
-    const protesicaCount = useLiveQuery(
-        async () => db.prostheticPrescriptions.query({ patientId: id }).count(),
-        [id],
-        undefined,
-        ['prosthetic_prescriptions'],
+    const prostheticQuery = useLiveQueryState(
+        () => db.prostheticPrescriptions.query({ patientId: id }).toArray(),
+        [id], undefined, ['prosthetic_prescriptions'],
     );
+    const protesicaCount = prostheticQuery.data?.length;
     const territorialPacks = useTerritorialPacks();
     const sissHandoffCount = useLiveQuery(
         async () => db.sissHandoffs.query({ patientId: id }).count(),
@@ -873,22 +877,25 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         entriesUnavailable={Boolean(entriesError) && entries === undefined} documentInsights={documentInsights} />
                 </CollapsibleSection>
 
-                    <TherapyManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                    <TherapyRegister patientId={id} patient={patient} query={{ ...therapyQuery, data: therapies }}
+                        embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={<PluginPrescribingGuide />}>
                         <TreatmentReasoningPanel patient={patient} entries={entries} therapies={therapies}
                             observations={observations} attachments={attachments} />
-                    </TherapyManager>
+                    </TherapyRegister>
 
-                    <ServicePrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                    <ServicePrescriptionRegister patientId={id} query={servicePrescriptionQuery} items={servicePrescriptionItems}
+                        embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={territorialPacks.lombardy ? <ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
                             observations={observations} asOf={localCalendarDay(currentTimestampMs)} /> : null} />
 
-                    <ObservationManager patientId={id} embedded prefill={observationPrefill}
+                    <ObservationManager patientId={id} query={{ ...observationQuery, data: observations }}
+                        embedded prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
 
-                    <ProstheticPrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection} />
+                    <ProstheticPrescriptionRegister patientId={id} query={prostheticQuery} embedded surfaceClassName={workspaceStyles.clinicalSection} />
 
                     {territorialPacks.lombardy && <CollapsibleSection
                         id="siss"

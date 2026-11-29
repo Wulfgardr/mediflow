@@ -11,7 +11,7 @@ import styles from './clinical-register.module.css';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, type ProstheticPrescription, type ProstheticPrescriptionCategory, type ProstheticPrescriptionStatus } from '@/lib/db';
-import { useLiveQueryState } from '@/lib/live-query';
+import { useLiveQueryState, type LiveQueryState } from '@/lib/live-query';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { ProstheticsOriginalLinks } from './prosthetics-source-documents';
@@ -125,7 +125,18 @@ function parseDocumentRefs(value: string | undefined): string[] {
     }
 }
 
-export default function ProstheticPrescriptionManager({ patientId, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
+export default function ProstheticPrescriptionManager(props: Props) {
+    const { patientId } = props;
+    const query = useLiveQueryState(
+        () => db.prostheticPrescriptions.filter((item: ProstheticPrescription) => item.patientId === patientId).toArray(),
+        [patientId], undefined, ['prosthetic_prescriptions'],
+    );
+    return <ProstheticPrescriptionRegister {...props} query={query} />;
+}
+
+export function ProstheticPrescriptionRegister({
+    patientId, embedded = false, surfaceClassName = 'patient-detail-section', query,
+}: Props & { query: LiveQueryState<ProstheticPrescription[]> }) {
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -144,17 +155,10 @@ export default function ProstheticPrescriptionManager({ patientId, embedded = fa
     /* the conditional form's open state is the pending-form signal. */
     useRuntimeTwinPendingForm(isFormOpen);
 
-    const { data: prescriptions, error: prescriptionsError, refresh: refreshPrescriptions } = useLiveQueryState(
-        async () => {
-            const items = await db.prostheticPrescriptions
-                .filter((item: ProstheticPrescription) => item.patientId === patientId)
-                .toArray();
-            return items.sort((left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+    const { data, error: prescriptionsError, refresh: refreshPrescriptions } = query;
+    const prescriptions = useMemo(() => data?.toSorted(
+        (left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime(),
+    ), [data]);
 
     const testedCount = useMemo(
         () => prescriptions?.filter((item) => item.status === 'tested').length ?? 0,

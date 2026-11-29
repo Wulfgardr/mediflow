@@ -64,6 +64,16 @@ export function useRecordCrumb(id: string | undefined, label: string, proposals?
   useWorkspaceRegistration(useContext(RecordCrumbContext), crumb);
 }
 
+type SheetTab = { id: string; firstName: string; lastName: string };
+const SheetTabContext = createContext<((value: SheetTab | null) => void) | null>(null);
+
+export function useWorkspaceSheetTab(patient: SheetTab | undefined) {
+  const { id, firstName, lastName } = patient ?? {};
+  const tab = useMemo(() => id && firstName !== undefined && lastName !== undefined ? { id, firstName, lastName } : null,
+    [id, firstName, lastName]);
+  useWorkspaceRegistration(useContext(SheetTabContext), tab);
+}
+
 type WorkspaceCrumb = { href: string; label: string };
 const WorkspaceCrumbContext = createContext<((value: WorkspaceCrumb | null) => void) | null>(null);
 export function useWorkspaceCrumb(href: string | undefined, label: string | undefined) {
@@ -88,6 +98,8 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const unifiedShell = proposal && desktop;
   const wideRecord = !!patientId && unifiedShell;
   const [opened, setOpened] = useState<string[]>([]);
+  const [sheetTab, setSheetTab] = useState<SheetTab | null>(null);
+  const sheetId = patientId && pathname === `/patients/${patientId}/modules` ? patientId : null;
   const [area, setArea] = useState<string | null>(null);
   const [openCommands, setOpenCommands] = useState<CommandHandler>(null);
   const registerCommand = useCallback((handler: CommandHandler) => setOpenCommands(() => handler), []);
@@ -155,10 +167,16 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     if (proposal && patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
   }, [patientId, proposal]);
   const key = opened.join('|');
-  const records = useLiveQuery(async () => {
+  const otherRecords = useLiveQuery(async () => {
     if (!proposal) return [];
-    return (await Promise.all(key.split('|').filter(Boolean).map(id => db.patients.get(id)))).filter(p => !!p);
-  }, [key, proposal], [], ['patients']) ?? [];
+    const ids = key.split('|').filter(id => id && id !== sheetId);
+    return (await Promise.all(ids.map(id => db.patients.get(id)))).filter(p => !!p);
+  }, [key, proposal, sheetId], [], ['patients']) ?? [];
+  const otherById = new Map(otherRecords.map(record => [record.id, record]));
+  const records = opened.flatMap(id => {
+    const record = id === sheetId ? (sheetTab?.id === id ? sheetTab : null) : otherById.get(id);
+    return record ? [record] : [];
+  });
 
   const railToggle = (
     <button type="button" className={styles.iconButton} aria-label={railOpen ? 'Riduci navigazione' : 'Espandi navigazione'} aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
@@ -189,6 +207,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <WorkspaceAreaContext.Provider value={setArea}>
     <WorkspaceCommandContext.Provider value={proposal ? registerCommand : null}>
     <DirectoryReturnContext.Provider value={directoryReturn}>
+    <SheetTabContext.Provider value={setSheetTab}>
     <div className={styles.workspace} data-twin-workspace data-active={proposal} data-unified-shell={proposal} data-patient-record={proposal && !!patientId} data-composition={composition} data-rail-open={railOpen}>
       <aside className={styles.rail} aria-label="MediFlow">
         <Link href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></Link>
@@ -245,6 +264,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
         } : undefined}>{children}</div>
       </div>
     </div>
+    </SheetTabContext.Provider>
     </DirectoryReturnContext.Provider>
     </WorkspaceCommandContext.Provider>
     </WorkspaceAreaContext.Provider>
