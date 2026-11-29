@@ -65,8 +65,7 @@ enum ClinicalInlineAttributedText {
         let color = NSColor(PlatformColors.freshInk)
         #else
         let size: CGFloat = kind == .heading2 ? 26 : kind == .heading3 ? 22 : 17
-        _ = LumeTypography.voice(size)
-        let base = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: "Newsreader16pt-Regular", size: size) ?? UIFont.systemFont(ofSize: size))
+        let base = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: size))
         var traits = base.fontDescriptor.symbolicTraits
         if run.isBold { traits.insert(.traitBold) }
         if run.isItalic { traits.insert(.traitItalic) }
