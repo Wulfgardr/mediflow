@@ -203,3 +203,21 @@ test('property: clinical abbreviations preserve the family subject of a diagnosi
         },
     ), { seed: SEED + 6, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 });
 });
+
+test('property: punctuation alone cannot attribute family ICD codes to the patient', () => {
+    fc.assert(fc.property(fc.constantFrom('Madre', 'Padre'), fc.constantFrom('. ', '; '),
+        fc.constantFrom('ICD-10 E11 diabete', 'ICD-10 I21 infarto', 'ICD-10 C50 carcinoma'),
+        (relative, separator, code) => {
+            const family = `${relative} con patologia${separator}${code}`;
+            for (const text of [family, `${family}. Diagnosi: ICD-10 I10 ipertensione`]) {
+                const { units } = splitDossierUnits(text, null);
+                const { facts } = extractDossierCandidates({
+                    fileName: 'anamnesi-sintetica.pdf', text, units, documentDate: null, exemptionCodes: new Set(),
+                });
+                assert.deepEqual(facts.filter((fact) => fact.kind === 'diagnosis').map((fact) => fact.values.code),
+                    text === family ? [] : ['I10']);
+                assert.ok(facts.some((fact) => fact.kind === 'anamnesis' && fact.values.subject === 'familiare'));
+            }
+        },
+    ), { seed: SEED + 7, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 });
+});

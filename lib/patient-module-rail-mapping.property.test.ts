@@ -30,3 +30,23 @@ test('property: every patient section preserves its visible destination and opti
         grouped.forEach((item, index) => assert.equal(item, items[index]));
     }), { seed, numRuns, interruptAfterTimeLimit: 5000 });
 });
+
+const combinedIdentityDestinations = destinations
+    .filter(([id]) => id !== 'clinica' && id !== 'amministrazione')
+    .map(([id, label]) => [id, id === 'identita' ? 'Identità' : id === 'siss' ? 'SISS/FSE' : label] as const);
+
+test('property: the combined identity rail cannot omit the clinical and administrative sections', () => {
+    const counters = fc.array(fc.option(fc.nat(50), { nil: undefined }), {
+        minLength: combinedIdentityDestinations.length,
+        maxLength: combinedIdentityDestinations.length,
+    });
+    fc.assert(fc.property(counters, (values) => {
+        const items = combinedIdentityDestinations.map(([id, label], index) => ({
+            href: `#${id}`, label,
+            meta: values[index] === undefined ? undefined : String(values[index]),
+        }));
+        assert.throws(() => buildPatientModuleRailGroups(items), {
+            message: 'patient_module_rail_mapping_invalid:missing_item',
+        });
+    }), { seed, numRuns, interruptAfterTimeLimit: 5000 });
+});
