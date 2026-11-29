@@ -22,6 +22,36 @@ final class ClinicalFieldCryptoTests: XCTestCase {
         XCTAssertEqual(result.type, "note", "non-encrypted fields untouched")
     }
 
+    func testPrescriptionsOpenWebSealedFieldsKeepHistoricalPlaintextAndHideCiphertextWithoutKey() {
+        let service = HomeBaseServicePrescriptionSummary(id: "s1", patientId: "p1", prescribedAt: epoch, status: "prescribed",
+            category: "visit", priority: nil, codeSystem: nil, serviceCode: nil, serviceName: encString, clinicalQuestion: "Quesito storico",
+            provider: encString, scheduledAt: nil, performedAt: nil, reportReceivedAt: nil, outcomeNote: nil, requestReference: nil,
+            source: "manual", documentRefs: nil, notes: encString, version: 1, createdAt: nil, updatedAt: nil)
+        let item = HomeBaseServicePrescriptionItemSummary(id: "i1", patientId: "p1", prescriptionId: "s1", ordinal: 1, status: "prescribed",
+            category: nil, codeSystem: nil, serviceCode: nil, serviceName: encString, catalogEntryId: nil, catalogDisplayName: encString,
+            matchStatus: "manual", confidence: nil, evidence: encString, notes: nil, scheduledAt: nil, performedAt: nil,
+            reportReceivedAt: nil, outcomeNote: encString, version: 1, createdAt: nil, updatedAt: nil)
+        let prosthetic = HomeBaseProstheticPrescriptionSummary(id: "r1", patientId: "p1", prescribedAt: epoch, status: "prescribed",
+            category: "standard", isoCode: "06.12", description: encString, measures: encString, clinicalReason: encString,
+            regionalPrescriptionId: encString, supplier: "Fornitore storico", collaudoAt: nil, collaudoOutcome: encString,
+            source: "manual", documentRefs: encString, notes: encString, version: 1, createdAt: nil, updatedAt: nil)
+        let openService = ClinicalFieldCrypto.decryptServicePrescription(service, masterKey: key)
+        let openItem = ClinicalFieldCrypto.decryptServicePrescriptionItem(item, masterKey: key)
+        let openProsthetic = ClinicalFieldCrypto.decryptProstheticPrescription(prosthetic, masterKey: key)
+        XCTAssertEqual([openService.serviceName, openService.provider, openService.notes, openService.clinicalQuestion],
+            ["Referto: quadro stabile", "Referto: quadro stabile", "Referto: quadro stabile", "Quesito storico"])
+        XCTAssertEqual([openItem.serviceName, openItem.catalogDisplayName, openItem.evidence, openItem.outcomeNote],
+            Array(repeating: "Referto: quadro stabile", count: 4))
+        XCTAssertEqual([openProsthetic.description, openProsthetic.measures, openProsthetic.clinicalReason, openProsthetic.regionalPrescriptionId,
+            openProsthetic.collaudoOutcome, openProsthetic.documentRefs, openProsthetic.notes], Array(repeating: "Referto: quadro stabile", count: 7))
+        XCTAssertEqual(openProsthetic.supplier, "Fornitore storico")
+        XCTAssertEqual(openProsthetic.isoCode, "06.12")
+        let locked = ClinicalFieldCrypto.decryptProstheticPrescription(prosthetic, masterKey: nil)
+        XCTAssertEqual(locked.description, "")
+        XCTAssertNil(locked.notes)
+        XCTAssertEqual(ClinicalFieldCrypto.decryptServicePrescription(service, masterKey: nil).serviceName, "")
+    }
+
     func testDecryptEntryHidesCiphertextWithoutKey() {
         let entry = HomeBaseEntrySummary(
             id: "e1", patientId: "p1", type: "note", title: encString, date: epoch,

@@ -64,6 +64,16 @@ export function classifyAuthHealthError(error: unknown): AuthHealthClassificatio
     const message = safeMessage(error);
     const code = errorCode(error);
 
+    if (code === 'SQLITE_FOREIGN_INBOUND_REFERENCE') {
+        const referrers = (error as { referrers?: unknown }).referrers;
+        const names = Array.isArray(referrers) ? referrers.filter((name): name is string => typeof name === 'string').join(', ') : '';
+        return {
+            code: 'AUTH_CHECK_FAILED', category: 'unknown', dbState: 'unavailable',
+            message: `Un altro programma ha aggiunto all’archivio una tabella collegata ai dati di MediFlow${names ? ` (${names})` : ''}. L’aggiornamento si è fermato e l’archivio è rimasto com’era.`,
+            nextAction: 'Rimuovi il collegamento con il programma che ha creato la tabella, oppure chiedi assistenza mostrando questa schermata. Poi premi Riprova.',
+        };
+    }
+
     if (code === 'SQLITE_SCHEMA_RECOVERY_REQUIRED') {
         return {
             code: 'DB_SCHEMA_MISSING', category: 'schema-missing', dbState: 'schema-missing',
