@@ -39,21 +39,28 @@ function syntheticScaleEntry(score: unknown): FhirClinicalEntryInput {
     };
 }
 
-test('property: toFhirObservation rejects every non-integer scale score and emits exact valueInteger for valid int32 scores', () => {
+test('property: toFhirObservation rejects every non-integer scale score', () => {
     fc.assert(
-        fc.property(nonIntegerScoreArb, validInt32ScoreArb, (badScore, goodScore) => {
+        fc.property(nonIntegerScoreArb, (badScore) => {
             assert.throws(
                 () => toFhirObservation(syntheticScaleEntry(badScore), 'Patient/synth-1'),
                 (err: unknown) => err instanceof Error && (err as { code?: string }).code === 'INVALID_SCALE_SCORE',
             );
+        }),
+        { seed: SEED, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
 
+test('property: toFhirObservation preserves every valid int32 scale score including zero', () => {
+    fc.assert(
+        fc.property(fc.oneof(fc.constant(0), validInt32ScoreArb), (goodScore) => {
             const obs = toFhirObservation(syntheticScaleEntry(goodScore), 'Patient/synth-1');
             assert.ok(obs !== null);
             assert.equal(obs.resourceType, 'Observation');
             assert.equal(obs.valueInteger, goodScore);
             assert.equal(Number.isInteger(obs.valueInteger), true);
         }),
-        { seed: SEED, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+        { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });
 

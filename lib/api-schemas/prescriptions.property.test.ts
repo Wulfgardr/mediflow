@@ -7,7 +7,7 @@ import {
     servicePrescriptionItemCreateSchema,
     servicePrescriptionItemUpdateSchema,
 } from './prescriptions.ts';
-import { readBoundedJsonBody, utf8ByteLength } from '../bounded-request-body.ts';
+import { parseStrictJson, readBoundedJsonBody, utf8ByteLength } from '../bounded-request-body.ts';
 
 const DEFAULT_SEED = 2026112931;
 const SEED = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
@@ -120,5 +120,34 @@ test('property: readBoundedJsonBody enforces exact UTF-8 byte limits without acc
             },
         ),
         { seed: SEED + 2, numRuns: 80, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: readBoundedJsonBody handles empty-object mode, aborted signals, and parseStrictJson rejects duplicate keys', async () => {
+    await fc.assert(
+        fc.asyncProperty(
+            fc.string({ minLength: 1, maxLength: 16 }).filter((s) => /^[a-z][a-z0-9_]*$/u.test(s)),
+            async (key) => {
+                const emptyDelete = new Request('http://127.0.0.1/api/synthetic', { method: 'DELETE' });
+                const allowed = await readBoundedJsonBody(emptyDelete, 64, 'strict', undefined, 'empty-object');
+                assert.equal(allowed.ok, true);
+                if (allowed.ok) assert.deepEqual(allowed.value, {});
+
+                const controller = new AbortController();
+                controller.abort();
+                const req = new Request('http://127.0.0.1/api/synthetic', {
+                    method: 'POST',
+                    body: JSON.stringify({ [key]: 1 }),
+                });
+                const aborted = await readBoundedJsonBody(req, 64, 'strict', {
+                    signal: controller.signal,
+                    deadline: performance.now() + 5000,
+                });
+                assert.equal(aborted.ok, false);
+
+                assert.throws(() => parseStrictJson(`{"${key}":1,"${key}":2}`), SyntaxError);
+            },
+        ),
+        { seed: SEED + 3, numRuns: 40, interruptAfterTimeLimit: 5000 },
     );
 });

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "esclusioni": [
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "40126449fd72db55222cb97ed47ea0f7c489e48f",
+      "motivo": "Rilassamento validazione catalogSnapshot protesico (rimuove vincolo su originali protesici), fuori dalla regola di integrità/conservazione."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "df52e0d83eee9455969b76ccc2de3c07342715b0",
+      "motivo": "Introduce la collezione additiva auditEvents nel manifest di backup (estensione schema v1, non violazione del round-trip esistente)."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "47b4c14bba3f9b5f372989a2ff481550fac1ed54",
+      "motivo": "Introduce la collezione additiva exemptionImportReceipts nel manifest di backup (estensione schema, non violazione della regola base)."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "89ffc2d8bb4fab97790791d1ed2875b63fd0967e",
+      "motivo": "Hardening specifico delle righe headlessSoapActiveRoleAttestations, richiede generatore dedicato fuori dalla regola di conservazione D03/D10."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "3457b11ad86d95f536ae4db0c150fef4ea8dd551",
+      "motivo": "Rifiuto righe di autorità review ostili, fuori dalla proprietà di round-trip e root."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "410baf6cb13503607f4b67b247f69f81b51ca688",
+      "motivo": "Validazione righe durable review authority, dominio distinto dalla proprietà di conservazione D03/D10."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "782f5e91d83f371b0357cea04e9b0bd76bed3dfe",
+      "motivo": "Compatibilità con generazioni di collezioni legacy pre-authority nel manifest v1, non violazione del round-trip corrente."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "dc1c8caa1167eb29de30af5f0cba049c92b61e66",
+      "motivo": "Introduce le collezioni durableReviewPatientLinks e physicianReviewAttestations (classificazione schema additivo)."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "24b611846f3a2b2f80fdf621923ce8f6db44b020",
+      "motivo": "Introduce le collezioni additive durableReviewCommandStates e durableReviewCommandOperations."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "3fde4842d117975e008470c46d5802679a949142",
+      "motivo": "Validazione specifica del ledger review durevole (regex prefissi review_/ptr_/receipt_), dominio separato."
+    },
+    {
+      "suite": "lib/domain/documents/dossier-import.property.test.ts",
+      "sha": "53912224750de33eda16ac8891ef37e35fd391c0",
+      "motivo": "Regola di attribuzione soggetto ICD e abbreviazioni di frase clinica, distinta dalla proprietà di attribuzione codici fiscali."
+    },
+    {
+      "suite": "lib/domain/documents/dossier-import.property.test.ts",
+      "sha": "5bc05974dc8713c29ffad406edc4ba9a3dd4153f",
+      "motivo": "Estensione estrazione sezioni e fatti clinici (dossier-sections), fuori dalla regola di attribuzione CF e rifiuto TXT."
+    },
+    {
+      "suite": "lib/fhir/clinical-adapter.property.test.ts",
+      "sha": "80a1fb2321781ea4b7694b3ed17b9504aac2fa84",
+      "motivo": "Sola modifica di tipo TypeScript (endDate?: Date | string | null in lib/fhir/types.ts), nessun comportamento runtime."
+    },
+    {
+      "suite": "lib/terminology.property.test.ts",
+      "sha": "bfdf204de5c0520485e572ee21e44554279b992c",
+      "motivo": "Aggiunge la colonna derivata packagingSearch in parseAifaCsv, fuori dalla regola di idempotenza normalizzatore e manifest URL."
+    }
+  ]
+}

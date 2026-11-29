@@ -97,6 +97,26 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
       candidati_totali: 3,
       provati: 1,
       non_catturati: 1,
+      fuori_regola: 0,
+      non_eseguibili: 1,
+    });
+
+    const exclPath = path.join(workDir, 'exclusions.json');
+    fs.writeFileSync(
+      exclPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        esclusioni: [{ suite: 'lib/sample.property.test.ts', sha: shaNotCaught, motivo: 'fuori perimetro test' }],
+      }),
+      'utf8',
+    );
+    const runWithExcl = replayPropertyCoverage({ repoDir, defectsPath, logsDir, exclusionsPath: exclPath });
+    assert.deepEqual(runWithExcl.riepilogo, {
+      suite_esaminate: 1,
+      candidati_totali: 3,
+      provati: 1,
+      non_catturati: 0,
+      fuori_regola: 1,
       non_eseguibili: 1,
     });
 
