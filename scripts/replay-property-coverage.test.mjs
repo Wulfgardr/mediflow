@@ -221,6 +221,77 @@ test('replayPropertyCoverage classifies a broken post-fix module load as non_ese
   }
 });
 
+test('replayPropertyCoverage reports the seed and counterexample of the property the fix turned green', () => {
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-replay-evidence-')));
+  const repoDir = path.join(workDir, 'repo');
+  const defectsPath = path.join(workDir, 'difetti.jsonl');
+  const realRepo = path.resolve(import.meta.dirname, '..');
+  const source = (clamp) => [
+    'export function stillBroken(x: number): number { return x; }',
+    `export function clampPositive(x: number): number { return ${clamp}; }`,
+    '',
+  ].join('\n');
+
+  try {
+    fs.mkdirSync(path.join(repoDir, 'lib'), { recursive: true });
+    fs.symlinkSync(path.join(realRepo, 'node_modules'), path.join(repoDir, 'node_modules'), 'dir');
+
+    git(repoDir, ['init']);
+    git(repoDir, ['config', 'user.email', 'synthetic@example.invalid']);
+    git(repoDir, ['config', 'user.name', 'Synthetic Test']);
+
+    fs.writeFileSync(path.join(repoDir, 'lib/sample.ts'), source('x'), 'utf8');
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'both properties broken']);
+
+    fs.writeFileSync(path.join(repoDir, 'lib/sample.ts'), source('x < 0 ? 0 : x'), 'utf8');
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'fix: clamp negative values to zero']);
+    const shaFix = git(repoDir, ['rev-parse', 'HEAD']);
+
+    fs.writeFileSync(
+      path.join(repoDir, 'lib/sample.property.test.ts'),
+      [
+        "import assert from 'node:assert/strict';",
+        "import test from 'node:test';",
+        "import fc from 'fast-check';",
+        "import { clampPositive, stillBroken } from './sample.ts';",
+        "test('property: stillBroken is always above one thousand', () => {",
+        '  fc.assert(',
+        '    fc.property(fc.integer({ min: 0, max: 9 }), (x) => {',
+        '      assert.ok(stillBroken(x) > 1000);',
+        '    }),',
+        '    { seed: 111, numRuns: 5 },',
+        '  );',
+        '});',
+        "test('property: clampPositive is always non-negative', () => {",
+        '  fc.assert(',
+        '    fc.property(fc.integer({ min: -50, max: -1 }), (x) => {',
+        '      assert.ok(clampPositive(x) >= 0);',
+        '    }),',
+        '    { seed: 222, numRuns: 5 },',
+        '  );',
+        '});',
+      ].join('\n'),
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      defectsPath,
+      `${JSON.stringify({ sha: shaFix, classe: 'validazione_e_normalizzazione_input', sintomo: 'negative values' })}\n`,
+      'utf8',
+    );
+
+    const report = replayPropertyCoverage({ repoDir, defectsPath });
+    const fixed = report.suite[0].casi[0];
+    assert.equal(fixed.stato, 'provato');
+    assert.equal(fixed.seme, 222);
+    assert.match(fixed.controesempio ?? '', /^\[-\d+\]$/u);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
 test('extractTargetModules recognizes dynamic imports and filters harness DB infrastructure modules', () => {
   const realRepo = path.resolve(import.meta.dirname, '..');
   assert.deepEqual(
