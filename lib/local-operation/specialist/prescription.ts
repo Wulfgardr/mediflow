@@ -19,7 +19,6 @@ const catalogSchema = z.object({ version: text, validFrom: time, validUntil: tim
 export const identitySchema = z.object({ patientId: text, name: text, identifier: text,
     version: text, verifiedAt: time, identifierType: z.literal('synthetic') }).strict();
 export type SpecialistDecision = z.infer<typeof specialistDecisionSchema>;
-export type SpecialistIdentity = z.infer<typeof identitySchema>;
 
 export function specialistFieldLabel(name: string): string {
     const labels: Record<string, string> = { patientName: 'Assistito', patientIdentifier: 'Identificativo inventato',

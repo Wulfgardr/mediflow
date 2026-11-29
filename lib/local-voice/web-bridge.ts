@@ -1,7 +1,6 @@
 import { LocalVoiceError, localVoiceClient, localVoiceEndpointFromEnv, type LocalVoiceEndpoint, type LocalVoiceSnapshot } from './client.mjs';
 
 export type LocalVoiceMode = 'visit' | 'dictation';
-export type LocalVoiceCommand = 'pause' | 'resume' | 'stop';
 export type LocalVoiceAvailability = 'ready' | 'model-missing' | 'model-incomplete' | 'off' | 'unsupported';
 export type LocalVoiceForeign =
     | { kind: 'patient'; subject: string; patientId: string }

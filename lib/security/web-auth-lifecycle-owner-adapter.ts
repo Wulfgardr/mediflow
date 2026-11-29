@@ -3,7 +3,6 @@ import 'server-only';
 import * as owner from '@mediflow/web-auth-lifecycle-owner';
 
 export const lifecycleOwnerAdapterState = 'external_owner_active' as const;
-export type LifecycleOwnerAdapterState = typeof lifecycleOwnerAdapterState;
 
 export type WebAuthAttempt = owner.WebAuthAttempt;
 export type WebAuthIssue = owner.WebAuthIssue;
@@ -20,7 +19,6 @@ export type WebResourceBinding = owner.WebResourceBinding;
 export type WebResourceBindingOperation = owner.WebResourceBindingOperation;
 export type WebRetirementReceipt = owner.WebRetirementReceipt;
 export type WebUserRetirementCapability = owner.WebUserRetirementCapability;
-export type WebRetirementReason = 'lock' | 'dispose' | 'expired' | 'delete' | 'clear';
 
 export function bootstrapControl(controlId?: unknown): WebControlBootstrap | null {
     return owner.bootstrapControl(controlId);

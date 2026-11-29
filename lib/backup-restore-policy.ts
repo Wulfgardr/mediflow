@@ -8,7 +8,7 @@ import { readSqliteArchiveGeneration } from './archive-generation';
 import { auditOrigin } from './backup-import-provenance';
 import { backupAuditsEqual, snapshotBackupAudit, type BackupAuditRow } from './backup-audit';
 import { ARCHIVE_POLICY_MESSAGES, BackupRestoreBlockedError, type ArchivePolicyReason } from './backup-restore-blocked';
-import type { BackupRowDataset, BackupRecord } from './backup-artifact';
+import type { BackupRowArtifact, BackupRowDataset, BackupRecord } from './backup-artifact';
 import { derivePatientAmbulatoryLinks, type RestoredPatientAmbulatoryLink } from './backup-patient-ambulatory-links';
 import { normalizeRestoreRow } from './backup-restore-row';
 import { PATIENT_CHILD_TABLES } from './patient-cascade';
@@ -158,12 +158,13 @@ function assertNoRetiredPatientMaterial(
     }
 }
 
-export function planBackupRestore(db: Database.Database, source: BackupRowDataset, reader: RestoreReader): RestorePlan {
+export function planBackupRestore(db: Database.Database, artifact: BackupRowArtifact, reader: RestoreReader): RestorePlan {
+    const source = artifact.payload;
     const retired = new Set(db.prepare('SELECT id FROM patient_retired_ids').pluck().all());
     const excluded = new Set<unknown>();
     if (retired.size) for (const { id } of source.patients) if (retired.has(id)) excluded.add(id);
     const payload = excluded.size > 0 ? retainPatientGraph(source, retired) : source;
-    const plan = { payload, memberships: derivePatientAmbulatoryLinks(payload.patients), excludedRetiredPatients: excluded.size };
+    const plan = { payload, memberships: derivePatientAmbulatoryLinks(payload.patients, new Date(artifact.manifest.createdAt)), excludedRetiredPatients: excluded.size };
     assertRestorePreservesHolds(db, reader, plan);
     if (retired.size > 0) assertNoRetiredPatientMaterial(db, reader, source, retired, excluded.size > 0);
     return plan;

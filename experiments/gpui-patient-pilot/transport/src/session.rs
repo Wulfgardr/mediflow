@@ -104,13 +104,6 @@ impl ChatWriteRecovery {
             .map(|(_, outcome)| ChatWriteResolution::Confirmed(outcome))
             .unwrap_or(ChatWriteResolution::Uncertain)
     }
-    /// Same as `reconcile`, also naming the route that answered with a terminal outcome.
-    pub fn reconcile_kind(&self) -> (Option<ChatWriteKind>, ChatWriteResolution) {
-        match self.confirmed() {
-            Ok((kind, outcome)) => (kind, ChatWriteResolution::Confirmed(outcome)),
-            Err(_) => (None, ChatWriteResolution::Uncertain),
-        }
-    }
     /// Reads only the durable receipt, never revokes: the answer after an execute was sent.
     /// Like `reconcile`, it survives selection cancellation. A terminal receipt counts only
     /// with this command's id; an HTTP error, silence or `unknown` leave the outcome unknown.
@@ -324,7 +317,6 @@ pub(crate) enum CatalogRoute {
     Exemptions,
     TerminologySystems,
     TerminologySearch,
-    TerminologyResolve,
     WhoReadiness,
     WhoSearch,
 }
@@ -336,7 +328,6 @@ impl CatalogRoute {
             Self::Exemptions => &["api", "v1", "network", "exemptions"],
             Self::TerminologySystems => &["api", "v1", "network", "terminology", "systems"],
             Self::TerminologySearch => &["api", "v1", "network", "terminology", "search"],
-            Self::TerminologyResolve => &["api", "v1", "network", "terminology", "resolve"],
             Self::WhoReadiness => crate::who::READINESS_PATH,
             Self::WhoSearch => &["api", "v1", "network", "terminology", "who", "search"],
         }
@@ -348,7 +339,6 @@ impl CatalogRoute {
             Self::Exemptions => matches!(key, "q" | "limit" | "count" | "codes"),
             Self::TerminologySystems => false,
             Self::TerminologySearch => matches!(key, "q" | "system" | "limit"),
-            Self::TerminologyResolve => matches!(key, "system" | "code"),
             Self::WhoReadiness => false,
             Self::WhoSearch => key == "q",
         }
