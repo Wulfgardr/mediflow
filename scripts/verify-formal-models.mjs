@@ -307,6 +307,51 @@ function verifyDocumentCreateTuple(jar, outputDir, dataDir) {
         (status, log) => status === 0 && /^# pass 2$/m.test(log) && /^# fail 0$/m.test(log), { MEDIFLOW_DATA_DIR: dataDir });
 }
 
+function verifyArchiveLifecycle(jar, outputDir, dataDir) {
+    checkModel(jar, outputDir, 'archive-maintenance', 'ArchiveMaintenance', [
+        ['Drain = TRUE', 'Drain = FALSE', 'Exclusive'],
+        ['Fence = TRUE', 'Fence = FALSE', 'BoundWrite'],
+    ], ['NoDraining', 'NoReplacement', 'NoStaleDenial']);
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'archive-maintenance', file: 'lib/sqlite-maintenance-admission.test.ts',
+        title: 'physical replacement drains both participants and rejects the old generation at commit',
+        source: 'lib/archive-generation.ts', anchor: 'if (expected !== current)', replacement: 'if (current)',
+        assertion: 'the replacement admits its current generation',
+    });
+    checkModel(jar, outputDir, 'archive-swap-recovery', 'ArchiveSwapRecovery', [
+        ['FollowMarker = TRUE', 'FollowMarker = FALSE', 'MarkerChoice'],
+        ['KeepSnapshot = TRUE', 'KeepSnapshot = FALSE', 'OriginalAvailable'],
+        ['KeepLive = TRUE', 'KeepLive = FALSE', 'Survivor'],
+    ], ['NoRollback', 'NoRollForward', 'NoPartialCleanup']);
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'archive-swap-recovery', file: 'lib/sqlite-swap-recovery.test.ts',
+        title: 'recovery selects a decryptable corpus with the expected digest for every table',
+        source: 'lib/sqlite-repair.ts', anchor: "return { status: 'RECOVERED', complete: () => {",
+        replacement: "if (context.journal) return { status: 'HOLD' }; return { status: 'RECOVERED', complete: () => {",
+        assertion: 'an unambiguous journal must select a corpus',
+    });
+    checkModel(jar, outputDir, 'manual-web-lock', 'ManualWebLock', [
+        ['ConfirmRetirement = TRUE', 'ConfirmRetirement = FALSE', 'RetiredBeforeConfirmation'],
+        ['CheckCurrent = TRUE', 'CheckCurrent = FALSE', 'NoLateWrite'],
+    ], ['NoValidWrite', 'NoWebDenial', 'NoAgentDenial', 'NoRevocationFailure']);
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'manual-web-lock', file: 'lib/security/agent-mandate-lock.test.ts',
+        title: 'manual lock confirms retirement before pending Web and agent writes can resume',
+        source: 'lib/security/web-auth-application-lock-server.ts',
+        anchor: 'createApplicationLockResponse(confirmedReceipt)', replacement: 'createApplicationLockResponse(unconfirmedReceipt)',
+        assertion: 'completed manual retirement must be visible',
+    });
+    for (const [name, title, file] of [
+        ['revocation-failure', 'failed mandate audit retires the Web session and cannot confirm the lock on retry', 'lib/security/agent-mandate-lock.test.ts'],
+        ['pending-http', 'lock while HTTP body pending denies late execute with actual owner retirement', 'lib/therapy-status-command-http.test.ts'],
+    ]) {
+        runCommand(outputDir, 'manual-web-lock-code-' + name, process.execPath,
+            ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', title, file],
+            (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log),
+            { MEDIFLOW_DATA_DIR: dataDir });
+    }
+}
+
 async function main() {
     const jar = await resolveTlaJar();
     const outputDir = externalDirectory(process.env.MEDIFLOW_FORMAL_OUTPUT_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-formal-models-')));
@@ -421,6 +466,7 @@ async function main() {
         { MEDIFLOW_DATA_DIR: confirmData },
     );
 
+    verifyArchiveLifecycle(jar, outputDir, dataDir);
     verifyFirstVisitRecipient(jar, outputDir, dataDir);
     verifyDurableCommands(jar, outputDir, dataDir);
     verifyCredentialGeneration(jar, outputDir, dataDir);

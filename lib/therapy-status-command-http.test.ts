@@ -10,12 +10,13 @@ const root = mkdtempSync(join(tmpdir(), 'mediflow-command-http-')); process.env.
 const load = createRequire(import.meta.url);
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db-server.ts');
 const { users, patients, therapies } = load('./schema.ts') as typeof import('./schema.ts');
-const { issueSyntheticWebSession, retireSyntheticWebSession } = load('./security/web-auth-lifecycle-owner-test-fixture.ts') as typeof import('./security/web-auth-lifecycle-owner-test-fixture.ts');
+const { issueSyntheticWebSession, issueSyntheticWebSessionContext } = load('./security/web-auth-lifecycle-owner-test-fixture.ts') as typeof import('./security/web-auth-lifecycle-owner-test-fixture.ts');
 const { readSqliteArchiveGeneration } = load('./archive-generation.ts') as typeof import('./archive-generation.ts');
 openDbServer(); const sql = openDbServer(), generation = readSqliteArchiveGeneration(sql);
 for (const actor of ['synthetic-command-http-a', 'synthetic-command-http-b']) dbServer.insert(users).values({ id: actor, username: actor, role: 'admin', passwordHash: 'synthetic', salt: 'synthetic', encryptedMasterKey: 'synthetic' }).run();
 const actorA = 'synthetic-command-http-a', actorB = 'synthetic-command-http-b';
-const original = issueSyntheticWebSession({ id: actorA, username: actorA, role: 'admin' }, 'http-a');
+const owner = issueSyntheticWebSessionContext({ id: actorA, username: actorA, role: 'admin' }, 'http-a');
+const original = owner.session;
 const other = issueSyntheticWebSession({ id: actorB, username: actorB, role: 'admin' }, 'http-b');
 const state = { session: original as typeof original | null };
 const symbol = `synthetic-status-http-${randomUUID()}`;
@@ -72,13 +73,25 @@ for (const origin of ['imported', 'unattested']) test(`HTTP read and idempotent 
 });
 test('lock while HTTP body pending denies late execute with actual owner retirement', async () => {
     const command = fixture(); let push!: (value: Uint8Array) => void, end!: () => void;
-    const stream = new ReadableStream<Uint8Array>({ start(controller) { push = value => controller.enqueue(value); end = () => controller.close(); } });
+    let admitted!: () => void;
+    const bodyRead = new Promise<void>(resolve => { admitted = resolve; });
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) { push = value => controller.enqueue(value); end = () => controller.close(); },
+        pull() { admitted(); },
+    }, { highWaterMark: 0 });
     const input = new Request('http://127.0.0.1/api/status', { method: 'POST', headers: { 'x-mediflow-archive-generation': generation }, body: stream, duplex: 'half' } as RequestInit);
     const result = therapyStatusCommandHttp(input, command.commandId, 'execute');
-    await new Promise(resolve => setTimeout(resolve, 5)); retireSyntheticWebSession(original);
+    await bodyRead;
+    const { syntheticWebClientRequest } = load('./security/loopback-ingress-test-fixture.ts') as typeof import('./security/loopback-ingress-test-fixture.ts');
+    const { completeExactWebP3ApplicationLock } = load('./security/web-auth-application-lock-server.ts') as typeof import('./security/web-auth-application-lock-server.ts');
+    const receipt = await completeExactWebP3ApplicationLock({ name: 'mediflow_session', value: original.id },
+        Object.freeze({ controlId: owner.controlId, ifMatch: owner.etag, idempotencyKey: randomUUID() }),
+        syntheticWebClientRequest('http://127.0.0.1/api/auth/lock', { method: 'POST' }));
+    assert.equal((await receipt.json()).state, 'server_invalidation_confirmed');
     push(new TextEncoder().encode(JSON.stringify({ ...command, target: 'completed' }))); end();
     assert.equal((await result).status, 403);
     assert.equal(sql.prepare('SELECT 1 FROM therapy_status_commands WHERE command_id=?').get(command.commandId), undefined);
+    assert.equal(sql.prepare('SELECT 1 FROM audit_events WHERE request_id=?').get(command.commandId), undefined);
     assert.equal((sql.prepare('SELECT version FROM therapies WHERE id=?').get(command.therapyId) as {version:number}).version, 1);
 });
 test.after(() => { hooks.deregister(); delete (globalThis as unknown as Record<symbol, unknown>)[Symbol.for(symbol)]; dbServer.$client.close(); });

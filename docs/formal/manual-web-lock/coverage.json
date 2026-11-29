@@ -1,0 +1,18 @@
+{
+  "files": {
+    "app/api/auth/lock/route.ts": "1b72bc7111651605eac48506f8f73574d2124063dd080d53e6bb7ee579fba504",
+    "docs/formal/manual-web-lock/MC.cfg": "cf968ae1a67ff9c733e988705c8277b68b9ebcaaa434108ebe830791626e10a9",
+    "docs/formal/manual-web-lock/ManualWebLock.tla": "6aaf4326a1417eebd5ac44bb61f30ef657784197d0818bde4094d049250348e3",
+    "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
+    "lib/agent-registration-store.ts": "879dbecf39ab68d56d0f366492d23eb712582a35b155c92ca47c2806207e7cc0",
+    "lib/security/agent-channel.ts": "5d5121ec9b7c50699d643dae1d69a824de8f348b9dfceece894ce37c0933a986",
+    "lib/security/agent-mandate-lock.test.ts": "5736a8088177a759e9dbb1241fdd3e070a28f5822ade6ce6a2a3324a0c3da844",
+    "lib/security/web-auth-application-lock-server.ts": "477f3f1469355cb596f6d6fdfff017e51164ee1f18d6715454f9b4332e8e8829",
+    "lib/security/web-auth-control-transport.ts": "f770eaf72bdd695806f799c68494c8ee5a79c09056f28c19172a0527c184c65c",
+    "lib/security/web-auth-lifecycle-owner-adapter.ts": "0789a26fe7bb89f7877a297f8d61ee83df55442d9bae553370029bad984ccdab",
+    "lib/therapy-status-command-http.test.ts": "731c46915c0007b581aeeceb83f721b862e9249f0bfa4f4d9f7280d511735cde",
+    "lib/therapy-status-command-http.ts": "7b0a7a7780d5c98973a14f17fba32b722a3cb962cc2787c7e5edcf9789b43423",
+    "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3"
+  },
+  "filesSha256": "1dd93b867bc7fcd94c3422ae8c3bce03a6c1a45d54878a31fcd35e5ab227dc17"
+}

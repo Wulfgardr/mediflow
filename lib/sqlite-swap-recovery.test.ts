@@ -384,3 +384,101 @@ test('crashing during restart recovery keeps the independent original and holds 
         assert.deepEqual(contents(dir), before);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('recovery selects a decryptable corpus with the expected digest for every table', async t => {
+    const { generateMasterKey, encryptData, decryptData } = await import('./security/security');
+    const { recoverSqliteSwapArtifacts } = await import('./sqlite-repair');
+    const keys = { original: await generateMasterKey(), replacement: await generateMasterKey() };
+    const tables = ['synthetic_recovery', 'synthetic_history'] as const;
+    async function inspect(file: string, side: keyof typeof keys) {
+        const db = new Database(file, { fileMustExist: true, readonly: true });
+        try {
+            assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+            const names = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").pluck().all();
+            assert.deepEqual(names, [...tables].sort());
+            const digests = [];
+            for (const table of tables) {
+                const rows = db.prepare('SELECT * FROM ' + table + ' ORDER BY id').all() as { id: number; value: string; iv: string }[];
+                assert.equal(rows.length, 2);
+                for (const row of rows) assert.equal(await decryptData(row.value, row.iv, keys[side]), side + table + row.id);
+                digests.push(createHash('sha256').update(JSON.stringify(rows)).digest('hex'));
+            }
+            return digests;
+        } finally { db.close(); }
+    }
+    const phases = ['journal-created', 'prepared', 'retired', 'installed', 'validated', 'committed', 'cleanup',
+        'snapshot-removed', 'journal-retired', 'marker-retired', 'directory-retired'];
+    for (const phase of phases) {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-swap-corpus-'));
+        t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+        const target = path.join(dir, 'medical.db'), source = path.join(dir, 'replacement.db');
+        const digest = { original: [] as string[], replacement: [] as string[] };
+        for (const side of ['original', 'replacement'] as const) {
+            const file = side === 'original' ? target : source;
+            const db = new Database(file);
+            try {
+                for (const table of tables) {
+                    db.exec('CREATE TABLE ' + table + ' (id INTEGER PRIMARY KEY, value TEXT NOT NULL, iv TEXT NOT NULL)');
+                    for (const id of [1, 2]) {
+                        const sealed = await encryptData(side + table + id, keys[side]);
+                        db.prepare('INSERT INTO ' + table + ' VALUES (?, ?, ?)').run(id, sealed.data, sealed.iv);
+                    }
+                }
+            } finally { db.close(); }
+            digest[side] = await inspect(file, side);
+        }
+        const child = worker(dir, `
+            import Database from 'better-sqlite3';
+            import path from 'node:path';
+            import fs from 'node:fs';
+            import { replaceSqliteDatabase } from './lib/sqlite-repair.ts';
+            const target = path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db');
+            const journal = fs.realpathSync(process.env.MEDIFLOW_DATA_DIR) + '/medical.db.swap-recovery';
+            const phase = process.env.CRASH_PHASE;
+            for (const [method, file, cut] of [
+                ['mkdirSync', journal, 'journal-created'], ['unlinkSync', path.join(journal, 'original.db'), 'snapshot-removed'],
+                ['unlinkSync', path.join(journal, 'prepared.json'), 'journal-retired'], ['unlinkSync', path.join(journal, 'committed.json'), 'marker-retired'],
+                ['rmdirSync', journal, 'directory-retired']
+            ]) {
+                if (phase !== cut) continue;
+                const perform = fs[method];
+                fs[method] = function (name, ...args) {
+                    const result = perform.call(this, name, ...args);
+                    if (path.resolve(String(name)) === path.resolve(file)) process.exit(86);
+                    return result;
+                };
+            }
+            await replaceSqliteDatabase({sourcePath: path.join(process.env.MEDIFLOW_DATA_DIR, 'replacement.db'), destPath: target,
+                connection: new Database(target), reopenConnection: () => new Database(target),
+                onPhaseForTest: phase => { if (phase === process.env.CRASH_PHASE) process.exit(86); }
+            });
+        `, { CRASH_PHASE: phase });
+        assert.equal(child.status, 86, child.stderr);
+        const side = phases.indexOf(phase) >= phases.indexOf('committed') ? 'replacement' : 'original';
+        const journal = target + '.swap-recovery';
+        const snapshot = path.join(journal, 'original.db');
+        const hasSnapshot = phases.indexOf(phase) >= 1 && phases.indexOf(phase) < phases.indexOf('snapshot-removed');
+        if (hasSnapshot) assert.deepEqual(await inspect(snapshot, 'original'), digest.original);
+        assert.deepEqual(await inspect(source, 'replacement'), digest.replacement);
+        const ambiguous = ['journal-created', 'journal-retired', 'marker-retired'].includes(phase);
+        const held = ambiguous ? contents(dir) : undefined;
+        const recovery = recoverSqliteSwapArtifacts(target);
+        if (ambiguous) {
+            assert.equal(recovery.status, 'HOLD');
+            assert.deepEqual(contents(dir), held);
+            assert.deepEqual(await inspect(target, side), digest[side]);
+            continue;
+        }
+        if (phase === 'directory-retired') {
+            assert.equal(recovery.status, 'CLEAN');
+            assert.deepEqual(await inspect(target, side), digest[side]);
+            continue;
+        }
+        assert.equal(recovery.status, 'RECOVERED', 'an unambiguous journal must select a corpus');
+        assert.deepEqual(await inspect(target, side), digest[side], phase);
+        if (hasSnapshot) assert.deepEqual(await inspect(snapshot, 'original'), digest.original);
+        if (recovery.status === 'RECOVERED') recovery.complete();
+        assert.equal(recoverSqliteSwapArtifacts(target).status, 'CLEAN');
+        assert.deepEqual(await inspect(target, side), digest[side]);
+    }
+});
