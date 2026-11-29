@@ -3,6 +3,7 @@ import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 // Codex: created 2026-02-01
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { entries } from '@/lib/schema';
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
@@ -37,12 +38,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         const dateTo = parseDateParam(searchParams.get('dateTo'));
         const includeDeleted = parseIncludeDeleted(searchParams.get('includeDeleted'));
 
-        const filters = [eq(entries.patientId, id)];
+        const filters = [eq(entries.patientId, id), ofActivePatient(entries.patientId)];
         if (!includeDeleted) filters.push(isNull(entries.deletedAt));
         if (type) filters.push(eq(entries.type, type));
         if (dateFrom) filters.push(gte(entries.date, dateFrom));
         if (dateTo) filters.push(lte(entries.date, dateTo));
-        const whereClause = filters.length > 1 ? and(...filters) : filters[0];
+        const whereClause = and(...filters);
 
         const rows = limit
             ? await dbServer.select().from(entries).where(whereClause).orderBy(desc(entries.date)).limit(limit)

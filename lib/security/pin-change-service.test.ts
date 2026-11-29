@@ -22,9 +22,10 @@ import {
     recoverPassphrase,
     changePassphrase,
 } from './pin-change-service';
+import { persistKdfRewrap } from './kdf-rewrap-service';
 import { verifyHostCredentials, verifyUnlockCredentials } from './host-credential-verification';
 import { validatePassphraseAdoptionPayload, validatePassphraseChangePayload, validatePassphraseRecoveryPayload } from './passphrase-adoption-validation';
-import { decryptData, encryptData, generateMasterKey } from './security';
+import { decryptData, encryptData, generateMasterKey, wrapMasterKeyVersioned } from './security';
 import { createRecoveryWrapping, createUnlockWrapping, deriveUnlockMaterial, hashAccessVerifier, openRecoveryWrapping, openUnlockWrapping } from './unlock-credential';
 import {
     abortNativeLegacyUserRetirement,
@@ -686,6 +687,33 @@ function residueRemoval(complete = true) {
     };
     return { runs, retirePinEraResidues };
 }
+
+test('PIN rewraps prepared together cannot change an account after passphrase adoption', async () => {
+    const { sqlite, db } = makeDatabase();
+    try {
+        await seedUser(db);
+        const { masterKey, payload } = await adoptionPayload();
+        const repairs = await Promise.all([1, 2].map(async () => {
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            return { salt: Buffer.from(salt).toString('base64'), encryptedMasterKey: await wrapMasterKeyVersioned(masterKey, SEEDED_PIN, salt) };
+        }));
+        assert.equal(persistKdfRewrap(db, 'user-1', repairs[0]), true);
+        assert.equal(storedUser(db).encryptedMasterKey, repairs[0].encryptedMasterKey);
+        const projection = session('user-1');
+        const result = await adoptPassphrase({ archiveGeneration: TEST_GENERATION, session: projection, request: adoptionRequest(), payload }, {
+            db, writeAuditEvent: testAuditWriter(db), ...webRetirement('completed', projection), retirePinEraResidues: residueRemoval().retirePinEraResidues,
+        });
+        assert.equal(result.kind, 'success');
+        const adopted = storedUser(db);
+        const changes = sqlite.prepare('SELECT total_changes()').pluck();
+        const before = changes.get();
+        for (const repair of repairs) {
+            assert.equal(persistKdfRewrap(db, 'user-1', repair), false);
+            assert.equal(changes.get(), before);
+            assert.deepEqual(storedUser(db), adopted);
+        }
+    } finally { sqlite.close(); }
+});
 
 test('adoptPassphrase moves the account to the passphrase in one write and keeps the PIN for confirmations', async () => {
     const { sqlite, db } = makeDatabase();

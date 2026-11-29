@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { entries, patientsToAmbulatories } from './schema';
+import { ofActivePatient } from './patient-lifecycle';
 import type { EntrySummary } from './api/v1/types';
 
 type NetworkEntryListFilters = {
@@ -46,7 +47,7 @@ export async function listNetworkScopedEntries(
 ): Promise<EntrySummary[]> {
     const whereFilters = [
         eq(entries.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
     ];
     if (filters.type) whereFilters.push(eq(entries.type, filters.type));
     if (filters.dateFrom) whereFilters.push(gte(entries.date, filters.dateFrom));
@@ -67,7 +68,7 @@ export async function listNetworkScopedEntriesForAmbulatory(
     scopeAmbulatoryId: string,
     filters: NetworkEntryListFilters = {}
 ): Promise<EntrySummary[]> {
-    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)];
+    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId)];
     if (filters.type) whereFilters.push(eq(entries.type, filters.type));
     if (filters.dateFrom) whereFilters.push(gte(entries.date, filters.dateFrom));
     if (filters.dateTo) whereFilters.push(lte(entries.date, filters.dateTo));
@@ -95,7 +96,7 @@ export async function getNetworkScopedEntry(
         .where(and(
             eq(entries.id, entryId),
             eq(entries.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .get();
 

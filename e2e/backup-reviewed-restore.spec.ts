@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { stableStringify, type BackupArtifact } from '../lib/backup-artifact';
 import { expect, test } from './fixtures/isolated-runtime';
-import { documentRequests } from './fixtures/trusted-web-request';
+import { documentRequests, fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { bootstrapUnlockedSession, onboardingPassphrase, unlockIfNeeded } from './utils';
 
 const backupPath = '/api/system/backup-restore';
@@ -40,6 +40,89 @@ function archiveRows(db: Database.Database) {
 function integrity(db: Database.Database) {
     expect(db.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
     expect(db.pragma('foreign_key_check')).toEqual([]);
+}
+
+for (const scenario of ['riuscito', 'fallito', 'assente'] as const) {
+    test(`WUL-1000: ricevuta Web dopo una risposta di ripristino persa, esito ${scenario}`, async ({ page, isolatedRuntime }, testInfo) => {
+        test.setTimeout(90_000);
+        await bootstrapUnlockedSession(page, pin);
+        await openBackup(page);
+        const web = documentRequests(page);
+        const created = await web.post('/api/patients', {
+            data: { firstName: 'Persona', lastName: 'Sintetica', taxCode: 'SYN-WUL1000-WEB' },
+        });
+        expect(created.status(), await created.text()).toBe(201);
+        const { id: patientId } = await created.json();
+        const backup = await web.get(backupPath);
+        expect(backup.ok()).toBe(true);
+        const input = page.getByText('Seleziona file .mediflow v1', { exact: true }).locator('input');
+        await input.setInputFiles(backupFile('copia-sintetica.mediflow', await backup.body()));
+        const submit = page.getByTestId('restore-confirmation-submit');
+        await page.getByTestId('restore-confirmation-input').fill('RIPRISTINA');
+        await page.getByLabel('Passphrase amministrativa', { exact: true }).fill(onboardingPassphrase(pin));
+        await expect(submit).toBeEnabled();
+        if (scenario === 'fallito') {
+            const db = new Database(join(isolatedRuntime.dataDirectory, 'medical.db'), { fileMustExist: true });
+            try { db.prepare('UPDATE patients SET version=version+1 WHERE id=?').run(patientId); }
+            finally { db.close(); }
+        }
+
+        let restoreId: string | null = null;
+        let upstreamStatus: number | null = null;
+        let upstreamBody: unknown;
+        let sent = 0;
+        await page.route(`**${backupPath}`, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            sent += 1;
+            restoreId = await route.request().headerValue('x-mediflow-restore-id');
+            if (scenario !== 'assente') {
+                const upstream = await fetchInterceptedRequest(route, { maxRetries: 0, maxRedirects: 0 });
+                upstreamStatus = upstream.status();
+                upstreamBody = await upstream.json();
+                await upstream.dispose();
+            }
+            await route.abort('failed');
+        });
+        const lostResponse = page.waitForEvent('requestfailed', {
+            predicate: request => request.method() === 'POST' && new URL(request.url()).pathname === backupPath,
+        });
+        await submit.click();
+        await lostResponse;
+        const outcome = page.getByTestId('backup-outcome');
+        await expect(outcome).toContainText('Esito del ripristino non accertato.');
+        await expect(outcome).not.toContainText('Failed to fetch');
+        await outcome.screenshot({ path: testInfo.outputPath(`risposta-persa-${scenario}.png`) });
+        expect(sent).toBe(1);
+        expect(restoreId).toMatch(/^[a-f0-9-]{36}$/);
+        await expect.poll(() => page.evaluate(id => Object.values(sessionStorage).includes(id!), restoreId)).toBe(true);
+        expect(upstreamStatus).toBe({ riuscito: 200, fallito: 409, assente: null }[scenario]);
+        if (scenario === 'fallito') expect(upstreamBody).toMatchObject({ code: 'restore_blocked', reason: 'snapshot' });
+        if (scenario === 'riuscito') expect(upstreamBody).toMatchObject({ receipt: { id: restoreId } });
+
+        const receiptPath = `${backupPath}/receipts/${restoreId}`;
+        const readback = () => page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+        const firstRead = readback();
+        await outcome.getByRole('button', { name: 'Verifica', exact: true }).click();
+        expect((await firstRead).status()).toBe(scenario === 'riuscito' ? 401 : 404);
+        if (scenario === 'riuscito') {
+            await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeVisible();
+            const resumed = readback();
+            await unlockIfNeeded(page, pin);
+            const recovered = await resumed;
+            expect(recovered.status()).toBe(200);
+            expect(await recovered.json()).toMatchObject({ id: restoreId });
+            await expect(outcome).toContainText(`Ripristino completato (ricevuta ${restoreId}).`);
+            await outcome.screenshot({ path: testInfo.outputPath('ricevuta-dopo-sblocco.png') });
+        } else {
+            await expect(outcome).toContainText('Nessun ripristino registrato finora.');
+            await expect(outcome.getByRole('button', { name: 'Verifica', exact: true })).toBeEnabled();
+            await outcome.screenshot({ path: testInfo.outputPath(`ricevuta-assente-${scenario}.png`) });
+            await outcome.getByRole('button', { name: 'Chiudi', exact: true }).click();
+            await expect(outcome).toHaveCount(0);
+        }
+        await expect.poll(() => page.evaluate(id => Object.values(sessionStorage).includes(id!), restoreId)).toBe(false);
+        expect(sent).toBe(1);
+    });
 }
 
 test('il Web rifiuta una conferma superata e consente il ripristino e il recupero della copia precedente', async ({ page, isolatedRuntime }, testInfo) => {

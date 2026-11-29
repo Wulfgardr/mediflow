@@ -110,7 +110,10 @@ test('a paired synthetic device opens a synthetic chart through the proxy the la
     t.diagnostic(lanReachable ? `dispositivo sintetico dall'indirizzo di rete ${fixture.peer}` : `questo Mac non raggiunge il proprio indirizzo di rete ${fixture.peer}: dispositivo sintetico dal loopback, attraverso lo stesso proxy TLS`);
     const port = fixture.tlsPort;
     const started = await settles(lan => lan.state === 'on');
-    assert.deepEqual(started.lan, { state: 'on', paired: false, port, reason: null });
+    assert.equal(started.lan.port, port);
+    assert.equal(started.lan.pairedClientCount, 0);
+    assert.equal(started.lan.lastContactAt, null);
+    assert.match(started.services.find(row => row.id === 'lan').detail, /^Acceso\. Nessun dispositivo abbinato\./u);
     const status = JSON.parse(readFileSync(join(fixture.directory, 'runtime-status.json'), 'utf8'));
     assert.equal(status.port, port);
     assert.equal(status.bindHost, fixture.peer);
@@ -128,11 +131,12 @@ test('a paired synthetic device opens a synthetic chart through the proxy the la
     const chart = await device(phone.origin, phone.fingerprint, `/api/v1/network/patients/${id}`, { headers: phone.session });
     assert.equal(chart.status, 200, chart.text);
     assert.ok(chart.text.includes(id), chart.text.slice(0, 200));
-    assert.deepEqual((await settles(lan => lan.paired)).lan, { state: 'on', paired: true, port, reason: null });
-    assert.equal((await launcherState()).services.find(row => row.id === 'lan').detail, 'Collegamento acceso.');
+    const afterContact = await settles(lan => lan.pairedClientCount === 1 && lan.lastContactAt);
+    assert.match(afterContact.services.find(row => row.id === 'lan').detail, /^Acceso\. 1 dispositivo abbinato\. Ultimo contatto: /u);
 });
 
 test('an unpaired device, an unrecognised certificate and a stopped proxy read nothing', async () => {
+    const earlier = await launcherState();
     const id = await syntheticChart();
     const phone = await pairDevice();
     for (const headers of [{}, { 'x-mediflow-paired-client-id': randomUUID(), 'x-mediflow-paired-client-token': randomBytes(32).toString('base64url') },
@@ -177,7 +181,9 @@ test('an unpaired device, an unrecognised certificate and a stopped proxy read n
 
     const local = await fetch(fixture.httpOrigin + '/api/settings/network.mode', { method: 'PUT', headers: fixture.webHeaders, body: JSON.stringify({ value: 'local-only' }) });
     assert.equal(local.status, 200);
-    assert.deepEqual((await settles(lan => lan.state === 'off')).lan, { state: 'off', paired: false, port: null, reason: null });
+    const stopped = await settles(lan => lan.state === 'off');
+    assert.equal(stopped.lan.pairedClientCount, earlier.lan.pairedClientCount + 1);
+    assert.match(stopped.services.find(row => row.id === 'lan').detail, /^Spento\. \d+ dispositiv[oi] abbinat[oi]\. Ultimo contatto: /u);
     assert.equal(existsSync(join(fixture.directory, 'runtime-status.json')), false);
     assert.equal(existsSync(join(fixture.directory, 'local-api-tls-proxy.pid')), false);
     await assert.rejects(device(phone.origin, phone.fingerprint, `/api/v1/network/patients/${id}`, { headers: phone.session }), { code: 'ECONNREFUSED' });

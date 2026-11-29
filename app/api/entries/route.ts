@@ -3,6 +3,7 @@ import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { entries } from '@/lib/schema';
 import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
@@ -36,10 +37,10 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const filters: SQL[] = [];
+        const filters: SQL[] = [ofActivePatient(entries.patientId)];
         if (patientId) filters.push(eq(entries.patientId, patientId));
         if (!includeDeleted) filters.push(isNull(entries.deletedAt));
-        const whereClause = filters.length > 0 ? and(...filters) : undefined;
+        const whereClause = and(...filters);
 
         const sortColumn = ENTRY_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof ENTRY_SORT_COLUMNS];
         const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);

@@ -1,5 +1,5 @@
 // WUL-306 (ADR 0066): patient soft-delete lifecycle helpers.
-import { isNull } from 'drizzle-orm';
+import { isNull, sql, type SQLWrapper } from 'drizzle-orm';
 import { patients } from './schema';
 import { canIncrementVersion, VersionExhaustedError } from './version-concurrency';
 
@@ -7,6 +7,10 @@ import { canIncrementVersion, VersionExhaustedError } from './version-concurrenc
 // backup-restore, fix-orphans, migrate and purge-patient deliberately do NOT filter.
 export function activePatients() {
     return isNull(patients.deletedAt);
+}
+
+export function ofActivePatient(patientId: SQLWrapper) {
+    return sql`EXISTS (SELECT 1 FROM ${patients} WHERE ${patients.id} = ${patientId} AND ${patients.deletedAt} IS NULL)`;
 }
 
 export type PatientTombstoneValues = Pick<

@@ -36,12 +36,11 @@ export async function startDevicePairingFixture({ source = root, launcher = fals
     const httpPort = await freePort();
     const peer = await readPairingAddress('0.0.0.0');
     const httpOrigin = `http://127.0.0.1:${httpPort}`;
-    const localApiToken = randomBytes(32).toString('hex');
+    let localApiToken = randomBytes(32).toString('hex');
     const env = { ...process.env, MEDIFLOW_DATA_DIR: directory, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1',
         NEXT_TELEMETRY_DISABLED: '1' };
     if (launcher) {
         delete env.MEDIFLOW_LOCAL_API_TOKEN;
-        writeFileSync(join(directory, 'local-api-token'), localApiToken, { mode: 0o600 });
     } else env.MEDIFLOW_LOCAL_API_TOKEN = localApiToken;
     delete env.MEDIFLOW_NEXT_DIST_DIR;
 
@@ -105,14 +104,21 @@ export async function startDevicePairingFixture({ source = root, launcher = fals
                 ambulatoryName: 'MediFlow Prova', ...unlock, recovery: { wrappedMasterKey, salt, verifier } }),
         });
         if (setup.status !== 200) throw new Error('Synthetic setup returned ' + setup.status + ' ' + await setup.text());
+        const signedIn = await signIn();
         const mode = await fetch(httpOrigin + '/api/settings/network.mode', {
-            method: 'PUT', headers: { Authorization: 'Bearer ' + localApiToken, 'Content-Type': 'application/json' },
+            method: 'PUT', headers: launcher ? signedIn.webHeaders
+                : { Authorization: 'Bearer ' + localApiToken, 'Content-Type': 'application/json' },
             body: JSON.stringify({ value: 'network-home-base' }),
         });
         if (mode.status !== 200) throw new Error('Changing the synthetic network mode returned ' + mode.status);
 
-        if (launcher) return { httpOrigin, peer, tlsPort, directory, launcher: server, ...await signIn(), localApiToken, close, signIn,
-            verifier: (await deriveUnlockMaterial(passphrase, Buffer.from(unlock.salt, 'base64'))).verifier };
+        if (launcher) {
+            const tokenPath = join(directory, 'local-api-token');
+            await waitFor(server, () => existsSync(tokenPath), 'Launcher local token');
+            localApiToken = readFileSync(tokenPath, 'utf8').trim();
+            return { httpOrigin, peer, tlsPort, directory, launcher: server, ...signedIn, localApiToken, close, signIn,
+                verifier: (await deriveUnlockMaterial(passphrase, Buffer.from(unlock.salt, 'base64'))).verifier };
+        }
         const certPath = join(directory, 'test.crt');
         const keyPath = join(directory, 'test.key');
         execFileSync('openssl', ['req', '-newkey', 'rsa:2048', '-x509', '-nodes', '-days', '1',
@@ -153,7 +159,7 @@ export async function startDevicePairingFixture({ source = root, launcher = fals
             const webHeaders = { ...web.webHeaders, 'Content-Type': 'application/json', Origin: httpOrigin, 'Sec-Fetch-Site': 'same-origin' };
             return { web, webHeaders };
         }
-        return { httpOrigin, peer, tlsPort, directory, ...await signIn(), localApiToken, lan, close,
+        return { httpOrigin, peer, tlsPort, directory, ...signedIn, localApiToken, lan, close,
             signIn, verifier: (await deriveUnlockMaterial(passphrase, Buffer.from(unlock.salt, 'base64'))).verifier };
     } catch (error) {
         for (const name of ['next.log', 'proxy.log']) {

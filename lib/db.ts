@@ -1229,6 +1229,13 @@ export type PreparedBackupRestore = {
     verification: BackupVerification;
 };
 
+export class BackupRestoreResponseLostError extends Error {
+    constructor(cause: unknown) {
+        super('Restore response unavailable', { cause });
+        this.name = 'BackupRestoreResponseLostError';
+    }
+}
+
 async function postBackup(url: string, source: string | Blob, failure: string, headers?: Record<string, string>): Promise<Response> {
     const streamLayout = typeof source !== 'string'
         && await source.slice(0, BACKUP_ROWS_HEADER.length + 1).text() === BACKUP_ROWS_HEADER + '\n';
@@ -1240,6 +1247,9 @@ async function postBackup(url: string, source: string | Blob, failure: string, h
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(streamLayout ? { [BACKUP_ROWS_TRANSPORT_HEADER]: BACKUP_ROWS_TRANSPORT } : {}), ...headers },
         body, signal: url === '/api/system/backup-restore/verify' ? signal : undefined,
+    }).catch((error: unknown) => {
+        if (url === '/api/system/backup-restore') throw new BackupRestoreResponseLostError(error);
+        throw error;
     });
     if (response.ok) return response;
 
@@ -1267,7 +1277,9 @@ export async function importRawDatabase(decision: PreparedBackupRestore, credent
         'x-mediflow-restore-source-checksum': decision.verification.sourceChecksum,
         'x-mediflow-restore-confirmation': 'RIPRISTINA',
     });
-    const result = await response.json();
+    const result = await response.json().catch((error: unknown) => {
+        throw new BackupRestoreResponseLostError(error);
+    });
     return { excludedRetiredPatients: readExcludedRetiredPatients(result?.receipt?.excludedRetiredPatients) };
 }
 

@@ -4,6 +4,7 @@ import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { readCheckupJsonObject } from '@/lib/checkup-json-body';
 // Codex: created 2026-02-06
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { checkups } from '@/lib/schema';
 import { and, eq } from 'drizzle-orm';
@@ -34,7 +35,7 @@ export async function GET(
     try {
         const { id, checkupId } = await params;
         const checkup = await dbServer.select().from(checkups)
-            .where(and(eq(checkups.id, checkupId), eq(checkups.patientId, id)))
+            .where(and(eq(checkups.id, checkupId), eq(checkups.patientId, id), ofActivePatient(checkups.patientId)))
             .get();
 
         if (!checkup) {

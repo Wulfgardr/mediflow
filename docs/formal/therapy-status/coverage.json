@@ -1,5 +1,5 @@
 {
-  "syncCommit": "e2644fd381b9a1441dddccd4ea95a3a56328bb9a",
+  "syncCommit": "0fcc6010a1864e857e5f3cc0c0d45504b42e63a8",
   "tool": {
     "release": "v1.7.4",
     "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
@@ -33,11 +33,11 @@
   "files": {
     "lib/therapy-status-confirmation.ts": "33eebc3197e988f3f1c134f1ac8499da1de95171e21d0ac7e3396c2a202c6486",
     "components/therapy-manager.tsx": "e7c55bce8b937b794dc5adbf8c4edb7a64ec4e05b81d2c433f6e0f93a2102928",
-    "lib/db.ts": "ffe63447b448c89027041c5fdab4e071324e3d22f8724c6983cf4ffae5a4cf3c",
+    "lib/db.ts": "cc06e31db9a5f1d538b3a107f731563360f1d16183aa6458eb9e8a3278018c11",
     "lib/security/client-auth-api.ts": "8aed0c5b2c38112dbfd0aef783aa4fe925c99cafb15fcbe82a25decd637ff304",
     "lib/therapy-write-operation.ts": "8fa4abf13ad501bdb1d199b2abeaee5e18331f84e6dcdb19caa0b040b5c63345",
     "app/api/therapies/[id]/route.ts": "ecc8f661c1f2521e567a6666c4c9da89097ef8da2874281285066b266f6fdcc1",
-    "app/api/therapies/route.ts": "cfb3c6a5bced36c77a73a9b9573324f803a9abcabf7c97e34e523f21d4fe185d",
+    "app/api/therapies/route.ts": "dc8641ab6eb1898e6cc66acb912baa8cbeb2a557f2a3d73cbb75c72db63364b1",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
     "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3",
     "lib/therapy-status-command-confirmation.ts": "ab09c04b2d3016b9ad54a30f0c2e5c81dbeac30a77993e2b141e600d78021936",
@@ -157,5 +157,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "f85367722a1a2748267552ba165b11c96fbc6f9c7feb270fdf8e40e80769cd02"
+  "filesSha256": "f2774b24b729455890f48027a635e691e8da968afba4265ae287ffd0b856916b"
 }
