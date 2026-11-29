@@ -1744,7 +1744,11 @@ struct PairedPatientsWorkspaceView: View {
         // content on screen look like a link to somewhere else. The chevron keeps
         // the tint, because the chevron really is the control.
         let name = Text("\(detail.lastName) \(detail.firstName)")
+            #if os(iOS)
             .mobileChartRole(.patient)
+            #else
+            .inkVoice(28)
+            #endif
             .foregroundStyle(.primary)
         let birthYear = PairedPatientsWorkspaceSupport.birthYearText(from: detail.birthDate)
         Group {
