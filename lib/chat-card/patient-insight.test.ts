@@ -8,7 +8,6 @@ import vm from 'node:vm';
 const root = resolve(import.meta.dirname, '../..');
 const html = readFileSync(join(root, 'lib/chat-card/native-access.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/u)![1];
-const adapter = readFileSync(join(root, 'experiments/gpui-patient-pilot/app/src/chat_access/adapter.rs'), 'utf8');
 
 /** Esegue la carta con un host fittizio che risponde a ogni comando con `meta`. */
 async function frame(meta: unknown) {
@@ -36,10 +35,8 @@ async function frame(meta: unknown) {
     return { elements, commands, timers };
 }
 
-test('the frame pins its script and the adapter admits the insight command and states', () => {
+test('the frame pins its script', () => {
     assert.ok(html.includes(`script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`));
-    for (const state of ['insight-opened', 'insight-unavailable', 'insight-busy', 'insight-closed']) assert.ok(adapter.includes(`"${state}"`), state);
-    assert.match(adapter, /"local-voice","patient-insight","document-synthesis","receipt"/u);
 });
 
 test('the insight command sends no argument and shows each state without clinical content', async () => {

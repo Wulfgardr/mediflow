@@ -186,7 +186,7 @@ for (const serverVersion of ['0.40.5', '0.40.6', '0.40.16', '0.40.18']) for (con
 });
 
 test('native model endpoints match the real Web locality gate', () => {
-    const cases = JSON.parse(readFileSync(new URL('../../experiments/gpui-patient-pilot/comparison/ollama-endpoint-cases.json', import.meta.url), 'utf8')) as { endpoint: string; accepted: boolean }[];
+    const cases = JSON.parse(readFileSync(new URL('./fixtures/ollama-endpoint-cases.json', import.meta.url), 'utf8')) as { endpoint: string; accepted: boolean }[];
     for (const { endpoint, accepted } of cases) {
         if (accepted) assert.doesNotThrow(() => strictOllamaLoopbackBaseUrl(endpoint), endpoint);
         else assert.throws(() => strictOllamaLoopbackBaseUrl(endpoint), (error) => error instanceof OllamaLocalityError && error.code === 'endpoint_not_loopback', endpoint);

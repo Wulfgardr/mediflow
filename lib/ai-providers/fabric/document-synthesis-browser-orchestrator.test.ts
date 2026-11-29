@@ -97,7 +97,7 @@ test('preserves session unavailability without continuing to ingest or inference
 // Le risposte vere dell'host all'anteprima (fixture condivise con GPUI, scritte dal test di contratto):
 // la risposta del modello scartata ha un codice e una frase propri, non quelli del modello non pronto.
 test('a rejected model answer reaches the card as its own retry message, distinct from an unavailable host', async () => {
-    const fixtures = 'experiments/gpui-patient-pilot/transport/tests/fixtures/document_synthesis';
+    const fixtures = 'lib/fixtures/local-host-wire/document_synthesis';
     for (const [name, code, headline] of [
         ['response-proposal-truncated', 'model_response_invalid', 'La risposta del modello non era valida. Riprova.'],
         ['response-proposal-invalid', 'model_response_invalid', 'La risposta del modello non era valida. Riprova.'],

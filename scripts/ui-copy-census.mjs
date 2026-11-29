@@ -70,7 +70,6 @@ export function census() {
         visit(ast);
     }
     for (const [surface, sourceFiles] of [
-        ['gpui', [...files('experiments/gpui-patient-pilot/app/src', /\.rs$/), ...files('experiments/gpui-patient-pilot/transport/src', /\.rs$/)]],
         ['apple', files('native/MediFlowMac/Sources', /\.swift$/)],
     ]) for (const file of sourceFiles) {
         const source = fs.readFileSync(path.join(root, file), 'utf8').split(/(?:pub\(crate\) )?mod tests\s*\{/)[0];
@@ -82,7 +81,7 @@ export function census() {
 const rows = census();
 const violations = rows.filter(row => oldNames.test(row.text.replace(/\{[a-zA-Z_][a-zA-Z0-9_.]*\}/g, '')));
 if (process.argv.includes('--counts')) {
-    console.log(JSON.stringify(Object.fromEntries(['web', 'gpui', 'apple'].map(surface => [surface, Object.fromEntries(variants.map(term => [term, rows.filter(r => r.surface === surface).reduce((n, r) => n + [...r.text.matchAll(new RegExp(`\\b${term}\\b`, 'gi'))].length, 0)]))])), null, 2));
+    console.log(JSON.stringify(Object.fromEntries(['web', 'apple'].map(surface => [surface, Object.fromEntries(variants.map(term => [term, rows.filter(r => r.surface === surface).reduce((n, r) => n + [...r.text.matchAll(new RegExp(`\\b${term}\\b`, 'gi'))].length, 0)]))])), null, 2));
 } else {
     console.log(JSON.stringify(process.argv.includes('--all') ? rows : violations, null, 2));
     if (process.argv.includes('--check') && violations.length) process.exitCode = 1;
