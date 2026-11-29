@@ -112,6 +112,32 @@ function runTlc(jar, outputDir, name, { modelDir, tlaFile, configText, deadlock 
     });
 }
 
+function verifyCassetteModels(jar, outputDir, dataDir) {
+    checkModel(jar, outputDir, 'cassette-review-expiry', 'CassetteReviewExpiry', [
+        ['RequireCurrentForReview = FALSE', 'RequireCurrentForReview = TRUE', 'ExplicitReviewSurvives'],
+        ['CheckReviewAuthority = TRUE', 'CheckReviewAuthority = FALSE', 'QualifiedReviewOnly'],
+        ['CheckDepositTerm = TRUE', 'CheckDepositTerm = FALSE', 'NoExpiredDeposit'],
+    ], ['NoExpiredReviewWitness', 'NoRevokedDenialWitness', 'NoLiveDepositWitness']);
+    checkModel(jar, outputDir, 'cassette-deposit-revision', 'CassetteDepositRevision', [
+        ['Increment = 1', 'Increment = 2', 'OneRevisionPerItem'],
+        ['CheckRevision = TRUE', 'CheckRevision = FALSE', 'StaleDeliveryInert'],
+        ['CheckOpen = TRUE', 'CheckOpen = FALSE', 'ClosedCassetteFrozen'],
+    ], ['NoStaleWitness', 'NoClosedWitness', 'NoTwoDepositsWitness']);
+    const cases = [
+        { name: 'cassette-review-expiry', file: 'lib/agent-visit-application.test.ts',
+            title: 'natural expiry preserves explicit review of a closed deposit without restoring agent writes',
+            anchor: '|| cassette.modifiedAt >= mandate.expiresAt', replacement: '|| cassette.modifiedAt >= mandate.expiresAt || Date.now() >= mandate.expiresAt',
+            assertion: 'explicit physician review survives natural expiry' },
+        { name: 'cassette-deposit-revision', file: 'lib/agent-cassette-store.test.ts',
+            title: 'queued deliveries conserve revision, deposited items and audit across close',
+            anchor: 'items_ciphertext=?,revision=revision+1', replacement: 'items_ciphertext=?,revision=revision+2',
+            assertion: 'one deposited item advances exactly one revision' },
+    ];
+    for (const proof of cases) {
+        checkRuntimePair(outputDir, dataDir, { ...proof, source: 'lib/agent-cassette-store.ts' });
+    }
+}
+
 function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
     const scratch = path.join(outputDir, 'code-mutant-pr943');
     const secDir = path.join(scratch, 'lib', 'security');
@@ -353,6 +379,8 @@ async function main() {
         { MEDIFLOW_DATA_DIR: flowData },
     );
     runAmbulatoryPr943CodeMutant(outputDir, dataDir);
+
+    verifyCassetteModels(jar, outputDir, dataDir);
 
     const unlockDir = path.join(ROOT, 'docs/formal/agent-unlock');
     const unlockCfg = fs.readFileSync(path.join(unlockDir, 'MC.cfg'), 'utf8');
