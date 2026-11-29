@@ -41,6 +41,4 @@ export const sissHandoffUpdateSchema = sissHandoffWritePreconditionSchema.extend
     correlationId: optionalTextSchema,
 });
 
-export type SissHandoffCreatePayload = z.infer<typeof sissHandoffCreateSchema>;
-export type SissHandoffUpdatePayload = z.infer<typeof sissHandoffUpdateSchema>;
 

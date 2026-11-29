@@ -250,10 +250,6 @@ public enum PatientReportDocument {
         return trimmed
     }
 
-    private static func safeDate(_ date: Date?) -> String? {
-        date.map(dateOnlyLabel)
-    }
-
     private static func containsCiphertext(_ value: String) -> Bool {
         value.range(of: #"(^|\s)ENC:[A-Za-z0-9+/=_-]+:"#, options: .regularExpression) != nil
             || value.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ENC:")

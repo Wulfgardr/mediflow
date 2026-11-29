@@ -104,13 +104,6 @@ impl ChatWriteRecovery {
             .map(|(_, outcome)| ChatWriteResolution::Confirmed(outcome))
             .unwrap_or(ChatWriteResolution::Uncertain)
     }
-    /// Same as `reconcile`, also naming the route that answered with a terminal outcome.
-    pub fn reconcile_kind(&self) -> (Option<ChatWriteKind>, ChatWriteResolution) {
-        match self.confirmed() {
-            Ok((kind, outcome)) => (kind, ChatWriteResolution::Confirmed(outcome)),
-            Err(_) => (None, ChatWriteResolution::Uncertain),
-        }
-    }
     /// Reads only the durable receipt, never revokes: the answer after an execute was sent.
     /// Like `reconcile`, it survives selection cancellation. A terminal receipt counts only
     /// with this command's id; an HTTP error, silence or `unknown` leave the outcome unknown.

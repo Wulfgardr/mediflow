@@ -181,18 +181,6 @@ impl RuntimeSession {
         )
     }
 
-    pub fn exemptions_by_codes(
-        &self,
-        scope: &str,
-        codes: &[&str],
-    ) -> Result<Vec<ExemptionCatalogItem>> {
-        let query = bulk_exemption_codes(codes)?;
-        bounded(
-            self.read_catalog(scope, CatalogRoute::Exemptions, &[("codes", &query)])?,
-            codes.len(),
-        )
-    }
-
     pub fn exemption_count(&self, scope: &str) -> Result<u64> {
         self.read_catalog::<CatalogCount>(scope, CatalogRoute::Exemptions, &[("count", "1")])
             .map(|result| result.count)
@@ -225,31 +213,6 @@ impl RuntimeSession {
         bounded(rows, usize::from(limit))
     }
 
-    /// A 404 remains RuntimeError::Missing; a service failure never becomes an
-    /// empty successful result or a locally inferred terminology label.
-    pub fn resolve_terminology(
-        &self,
-        scope: &str,
-        system: TerminologySystem,
-        code: &str,
-    ) -> Result<TerminologyItem> {
-        validate_code(code)?;
-        let result: TerminologyItem = self.read_catalog(
-            scope,
-            CatalogRoute::TerminologyResolve,
-            &[("system", system.as_str()), ("code", code)],
-        )?;
-        // The host resolves these code systems case-insensitively and returns
-        // its canonical spelling. Verify identity without rewriting that value.
-        if result.system != system
-            || !result
-                .code
-                .eq_ignore_ascii_case(code.trim_matches(crate::js_whitespace))
-        {
-            return Err(RuntimeError::InvalidResponse);
-        }
-        Ok(result)
-    }
 }
 
 #[cfg(test)]
