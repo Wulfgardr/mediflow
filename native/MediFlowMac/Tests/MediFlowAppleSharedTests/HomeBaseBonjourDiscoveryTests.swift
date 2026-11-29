@@ -71,7 +71,7 @@ final class HomeBaseBonjourDiscoveryTests: XCTestCase {
 
 #if os(iOS)
 private final class ResolvedFixtureService: NetService {
-    override var hostName: String? { "synthetic-base.invalid." }
+    override var hostName: String? { "127.0.0.1" }
     override var port: Int { 3443 }
     override func txtRecordData() -> Data? {
         NetService.data(fromTXTRecord: [HomeBaseBonjourService.txtKeyPin: Data("synthetic-candidate".utf8)])
@@ -94,7 +94,7 @@ extension HomeBaseBonjourDiscoveryTests {
         method_exchangeImplementations(search, fixture)
         defer { method_exchangeImplementations(search, fixture) }
         await model.discoverHomeBase()
-        XCTAssertEqual(model.serverURL, "https://synthetic-base.invalid:3443")
+        XCTAssertEqual(model.serverURL, "https://127.0.0.1:3443")
         XCTAssertEqual(model.tlsPin, "")
         XCTAssertTrue(model.discoveryMessage?.contains("synthetic-candidate") == true)
     }
