@@ -5,6 +5,11 @@
     "owner": "@Wulfgardr"
   },
   {
+    "path": "scripts/compare-gesture-reports.mjs",
+    "reason": "WUL-986. Comando del banco per confrontare due corse complete, coperto da compare-gesture-reports.test.mjs.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "e2e/fixtures/recovery-file-picker.ts",
     "reason": "WUL-975. Selettore su disco usato dalle prove Playwright di backup completo e Dossier.",
     "owner": "@Wulfgardr"
