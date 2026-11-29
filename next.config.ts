@@ -64,6 +64,7 @@ const nextConfig: NextConfig = {
   /* @Codex */
   distDir,
   output: "standalone",
+  typescript: isProduction ? { tsconfigPath: 'tsconfig.build.json' } : undefined,
   // The admitted source payload stays immutable across requests and restarts.
   // Next retains its in-memory cache and immutable build seeds; no disk ISR/image cache.
   experimental: { isrFlushToDisk: false, proxyClientMaxBodySize: Math.ceil(25 * 1024 * 1024 / 3) * 4 + 16384 },

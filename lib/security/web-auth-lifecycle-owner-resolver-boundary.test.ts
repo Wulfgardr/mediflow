@@ -22,7 +22,7 @@ const GUARD_COMMAND = `node scripts/run-strip-types.mjs --test --test-concurrenc
 // ADR 0128 / 066dd104c: freeze the resolver projection and reviewed trace closure.
 // Aliases and owner delivery stay guarded independently of standalone tracing additions.
 // Reviewed 2026-10-16: 25 MiB prosthetic originals, three traced modules, runtime-twin-086 tool removed.
-const NEXT_RESOLVER_AST_SHA256 = '830e7d469faa6b080fecc5c8231891aed9ae252391e01b954fd566cfc173bd3b';
+const NEXT_RESOLVER_AST_SHA256 = '16cb76647592804ab24f34c014918503f3d26d8ba8b408bc5f5fb0129c2be5dc';
 const REVIEWED_TRACE_FILES = {
     'scripts/anydoc-desktop-renderer-trace.mjs': '786ff72eaa6d8e35cf108e58fd23a675cba4e40b28dd5d2343ab831a41782723',
     'scripts/anydoc-pdf-renderer-profiles.json': 'e18c156831781d8324331d37b71c0f702165d731b77d2bf719c499d3267a75bf',
@@ -126,6 +126,13 @@ const tsconfigErrors = (source: string): string[] => {
     };
     return canonical(projection) === canonical(EXPECTED_TSCONFIG_RESOLVER) ? [] : ['tsconfig:resolver'];
 };
+const buildTsconfigErrors = (source: string): string[] => {
+    const parsed = ts.parseConfigFileTextToJson('tsconfig.build.json', source);
+    if (parsed.error || !parsed.config || typeof parsed.config !== 'object') return ['tsconfig-build:parse'];
+    const inherited = Object.fromEntries(Object.entries(parsed.config as Record<string, Json>)
+        .filter(([key]) => key !== 'include' && key !== 'exclude'));
+    return canonical(inherited) === canonical({ extends: './tsconfig.json' }) ? [] : ['tsconfig-build:resolver'];
+};
 const packageErrors = (value: PackageJson): string[] => {
     const scripts = (value.scripts ?? {}) as Record<string, unknown>;
     const scriptProjection = Object.fromEntries(Object.keys(EXPECTED_SCRIPTS).map((key) => [key, scripts[key] ?? null]));
@@ -170,6 +177,7 @@ const inventoryErrors = (files: readonly string[]): string[] => {
 
 const liveNext = readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8');
 const liveTsconfig = readFileSync(path.join(ROOT, 'tsconfig.json'), 'utf8');
+const liveBuildTsconfig = readFileSync(path.join(ROOT, 'tsconfig.build.json'), 'utf8');
 const livePackage = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as PackageJson;
 const liveFiles = repositoryFiles(ROOT);
 
@@ -201,6 +209,15 @@ test('freezes the sole comment-insensitive Next resolver surface', () => {
 
 test('freezes canonical TypeScript and package resolver projections', () => {
     assert.deepEqual(tsconfigErrors(liveTsconfig), []);
+    assert.deepEqual(buildTsconfigErrors(liveBuildTsconfig), []);
+    const buildConfig = JSON.parse(liveBuildTsconfig) as Record<string, Json>;
+    for (const mutation of [
+        { extends: './tsconfig.typecheck.json' },
+        { compilerOptions: { moduleResolution: 'node' } },
+        { references: [{ path: './tsconfig.typecheck.json' }] },
+    ]) {
+        assert.deepEqual(buildTsconfigErrors(JSON.stringify({ ...buildConfig, ...mutation })), ['tsconfig-build:resolver']);
+    }
     assert.deepEqual(tsconfigErrors(`// order and whitespace are neutral\n${JSON.stringify({ compilerOptions: {
         paths: { '@/*': ['./*'] }, moduleResolution: 'bundler' }, include: [] }, null, 4)}`), []);
     for (const mutation of [
