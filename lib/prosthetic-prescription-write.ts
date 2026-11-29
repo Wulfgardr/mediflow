@@ -13,6 +13,7 @@ import { dbServer, openDbServer } from './db-server';
 import { readTerritorialPacks } from './territorial-pack-store';
 import { territorialPackActive } from './territorial-pack-contract';
 import { activePatients, ofActivePatient } from './patient-lifecycle';
+import { firstUnsealedField, unsealedPrescriptionRefusal } from './unsealed-field';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import {
@@ -54,7 +55,7 @@ export function readProstheticsCatalog(query: string) {
 type MutationResponse =
     | { status: 200; value: { success: true } }
     | { status: 201; value: { id: string; version: number } }
-    | { status: 400 | 401 | 403 | 404 | 409 | 412; value: Record<string, unknown> };
+    | { status: 400 | 401 | 403 | 404 | 409 | 412 | 422; value: Record<string, unknown> };
 
 type HostContext = {
     request: Request;
@@ -356,6 +357,8 @@ export async function deleteHostProstheticPrescription(context: HostContext & { 
 }
 
 export async function createNetworkScopedProstheticPrescription(context: NetworkPatientContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('prosthetic_prescriptions', rawBody);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = prostheticPrescriptionCreateSchema.safeParse({ ...rawBody, patientId: context.patientId });
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeCreate(parsed.data);
@@ -384,6 +387,8 @@ export async function createNetworkScopedProstheticPrescription(context: Network
 }
 
 export async function updateNetworkScopedProstheticPrescription(context: NetworkPrescriptionContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('prosthetic_prescriptions', rawBody);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = prostheticPrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateProstheticPrescription({ ...context, id: context.prescriptionId }, parsed.data, 'network');

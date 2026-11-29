@@ -1316,8 +1316,8 @@ nella scelta della fase in `finish()`. Quando la scheda segue una richiesta
 propria e il marker condiviso ne contiene un'altra, lo stato `uncertain` adottato
 porta `replaced: true`; con quel segno una ricevuta applicata pubblica
 `reviewed` invece di `registered`. `components/therapy-manager.tsx` mostra in
-quel caso una riga che dice che un'altra scheda ha gestito la richiesta e ne ha
-inviata una nuova, e non mostra la riga sullo stato riletto diverso dalla
+quel caso una riga che dice che un'altra scheda ha avviato una richiesta nuova dopo
+quella fatta nella scheda, e non mostra la riga sullo stato riletto diverso dalla
 ricevuta. Ritiro, rilettura, retry dopo risposta persa e conflitto restano
 identici quando la richiesta seguita è la propria o è adottata da una scheda
 senza richiesta in corso.
@@ -1335,3 +1335,7 @@ di `e2e/therapy-status-confirmation.spec.ts`.
 ## Raccordo WUL-994: letture ordinarie e schede nel cestino
 
 `app/api/therapies/route.ts` aggiunge alla lettura dell'elenco il predicato condiviso `ofActivePatient` di `lib/patient-lifecycle.ts`: le terapie di una scheda nel cestino non compaiono più nelle letture ordinarie. Transizioni, CAS, ledger, ricevute e scritture non cambiano. È aggiornato il solo digest del file; la prova è in `lib/patient-trash-read-matrix.test.ts`.
+
+## Raccordo WUL-992: riferimenti in ingresso nelle ricostruzioni
+
+`lib/sqlite-schema.ts` controlla, prima di ricostruire `attachments` e `physician_review_attestations`, che nessuna tabella estranea vi faccia riferimento; altrimenti l'aggiornamento si ferma con `SqliteForeignInboundReferenceError` e l'archivio resta com'era. Lo stesso controllo condiviso di `lib/sqlite-inbound-reference-guard.ts` vale per `agent_mandates` e, nella sola rilevazione, per `observations`. Transizioni, CAS, ledger, ricevute e audit non cambiano. È aggiornato il solo digest di `lib/sqlite-schema.ts`; la prova è in `lib/sqlite-inbound-reference-guard.test.ts`.
