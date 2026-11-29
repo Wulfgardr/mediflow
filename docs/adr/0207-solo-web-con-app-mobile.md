@@ -22,7 +22,7 @@ Leonardo, 29/11/2026: «Leviamo i client nativi. Rimane solo web, che ovviamente
 ## Conseguenze
 
 - Il codice ritirato resta nella storia Git; ADR, changelog e release già pubblicate restano come sono.
-- Ciò che il Web usava sotto la cartella GPUI si sposta nel Web: le fixture dei corpi di rete in `lib/fixtures/local-host-wire/`, i PDF dei limiti dei glifi in `components/test-support/pdf-limits/`, i casi degli endpoint Ollama in `lib/ai-providers/fixtures/`, il generatore dei font statici in `scripts/fonts/` e le attribuzioni della voce in `native/local-voice/NOTICE`.
+- Ciò che il Web usava sotto la cartella GPUI si sposta nel Web: le fixture dei corpi di rete in `lib/fixtures/local-host-wire/`, i PDF dei limiti dei glifi in `components/test-support/pdf-limits/`, i casi degli endpoint Ollama in `lib/ai-providers/fixtures/`, il generatore dei font statici in `scripts/fonts/` e le attribuzioni della voce in `native/local-voice/bin/NOTICE`.
 - Le route e i moduli del server che servivano solo a GPUI (login del client locale, comandi degli ambulatori, ricevute del ripristino, catalogo protesico per documenti) restano finché un lotto dedicato non li toglie con prove sul confine reale, perché toccano sessioni, audit e backup.
 - Note di rilascio, claim e contratto della 0.9.1 si aggiornano con l'uscita, a cura di chi la coordina.
 
