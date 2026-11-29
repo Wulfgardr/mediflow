@@ -3980,6 +3980,8 @@ test('launcher keeps the iPhone proxy on only while the Web is in home-base mode
     assert.equal(published.port, tlsPort);
     assert.equal(published.bindHost, expectedBindHost);
     assert.equal(published.loopbackProbe, true);
+    const announcement = process.platform === 'darwin' ? observeBonjourService(t, published.tlsPin) : null;
+    await announcement?.waitFor(true, 'first home-base start');
     const forwarded = await new Promise((resolve, reject) => {
         const request = https.request({ host: '127.0.0.1', port: tlsPort, path: '/api/auth/check', rejectUnauthorized: false }, response => {
             response.resume(); resolve({ status: response.statusCode, pin: response.socket.getPeerCertificate().fingerprint256.replaceAll(':', '').toLowerCase() });
@@ -3997,16 +3999,19 @@ test('launcher keeps the iPhone proxy on only while the Web is in home-base mode
     const displayedContact = new Date(lastContactAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
     assert.ok(paired.services.find(row => row.id === 'lan').detail.startsWith(`Acceso. 2 dispositivi abbinati. Ultimo contatto: ${displayedContact}.`));
     writeFileSync(path.join(f.data, 'fixture-network-mode'), 'local-only');
+    await announcement?.waitFor(false, 'switch to local-only');
     const stopped = await settle(value => value.lan.state === 'off');
     assert.ok(stopped.services.find(row => row.id === 'lan').detail.startsWith(`Spento. 2 dispositivi abbinati. Ultimo contatto: ${displayedContact}.`));
     assert.equal(existsSync(path.join(f.data, 'runtime-status.json')), false);
     writeFileSync(path.join(f.data, 'fixture-network-mode'), 'network-home-base');
     await settle(value => value.lan.state === 'on');
+    await announcement?.waitFor(true, 'second home-base start');
     const created = f.observations().filter(event => event.type === 'lan-proxy-created').map(event => event.pid);
     assert.equal(created.length, 2);
     const stop = new URL('stop', receipt.choiceUrl);
     assert.equal((await fetch(stop, { method: 'POST', headers: { Origin: stop.origin, 'Content-Type': 'application/json' }, body: '{}' })).status, 200);
     await f.closed;
+    await announcement?.waitFor(false, 'launcher shutdown');
     for (const pid of created) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `proxy ${pid} still running`);
     assert.equal(existsSync(path.join(f.data, 'runtime-status.json')), false);
     assert.equal(existsSync(path.join(f.data, 'local-api-tls-proxy.pid')), false);
@@ -4246,3 +4251,37 @@ test('home-base interface changes retire the listener before publishing its succ
     assert.equal(lan.status().port, null);
     await lan.detach();
 });
+
+function observeBonjourService(t, pin) {
+    const serviceName = `MediFlow ${pin.slice(0, 12)}`;
+    const browser = spawn('/usr/bin/dns-sd', ['-B', '_mediflow-homebase._tcp', 'local.']);
+    const closed = once(browser, 'close');
+    t.after(async () => {
+        browser.kill();
+        await closed;
+    });
+    const interfaces = new Set();
+    let remainder = '';
+    browser.stdout.setEncoding('utf8');
+    browser.stdout.on('data', chunk => {
+        const lines = (remainder + chunk).split('\n');
+        remainder = lines.pop();
+        for (const line of lines) {
+            const [, action, , iface, , , ...name] = line.trim().split(/\s+/u);
+            if (name.join(' ') !== serviceName) continue;
+            if (action === 'Add') interfaces.add(iface);
+            if (action === 'Rmv') interfaces.delete(iface);
+        }
+    });
+    return {
+        async waitFor(present, phase) {
+            const deadline = Date.now() + 10_000;
+            while ((interfaces.size > 0) !== present && Date.now() < deadline) {
+                assert.equal(browser.exitCode, null, 'Bonjour observer exited');
+                assert.equal(browser.signalCode, null, 'Bonjour observer stopped');
+                await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            assert.equal(interfaces.size > 0, present, `Bonjour visibility after ${phase}`);
+        },
+    };
+}
