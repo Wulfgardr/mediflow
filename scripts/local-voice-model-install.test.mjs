@@ -143,6 +143,8 @@ test('the IPC answer carries only state; bad frames are not requests', async () 
   const requestId = crypto.randomUUID();
   assert.deepEqual(await answerLocalVoiceModelRequest(null, { requestId, command: 'start' }),
     { type: LOCAL_VOICE_MODEL_RESULT, requestId, phase: 'unavailable', received: 0, total: 0, reason: 'not-installed' });
+  assert.deepEqual(await answerLocalVoiceModelRequest(null, { requestId, command: 'read' }, 'program'),
+    { type: LOCAL_VOICE_MODEL_RESULT, requestId, phase: 'unavailable', received: 0, total: 0, reason: 'program' });
 });
 
 test('the Web asks over the channel and reads the answer to its own request', async () => {
@@ -182,6 +184,20 @@ test('the command line refuses when no pinned voice program exists', async () =>
     const code = await runLocalVoiceModelInstallCli({ root, version: '0.0.0', log: message => messages.push(message), env: {} });
     assert.equal(code, 1);
     assert.match(messages.join('\n'), /non è disponibile|non è installato/u);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the command line names the technical cause: program absent or fingerprint different', { skip: !darwin && 'Seatbelt solo su macOS' }, async () => {
+  const root = temp('cli-causa');
+  try {
+    const binary = path.join(root, 'mediflow-voice');
+    mkdirSync(path.join(root, 'scripts'));
+    writeFileSync(path.join(root, 'scripts/local-voice-binary.json'), JSON.stringify({ schemaVersion: 1, version: '0.9.1', binary: 'mediflow-voice', relativePath: 'x',
+      platforms: { [`darwin-${process.arch}`]: { sha256: 'a'.repeat(64), bytes: 9 } } }));
+    const run = async () => { const messages = []; const code = await runLocalVoiceModelInstallCli({ root, version: '0.9.1', log: message => messages.push(message), env: { MEDIFLOW_LOCAL_VOICE_BINARY: binary, HOME: root } }); return { code, text: messages.join('\n') }; };
+    assert.deepEqual(await run(), { code: 1, text: 'Voce locale non disponibile: programma assente.' });
+    writeFileSync(binary, 'sintetico', { mode: 0o755 });
+    assert.deepEqual(await run(), { code: 1, text: 'Voce locale non disponibile: impronta diversa dal manifesto.' });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

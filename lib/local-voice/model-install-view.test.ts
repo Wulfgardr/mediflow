@@ -35,3 +35,8 @@ test('an installed model reads as done', () => {
         { kind: 'done', status: 'Modello della voce installato.' });
     assert.equal(localVoiceModelView({ phase: 'done', received: 1, total: 1, reason: null })?.kind, 'done');
 });
+
+test('a missing or altered program asks to reinstall MediFlow', () => {
+    assert.deepEqual(localVoiceModelView({ phase: 'unavailable', received: 0, total: 0, reason: 'program' }),
+        { kind: 'program', status: 'La registrazione della visita non è disponibile: reinstalla MediFlow.' });
+});
