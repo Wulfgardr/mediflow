@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -101,7 +102,7 @@ async function invoke(op: Operation, ids: ReturnType<typeof seed>, version = 3) 
         case 'paired-item-update': return writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: ids.itemId }, { version, serviceName: 'ENC:synthetic:update', notes: null });
     }
 }
-async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = false) {
+async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = false, timing: 'BEFORE' | 'AFTER' = 'BEFORE') {
     const ids = seed();
     if (op.includes('item') || !op.includes('create')) insertParent(ids);
     if ((op.includes('item') && !op.includes('create')) || op === 'host-parent-delete') insertItem(ids);
@@ -109,7 +110,7 @@ async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = 
     const table = op.includes('item') ? 'service_prescription_items' : 'service_prescriptions';
     if (fault) {
         const detail = fault === 'FAIL' ? ", 'synthetic audit failure'" : '';
-        sql.exec(`CREATE TRIGGER synthetic_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${detail}); END`);
+        sql.exec(`CREATE TRIGGER synthetic_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${detail}); END`);
     }
     if (domainIgnore) {
         const verb = op.includes('create') ? 'INSERT' : op.includes('delete') ? 'DELETE' : 'UPDATE';
@@ -127,8 +128,8 @@ async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = 
     return { ids, result, error, before, after };
 }
 test('twenty audit faults roll back domain and audit', async () => {
-    for (const op of operations) for (const fault of ['FAIL', 'IGNORE'] as const) {
-        const result = await capture(op, fault);
+    for (const op of operations) for (const [timing, fault] of auditInsertFaults) {
+        const result = await capture(op, fault, false, timing);
         if (baseline) continue;
         assert.ok(result.error, `${op}/${fault}`);
         assert.deepEqual(result.after, result.before, `${op}/${fault}`);

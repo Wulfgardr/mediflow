@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -325,15 +326,15 @@ test('create and delete commit exactly one session-derived event without clinica
 
 test('audit FAIL and IGNORE roll back create and delete including the whole currentness tuple', async () => {
     for (const operation of ['create', 'delete']) {
-        for (const fault of ["FAIL, 'synthetic audit fault'", 'IGNORE']) {
+        for (const [timing, fault] of auditInsertFaults) {
             reset();
             const id = `attachment.synthetic.rollback.${operation}`;
             if (operation === 'delete') assert.equal((await invoke(request(payload({ id })))).status, 201);
             const before = snapshot();
             const sql = new Database(dbPath);
             try {
-                sql.exec(`CREATE TRIGGER synthetic_attachment_audit_fault BEFORE INSERT ON audit_events
-                    BEGIN SELECT RAISE(${fault}); END`);
+                sql.exec(`CREATE TRIGGER synthetic_attachment_audit_fault ${timing} INSERT ON audit_events
+                    BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
                 const response = operation === 'create' ? await invoke(request(payload({ id }))) : await remove(id);
                 assert.deepEqual(snapshot(), before, `${operation} ${fault}: data/currentness/events must roll back`);
                 assert.equal(response.status, 500, `${operation} ${fault}`);
