@@ -1,0 +1,4 @@
+{
+  "300": { "patientReads": 2, "decryptions": 5500, "patientResponseBytes": 810000 },
+  "3000": { "patientReads": 2, "decryptions": 44000, "patientResponseBytes": 8100000 }
+}
