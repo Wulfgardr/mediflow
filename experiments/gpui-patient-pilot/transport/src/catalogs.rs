@@ -190,7 +190,6 @@ impl RuntimeSession {
         }
         bounded(rows, usize::from(limit))
     }
-
 }
 
 #[cfg(test)]
