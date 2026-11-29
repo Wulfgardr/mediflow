@@ -57,4 +57,4 @@ scripts/windows-launcher-bootstrap/prebuilds/win32-x64/system-directory.node -te
 scripts/windows-launcher-bootstrap/prebuilds/win32-arm64/system-directory.node -text
 
 # Corpi multipart dei contratti GPUI: i CRLF fanno parte dei byte confrontati.
-experiments/gpui-patient-pilot/transport/tests/fixtures/drug-catalog/*.multipart -text
+lib/fixtures/local-host-wire/drug-catalog/*.multipart -text

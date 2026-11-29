@@ -43,7 +43,7 @@ Service accessibile solo dal server, con sidecar locale opzionale nel percorso
 0.8.6. OpenMed è un sidecar locale per oscuramento dei dati identificativi (redaction) in shadow/benchmark, non
 esposto ai client.
 
-Il Web, aperto dal launcher locale, è la superficie standard per Mac, Windows e Linux. GPUI ed il target Swift per Mac sono in ritiro. I client iPhone e iPad condividono `MediFlowAppleShared` ed accedono all'host attraverso il contratto `home-base + /api/v1`. Solo l'host apre il database. L'[ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) registra la scelta.
+Il Web, aperto dal launcher locale, è la superficie standard per Mac, Windows e Linux. Il client Rust/GPUI ed il target Swift per Mac sono ritirati (ADR 0200 ed ADR 0207). I client iPhone e iPad condividono `MediFlowAppleShared` ed accedono all'host attraverso il contratto `home-base + /api/v1`. Solo l'host apre il database. L'[ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) registra la scelta.
 
 Il default resta **local-only sul singolo computer**. Attivando esplicitamente
 `network-home-base`, l’operatore può esporre `/api/v1/network/*` sulla LAN a

@@ -61,13 +61,9 @@ descrive questa estrazione e i limiti residui.
 
 Create: normalizzazione paziente, ID fornito o generato secondo adapter, versione iniziale host; associazione ambulatoriale nel commit. PUT: ID path, versione attesa e CAS; assente/null del primario distinti, associazioni conservate. DELETE: tombstone e versione; esaurimento della versione corrente restituisce 409 prima degli effetti. DELETE/restore paired mantengono la stessa guardia dopo scope/currentness. Paired: parent paziente nello scope e campi sigillati; restore rete distinto dal ripristino amministrativo. Create-context Web lega la creazione al contesto corrente, non crea il paziente.
 
-Il consumer GPUI dell’archivio delle sintesi, X-06, delega a P-01 tramite
-la stessa porta Web autenticata. Può rimuovere una sintesi o svuotare il
-campo; non crea né riscrive estratti. Confronta paziente, ambulatorio,
-versione e archivio osservato prima dell’invio, usa il CAS paziente e
-verifica il risultato con una GET. Un comando si invia una volta; una
-rilettura non riuscita lascia l’esito incerto. I campi delle sintesi
-conservate restano integri, compresi quelli sconosciuti al consumer.
+L’archivio delle sintesi della scheda Web, X-06, delega a P-01 tramite la
+porta Web autenticata e usa la versione del paziente osservata. Può
+rimuovere una sintesi o svuotare il campo; non crea né riscrive estratti.
 Non cambia il writer paired né quello degli allegati. Prove sintetiche:
 `session::document_archive_tests` e `shell::document_curation::tests`.
 

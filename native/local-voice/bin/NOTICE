@@ -1,0 +1,17 @@
+MediFlow local voice service
+
+The MediFlow-specific code is covered by the repository MIT license.
+
+The engine links whisper.cpp (MIT, Copyright The ggml authors), built from the
+whisper-rs-sys crate through the whisper-rs bindings (Unlicense). The exact
+versions are pinned in engine/Cargo.toml and Cargo.lock. Windows and Linux
+builds of the Web runtime do not include the engine.
+
+The voice model files are not part of the repository. They are installed only
+on explicit request from pinned Hugging Face revisions and accepted only if
+their SHA-256 matches:
+- ggml-large-v3-turbo-q5_0.bin: OpenAI Whisper large-v3-turbo weights
+  (MIT, Copyright OpenAI), ggml conversion and quantization by the whisper.cpp
+  project (MIT), from ggerganov/whisper.cpp.
+- ggml-silero-v6.2.0.bin: Silero VAD (MIT, Copyright Silero Team), ggml
+  conversion by the whisper.cpp project (MIT), from ggml-org/whisper-vad.

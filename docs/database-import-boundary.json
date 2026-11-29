@@ -53,15 +53,11 @@
   },
   "nativeBoundary": {
     "rust": {
-      "classification": "No direct SQL dependency in either current first-party Rust experiment; HTTP/ENC client code is not DB authority.",
+      "classification": "No direct SQL dependency in first-party Rust code; HTTP/ENC client code is not DB authority.",
       "manifests": [
-        "experiments/gpui-patient-pilot/Cargo.toml",
-        "experiments/gpui-patient-pilot/client/Cargo.toml",
-        "experiments/gpui-patient-pilot/transport/Cargo.toml",
-        "experiments/gpui-patient-pilot/app/Cargo.toml",
         "experiments/rust-boundary/Cargo.toml"
       ],
-      "limit": "This guard does not parse Rust, Cargo feature graphs, macros or upstream GPUI. Existing Rust test/manifest selection guards remain separate."
+      "limit": "This guard does not parse Rust, Cargo feature graphs or macros. Existing Rust test/manifest selection guards remain separate."
     },
     "swift": {
       "classification": "Preserved experimental local SQLite core, not selected by the production Apple workspace factory, which uses the paired host.",

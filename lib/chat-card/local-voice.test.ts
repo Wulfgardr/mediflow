@@ -54,7 +54,7 @@ test('voice command opens only the native review and rejects unexpected transcri
 // WUL-828: la dettatura usa solo whisper. Nel codice non resta il motore
 // vocale Apple; le note storiche nei docs restano.
 const appleSpeechEngine = /\bimport\s+Speech\b|SFSpeech\w*|SpeechAnalyzer|SpeechTranscriber|DictationTranscriber|AssetInventory|NSSpeechRecognitionUsageDescription|webkitSpeechRecognition|\bSpeechRecognition\b|MFVoiceCreate|ChatLocalVoice|local_voice_apple|trascrizione Apple/u;
-const codeRoots = ['app', 'components', 'hooks', 'lib', 'packages', 'scripts', 'e2e', 'contracts', 'plugins', 'tools', '.github', 'experiments/gpui-patient-pilot', 'native'];
+const codeRoots = ['app', 'components', 'hooks', 'lib', 'packages', 'scripts', 'e2e', 'contracts', 'plugins', 'tools', '.github', 'native'];
 const skippedDirectories = new Set(['node_modules', 'target', '.next', '.build', 'build', 'DerivedData']);
 const codeExtensions = /\.(?:swift|rs|m|h|ts|tsx|mts|js|mjs|cjs|json|ya?ml|plist|entitlements|pbxproj|toml|sh|py)$/u;
 
