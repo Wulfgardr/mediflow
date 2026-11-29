@@ -446,7 +446,7 @@ test('a tab whose request another tab withdrew and replaced shows the reread sta
     await (await action(other, 'Sospendi')).click();
     await confirm(other).click();
     await expectUncertainOutcome(other);
-    const replaced = 'La richiesta fatta qui è stata ritirata da un’altra scheda, che ne ha inviata una nuova.';
+    const replaced = 'La richiesta fatta qui è stata gestita da un’altra scheda, che ne ha inviata una nuova.';
     await expect(threshold(page).getByText(replaced, { exact: true })).toBeVisible();
     await expect(threshold(other).getByText(replaced, { exact: true })).toHaveCount(0);
     await threshold(other).getByRole('button', { name: 'Rileggi e verifica', exact: true }).click();
