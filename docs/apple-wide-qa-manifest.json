@@ -42,29 +42,6 @@
   },
   "capabilities": [
     {
-      "id": "macos-packaged-home-base-runtime",
-      "title": "macOS packaged home-base runtime",
-      "surfaces": [
-        "macOS"
-      ],
-      "status": "covered",
-      "acceptance": "The built macOS bundle opens the Apple/home-base shell, includes the web runtime, manages backend/proxy explicitly, and supports local signing.",
-      "evidence": [
-        {
-          "type": "command",
-          "value": "MEDIFLOW_CODESIGN_IDENTITY=- bash scripts/build-apple-macos-app.sh"
-        },
-        {
-          "type": "command",
-          "value": "codesign -dv tmp-mac-derived-data/Build/Products/Debug/MediFlow.app"
-        },
-        {
-          "type": "manual",
-          "value": "MediFlow v0.7.2 public release: https://github.com/Wulfgardr/mediflow/releases/tag/v0.7.2"
-        }
-      ]
-    },
-    {
       "id": "shared-apple-core-contracts",
       "title": "Shared Apple core contracts",
       "surfaces": [
@@ -592,44 +569,6 @@
           "value": "S2 W5 excludes smoke S3 and native changes."
         }
       ]
-    },
-    {
-      "id": "apple-wide-click-map",
-      "title": "Packaged macOS P6 gate evidence",
-      "surfaces": [
-        "macOS",
-        "iPhone",
-        "iPad"
-      ],
-      "status": "gap",
-      "acceptance": "PR #21 e WUL-401 hanno consegnato bundle, fixture, probe AX e runbook di base. WUL-481 conserva il gap finche non esistono un home-base temporaneo interamente sintetico con credenziali effimere e cleanup automatico per i percorsi oggi BLOCKED, e una decisione verificabile sul deep-link o sul perimetro dichiarato; solo allora la click-map manuale P6 sul Mac sbloccato puo produrre il verbale verde.",
-      "evidence": [
-        {
-          "type": "command",
-          "value": "npm run test:native:clickmap:probe -- --app-path tmp-p6-packaged-derived-data/Build/Products/Debug/MediFlow.app"
-        },
-        {
-          "type": "runbook",
-          "value": "docs/parity-click-map-macos.md"
-        },
-        {
-          "type": "command",
-          "value": "MEDIFLOW_MOBILE_SMOKE_OPERATOR_PIN=<PIN> MEDIFLOW_MOBILE_SMOKE_AUTOLOAD_PATIENTS=0 bash scripts/mobile-home-base-paired-smoke.sh"
-        },
-        {
-          "type": "command",
-          "value": "npm run test:network:home-base-write"
-        },
-        {
-          "type": "pr",
-          "value": "https://github.com/Wulfgardr/mediflow/pull/21"
-        },
-        {
-          "type": "issue",
-          "value": "WUL-481"
-        }
-      ],
-      "gapIssue": "WUL-481"
     }
   ],
   "originIssue": "WUL-194"

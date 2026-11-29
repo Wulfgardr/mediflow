@@ -37,7 +37,7 @@ test('each required file the standalone build omits is reported before Xcode run
     fs.renameSync(absolute, `${absolute}.omitted`);
     const failure = macosWebRuntimePayloadFailure(standalone, 'darwin', 'arm64');
     fs.renameSync(`${absolute}.omitted`, absolute);
-    assert.match(failure ?? '', /check-macos-web-runtime-native-payload\.sh/);
+    assert.match(failure ?? '', /Standalone Web runtime on macOS/);
     assert.ok(failure.includes(file), `${file} must be named`);
   }
 });

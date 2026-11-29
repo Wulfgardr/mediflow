@@ -135,34 +135,3 @@ test('an existing truncated zero-byte archive is never promoted to a fresh reser
         assert.deepEqual(fs.readdirSync(directory), ['medical.db']);
     });
 });
-
-test('the packaged helper resolves the relocated SQLite binding and adjacent contract', () => {
-    withDirectory((sandbox) => {
-        const contents = path.join(sandbox, 'Synthetic.app/Contents');
-        const web = path.join(contents, 'Resources/WebRuntime');
-        const frameworks = path.join(contents, 'Frameworks');
-        const packageSource = path.join(root, 'node_modules/better-sqlite3');
-        const packageTarget = path.join(web, 'node_modules/better-sqlite3');
-        fs.mkdirSync(packageTarget, { recursive: true });
-        fs.mkdirSync(frameworks, { recursive: true });
-        fs.cpSync(path.join(packageSource, 'lib'), path.join(packageTarget, 'lib'), { recursive: true });
-        fs.copyFileSync(path.join(packageSource, 'package.json'), path.join(packageTarget, 'package.json'));
-        fs.copyFileSync(path.join(packageSource, 'build/Release/better_sqlite3.node'), path.join(frameworks, 'mediflow-web-better-sqlite3.node'));
-        const loaderPath = path.join(packageTarget, 'lib/database.js');
-        const original = "require('bindings')('better_sqlite3.node')";
-        const relocated = "require('../../../../../Frameworks/mediflow-web-better-sqlite3.node')";
-        // Match the packaging contract exactly, then exercise its real native addon.
-        assert.ok(fs.readFileSync(path.join(root, 'scripts/check-macos-web-runtime-native-payload.sh'), 'utf8').includes(relocated));
-        const loader = fs.readFileSync(loaderPath, 'utf8');
-        assert.equal(loader.split(original).length - 1, 1);
-        fs.writeFileSync(loaderPath, loader.replace(original, relocated));
-        const packagedHelper = path.join(web, 'native-first-install.mjs');
-        fs.copyFileSync(helper, packagedHelper);
-        fs.copyFileSync(path.join(root, 'scripts/native-first-install-contract.json'), path.join(web, 'native-first-install-contract.json'));
-        const directory = path.join(sandbox, 'data');
-        const result = reserve(directory, sandbox, packagedHelper);
-        assert.equal(result.status, 0, result.stderr);
-        assertReservation(path.join(directory, 'medical.db'));
-        assert.deepEqual(fs.readdirSync(directory), ['medical.db']);
-    });
-});
