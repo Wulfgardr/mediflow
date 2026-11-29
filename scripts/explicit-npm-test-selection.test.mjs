@@ -248,6 +248,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:lume-tokens': ['scripts/check-lume-tokens.test.mjs'],
     'npm:test:new-comments': ['scripts/check-new-comments.test.mjs'],
     'npm:test:use-effect-ratchet': ['scripts/use-effect-ratchet.test.mjs'],
+    'npm:test:source-isolation': ['scripts/source-isolation.test.mjs'],
     'npm:test:button-system': ['scripts/check-button-system.test.mjs'],
     'npm:test:pairing-state-writers': ['scripts/check-pairing-state-writers.test.mjs'],
     'npm:test:test-fake-schema-ratchet': ['scripts/check-test-fake-schema-ratchet.test.mjs'],
@@ -265,6 +266,7 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(actual['npm:test:usage-dashboard'].binding.commands, ['test:usage-dashboard', 'check:usage-dashboard']);
   assert.deepEqual(actual['npm:test:new-comments'].binding.commands, ['test:new-comments', 'check:new-comments']);
   assert.deepEqual(actual['npm:test:use-effect-ratchet'].binding.commands, ['test:use-effect-ratchet', 'check:use-effect-ratchet']);
+  assert.deepEqual(actual['npm:test:source-isolation'].binding.commands, ['test:source-isolation', 'check:source-isolation']);
   assert.deepEqual(actual['npm:test:button-system'].binding.commands, ['test:button-system', 'check:button-system']);
   assert.deepEqual(actual['npm:test:pairing-state-writers'].binding.commands, ['test:pairing-state-writers', 'check:pairing-state-writers']);
   assert.deepEqual(actual['npm:test:test-fake-schema-ratchet'].binding.commands, ['test:test-fake-schema-ratchet', 'check:test-fake-schema-ratchet']);
