@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
         const parsedBody = parseApiBody(conversationCreateSchema, rawBody);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
+        const refused = rejectLockedFieldWrite('conversations', body);
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         await dbServer.insert(conversations).values({
             id: body.id || uuidv4(),
             title: body.title,

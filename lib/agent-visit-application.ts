@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { createHash } from 'node:crypto';
 import { normalizeTherapyCreateInput, normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
 import { and, eq } from 'drizzle-orm';
@@ -98,6 +99,11 @@ function normalizedValues<T>(result: { ok: true; values: T } | { ok: false; erro
     if (!result.ok) throw new AgentApplicationDenied(409);
     return result.values;
 }
+function admitAgentItemFields(item: AgentApplication['items'][number]): void {
+    const refused = item.kind === 'therapy' ? rejectLockedFieldWrite('therapies', item.values)
+        : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values) : null;
+    if (refused) throw new AgentApplicationDenied(409);
+}
 function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number): number {
     const { request, session, audit, provenance } = write;
     const base = { id: item.id, patientId: write.patientId };
@@ -152,6 +158,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
     if (!parsed.success) throw new AgentApplicationDenied(409);
     const input = parsed.data;
     if (confirmation && !agentApplicationSchema.safeParse(value).success) throw new AgentApplicationDenied(409);
+    for (const item of input.items) admitAgentItemFields(item);
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     return dbServer.transaction(tx => {
         const { cassette, generation } = admittedCassette(session, input.visitId, input.cassetteRevision);
@@ -272,6 +279,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
     if (!parsed.success) throw new AgentApplicationDenied(409);
     const input = parsed.data;
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    if (input.decision !== 'discard') admitAgentItemFields(input.item);
     const itemId = input.decision === 'discard' ? input.itemId : input.item.id;
     const kind = input.decision === 'discard' ? input.kind : input.item.kind;
     return dbServer.transaction(tx => {
