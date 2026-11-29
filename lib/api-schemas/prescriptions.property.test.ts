@@ -7,7 +7,7 @@ import {
     servicePrescriptionItemCreateSchema,
     servicePrescriptionItemUpdateSchema,
 } from './prescriptions.ts';
-import { parseStrictJson, readBoundedJsonBody, utf8ByteLength } from '../bounded-request-body.ts';
+import { readBoundedJsonBody, utf8ByteLength } from '../bounded-request-body.ts';
 
 const DEFAULT_SEED = 2026112931;
 const SEED = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
@@ -123,7 +123,7 @@ test('property: readBoundedJsonBody enforces exact UTF-8 byte limits without acc
     );
 });
 
-test('property: readBoundedJsonBody handles empty-object mode, aborted signals, and parseStrictJson rejects duplicate keys', async () => {
+test('property: readBoundedJsonBody handles empty-object mode and aborted signals', async () => {
     await fc.assert(
         fc.asyncProperty(
             fc.string({ minLength: 1, maxLength: 16 }).filter((s) => /^[a-z][a-z0-9_]*$/u.test(s)),
@@ -144,10 +144,28 @@ test('property: readBoundedJsonBody handles empty-object mode, aborted signals, 
                     deadline: performance.now() + 5000,
                 });
                 assert.equal(aborted.ok, false);
-
-                assert.throws(() => parseStrictJson(`{"${key}":1,"${key}":2}`), SyntaxError);
             },
         ),
         { seed: SEED + 3, numRuns: 40, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: parseStrictJson rejects duplicate keys when exported', async (t) => {
+    const mod = (await import('../bounded-request-body.ts')) as {
+        parseStrictJson?: (raw: string) => unknown;
+    };
+    if (typeof mod.parseStrictJson !== 'function') {
+        t.skip('parseStrictJson not exported in this historical revision');
+        return;
+    }
+    const strictParse = mod.parseStrictJson;
+    fc.assert(
+        fc.property(
+            fc.string({ minLength: 1, maxLength: 16 }).filter((s) => /^[a-z][a-z0-9_]*$/u.test(s)),
+            (key) => {
+                assert.throws(() => strictParse(`{"${key}":1,"${key}":2}`), SyntaxError);
+            },
+        ),
+        { seed: SEED + 4, numRuns: 40, interruptAfterTimeLimit: 5000 },
     );
 });

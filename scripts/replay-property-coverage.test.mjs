@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { replayPropertyCoverage } from './replay-property-coverage.mjs';
+import { extractTargetModules, replayPropertyCoverage } from './replay-property-coverage.mjs';
 
 function git(cwd, args) {
   const res = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -130,4 +130,12 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('extractTargetModules recognizes dynamic imports and filters harness DB infrastructure modules', () => {
+  const realRepo = path.resolve(import.meta.dirname, '..');
+  assert.deepEqual(
+    extractTargetModules(realRepo, 'lib/entry-write-operation.property.test.ts'),
+    ['lib/entry-write-operation.ts'],
+  );
 });
