@@ -420,24 +420,6 @@
       "prerequisites": "Experimental VM modules and the existing mac-login loader; synthetic identity fixture, not real login."
     },
     {
-      "id": "scripts/macos-native-artifact_test.py",
-      "mode": "local",
-      "kind": "python",
-      "files": [
-        "scripts/macos-native-artifact_test.py"
-      ],
-      "prerequisites": "Python 3 unittest entrypoint; archive and receipt rejection contracts with synthetic bundles."
-    },
-    {
-      "id": "scripts/launch-macos-synthetic.test.py",
-      "mode": "local",
-      "kind": "python",
-      "files": [
-        "scripts/launch-macos-synthetic.test.py"
-      ],
-      "prerequisites": "Python 3 unittest entrypoint; preserve macOS/Xcode fixture requirements and skips."
-    },
-    {
       "id": "scripts/mobile-home-base-interop-xctestrun-test.py",
       "mode": "local",
       "kind": "python",
@@ -634,15 +616,6 @@
         "scripts/chatgpt-account/account-ui-browser.mjs"
       ],
       "prerequisites": "Requires explicit temporary MEDIFLOW_DATA_DIR, esbuild and local browser; synthetic component fixture writes output artifacts. Browser remains unexecuted."
-    },
-    {
-      "id": "scripts/check-macos-web-runtime-native-payload.sh",
-      "mode": "local",
-      "kind": "bash-self",
-      "files": [
-        "scripts/check-macos-web-runtime-native-payload.sh"
-      ],
-      "prerequisites": "Existing synthetic native payload self-check; host tools must be present, not a shipped binary qualification."
     },
     {
       "id": "scripts/check-standalone-runtime-bundle.mjs",

@@ -101,7 +101,6 @@ cat >"$SUMMARY_FILE" <<EOF
 
 ## Manual checklist reference
 
-- \`docs/parity-click-map-macos.md\`
 - \`docs/apple-parity-matrix.json\`
 EOF
 

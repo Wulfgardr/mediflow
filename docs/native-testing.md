@@ -1,27 +1,26 @@
 <a id="testing-app-macos-swiftxcode"></a>
 
-# Verificare l’app macOS (Swift/Xcode)
+# Verificare l’app per iPhone e iPad
 
-Stato documento: CANONICAL (testing nativo macOS)  
+Stato documento: CANONICAL (test dell’app mobile e delle librerie Swift)
 Ultimo aggiornamento: 2026-09-06 (tooling simulatore e interoperabilità mobile)
 
 ---
 
 ## Obiettivo
 
-La verifica del client macOS deve poter essere ripetuta con gli strumenti Apple nativi, SwiftPM, XCTest e Xcode/xcodebuild. Questo metodo permette di confrontarne i comportamenti con la web app senza forzare strumenti pensati per il browser sull'interfaccia Swift.
+XCTest copre le librerie Swift e XCUITest copre l’app per iPhone e iPad. Lo smoke Web usa Playwright.
 
 Riferimenti:
 - [docs/adr/0008-web-first-with-parity-sweeps.md](./adr/0008-web-first-with-parity-sweeps.md)
 - [docs/adr/0009-native-testing-strategy-xcode-xctest.md](./adr/0009-native-testing-strategy-xcode-xctest.md)
 - [docs/parity-matrix.md](./parity-matrix.md)
-- [docs/parity-click-map-macos.md](./parity-click-map-macos.md)
 
 ---
 
 ## Decisione operativa
 
-2. Per l'app macOS, eseguire i test automatici con XCTest tramite SwiftPM/Xcode.
+2. Per le librerie Swift, eseguire i test automatici con XCTest tramite SwiftPM/Xcode.
 3. Per il parity sweep, verificare entrambi i binari nello stesso ciclo, mantenendo distinti i rispettivi strumenti.
 
 ---
@@ -43,11 +42,9 @@ Riferimenti:
 - Validare i principali percorsi endpoint `/api/v1` senza richiedere la UI completa.
 - Per il client paired, eseguire il preflight HTTPS descritto sotto e le regressioni di rete del runbook dedicato, distinguendoli dai test con data source simulato.
 
-### 3) UI automation macOS (roadmap)
+### 3) Test dell’interfaccia mobile
 
-- Il runner previsto è XCUITest sul target dell'app nativa in Xcode.
-- Occorre prima un progetto Xcode dotato di bundle UI test dedicato.
-- Gli `accessibilityIdentifier` già presenti nelle viste principali costituiscono la base disponibile, non la suite UI completa.
+Eseguire XCUITest con lo scheme `MediFlowMobileApp` su iPhone e iPad.
 
 ---
 
@@ -143,9 +140,8 @@ Per diagnosticare un test, usare breakpoint nei sorgenti e nei file di test ed e
 
 1. Eseguire lo smoke web con `npm run e2e:smoke`.
 2. Eseguire gli unit test nativi con `npm run test:native`.
-3. Finché i test UI non siano completi, esercitare la click-map nativa manuale: aprire l'app con `./scripts/Launch_MediFlowMac.command`, eseguire e verbalizzare P6 da `docs/parity-click-map-macos.md` e controllare i punti chiave di `docs/parity-matrix.md`. È facoltativo il probe AX in sola lettura con `--app-path`, secondo il runbook P6.
-4. Quando si modifica `home-base` iPhone/iPad, seguire il [percorso con host reali](#interoperabilita-mobile-con-host-reali), registrando separatamente preflight e UI per ogni combinazione. Le modifiche al confine `/api/v1/network/*` richiedono anche `npm run test:network:home-base-readonly` e `npm run test:network:home-base-write`; se interessano il diario paired, anche `npm run test:network:home-base-diary-write`. `docs/mobile-home-base-smoke.md` conserva regressioni headless e precedente smoke mobile, ma non sostituisce le ricevute della matrice reale.
-5. Registrare in PR/note ciò che è stato verificato e ciò che non lo è stato, con il relativo motivo.
+3. Quando si modifica `home-base` iPhone/iPad, seguire il [percorso con host reali](#interoperabilita-mobile-con-host-reali), registrando separatamente preflight e UI per ogni combinazione. Le modifiche al confine `/api/v1/network/*` richiedono anche `npm run test:network:home-base-readonly` e `npm run test:network:home-base-write`; se interessano il diario paired, anche `npm run test:network:home-base-diary-write`. `docs/mobile-home-base-smoke.md` conserva regressioni headless e precedente smoke mobile, ma non sostituisce le ricevute della matrice reale.
+4. Registrare in PR/note ciò che è stato verificato e ciò che non lo è stato, con il relativo motivo.
 
 Comando aggregato (raccomandato per `P0b`):
 
@@ -172,7 +168,7 @@ Per i pazienti, la corrispondenza è questa:
 
 ## Cosa NON fare
 
-- Non usare Playwright per automatizzare l'interfaccia macOS Swift.
+- Non usare Playwright per automatizzare l’interfaccia Swift dell’app mobile.
 - Non unire test nativi e web in un unico runner fragile.
 - Non dichiarare "parity FULL" senza avere almeno verificato la logica principale e i percorsi di interazione fondamentali.
 

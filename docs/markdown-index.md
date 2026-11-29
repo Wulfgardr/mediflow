@@ -177,7 +177,6 @@ dalla release sorgente 0.8.6.
 | [docs/native-setup.md](./native-setup.md) | Setup automatico ambiente client nativo. | Prima di avviare sviluppo/test native. |
 | [docs/native-testing.md](./native-testing.md) | Strategia canonica test macOS (SwiftPM/XCTest/Xcode). | Per piani test e parity sweep. |
 | [docs/property-testing.md](./property-testing.md) | Guida ai test basati su proprietà con `fast-check`: comando `npm run test:properties`, convenzioni, semi, budget e gestione dei controesempi. | Quando scrivi o aggiorni file `*.property.test.ts` o riproduci un controesempio. |
-| [docs/parity-click-map-macos.md](./parity-click-map-macos.md) | Runbook P6 del bundle macOS home-base: tooling di base consegnato da `WUL-401`/PR #21, prerequisiti operativi e verbale residui governati da `WUL-481`. | Per promuovere capability macOS da partial a full parity senza usare dati reali. |
 | [docs/mobile-home-base-smoke.md](./mobile-home-base-smoke.md) | Runbook del verify loop `home-base`: gate headless sintetici sul boundary di rete e smoke iPhone/iPad opzionale contro database reale. | Per modifiche a `/api/v1/network/*` o verifiche mobili `home-base` paired su simulatori Apple. |
 | [docs/icd-who-setup.md](./icd-who-setup.md) | Candidato WHO locale: configurazione server, stato e provisioning manuale con manifesto bloccato. | Prerequisiti e limiti prima di attivare Search; nessun installer o prova sul target. |
 

@@ -95,7 +95,6 @@ test('portable script cohort is selected exactly once through the common runner'
     'scripts/anydoc-windows-icu-preflight.test.mjs',
     'scripts/anydoc-windows-icu-text-smoke.test.mjs',
     'scripts/attachments-runtime-columns-migration.test.mjs',
-    'scripts/build-apple-macos-app.test.mjs',
     'scripts/build-mobile-sim-app.test.mjs',
     'scripts/check-capability-mapping.test.mjs',
     'scripts/check-fabric-headless-plane-inventories.test.mjs',

@@ -11,9 +11,6 @@ BONJOUR_SERVICE_TYPE="${MEDIFLOW_IOS_BONJOUR_SERVICE_TYPE:-_mediflow-homebase._t
 PLISTS=(
   "$ROOT_DIR/native/MediFlowAppleApp/Sources/MediFlowMobileApp/Info.plist"
 )
-# macOS plist is optional until the native macOS target lands; check it if present.
-MAC_PLIST="$ROOT_DIR/native/MediFlowAppleApp/Sources/MediFlowMacApp/Info.plist"
-[[ -f "$MAC_PLIST" ]] && PLISTS+=("$MAC_PLIST")
 
 fail() { echo "ENTITLEMENT GUARD FAILED: $1" >&2; exit 1; }
 
