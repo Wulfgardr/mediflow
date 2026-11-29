@@ -13,6 +13,7 @@ import { ensureAuditSqliteSchema } from '@/lib/security/audit-db';
 import { bootstrapEmptySqliteDatabase } from '@/lib/sqlite-new-database-bootstrap';
 import { ensureExemptionImportSchema } from '@/lib/exemption-catalog-schema';
 import { ensureProstheticsCatalogSchema } from '@/lib/reference-data/prosthetics-catalog-schema';
+import { assertOnlyKnownInboundReferences } from '@/lib/sqlite-inbound-reference-guard';
 
 const ATTACHMENTS_PATIENT_INDEX_DEFINITION = 'attachments_patient_idx ON attachments(patient_id)';
 
@@ -126,6 +127,7 @@ function retireRemovedFeatureTables(sqlite: Database.Database): void {
 
 function migrateP2aPhysicianReviewAttestationSchema(sqlite: Database.Database): void {
     if (!physicianReviewAttestationSchemaEquals(sqlite, PHYSICIAN_REVIEW_ATTESTATIONS_P2A_SCHEMA)) return;
+    assertOnlyKnownInboundReferences(sqlite, 'physician_review_attestations', []);
     sqlite.transaction(() => {
         sqlite.exec('ALTER TABLE physician_review_attestations RENAME TO physician_review_attestations_p2a');
         sqlite.prepare(PHYSICIAN_REVIEW_ATTESTATIONS_DDL).run();
@@ -244,6 +246,7 @@ function attachmentCurrentnessSchemaMatches(sqlite: Database.Database, expected:
         && hasExpectedIndexes;
 }
 function upgradeLegacyAttachmentCurrentness(sqlite: Database.Database): void {
+    if (!attachmentCurrentnessSchemaMatches(sqlite, ATTACHMENT_CURRENTNESS_CANONICAL_SCHEMA, true)) assertOnlyKnownInboundReferences(sqlite, 'attachments', []);
     try {
         const stale = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE lower(name) = 'attachments_currentness_legacy' LIMIT 1").get();
         const trigger = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND lower(tbl_name) = 'attachments' LIMIT 1").get();
