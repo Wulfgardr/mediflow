@@ -30,6 +30,7 @@ const root = load('../app/api/local-voice/route.ts') as typeof import('../app/ap
 const item = load('../app/api/local-voice/[id]/route.ts') as typeof import('../app/api/local-voice/[id]/route.ts');
 const commands = load('../app/api/local-voice/[id]/commands/route.ts') as typeof import('../app/api/local-voice/[id]/commands/route.ts');
 const audio = load('../app/api/local-voice/[id]/audio/route.ts') as typeof import('../app/api/local-voice/[id]/audio/route.ts');
+const model = load('../app/api/local-voice/model/route.ts') as typeof import('../app/api/local-voice/model/route.ts');
 
 const secret = crypto.randomBytes(32).toString('hex');
 const lines = [
@@ -215,4 +216,19 @@ test('after the Web server restarts, a session nobody can read any more neither 
     assert.notEqual(fake.state.session?.id, id);
     await restarted.discard('voice-user-a', (again.body as { id: string }).id, PATIENT_A);
     assert.equal(fake.state.session, null);
+});
+
+test('the model route asks only a launcher, refuses other callers and accepts only start and cancel', async () => {
+    assert.equal((await as(null, () => model.GET(page('/api/local-voice/model')))).status, 401);
+    assert.equal((await as({ ...USER_A, authChannel: 'native' }, () => model.GET(page('/api/local-voice/model')))).status, 403);
+    assert.equal((await as(USER_A, () => model.POST(page('/api/local-voice/model', { method: 'POST', json: { command: 'start' }, headers: { origin: 'http://localhost:4000' } })))).status, 403);
+    for (const body of [{ command: 'read' }, { command: 'start', source: 'altro-host/m.bin' }, {}]) {
+        assert.equal((await as(USER_A, () => model.POST(page('/api/local-voice/model', { method: 'POST', json: body })))).status, 400);
+    }
+    const read = await as(USER_A, () => model.GET(page('/api/local-voice/model')));
+    assert.equal(read.status, 200);
+    assert.deepEqual(await read.json(), { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' });
+    const start = await as(USER_A, () => model.POST(page('/api/local-voice/model', { method: 'POST', json: { command: 'start' } })));
+    assert.equal(start.status, 202);
+    assert.equal((await start.json()).phase, 'unavailable');
 });

@@ -415,7 +415,7 @@ fn engine(directory: PathBuf) -> (Factory, ModelProbe) {
     (factory, model)
 }
 
-fn models_directory() -> Option<PathBuf> {
+pub fn models_directory() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("MEDIFLOW_LOCAL_VOICE_MODELS") {
         let dir = PathBuf::from(dir);
         return dir.is_absolute().then_some(dir);

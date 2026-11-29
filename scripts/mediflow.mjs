@@ -12,6 +12,7 @@ import { verifySourceRuntime } from './source-runtime.mjs';
 import { initializeWindowsSystemCommand, windowsTaskkillCommand, windowsProcessCreationTimeTicks } from './windows-system-command.mjs';
 import { macDerivedDataDirectory } from './build-input-metadata.mjs';
 import { createChoiceServer, launcherServices } from './mediflow-launcher-page.mjs';
+import { answerLocalVoiceModelRequest, createLocalVoiceModelInstaller, isLocalVoiceModelRequest, runLocalVoiceModelInstallCli } from './local-voice-model-install.mjs';
 import { containWindowsWeb } from './windows-runtime-job.mjs';
 import { createRuntimeLeases, acquireRuntimeLease, recordChildOwner, verifyChildOwner, runtimeProcessIdentity } from './runtime-leases.mjs';
 import { prepareLauncherState, localUiArchiveLock } from './launcher-state.mjs';
@@ -31,15 +32,16 @@ const CHOICES = ['web', 'mac', 'agenti', 'sviluppo'];
 const log = message => process.stderr.write(`${message}\n`);
 
 export function parseArguments(args) {
-  const options = { choose: false, noBrowser: false, choice: null, desktop: false, reuseOnly: false };
+  const options = { choose: false, noBrowser: false, choice: null, desktop: false, reuseOnly: false, installVoice: false };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === '--scegli') options.choose = true;
     else if (arg === '--senza-browser') options.noBrowser = true;
     else if (arg === '--riusa') options.reuseOnly = true;
     else if (arg === 'install-desktop-entry') options.desktop = true;
+    else if (arg === '--installa-voce') options.installVoice = true;
     else if (arg === '--scelta' && CHOICES.includes(args[index + 1])) options.choice = args[++index];
-    else throw new Error(`Argomento non valido: ${arg}. Usa --scegli, --scelta web|mac|agenti|sviluppo o --senza-browser.`);
+    else throw new Error(`Argomento non valido: ${arg}. Usa --scegli, --scelta web|mac|agenti|sviluppo, --senza-browser o --installa-voce.`);
   }
   return options;
 }
@@ -446,6 +448,7 @@ export async function main(args = process.argv.slice(2)) {
   if (!runtime.ok) throw new Error(runtime.error);
   initializeWindowsSystemCommand();
   if (options.desktop) { log(`Collegamento creato: ${installDesktopEntry()}`); return; }
+  if (options.installVoice) { process.exitCode = await runLocalVoiceModelInstallCli({ root: ROOT, version: readProductIdentity(ROOT).version, log }); return; }
   if (knownMainUpdates(ROOT)) throw new Error('Questa copia non contiene aggiornamenti già noti a Git. Esegui git pull --ff-only e riapri MediFlow.');
   const identity = readProductIdentity(ROOT);
   const configuredDataDir = process.env.MEDIFLOW_DATA_DIR || (process.platform === 'darwin'
@@ -518,6 +521,8 @@ export async function main(args = process.argv.slice(2)) {
       void refreshVoiceState(endpoint);
       sendVoiceEndpoint(endpoint);
     } }) : null;
+  const voiceModel = voice ? createLocalVoiceModelInstaller({ binary: voiceBinary, expectedSha256: voicePinned.entry.sha256, expectedBytes: voicePinned.entry.bytes,
+    models: process.env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, log, onFinish: () => { void refreshVoiceState(voice.current()); } }) : null;
   const sendVoiceEndpoint = endpoint => {
     if (voiceChild && voiceChild === child && voiceChild.connected) voiceChild.send({ type: LOCAL_VOICE_ENDPOINT_FRAME, url: endpoint?.url ?? null, secret: endpoint?.secret ?? null }, () => {});
   };
@@ -529,6 +534,7 @@ export async function main(args = process.argv.slice(2)) {
     try { const { model } = await localVoiceClient(endpoint).status(); next = ['ready', 'missing', 'incomplete'].includes(model) ? model : 'stopped'; }
     catch { next = 'stopped'; }
     if (generation === voiceStateGeneration) state.voice = next;
+    if (['missing', 'incomplete'].includes(next)) void voiceModel?.plan().catch(() => {});
   };
   const ensureLocalVoice = async () => {
     const endpoint = await voice?.ensure() ?? null;
@@ -608,6 +614,7 @@ export async function main(args = process.argv.slice(2)) {
     if (shutdownComplete) return Promise.resolve(true);
     if (shutdownTask) return shutdownTask;
     closing = true;
+    voiceModel?.stop();
     update({ ready: false, navigationReady: false, url: null, message: 'Arresto in corso.' });
     clearInterval(pairingPoll);
     for (const pair of pairRequests.values()) pair.socket?.destroy();
@@ -835,6 +842,10 @@ export async function main(args = process.argv.slice(2)) {
       }
       owned.on('message', frame => {
         if (frame?.type === LOCAL_VOICE_ENDPOINT_REQUEST) { if (owned === voiceChild) sendVoiceEndpoint(voice?.current() ?? null); return; }
+        if (isLocalVoiceModelRequest(frame)) {
+          if (owned === child) void answerLocalVoiceModelRequest(voiceModel, frame).then(result => { if (owned.connected) owned.send(result, () => {}); });
+          return;
+        }
         if (frame?.type === 'mediflow-ui-lease' && owned === child && leases) {
           const accepted = leases.uiLease(frame.id, frame.expiresAt);
           if (owned.connected) owned.send({ type: 'mediflow-ui-lease-result', requestId: frame.requestId, accepted }, () => {});
@@ -935,7 +946,8 @@ export async function main(args = process.argv.slice(2)) {
     choose(selected, remember);
   };
   try {
-    chooser = await createChoiceServer({ root: ROOT, state: () => ({ ...state, lan: lan.status(), services: launcherServices({ ...state, lan: lan.status(), lanPort }), runtimeOwner: leases?.receipt.owner ?? null }), choose,
+    chooser = await createChoiceServer({ root: ROOT, state: () => ({ ...state, lan: lan.status(), services: launcherServices({ ...state, voiceModel: voiceModel?.view(), lan: lan.status(), lanPort }), runtimeOwner: leases?.receipt.owner ?? null }), choose,
+      voiceModel: async command => { if (!voiceModel) throw new Error('Il programma della voce non è installato.'); if (command === 'start') await voiceModel.start(); else voiceModel.cancel(); },
       navigate, cancelNavigation,
       install: () => installApproval?.(true), stop: () => {
         if (preparing) throw Object.assign(new Error('Preparazione in corso. Attendi il completamento prima di arrestare MediFlow.'), { statusCode: 409 });

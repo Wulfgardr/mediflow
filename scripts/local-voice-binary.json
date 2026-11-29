@@ -7,11 +7,11 @@
     "darwin-arm64": {
       "artifact": "mediflow-voice-darwin-arm64",
       "asset": "mediflow-voice-0.9.1-darwin-arm64",
-      "sha256": "ac03536a16df19a85960c1f9e8d1dcb213f6c3ad4329ae49ec379ba4b78119b2",
-      "bytes": 3028400,
+      "sha256": "a6d4aed763383fa3ee14682bd555bbdba6285d25edcaa9524ed45798cf35af9f",
+      "bytes": 3136608,
       "workflow": ".github/workflows/local-voice.yml",
-      "runId": 45876153980,
-      "commit": "86b0b2656798431523a24984785873c81210d577",
+      "runId": 46265276892,
+      "commit": "4613578473db71427a677f1984b51d16e4d4ecb6",
       "rustToolchain": "1.98.1",
       "signed": false
     }
