@@ -8,7 +8,7 @@ const generation = 'b47fd783-6813-4c62-9d56-062099fa5111';
 const therapy = { id: 'synthetic-therapy', patientId: 'synthetic-patient', version: 3, drugName: 'Farmaco inventato', dosage: 'Dose inventata', status: 'active' as const };
 function fixture(timeoutMs = 100) {
     const storage = new Map<string, string>();
-    let locked = false, ownerCurrent = true, unavailable = false, version = 3, calls = 0;
+    let locked = false, ownerCurrent = true, unavailable = false, version = 3, calls = 0, status: typeof therapy.status | 'suspended' = therapy.status;
     let signal = new AbortController();
     const env = { archive: () => generation, storage: () => ({ getItem: (key: string) => { if (unavailable) throw new Error('storage unavailable'); return storage.get(key) ?? null; }, setItem: (key: string, value: string) => { storage.set(key, value); }, removeItem: (key: string) => { storage.delete(key); } }),
         locks: () => ({ request: async (_: string, action: () => unknown) => { while (locked) await new Promise(resolve => setTimeout(resolve, 1)); locked = true; try { return action(); } finally { locked = false; } } }) };
@@ -17,14 +17,14 @@ function fixture(timeoutMs = 100) {
     let response: TherapyCommandResponse = { outcome: 'unknown' };
     let remote: ((...args: unknown[]) => Promise<TherapyCommandResponse>) | undefined;
     const operations: string[] = [];
-    const make = () => createDurableTherapyStatusConfirmation({ patientId: therapy.patientId, archive: () => generation, journal, legacy,
+    const make = (changed = (value: DurableStatusState<typeof therapy> | null) => { state = value; }) => createDurableTherapyStatusConfirmation({ patientId: therapy.patientId, archive: () => generation, journal, legacy,
         signal: () => signal.signal, isCurrent: () => ownerCurrent,
-        read: async () => [{ ...therapy, version }],
+        read: async () => [{ ...therapy, version, status: status as typeof therapy.status }],
         request: async (op, command) => { calls++; operations.push(op); if (remote) return remote(op, command); return response; },
-        changed: value => { state = value; }, refreshed: () => undefined, timeoutMs });
+        changed, refreshed: () => undefined, timeoutMs });
     return { make, journal, legacy, storage, operations, state: () => state, calls: () => calls,
         setResponse(value: TherapyCommandResponse) { response = value; }, setRemote(value: typeof remote) { remote = value; },
-        lock() { signal.abort(); }, unlock() { signal = new AbortController(); }, leave() { ownerCurrent = false; }, setUnavailable() { unavailable = true; }, setVersion(n: number) { version = n; } };
+        lock() { signal.abort(); }, unlock() { signal = new AbortController(); }, leave() { ownerCurrent = false; }, setUnavailable() { unavailable = true; }, setVersion(n: number) { version = n; }, setStatus(value: typeof status) { status = value; } };
 }
 const turn = () => new Promise(resolve => setTimeout(resolve, 20));
 test('production consumer uses durable controller; legacy model remains recovery-only', () => {
@@ -107,4 +107,51 @@ for (const origin of ['imported', 'unattested'] as const) test(`an ${origin} app
     assert.equal(f.state()?.historical, true);
     const source = readFileSync(new URL('../components/therapy-manager.tsx', import.meta.url), 'utf8');
     assert.match(source, /Ricevuta importata da un file portabile/);
+});
+
+test('a tab whose request another tab resolved and replaced does not show the replacement as its own registration', async () => {
+    const f = fixture();
+    const tab = () => { let view: DurableStatusState<typeof therapy> | null = null; return { controller: f.make(value => { view = value; }), view: () => view }; };
+    const first = tab(), second = tab();
+    const executed: string[] = [];
+    const receipt = (command: { commandId: string }, outcome: 'applied' | 'closed') => ({ ...f.journal.get(therapy.patientId)!, ...command, actorRef: 'synthetic-actor',
+        target: outcome === 'applied' ? 'suspended' as const : null, outcome, reason: null, committedAt: 10,
+        resultVersion: outcome === 'applied' ? 4 : null, resultEndDate: null, auditEventId: outcome === 'applied' ? 'synthetic-audit' : null });
+    f.setRemote(async (op, command) => {
+        const { commandId } = command as { commandId: string };
+        if (op === 'execute') {
+            executed.push(commandId);
+            if (executed.length === 1) throw new Error('Synthetic request never delivered');
+            f.setVersion(4); f.setStatus('suspended');
+            throw new Error('Synthetic reply lost after commit');
+        }
+        if (op === 'close') return { outcome: 'terminal', origin: 'local', historical: false, receipt: receipt({ commandId }, 'closed') };
+        return { outcome: 'terminal', origin: 'local', historical: false, receipt: receipt({ commandId }, 'applied') };
+    });
+    first.controller.begin(therapy, 'completed', 'Persona sintetica');
+    await first.controller.confirm();
+    assert.equal(first.view()?.phase, 'uncertain');
+    const requested = first.view()!.command!.commandId;
+    await second.controller.recover([therapy], 'Persona sintetica');
+    await second.controller.close();
+    assert.equal(second.view()?.receipt?.outcome, 'closed');
+    second.controller.begin(therapy, 'suspended', 'Persona sintetica');
+    await second.controller.confirm();
+    assert.equal(second.view()?.phase, 'uncertain');
+    const replacement = second.view()!.command!.commandId;
+    assert.notEqual(replacement, requested);
+    assert.equal(first.view()?.command?.commandId, requested);
+    await first.controller.recover([therapy], 'Persona sintetica');
+    assert.equal(first.view()?.phase, 'uncertain');
+    await first.controller.reread();
+    assert.equal(first.view()?.receipt?.commandId, replacement);
+    assert.equal(first.view()?.current?.status, 'suspended');
+    assert.notEqual(first.view()?.phase, 'registered');
+    assert.equal(first.view()?.phase, 'reviewed');
+    assert.equal(first.view()?.replaced, true);
+    assert.equal(first.controller.blocked, false);
+    await second.controller.reread();
+    assert.equal(second.view()?.phase, 'registered');
+    assert.equal(second.view()?.replaced, undefined);
+    assert.deepEqual(executed, [requested, replacement]);
 });

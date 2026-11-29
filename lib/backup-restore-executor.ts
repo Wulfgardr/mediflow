@@ -267,7 +267,7 @@ export function restoreBackupArtifact(
     let audit: BackupRestoreResult['audit'] = { coverage, inserted: 0, reused: 0 };
     let receipt: RestoreReceipt | undefined;
     const excludedRetiredPatients = runDbServerImmediateTransaction(() => {
-        const restore = planBackupRestore(openDbServer(), artifact.payload, dbServer);
+        const restore = planBackupRestore(openDbServer(), artifact, dbServer);
         if (intent && restoreSnapshot(openDbServer()) !== intent.expectedSnapshot) {
             throw new BackupRestoreBlockedError('snapshot', 'archive changed after preview.');
         }

@@ -7,9 +7,6 @@
  * su valore sconosciuto restituiscono l'input pulito invece di rompere la UI.
  */
 
-export type AiConfidence = 'high' | 'medium' | 'low';
-export type AiQualityLevel = 'green' | 'yellow' | 'red';
-export type AiMatchType = 'catalog' | 'manual' | 'none';
 
 function fallbackLabel(value: string | undefined | null): string {
     return (value ?? '').toString().trim();
