@@ -9,6 +9,7 @@ struct PairedDiaryComposerView: View {
     @Environment(\.lumeGuardia) private var isGuardia
     @Environment(\.colorSchemeContrast) private var contrast
     @Binding var isCreatingEntry: Bool
+    var showsNewEntryHeading = true
     @State private var hasOpenedVisitDraft = false
     @FocusState private var focusedTitle: TitleField?
 
@@ -178,11 +179,23 @@ struct PairedDiaryComposerView: View {
 
     private var newEntryForm: some View {
         VStack(alignment: .leading, spacing: 12) {
+            #if os(iOS)
+            if showsNewEntryHeading {
+                Text("Nuova voce")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            #else
             Label("Bozza non registrata", systemImage: "circle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PlatformColors.freshInk)
                 .accessibilityAddTraits(.isHeader)
+            #endif
             TextField("Titolo (opzionale)", text: $model.newEntryTitle)
+                #if os(iOS)
+                .padding(10)
+                .lumeSurface(zone: .focal, cornerRadius: LumeGeometry.controlRadius)
+                #endif
                 .disabled(model.isWorking)
                 .focused($focusedTitle, equals: .newEntry)
                 .accessibilityLabel("Titolo (opzionale)")
