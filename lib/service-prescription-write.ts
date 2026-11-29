@@ -17,6 +17,7 @@ import { dbServer } from './db-server';
 import { readPatientOpenLoopProjection } from './patient-open-loops-read';
 import { updateObservationOperationInTransaction } from './observation-write-operation';
 import { activePatients } from './patient-lifecycle';
+import { firstUnsealedField, unsealedFieldRefusal } from './unsealed-field';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import { isServicePrescriptionTransitionAllowed, statusTransitionDenial } from './clinical-status-transitions';
@@ -53,7 +54,7 @@ export const NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY = 'network.replica.wr
 type MutationResponse =
     | { status: 200; value: { success: true } }
     | { status: 201; value: { id: string; version: number } }
-    | { status: 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
+    | { status: 400 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
 
 type HostContext = {
     agentProvenance?: AgentAuditProvenance;
@@ -617,7 +618,7 @@ export type ServicePrescriptionSetReceipt = {
     replayed: boolean;
 };
 
-type MutationRefusal = Extract<MutationResponse, { status: 400 | 401 | 403 | 404 | 409 }>;
+type MutationRefusal = Extract<MutationResponse, { status: 400 | 401 | 403 | 404 | 409 | 422 }>;
 
 export type ServicePrescriptionSetResponse =
     | { status: 200 | 201; value: ServicePrescriptionSetReceipt }
@@ -800,6 +801,8 @@ export async function deleteHostServicePrescriptionItem(context: HostContext & {
 }
 
 export async function createNetworkScopedServicePrescription(context: NetworkPatientContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('service_prescriptions', rawBody);
+    if (unsealed) return unsealedFieldRefusal(unsealed);
     const parsed = servicePrescriptionCreateSchema.safeParse({ ...rawBody, patientId: context.patientId });
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeServicePrescriptionCreate(parsed.data);
@@ -822,18 +825,24 @@ export async function createNetworkScopedServicePrescription(context: NetworkPat
 }
 
 export async function updateNetworkScopedServicePrescription(context: NetworkPrescriptionContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('service_prescriptions', rawBody);
+    if (unsealed) return unsealedFieldRefusal(unsealed);
     const parsed = servicePrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescription({ ...context, id: context.prescriptionId }, parsed.data, 'network');
 }
 
 export async function createNetworkScopedServicePrescriptionItem(context: NetworkWriteContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('service_prescription_items', rawBody);
+    if (unsealed) return unsealedFieldRefusal(unsealed);
     const parsed = servicePrescriptionItemCreateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return createServicePrescriptionItem(context, parsed.data, 'network');
 }
 
 export async function updateNetworkScopedServicePrescriptionItem(context: NetworkItemContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const unsealed = firstUnsealedField('service_prescription_items', rawBody);
+    if (unsealed) return unsealedFieldRefusal(unsealed);
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem({ ...context, id: context.itemId }, parsed.data, 'network');
