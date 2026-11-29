@@ -113,6 +113,15 @@ function extractFailingTestNames(output) {
   return names;
 }
 
+function extractPassingTestNames(output) {
+  const names = new Set();
+  for (const line of output.split('\n')) {
+    const m = line.match(/^✔\s+(.+?)\s+\(\d+(?:\.\d+)?ms\)\s*$/u);
+    if (m) names.add(m[1].trim());
+  }
+  return names;
+}
+
 function classifyFailure(output, timedOut) {
   if (timedOut) {
     return { stato: 'non_eseguibile', motivo: 'timeout esecuzione (>30s)' };
@@ -233,12 +242,33 @@ function runReplayCase({ repoDir, suiteRelPath, sha, logsDir, timeoutMs }) {
   }
 
   const after = runSuiteAtRevision({ repoDir, suiteRelPath, rev: sha, timeoutMs });
-  if (!after.ok && !after.extractError) {
-    const failingAfter = extractFailingTestNames(after.output);
-    const fixedByCommit = [...classified.failingTests].filter((name) => !failingAfter.has(name));
-    if (fixedByCommit.length === 0) {
+  if (after.extractError) {
+    return { stato: 'non_eseguibile', motivo: `post-fix: ${after.extractError}` };
+  }
+  if (after.timedOut) {
+    return { stato: 'non_eseguibile', motivo: 'post-fix: timeout esecuzione (>30s)' };
+  }
+
+  const passingAfter = extractPassingTestNames(after.output);
+  const failingAfter = extractFailingTestNames(after.output);
+  if (!after.ok && passingAfter.size === 0 && failingAfter.size === 0) {
+    const afterClassified = classifyFailure(after.output, after.timedOut);
+    return {
+      stato: 'non_eseguibile',
+      motivo: `post-fix: ${afterClassified.motivo ?? 'errore esecuzione modulo'}`,
+    };
+  }
+
+  const passedAfterFix = [...classified.failingTests].filter((name) => passingAfter.has(name));
+  if (passedAfterFix.length === 0) {
+    const stillFailing = [...classified.failingTests].some((name) => failingAfter.has(name));
+    if (stillFailing) {
       return { stato: 'non_catturato' };
     }
+    return {
+      stato: 'non_eseguibile',
+      motivo: 'post-fix: il test fallito a <sha>^ non risulta eseguito e verde a <sha>',
+    };
   }
 
   const result = {
@@ -253,7 +283,19 @@ function runReplayCase({ repoDir, suiteRelPath, sha, logsDir, timeoutMs }) {
     const logPath = path.join(logsDir, logName);
     fs.writeFileSync(
       logPath,
-      `# Suite: ${suiteRelPath}\n# Target pre-fix: ${sha}^\n# Exit code: ${before.status}\n\n${before.output}`,
+      [
+        `# Suite: ${suiteRelPath}`,
+        `# Target pre-fix (ROSSO): ${sha}^`,
+        `# Exit code pre-fix: ${before.status}`,
+        '',
+        before.output,
+        '',
+        `# Target post-fix (VERDE): ${sha}`,
+        `# Exit code post-fix: ${after.status}`,
+        `# Test passati a <sha>: ${passedAfterFix.join(' | ')}`,
+        '',
+        after.output,
+      ].join('\n'),
       'utf8',
     );
     result.log = logName;

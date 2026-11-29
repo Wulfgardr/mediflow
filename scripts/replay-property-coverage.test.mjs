@@ -125,8 +125,86 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
     assert.equal(casesBySha.get(shaRealFix)?.stato, 'provato');
     assert.ok(casesBySha.get(shaRealFix)?.controesempio);
     assert.ok(casesBySha.get(shaRealFix)?.log);
-    assert.ok(fs.existsSync(path.join(logsDir, casesBySha.get(shaRealFix).log)));
+    const realFixLogPath = path.join(logsDir, casesBySha.get(shaRealFix).log);
+    assert.ok(fs.existsSync(realFixLogPath));
+    const realFixLogText = fs.readFileSync(realFixLogPath, 'utf8');
+    assert.match(realFixLogText, /# Target pre-fix \(ROSSO\):/);
+    assert.match(realFixLogText, /# Target post-fix \(VERDE\):/);
+    assert.match(realFixLogText, /✔ property: clampPositive is always non-negative/);
     assert.equal(casesBySha.get(shaNotCaught)?.stato, 'non_catturato');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('replayPropertyCoverage classifies a broken post-fix module load as non_eseguibile instead of provato', () => {
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-replay-postfix-')));
+  const repoDir = path.join(workDir, 'repo');
+  const defectsPath = path.join(workDir, 'difetti.jsonl');
+  const realRepo = path.resolve(import.meta.dirname, '..');
+
+  try {
+    fs.mkdirSync(path.join(repoDir, 'lib'), { recursive: true });
+    fs.symlinkSync(path.join(realRepo, 'node_modules'), path.join(repoDir, 'node_modules'), 'dir');
+
+    git(repoDir, ['init']);
+    git(repoDir, ['config', 'user.email', 'synthetic@example.invalid']);
+    git(repoDir, ['config', 'user.name', 'Synthetic Test']);
+
+    fs.writeFileSync(
+      path.join(repoDir, 'lib/sample.ts'),
+      'export function clampPositive(x: number): number { return x; }\n',
+      'utf8',
+    );
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'buggy parent']);
+
+    fs.writeFileSync(
+      path.join(repoDir, 'lib/sample.ts'),
+      'throw new Error("boom at module load");\nexport function clampPositive(x: number): number { return x < 0 ? 0 : x; }\n',
+      'utf8',
+    );
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'broken fix that throws on module load']);
+    const shaBrokenFix = git(repoDir, ['rev-parse', 'HEAD']);
+
+    fs.writeFileSync(
+      path.join(repoDir, 'lib/sample.ts'),
+      'export function clampPositive(x: number): number { return x < 0 ? 0 : x; }\n',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'lib/sample.property.test.ts'),
+      [
+        "import assert from 'node:assert/strict';",
+        "import test from 'node:test';",
+        "import fc from 'fast-check';",
+        "import { clampPositive } from './sample.ts';",
+        "test('property: clampPositive is always non-negative', () => {",
+        '  fc.assert(',
+        '    fc.property(fc.integer({ min: -50, max: 50 }), (x) => {',
+        '      assert.ok(clampPositive(x) >= 0);',
+        '    }),',
+        '    { seed: 12345, numRuns: 30 },',
+        '  );',
+        '});',
+      ].join('\n'),
+      'utf8',
+    );
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'working head']);
+
+    fs.writeFileSync(
+      defectsPath,
+      `${JSON.stringify({ sha: shaBrokenFix, classe: 'validazione_e_normalizzazione_input', sintomo: 'broken load' })}\n`,
+      'utf8',
+    );
+
+    const report = replayPropertyCoverage({ repoDir, defectsPath });
+    assert.equal(report.riepilogo.provati, 0);
+    assert.equal(report.riepilogo.non_eseguibili, 1);
+    assert.equal(report.suite[0].casi[0].stato, 'non_eseguibile');
+    assert.match(report.suite[0].casi[0].motivo ?? '', /^post-fix:/);
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

@@ -52,6 +52,21 @@
       "motivo": "Validazione specifica del ledger review durevole (regex prefissi review_/ptr_/receipt_), dominio separato."
     },
     {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "2d3144dd467ee8bdf5b43438a090c4fff89336bc",
+      "motivo": "Vincolo specifico revocationGeneration === 1 su headlessSoapActiveRoleAttestations, fuori dalla regola di conservazione D03/D10."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "1b30b07cc13758794839526ff6411d271f9095d1",
+      "motivo": "Formato regex hsar_ su attestationRef in headlessSoapActiveRoleAttestations, fuori dalla regola di conservazione D03/D10."
+    },
+    {
+      "suite": "lib/backup-artifact.property.test.ts",
+      "sha": "3135cf3c034da366019d48c884d21651cc7a672f",
+      "motivo": "Vincolo di coerenza patientRef tra operazioni replace del ledger durableReviewCommandOperations, dominio separato dalla regola D03/D10."
+    },
+    {
       "suite": "lib/domain/documents/dossier-import.property.test.ts",
       "sha": "53912224750de33eda16ac8891ef37e35fd391c0",
       "motivo": "Regola di attribuzione soggetto ICD e abbreviazioni di frase clinica, distinta dalla proprietà di attribuzione codici fiscali."

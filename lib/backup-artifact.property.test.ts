@@ -128,14 +128,23 @@ test('property: parseBackupArtifact rejects non-plain-object roots', async () =>
 test('property: backup artifact rejects partial attachment currentness tuples', async () => {
     const partialTupleArb: fc.Arbitrary<Record<string, unknown>> = fc.constantFrom(
         { documentSourceRef: 'a'.repeat(64) },
-        { documentSourceRevision: 1 },
-        { documentSourceFreshnessEpoch: 1 },
-        { documentSourceRef: 'a'.repeat(64), documentSourceRevision: 1 },
+        { documentRevision: 1 },
+        { documentFreshnessEpoch: 1 },
+        { documentSourceRef: 'a'.repeat(64), documentRevision: 1 },
+        { documentSourceRef: 'not-a-sha256', documentRevision: 1, documentFreshnessEpoch: 1 },
     );
 
     await fc.assert(
         fc.asyncProperty(partialTupleArb, async (partialTuple) => {
             const dataset = createEmptyDataset();
+            dataset.patients.push({
+                id: 'patient-synth-0',
+                firstName: 'Nome',
+                lastName: 'Sintetico',
+                taxCode: 'SYNTH00A01H501X',
+                createdAt: '2026-01-10T10:00:00.000Z',
+                updatedAt: '2026-01-10T10:00:00.000Z',
+            });
             dataset.attachments.push({
                 id: 'att-synth-1',
                 patientId: 'patient-synth-0',
@@ -152,5 +161,37 @@ test('property: backup artifact rejects partial attachment currentness tuples', 
             );
         }),
         { seed: SEED + 2, numRuns: 20, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: backup artifact rejects patients with unknown ambulatory memberships or invalid membership timestamps', async () => {
+    const badMembershipArb: fc.Arbitrary<Record<string, unknown>> = fc.constantFrom(
+        { ambulatoryId: 'amb-missing', assignedAt: '2026-01-10T10:00:00.000Z' },
+        { ambulatoryId: 'amb-synth-1', assignedAt: 'not-a-valid-date' },
+    );
+
+    await fc.assert(
+        fc.asyncProperty(badMembershipArb, async (membership) => {
+            const dataset = createEmptyDataset();
+            dataset.ambulatories.push({
+                id: 'amb-synth-1',
+                name: 'Ambulatorio Sintetico',
+                createdAt: '2026-01-01T00:00:00.000Z',
+            });
+            dataset.patients.push({
+                id: 'patient-synth-0',
+                firstName: 'Nome',
+                lastName: 'Sintetico',
+                taxCode: 'SYNTH00A01H501X',
+                assignedAmbulatoryMemberships: [membership],
+                createdAt: '2026-01-10T10:00:00.000Z',
+                updatedAt: '2026-01-10T10:00:00.000Z',
+            });
+            await assert.rejects(
+                async () => parseBackupArtifact(JSON.parse(await serializeBackupArtifact(dataset, new Date('2026-03-01T12:00:00.000Z')))),
+                BackupArtifactError,
+            );
+        }),
+        { seed: SEED + 3, numRuns: 12, interruptAfterTimeLimit: 5000 },
     );
 });
