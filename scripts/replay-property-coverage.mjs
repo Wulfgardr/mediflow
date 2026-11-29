@@ -255,15 +255,32 @@ function runReplayCase({ repoDir, suiteRelPath, sha, logsDir, timeoutMs }) {
   return result;
 }
 
+function loadExclusions(repoDir, exclusionsPath) {
+  const resolved = exclusionsPath
+    ? path.resolve(exclusionsPath)
+    : path.join(repoDir, 'scripts/replay-property-exclusions.json');
+  const map = new Map();
+  if (!fs.existsSync(resolved)) return map;
+  const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  for (const item of parsed.esclusioni ?? []) {
+    if (typeof item?.suite === 'string' && typeof item?.sha === 'string' && typeof item?.motivo === 'string') {
+      map.set(`${item.suite}::${item.sha}`, item.motivo);
+    }
+  }
+  return map;
+}
+
 export function replayPropertyCoverage({
   repoDir,
   defectsPath,
   logsDir = null,
   suiteFilter = null,
+  exclusionsPath = null,
   timeoutMs = 30000,
 }) {
   const allSuites = walkPropertyTests(repoDir);
   const suites = suiteFilter ? allSuites.filter((s) => s === suiteFilter) : allSuites;
+  const exclusions = loadExclusions(repoDir, exclusionsPath);
 
   const defects = fs
     .readFileSync(defectsPath, 'utf8')
@@ -283,7 +300,7 @@ export function replayPropertyCoverage({
   const perClasse = {};
   const bumpClass = (classe, key) => {
     if (!perClasse[classe]) {
-      perClasse[classe] = { candidati: 0, provati: 0, non_catturati: 0, non_eseguibili: 0 };
+      perClasse[classe] = { candidati: 0, provati: 0, non_catturati: 0, fuori_regola: 0, non_eseguibili: 0 };
     }
     perClasse[classe].candidati += 1;
     perClasse[classe][key] += 1;
@@ -292,6 +309,7 @@ export function replayPropertyCoverage({
   let totalCandidati = 0;
   let totalProvati = 0;
   let totalNonCatturati = 0;
+  let totalFuoriRegola = 0;
   let totalNonEseguibili = 0;
 
   const suiteReports = [];
@@ -299,7 +317,7 @@ export function replayPropertyCoverage({
   for (const suiteRelPath of suites) {
     const targetModules = extractTargetModules(repoDir, suiteRelPath);
     const targetSet = new Set(targetModules);
-    const conteggi = { candidati: 0, provati: 0, non_catturati: 0, non_eseguibili: 0 };
+    const conteggi = { candidati: 0, provati: 0, non_catturati: 0, fuori_regola: 0, non_eseguibili: 0 };
     const casi = [];
 
     for (const defect of defects) {
@@ -311,8 +329,11 @@ export function replayPropertyCoverage({
       totalCandidati += 1;
 
       const classe = defect.classe ?? 'sconosciuta';
+      const exclusionReason = exclusions.get(`${suiteRelPath}::${defect.sha}`);
       let outcome;
-      if (!hasParentCommit(repoDir, defect.sha)) {
+      if (exclusionReason) {
+        outcome = { stato: 'fuori_regola', motivo: exclusionReason };
+      } else if (!hasParentCommit(repoDir, defect.sha)) {
         outcome = { stato: 'non_eseguibile', motivo: 'commit iniziale senza genitore' };
       } else if (!matchedModules.some((m) => fileExistsAtParent(repoDir, defect.sha, m))) {
         outcome = { stato: 'non_eseguibile', motivo: 'modulo introdotto in questo commit (assente a <sha>^)' };
@@ -334,6 +355,10 @@ export function replayPropertyCoverage({
         conteggi.non_catturati += 1;
         totalNonCatturati += 1;
         bumpClass(classe, 'non_catturati');
+      } else if (outcome.stato === 'fuori_regola') {
+        conteggi.fuori_regola += 1;
+        totalFuoriRegola += 1;
+        bumpClass(classe, 'fuori_regola');
       } else {
         conteggi.non_eseguibili += 1;
         totalNonEseguibili += 1;
@@ -361,12 +386,13 @@ export function replayPropertyCoverage({
   );
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     riepilogo: {
       suite_esaminate: suiteReports.length,
       candidati_totali: totalCandidati,
       provati: totalProvati,
       non_catturati: totalNonCatturati,
+      fuori_regola: totalFuoriRegola,
       non_eseguibili: totalNonEseguibili,
     },
     per_classe: sortedPerClasse,
@@ -386,9 +412,10 @@ function main() {
   const outPath = getArg('--out');
   const logsDir = getArg('--logs-dir');
   const suiteFilter = getArg('--suite');
+  const exclusionsPath = getArg('--exclusions');
 
   if (!defectsPath) {
-    process.stderr.write('Uso: node scripts/replay-property-coverage.mjs --defects <difetti.jsonl> [--out <copertura.json>] [--logs-dir <dir>] [--suite <file>]\n');
+    process.stderr.write('Uso: node scripts/replay-property-coverage.mjs --defects <difetti.jsonl> [--out <copertura.json>] [--logs-dir <dir>] [--suite <file>] [--exclusions <json>]\n');
     process.exit(2);
   }
 
@@ -397,6 +424,7 @@ function main() {
     defectsPath: path.resolve(defectsPath),
     logsDir: logsDir ? path.resolve(logsDir) : null,
     suiteFilter,
+    exclusionsPath,
   });
 
   const payload = `${JSON.stringify(report, null, 2)}\n`;

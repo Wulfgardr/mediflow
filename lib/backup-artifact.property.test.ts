@@ -92,7 +92,7 @@ test('property (D03/D10): backup serialize and parse preserve per-table SHA-256 
     );
 });
 
-test('property: parseBackupArtifact rejects non-plain-object roots and partial attachment currentness tuples', async () => {
+test('property: parseBackupArtifact rejects non-plain-object roots', async () => {
     const validSerialized = await serializeBackupArtifact(createEmptyDataset(), new Date('2026-03-01T12:00:00.000Z'));
     const validRoot = JSON.parse(validSerialized) as Record<string, unknown>;
 
@@ -123,12 +123,14 @@ test('property: parseBackupArtifact rejects non-plain-object roots and partial a
         ),
         { seed: SEED + 1, numRuns: 18, interruptAfterTimeLimit: 5000 },
     );
+});
 
-    const partialTupleArb = fc.oneof(
-        fc.constant({ documentSourceRef: 'a'.repeat(64) }),
-        fc.constant({ documentSourceRevision: 1 }),
-        fc.constant({ documentSourceFreshnessEpoch: 1 }),
-        fc.constant({ documentSourceRef: 'a'.repeat(64), documentSourceRevision: 1 }),
+test('property: backup artifact rejects partial attachment currentness tuples', async () => {
+    const partialTupleArb: fc.Arbitrary<Record<string, unknown>> = fc.constantFrom(
+        { documentSourceRef: 'a'.repeat(64) },
+        { documentSourceRevision: 1 },
+        { documentSourceFreshnessEpoch: 1 },
+        { documentSourceRef: 'a'.repeat(64), documentSourceRevision: 1 },
     );
 
     await fc.assert(

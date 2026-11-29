@@ -7,7 +7,7 @@ import {
     searchStaticTerminology,
     type TerminologySystemCode,
 } from './terminology.ts';
-import { normalizeAifaSearchText } from './aifa-catalog.ts';
+import { normalizeAifaSearchText, validateAifaManifestInput } from './aifa-catalog.ts';
 
 const DEFAULT_SEED = 2026112938;
 const SEED = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
@@ -61,5 +61,39 @@ test('property: static catalog search is deterministic, bounded by limit, and ev
             },
         ),
         { seed: SEED + 1, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: validateAifaManifestInput admits only official HTTPS aifa.gov.it URLs without credentials', () => {
+    const httpScheme = 'http://';
+    const httpsScheme = 'https://';
+    const badUrls = [
+        `${httpScheme}drive.aifa.gov.it/farmaci.csv`,
+        `${httpsScheme}example.invalid/farmaci.csv`,
+        `${httpsScheme}user:pass@drive.aifa.gov.it/farmaci.csv`,
+    ];
+    const goodUrls = [
+        `${httpsScheme}drive.aifa.gov.it/farmaci/confezioni.csv`,
+        `${httpsScheme}aifa.gov.it/catalogo.csv`,
+    ];
+    fc.assert(
+        fc.property(
+            fc.constantFrom(...badUrls),
+            fc.constantFrom(...goodUrls),
+            (badUrl, goodUrl) => {
+                assert.throws(() => validateAifaManifestInput({
+                    sourceUrl: badUrl,
+                    version: '2026-01',
+                    downloadedAt: '2026-01-10',
+                }));
+                const ok = validateAifaManifestInput({
+                    sourceUrl: goodUrl,
+                    version: '2026-01',
+                    downloadedAt: '2026-01-10',
+                });
+                assert.equal(ok.sourceUrl, goodUrl);
+            },
+        ),
+        { seed: SEED + 2, numRuns: 30, interruptAfterTimeLimit: 5000 },
     );
 });
