@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
 
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const FIXTURES = path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/tests/fixtures/retention');
+const FIXTURES = path.join(ROOT_DIR, 'lib/fixtures/local-host-wire/retention');
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8')) as Record<string, unknown>;
 const CLOSED_AT = Date.UTC(2012, 2, 1) / 1000;
 

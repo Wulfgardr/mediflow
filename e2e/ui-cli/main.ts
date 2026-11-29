@@ -5,7 +5,6 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { actionSchema } from './commands.ts';
 import { drive, openBrowser } from './browser.ts';
-import { openGpuiRenderer } from './gpui-renderer.ts';
 import type { Action } from './commands.ts';
 import { launchRuntime } from './runtime.ts';
 
@@ -32,13 +31,13 @@ async function main() {
     surface: { type: 'string', default: 'web' }, file: { type: 'string' }, help: { type: 'boolean' },
   } });
   if (values.help) {
-    console.log('npm run test:ui:cli -- [--surface web|gpui-renderer|gpui-shell] --build BUILD --revision SHA --out CARTELLA_PROVE [--file AZIONI.jsonl]');
+    console.log('npm run test:ui:cli -- [--surface web] --build BUILD --revision SHA --out CARTELLA_PROVE [--file AZIONI.jsonl]');
     return;
   }
   if (!values.build || !values.revision?.match(/^[a-f0-9]{40}$/u) || !values.out) {
     throw new Error('Indica --build, --revision (SHA completo) e --out (cartella esistente).');
   }
-  if (values.surface !== 'web' && values.surface !== 'gpui-renderer' && values.surface !== 'gpui-shell') throw new Error('Superficie attesa: web, gpui-renderer o gpui-shell.');
+  if (values.surface !== 'web') throw new Error('Superficie attesa: web.');
   const output = await mkdtemp(join(resolve(values.out), `${values.surface}-`));
   const receipt = join(output, 'ricevuta.jsonl');
   const emit = async (event: object) => {
@@ -55,10 +54,8 @@ async function main() {
   let requests: object[] | undefined;
   try {
     const build = resolve(values.build);
-    const session = values.surface === 'web'
-      ? await openWeb(build, output, values.revision, abort.signal)
-      : await openGpuiRenderer(build, output, values.revision, abort.signal, values.surface);
-    if ('failures' in session) requests = session.failures;
+    const session = await openWeb(build, output, values.revision, abort.signal);
+    requests = session.failures;
     try {
       const input = values.file ? createReadStream(values.file, 'utf8') : process.stdin;
       const stream = createInterface({ input, crlfDelay: Infinity, terminal: false });

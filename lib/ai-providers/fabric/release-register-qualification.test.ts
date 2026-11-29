@@ -53,20 +53,20 @@ test('sul contratto corrente qualifica senza ricevuta GPUI G-5, tenendo distinte
     assert.equal(d.qualification, 'qualified');
     assert.deepEqual(d.blockedBy, []);
     assert.ok(!('G-5' in d.criteria));
-    assert.deepEqual(d.surfaces, { web: 'not_verified', gpui: 'not_verified', chat: 'verified', headless: 'not_verified' });
+    assert.deepEqual(d.surfaces, { web: 'not_verified', chat: 'verified', headless: 'not_verified' });
     const remote = derive([i4Receipt(), ...chat()], { ...chatgpt, blockedBy: ['local_only_task', 'surfaces_not_verified'] });
     assert.equal(remote.qualification, 'qualified');
     assert.deepEqual(remote.blockedBy, []);
     assert.ok(!('G-5' in remote.criteria));
-    assert.deepEqual(remote.surfaces, { web: 'verified', gpui: 'not_verified', chat: 'verified', headless: 'not_verified' });
+    assert.deepEqual(remote.surfaces, { web: 'verified', chat: 'verified', headless: 'not_verified' });
     const onlyLocal = derive([localReceipt()], ollama);
     assert.equal(onlyLocal.qualification, 'not_qualified');
     assert.deepEqual(onlyLocal.blockedBy, ['C-7_surface_not_proved']);
-    assert.deepEqual(onlyLocal.surfaces, { web: 'not_verified', gpui: 'not_verified', chat: 'not_verified', headless: 'not_verified' });
+    assert.deepEqual(onlyLocal.surfaces, { web: 'not_verified', chat: 'not_verified', headless: 'not_verified' });
     const withG5InsteadOfC7 = derive([localReceipt(), surfaceReceipt('G-5')], ollama);
     assert.equal(withG5InsteadOfC7.qualification, 'not_qualified');
     assert.deepEqual(withG5InsteadOfC7.blockedBy, ['C-7_surface_not_proved']);
-    assert.equal(withG5InsteadOfC7.surfaces.gpui, 'not_verified');
+    assert.ok(!('gpui' in withG5InsteadOfC7.surfaces));
 });
 
 test('un caso simulato, tecnico, diagnostico, di altra revisione, profilo o modello non qualifica', () => {

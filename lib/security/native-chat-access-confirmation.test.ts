@@ -79,11 +79,9 @@ test('revocation during PIN comparison and archive replacement deny the late res
     assert.equal(await confirmNativeChatAccessPin(old, pin), 'denied');
 });
 
-test('the frame carries no credential and accepts only status protocol; owner fixture remains separate', () => {
+test('the frame carries no credential and accepts only status protocol', () => {
     const html = fs.readFileSync(path.join(root, 'lib/chat-card/native-access.html'), 'utf8');
     assert.doesNotMatch(html, /fetch\(|updateModelContext|masterKey|Authorization|gestureProof|document\.cookie/u);
-    const adapter = fs.readFileSync(path.join(root, 'experiments/gpui-patient-pilot/app/src/chat_access/adapter.rs'), 'utf8');
-    assert.doesNotMatch(adapter, /card-owner|card-profile|db-server|sqlite|native-inference/u);
 });
 
 test('the actual native route requires the paired session and archive and rejects forged approval fields', async () => {

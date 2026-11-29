@@ -64,7 +64,7 @@ const SURFACE_OF: Readonly<Record<string, string>> = Object.freeze({ 'G-5': 'gpu
 type Json = Record<string, any>;
 export type ReceiptRef = { path: string; sha256: string };
 export type CriterionResult = { status: 'met' | 'not_met' | 'not_executed'; reasons: string[]; receipt: string | null };
-export type Surfaces = { web: string; gpui: string; chat: string; headless: string };
+export type Surfaces = { web: string; chat: string; headless: string; gpui?: string };
 export type CellDerivation = { qualification: 'qualified' | 'not_qualified'; criteria: Record<string, CriterionResult>; blockedBy: string[]; vetoes: string[]; surfaces: Surfaces };
 
 const HEX40 = /^[a-f0-9]{40}$/;
@@ -220,9 +220,9 @@ export function deriveCellQualification(register: Json, cell: Json, read: (path:
     const blockedBy = [...vetoes, ...limits, ...derived];
     const surfaces: Surfaces = {
         web: cell.provider === 'chatgpt' && met('I-4') ? 'verified' : 'not_verified',
-        gpui: gpuiRequired && met('G-5') ? 'verified' : 'not_verified',
         chat: met('C-7') ? 'verified' : 'not_verified',
         headless: 'not_verified',
+        ...(gpuiRequired ? { gpui: met('G-5') ? 'verified' : 'not_verified' } : {}),
     };
     return { qualification: blockedBy.length ? 'not_qualified' : 'qualified', criteria, blockedBy, vetoes, surfaces };
 }

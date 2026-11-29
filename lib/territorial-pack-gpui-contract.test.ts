@@ -12,7 +12,7 @@ import { TERRITORIAL_PACK_SCHEMA as SCHEMA, TERRITORIAL_PACK_SETTING_KEY as KEY 
 
 // The body GPUI sends is pinned by its own test to this file (app/src/shell/local_host/network.rs).
 const GPUI_COMMAND = JSON.parse(readFileSync(new URL(
-    '../experiments/gpui-patient-pilot/transport/tests/fixtures/territorial-packs-command.json', import.meta.url), 'utf8'));
+    './fixtures/local-host-wire/territorial-packs-command.json', import.meta.url), 'utf8'));
 
 const directory = mkdtempSync(path.join(process.env.MEDIFLOW_DATA_DIR!, 'territorial-gpui-'));
 const db = openVersionedSqliteDatabase(path.join(directory, 'medical.db'));
