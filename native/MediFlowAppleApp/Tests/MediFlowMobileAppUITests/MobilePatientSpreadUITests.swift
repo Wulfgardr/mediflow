@@ -1,0 +1,157 @@
+import XCTest
+
+final class MobilePatientSpreadUITests: XCTestCase {
+    func testOpenSpreadKeepsTheDiaryDraftAcrossClosingAndReopening() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MEDIFLOW_UITEST_DUO_TRANSITIONS"] == "1",
+                          "Run with an open foldable simulator and a host driving the two posture changes")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MEDIFLOW_APPLE_DEV_SKIP_KEYCHAIN"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENTS"] = "1"
+        app.launch()
+        defer { app.terminate() }
+
+        let row = app.buttons["patient-cell-uitest-1"]
+        let worklistBar = app.navigationBars["Pazienti"]
+        let previewBar = app.navigationBars["Anteprima"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(worklistBar.waitForExistence(timeout: 10))
+        XCTAssertTrue(previewBar.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Pazienti").count, 1)
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Anteprima").count, 1)
+        assertSeparated(row, previewBar.staticTexts["Anteprima"],
+                        leading: elements(app, "patient-spread-worklist").firstMatch,
+                        trailing: elements(app, "patient-spread-preview").firstMatch)
+        XCTAssertEqual(worklistBar.frame.midY, previewBar.frame.midY, accuracy: 2)
+
+        row.tap()
+        XCTAssertTrue(elements(app, "patient-preview-last-entry").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(elements(app, "patient-detail-diagnoses").firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Ramipril"].exists)
+        app.buttons["patient-spread-open-chart"].tap()
+
+        let identity = elements(app, "patient-detail-name")
+        let chartBar = app.navigationBars["Scheda"]
+        let diaryBar = app.navigationBars["Diario clinico"]
+        XCTAssertTrue(identity.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(chartBar.waitForExistence(timeout: 10))
+        XCTAssertTrue(diaryBar.waitForExistence(timeout: 10))
+        XCTAssertEqual(identity.count, 1)
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Scheda").count, 1)
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Diario clinico").count, 1)
+        XCTAssertEqual(chartBar.frame.midY, diaryBar.frame.midY, accuracy: 2)
+        let patientName = identity.firstMatch.label
+        let leading = elements(app, "patient-spread-chart").firstMatch
+        let trailing = elements(app, "patient-spread-diary").firstMatch
+        assertSeparated(identity.firstMatch, diaryBar.staticTexts["Diario clinico"], leading: leading, trailing: trailing)
+        let dates = trailing.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "entry-date-", "giu 2025,")
+        )
+        XCTAssertGreaterThan(dates.count, 0)
+
+        let leftTabs = ["patients", "agenda"].map { app.buttons["mobile-spread-tab-\($0)"] }
+        let rightTabs = ["diary", "settings"].map { app.buttons["mobile-spread-tab-\($0)"] }
+        let tabs = elements(app, "mobile-spread-tabs").firstMatch
+        for button in leftTabs + rightTabs {
+            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(tabs.frame.contains(button.frame))
+        }
+        for (left, right) in zip(leftTabs, rightTabs) {
+            assertSeparated(left, right, leading: leading, trailing: trailing)
+            XCTAssertEqual(left.frame.midY, right.frame.midY, accuracy: 1)
+        }
+
+        let entryID = NSPredicate(format: "identifier BEGINSWITH %@", "entry-registration-")
+        let entries = app.descendants(matching: .any).matching(entryID)
+        let originalEntries = Set(entries.allElementsBoundByIndex.map(\.identifier))
+        XCTAssertFalse(originalEntries.isEmpty)
+
+        let openEntry = app.buttons["homebase-open-new-entry-button"]
+        XCTAssertTrue(openEntry.isHittable, "Action \(openEntry.frame), diary \(trailing.frame), window \(app.frame)")
+        let diaryActions = app.buttons["diary-actions-overflow"]
+        XCTAssertTrue(trailing.frame.contains(openEntry.frame))
+        XCTAssertTrue(trailing.frame.contains(diaryActions.frame))
+        XCTAssertEqual(openEntry.frame.midY, diaryActions.frame.midY, accuracy: 2)
+        openEntry.tap()
+        let column = elements(app, "patient-spread-diary").firstMatch
+        let scroll = column.scrollViews.firstMatch
+        let title = app.textFields["homebase-new-entry-title-field"]
+        XCTAssertTrue(reveal(title, in: scroll, below: diaryBar, app: app))
+        let draftTitle = "Bozza sintetica Duo"
+        title.tap()
+        title.typeText(draftTitle)
+        let addParagraph = app.buttons["homebase-new-entry-content-add-paragraph"]
+        XCTAssertTrue(reveal(addParagraph, in: scroll, below: diaryBar, app: app))
+        addParagraph.tap()
+        let paragraph = app.textViews.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
+        )).firstMatch
+        XCTAssertTrue(reveal(paragraph, in: scroll, below: diaryBar, app: app))
+        paragraph.tap()
+        let draftBody = "Controllo concordato. Nessun nuovo dato registrato."
+        paragraph.typeText(draftBody)
+
+        XCTContext.runActivity(named: "WUL1001_FOLD_CLOSE") { _ in
+            XCTAssertTrue(column.waitForNonExistence(timeout: 30))
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertEqual(title.value as? String, draftTitle)
+            XCTAssertEqual(paragraph.value as? String, draftBody)
+            let threshold = elements(app, "diary-writing-threshold").firstMatch
+            XCTAssertTrue(threshold.staticTexts["Registra nella scheda di \(patientName)"].exists)
+        }
+        XCTContext.runActivity(named: "WUL1001_FOLD_OPEN") { _ in
+            XCTAssertTrue(column.waitForExistence(timeout: 30))
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertEqual(title.value as? String, draftTitle)
+            XCTAssertEqual(paragraph.value as? String, draftBody)
+            XCTAssertEqual(identity.firstMatch.label, patientName)
+            let diarySection = app.buttons["patient-section-diary"]
+            if diarySection.exists {
+                XCTAssertTrue(diarySection.isSelected)
+            } else {
+                XCTAssertEqual(app.buttons["patient-section-picker"].value as? String, "Diario clinico")
+            }
+            XCTAssertEqual(Set(entries.allElementsBoundByIndex.map(\.identifier)), originalEntries)
+            XCTAssertFalse(app.staticTexts[draftTitle].exists)
+        }
+    }
+
+    private func reveal(_ control: XCUIElement, in scroll: XCUIElement, below bar: XCUIElement,
+                        app: XCUIApplication) -> Bool {
+        guard control.waitForExistence(timeout: 10), scroll.exists else { return false }
+        for _ in 0..<8 {
+            let viewport = scroll.frame.intersection(app.frame)
+            let keyboard = app.keyboards.firstMatch
+            let top = max(viewport.minY, bar.frame.maxY)
+            let bottom = keyboard.exists ? min(viewport.maxY, keyboard.frame.minY) : viewport.maxY
+            guard bottom > top else { return false }
+            let center = control.frame.midY
+            if center > top, center < bottom, control.isHittable { return true }
+            let inset = min(18, (bottom - top) / 4)
+            let startY = center < top ? top + inset : bottom - inset
+            let distance = min(86, bottom - top - inset * 2)
+            let endY = startY + (center < top ? distance : -distance)
+            let origin = scroll.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: 12, dy: startY - scroll.frame.minY))
+            let end = origin.withOffset(CGVector(dx: 12, dy: endY - scroll.frame.minY))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        return false
+    }
+
+    private func elements(_ app: XCUIApplication, _ identifier: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: identifier)
+    }
+
+    private func assertSeparated(_ left: XCUIElement, _ right: XCUIElement,
+                                 leading: XCUIElement, trailing: XCUIElement,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let leftRegion = leading.frame
+        let rightRegion = trailing.frame
+        XCTAssertGreaterThan(leftRegion.width, 0, file: file, line: line)
+        XCTAssertGreaterThan(rightRegion.width, 0, file: file, line: line)
+        XCTAssertLessThanOrEqual(leftRegion.maxX, rightRegion.minX + 1, file: file, line: line)
+        XCTAssertLessThanOrEqual(left.frame.maxX, rightRegion.minX + 1, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(right.frame.minX, leftRegion.maxX - 1, file: file, line: line)
+    }
+}
