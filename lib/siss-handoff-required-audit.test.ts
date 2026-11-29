@@ -83,16 +83,18 @@ const writeBody = (changes = {}) => JSON.stringify({ ...precondition, ...changes
 const createBody = JSON.stringify({ id: 'synthetic-handoff', patientId: 'synthetic-patient', action: 'menu.open', notes: 'ENC:synthetic:notes' });
 
 for (const method of ['POST', 'PUT', 'DELETE'] as const) {
-    test(`${method}: required audit failure rolls back real SQLite mutation`, async () => {
-        reset(); if (method !== 'POST') seed();
-        const before = snapshot();
-        sql.exec("CREATE TRIGGER siss_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END");
-        try {
-            const response = await invoke(method, method === 'POST' ? createBody : writeBody({ notes: 'ENC:synthetic:updated' }));
-            assert.equal(response.status, 500);
-            assert.deepEqual(snapshot(), before);
-        } finally { sql.exec('DROP TRIGGER siss_audit_fault'); }
-    });
+    for (const timing of ['BEFORE', 'AFTER'] as const) {
+        test(`${method}: required audit failure ${timing} rolls back real SQLite mutation`, async () => {
+            reset(); if (method !== 'POST') seed();
+            const before = snapshot();
+            sql.exec(`CREATE TRIGGER siss_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END`);
+            try {
+                const response = await invoke(method, method === 'POST' ? createBody : writeBody({ notes: 'ENC:synthetic:updated' }));
+                assert.equal(response.status, 500);
+                assert.deepEqual(snapshot(), before);
+            } finally { sql.exec('DROP TRIGGER siss_audit_fault'); }
+        });
+    }
     test(`${method}: mutation commits with one session-attributed audit`, async () => {
         reset(); if (method !== 'POST') seed();
         const auditCount = snapshot().audit.length;

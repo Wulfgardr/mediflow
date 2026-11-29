@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
 /* WUL-720 required network lifecycle audit on real synthetic SQLite. */
 import assert from 'node:assert/strict';
@@ -62,14 +63,14 @@ function readBack(id: string) {
     } finally { reopened.close(); }
 }
 
-for (const fault of ['FAIL', 'IGNORE'] as const) {
+for (const [timing, fault] of auditInsertFaults) {
     for (const operation of ['create', 'delete', 'restore'] as const) {
-        test(`${operation} with audit ${fault}: full rollback`, async () => {
-            const id = `c05-network-${operation}-${fault.toLowerCase()}`;
+        test(`${operation} with audit ${timing} ${fault}: full rollback`, async () => {
+            const id = `c05-network-${operation}-${timing}-${fault.toLowerCase()}`;
             setup(id, operation === 'create' ? 'absent' : operation === 'restore' ? 'deleted' : 'active');
             const before = readBack(id);
             const trigger = `c05_network_audit_${operation}_${fault.toLowerCase()}`;
-            sql.exec(`CREATE TRIGGER ${trigger} BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit failure'" : ''}); END`);
+            sql.exec(`CREATE TRIGGER ${trigger} ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit failure'" : ''}); END`);
             try {
                 const ctx = context(id);
                 await assert.rejects(() => operation === 'create'
