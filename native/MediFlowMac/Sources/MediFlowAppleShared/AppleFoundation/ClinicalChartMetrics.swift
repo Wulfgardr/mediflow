@@ -18,10 +18,6 @@ enum ClinicalChartMetrics {
 }
 
 extension View {
-    func chartCardTitle() -> some View {
-        inkRegister(weight: .semibold).accessibilityAddTraits(.isHeader)
-    }
-
     func chartGroupHeading() -> some View {
         font(.caption.weight(.semibold))
             .textCase(.uppercase).tracking(0.6)
