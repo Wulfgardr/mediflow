@@ -46,10 +46,6 @@ export function* negationCues(text: string): Generator<{ text: string; index: nu
     }
 }
 
-export function hasFamilyContext(input: string | readonly string[]): boolean {
-    return firstCue(typeof input === 'string' ? words(input) : input, family) >= 0;
-}
-
 export function hasSuspension(text: string): boolean {
     return firstCue(words(text), suspension) >= 0;
 }
