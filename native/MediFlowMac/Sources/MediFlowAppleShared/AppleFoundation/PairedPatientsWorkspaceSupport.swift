@@ -2,9 +2,13 @@ import SwiftUI
 
 enum PairedPatientsWorkspaceSupport {
     static func diaryRegistration(recordedBy: String?, createdAt: Date?, timeZone: TimeZone = .current) -> String {
-        let author = recordedBy?.trimmingCharacters(in: .whitespacesAndNewlines)
         var text = "Registrata"
-        if let author, !author.isEmpty { text += " da \(author)" }
+        if let author = cleanedPatientWorkspaceValue(recordedBy),
+           !CryptoService.isCiphertext(author),
+           author != "[LOCKED DATA]",
+           author != "Contenuto cifrato non leggibile con la chiave di questa sessione." {
+            text += " da \(author)"
+        }
         if let createdAt {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "it_IT")

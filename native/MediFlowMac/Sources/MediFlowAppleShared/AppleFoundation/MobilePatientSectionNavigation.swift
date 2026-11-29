@@ -4,6 +4,7 @@ import SwiftUI
 /* Presentation only; selection remains owned by the patient workspace. */
 struct MobilePatientSectionNavigation: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var scheme
     @Binding var selection: PatientWorkspaceSection
     var showsAllSections = false
 
@@ -49,18 +50,15 @@ struct MobilePatientSectionNavigation: View {
     }
 
     private func sectionButton(_ section: PatientWorkspaceSection) -> some View {
-        Button { selection = section } label: {
+        let palette = MobileChartV2Palette(scheme: scheme)
+        return Button { selection = section } label: {
             Text(shortTitle(section))
-                .font(.subheadline.weight(selection == section ? .semibold : .regular))
+                .mobileChartRole(.action)
                 .foregroundStyle(selection == section ? PlatformColors.freshInk : PlatformColors.secondaryInk)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .frame(minWidth: 44, minHeight: 44)
-                .overlay(alignment: .bottom) {
-                    if selection == section {
-                        Rectangle().fill(PlatformColors.freshInk).frame(height: 2)
-                    }
-                }
+                .background(selection == section ? palette.changed : .clear, in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

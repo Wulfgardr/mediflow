@@ -37,6 +37,7 @@ struct PairedPatientDiarySection: View {
     @Binding var presentingScale: ClinicalScaleDraft?
     @Binding var attachmentDetailCandidate: HomeBaseAttachmentSummary?
     var usesRegionalControls = false
+    var showsVisitChanges = false
 
     /* the final layout keeps labels visible at narrow and AX widths. */
     @ViewBuilder
@@ -221,6 +222,13 @@ struct PairedPatientDiarySection: View {
 
     private var diaryContent: some View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.groupSpacing) {
+            #if os(iOS)
+            if showsVisitChanges, !isCreatingEntry, !model.isEditingEntry, model.selectedPatientEntriesRead,
+               let id = model.selectedPatient?.id {
+                MobilePatientChanges(patientID: id, entries: model.entries,
+                    observations: model.observations, therapies: model.therapies)
+            }
+            #endif
             diaryHeading
 
             if isCreatingEntry || model.isEditingEntry || model.isWorking {
@@ -394,7 +402,7 @@ struct PairedPatientDiarySection: View {
                     }
                 }
                 #if os(iOS)
-                .lumeSurface(zone: .field, cornerRadius: LumeGeometry.controlRadius)
+                .mobileChartIsland()
                 #endif
             }
         }
@@ -422,12 +430,10 @@ struct PairedPatientDiarySection: View {
     private var regionalDiaryControls: some View {
         HStack(spacing: 12) {
             if isCreatingEntry {
-                Text("Nuova voce").font(.subheadline.weight(.semibold))
+                Text("Nuova voce").mobileChartRole(.island)
                     .accessibilityAddTraits(.isHeader)
             } else {
                 MobileNewDiaryEntryButton(model: model)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(PlatformColors.freshInk)
             }
             Spacer(minLength: 0)
             regionalDiaryMenu
@@ -507,18 +513,29 @@ struct PairedPatientDiarySection: View {
 #if os(iOS)
 struct MobileNewDiaryEntryButton: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let palette = MobileChartV2Palette(scheme: scheme)
         Button {
             model.activePatientSection = .diary
             model.isDiaryComposerOpen = true
         } label: {
-            Label(model.hasNewEntryDraft ? "Riprendi nuova voce" : "Nuova voce", systemImage: "square.and.pencil")
-                .labelStyle(.titleAndIcon)
-                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "plus")
+                    .mobileChartRole(.island)
+                    .frame(width: 46, height: 46)
+                    .foregroundStyle(palette.onAccent)
+                    .background(palette.accent, in: Circle())
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(actionTitle)
         .disabled(model.isWorking)
         .accessibilityIdentifier("homebase-open-new-entry-button")
+    }
+
+    private var actionTitle: String {
+        model.hasNewEntryDraft ? "Riprendi bozza" : "Nuova voce"
     }
 }
 #endif

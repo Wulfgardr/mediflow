@@ -333,7 +333,7 @@ struct PairedPatientsWorklistView: View {
             if showsInlineHeading && verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Pazienti")
-                        .font(.title2.weight(.semibold))
+                        .mobileChartRole(.patient)
                         .accessibilityHeading(.h1)
                         .accessibilityIdentifier("patient-worklist-heading")
                     Spacer(minLength: 8)
@@ -567,8 +567,12 @@ struct PairedPatientsWorklistView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!model.canChangePatientSelection)
-                        .background(isSelected ? PlatformColors.selection : .clear,
-                                    in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: MobileChartV2Radius.row)
+                                    .fill(PlatformColors.chartCardSurface)
+                            }
+                        }
                         .overlay(alignment: .bottom) {
                             if patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
                         }
@@ -590,8 +594,8 @@ struct PairedPatientsWorklistView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     rows
                 }
-                .padding(4)
-                .mobileClinicalIsland()
+                .padding(6)
+                .mobileChartIsland()
                 #endif
             }
         }

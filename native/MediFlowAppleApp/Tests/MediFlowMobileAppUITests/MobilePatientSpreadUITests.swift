@@ -48,6 +48,16 @@ final class MobilePatientSpreadUITests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "entry-date-", "giu 2025,")
         )
         XCTAssertGreaterThan(dates.count, 0)
+        XCTAssertTrue(leading.staticTexts["Stabile"].exists)
+        let changes = elements(app, "patient-v2-changes").firstMatch
+        XCTAssertTrue(changes.exists)
+        XCTAssertTrue(trailing.frame.contains(changes.frame.origin))
+        XCTAssertTrue(changes.staticTexts["Prima"].exists)
+        XCTAssertTrue(changes.staticTexts["Dopo"].exists)
+        let sources = changes.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ AND value == %@", "Fonte", "Inserimento manuale")
+        )
+        XCTAssertGreaterThan(sources.count, 0)
 
         let leftTabs = ["patients", "agenda"].map { app.buttons["mobile-spread-tab-\($0)"] }
         let rightTabs = ["diary", "settings"].map { app.buttons["mobile-spread-tab-\($0)"] }
