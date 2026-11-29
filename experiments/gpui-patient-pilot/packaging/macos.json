@@ -7,6 +7,6 @@
   "signing": "ad-hoc",
   "installation": "~/Applications/MediFlow GPUI.app",
   "update": "manual-bundle-replacement-preserving-previous",
-  "icon": "native/MediFlowAppleApp/Assets.xcassets/AppIcon.appiconset/mac-512@2x.png",
+  "icon": "experiments/gpui-patient-pilot/packaging/icon-1024.png",
   "minimum_macos": "11.0"
 }
