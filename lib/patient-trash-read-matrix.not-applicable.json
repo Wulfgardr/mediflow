@@ -32,6 +32,7 @@
   "icd/proxy": "terminologie e classificazioni",
   "local-voice": "trascrizione vocale locale, senza scheda",
   "local-voice/[id]": "trascrizione vocale locale, senza scheda",
+  "local-voice/model": "stato dell'installazione del modello della voce, chiesto al launcher, senza scheda",
   "messages": "chat dell'assistente, non legate a una scheda nello schema",
   "ocr/extract": "stato del motore OCR",
   "onboarding/work-profile": "profilo di lavoro del medico",
