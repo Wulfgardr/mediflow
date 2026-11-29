@@ -67,6 +67,17 @@ da ClinSeek per una prova di benchmark sintetico sull'assorbimento delle
 evidenze. L'ispirazione riguarda il metodo, non i materiali: nel runtime non
 sono inclusi codice ClinSeek, dati MIMIC o modelli ClinSeek.
 
+### Scheda mobile: gruppi e regioni
+
+Le liste di [Apple Health](https://mobbin.com/screens/6ac596c7-5534-4f8b-b062-efeb659bb877),
+i referti di [Bevel](https://mobbin.com/screens/a4e9028a-d28e-45ba-af21-1d92b34f4e37)
+e le sezioni di [Superpower](https://mobbin.com/screens/5e3a3e86-20b7-4c2a-ac39-6a992cce3d8f)
+hanno orientato i gruppi di righe e la gerarchia di titoli, date e valori.
+[Obsidian](https://mobbin.com/screens/8d89391b-cfb2-47e1-ab86-31bd1d09f38f)
+e [Amie](https://mobbin.com/screens/4d20bc11-ac7c-4b82-88b6-b26b957f77bf)
+sono riferimenti per l'accostamento di due viste. Le catture sono documentate
+su Mobbin. L'app usa componenti SwiftUI e materiali MediFlow.
+
 ---
 
 ## Motore di registrazione della visita

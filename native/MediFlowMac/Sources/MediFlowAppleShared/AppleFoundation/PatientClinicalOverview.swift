@@ -3,6 +3,7 @@ import SwiftUI
 struct PatientClinicalOverview: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     let detail: HomeBasePatientDetail
+    var showsMonitoring = true
 
     private var therapies: [HomeBaseTherapySummary] {
         model.therapies.filter { $0.deletedAt == nil && $0.status == "active" }
@@ -55,31 +56,33 @@ struct PatientClinicalOverview: View {
                     .overlay(alignment: .bottom) { Divider() }
                 }
             }
-            table("Parametri recenti", count: count(measures.count, loaded: model.observations.count), identifier: "measures") {
-                if measures.isEmpty { Text("Nessuna misura caricata.").foregroundStyle(.secondary) }
-                ForEach(measures) { measure in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(measure.display)
-                            Spacer(minLength: 0)
-                            Text("\(measure.value) \(measure.unitCode)").fontWeight(.semibold).monospacedDigit()
+            if showsMonitoring {
+                table("Parametri recenti", count: count(measures.count, loaded: model.observations.count), identifier: "measures") {
+                    if measures.isEmpty { Text("Nessuna misura caricata.").foregroundStyle(.secondary) }
+                    ForEach(measures) { measure in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(measure.display)
+                                Spacer(minLength: 0)
+                                Text("\(measure.value) \(measure.unitCode)").fontWeight(.semibold).monospacedDigit()
+                            }
+                            Text(ClinicalDatePresentation.day.string(from: measure.observedAt)).font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(ClinicalDatePresentation.day.string(from: measure.observedAt)).font(.caption).foregroundStyle(.secondary)
+                        .frame(minHeight: LumeGeometry.rowHeight)
+                        .overlay(alignment: .bottom) { Divider() }
                     }
-                    .frame(minHeight: LumeGeometry.rowHeight)
-                    .overlay(alignment: .bottom) { Divider() }
                 }
-            }
-            table("Controlli aperti", count: count(checkups.count, loaded: model.checkups.count), identifier: "checkups") {
-                if checkups.isEmpty { Text("Nessun controllo aperto caricato.").foregroundStyle(.secondary) }
-                ForEach(checkups) { checkup in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(checkup.title)
-                        Spacer(minLength: 0)
-                        Text(ClinicalDatePresentation.day.string(from: checkup.date)).font(.caption).foregroundStyle(.secondary)
+                table("Controlli aperti", count: count(checkups.count, loaded: model.checkups.count), identifier: "checkups") {
+                    if checkups.isEmpty { Text("Nessun controllo aperto caricato.").foregroundStyle(.secondary) }
+                    ForEach(checkups) { checkup in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(checkup.title)
+                            Spacer(minLength: 0)
+                            Text(ClinicalDatePresentation.day.string(from: checkup.date)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: LumeGeometry.rowHeight)
+                        .overlay(alignment: .bottom) { Divider() }
                     }
-                    .frame(minHeight: LumeGeometry.rowHeight)
-                    .overlay(alignment: .bottom) { Divider() }
                 }
             }
         }
@@ -97,14 +100,32 @@ struct PatientClinicalOverview: View {
                                       @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(0.6)
+                Text(title).font(.caption.weight(.semibold))
+                    #if os(iOS)
+                    .foregroundStyle(PlatformColors.secondaryInk)
+                    #else
+                    .textCase(.uppercase).tracking(0.6)
+                    #endif
                     .accessibilityIdentifier("patient-overview-title-\(identifier)")
                 Spacer(minLength: 8)
                 if let count { Text(count).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
             .accessibilityAddTraits(.isHeader)
+            #if os(iOS)
+            .padding(.horizontal, 12)
+            #endif
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .lumeSurface(zone: .field, cornerRadius: LumeGeometry.controlRadius)
+            #else
             Divider()
             content()
+            #endif
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("patient-overview-\(identifier)")
