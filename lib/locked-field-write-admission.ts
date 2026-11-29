@@ -14,7 +14,7 @@ export function rejectLockedFieldWrite(
     if (field === undefined) return null;
     return { status: 400 as const, value: {
         code: LOCKED_FIELD_PLACEHOLDER_REJECTED,
-        error: 'Riapri l’archivio con la chiave corretta e riprova.',
+        error: 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.',
         field,
     } };
 }
