@@ -190,6 +190,8 @@ public struct LockedClinicalFields: OptionSet, Hashable, Sendable {
 
     public static let title = LockedClinicalFields(rawValue: 1 << 0)
     public static let content = LockedClinicalFields(rawValue: 1 << 1)
+    public static let motivation = LockedClinicalFields(rawValue: 1 << 2)
+    public static let notes = LockedClinicalFields(rawValue: 1 << 3)
 }
 
 public struct HomeBaseEntrySummary: Identifiable, Codable, Hashable, Sendable {
@@ -565,9 +567,15 @@ public struct HomeBaseNetworkAiRuntimeSummary: Codable, Equatable, Sendable {
 }
 
 public struct HomeBaseTherapySummary: Identifiable, Codable, Hashable, Sendable {
-    public init(id: String, patientId: String, drugName: String, aic: String?, atc: String?, activePrinciple: String?, dosage: String, motivation: String?, diagnosisCode: String?, diagnosisName: String?, status: String, startDate: Date, endDate: Date?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?) {
+    public init(id: String, patientId: String, drugName: String, aic: String?, atc: String?, activePrinciple: String?, dosage: String, motivation: String?, diagnosisCode: String?, diagnosisName: String?, status: String, startDate: Date, endDate: Date?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?, lockedFields: LockedClinicalFields = []) {
+        self.lockedFields = lockedFields
         self.id = id; self.patientId = patientId; self.drugName = drugName; self.aic = aic; self.atc = atc; self.activePrinciple = activePrinciple; self.dosage = dosage; self.motivation = motivation; self.diagnosisCode = diagnosisCode; self.diagnosisName = diagnosisName; self.status = status; self.startDate = startDate; self.endDate = endDate; self.version = version; self.createdAt = createdAt; self.updatedAt = updatedAt; self.deletedAt = deletedAt; self.deletionReason = deletionReason
     }
+    private enum CodingKeys: String, CodingKey {
+        case id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode, diagnosisName
+        case status, startDate, endDate, version, createdAt, updatedAt, deletedAt, deletionReason
+    }
+    public var lockedFields: LockedClinicalFields = []
     public let id: String
     public let patientId: String
     public let drugName: String
@@ -589,9 +597,14 @@ public struct HomeBaseTherapySummary: Identifiable, Codable, Hashable, Sendable 
 }
 
 public struct HomeBaseCheckupSummary: Identifiable, Codable, Hashable, Sendable {
-    public init(id: String, patientId: String, date: Date, title: String, notes: String?, status: String, source: String?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?) {
+    public init(id: String, patientId: String, date: Date, title: String, notes: String?, status: String, source: String?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?, lockedFields: LockedClinicalFields = []) {
+        self.lockedFields = lockedFields
         self.id = id; self.patientId = patientId; self.date = date; self.title = title; self.notes = notes; self.status = status; self.source = source; self.version = version; self.createdAt = createdAt; self.updatedAt = updatedAt; self.deletedAt = deletedAt; self.deletionReason = deletionReason
     }
+    private enum CodingKeys: String, CodingKey {
+        case id, patientId, date, title, notes, status, source, version, createdAt, updatedAt, deletedAt, deletionReason
+    }
+    public var lockedFields: LockedClinicalFields = []
     public let id: String
     public let patientId: String
     public let date: Date
@@ -607,9 +620,15 @@ public struct HomeBaseCheckupSummary: Identifiable, Codable, Hashable, Sendable 
 }
 
 public struct HomeBaseObservationSummary: Identifiable, Codable, Hashable, Sendable {
-    public init(id: String, patientId: String, codeSystem: String, code: String, display: String, unitSystem: String, unitCode: String, value: String, notes: String?, observedAt: Date, source: String?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?) {
+    public init(id: String, patientId: String, codeSystem: String, code: String, display: String, unitSystem: String, unitCode: String, value: String, notes: String?, observedAt: Date, source: String?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?, lockedFields: LockedClinicalFields = []) {
+        self.lockedFields = lockedFields
         self.id = id; self.patientId = patientId; self.codeSystem = codeSystem; self.code = code; self.display = display; self.unitSystem = unitSystem; self.unitCode = unitCode; self.value = value; self.notes = notes; self.observedAt = observedAt; self.source = source; self.version = version; self.createdAt = createdAt; self.updatedAt = updatedAt; self.deletedAt = deletedAt; self.deletionReason = deletionReason
     }
+    private enum CodingKeys: String, CodingKey {
+        case id, patientId, codeSystem, code, display, unitSystem, unitCode, value, notes, observedAt, source
+        case version, createdAt, updatedAt, deletedAt, deletionReason
+    }
+    public var lockedFields: LockedClinicalFields = []
     public let id: String
     public let patientId: String
     public let codeSystem: String

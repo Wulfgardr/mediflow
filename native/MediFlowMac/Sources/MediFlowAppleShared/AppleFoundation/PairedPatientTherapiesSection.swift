@@ -45,6 +45,7 @@ struct PairedPatientTherapiesSection: View {
                     activePrinciple: $model.editTherapyActivePrinciple,
                     dosage: $model.editTherapyDosage,
                     motivation: $model.editTherapyMotivation,
+                    motivationLocked: model.editingTherapyLockedFields.contains(.motivation),
                     status: $model.editTherapyStatus,
                     statusOptions: model.editTherapyStatusOptions,
                     startDate: $model.editTherapyStartDate,
@@ -240,7 +241,10 @@ struct PairedPatientTherapiesSection: View {
                     }
                 }
             }
-            if let motivation = therapy.motivation, !motivation.isEmpty {
+            if therapy.lockedFields.contains(.motivation) {
+                Label("Dato protetto", systemImage: "lock.fill")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else if let motivation = therapy.motivation, !motivation.isEmpty {
                 Text(motivation)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -288,6 +292,7 @@ struct PairedPatientTherapiesSection: View {
         activePrinciple: Binding<String>,
         dosage: Binding<String>,
         motivation: Binding<String>,
+        motivationLocked: Bool = false,
         status: Binding<PairedTherapyStatus>,
         statusOptions: [PairedTherapyStatus] = PairedTherapyStatus.allCases,
         startDate: Binding<Date>,
@@ -339,8 +344,12 @@ struct PairedPatientTherapiesSection: View {
                         .accessibilityIdentifier("\(primaryIdentifier)-active-principle")
                     TextField("Posologia", text: dosage)
                         .accessibilityIdentifier("\(primaryIdentifier)-dosage")
-                    TextField("Motivazione (opzionale)", text: motivation)
-                        .accessibilityIdentifier("\(primaryIdentifier)-motivation")
+                    if motivationLocked {
+                        ProtectedFormField(label: "Motivazione", identifier: "\(primaryIdentifier)-motivation")
+                    } else {
+                        TextField("Motivazione (opzionale)", text: motivation)
+                            .accessibilityIdentifier("\(primaryIdentifier)-motivation")
+                    }
                     if !diagnosisOptions.isEmpty {
                         Picker("Diagnosi collegata", selection: diagnosisCode) {
                             Text("Nessuna").tag("")

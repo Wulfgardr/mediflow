@@ -69,6 +69,7 @@ struct PairedPatientClinicalSections: View {
                     title: "Modifica controllo online",
                     checkupTitle: $model.editCheckupTitle,
                     notes: $model.editCheckupNotes,
+                    notesLocked: model.editingCheckupLockedFields.contains(.notes),
                     status: $model.editCheckupStatus,
                     statusOptions: model.editCheckupStatusOptions,
                     date: $model.editCheckupDate,
@@ -137,6 +138,7 @@ struct PairedPatientClinicalSections: View {
                     value: $model.editObservationValue,
                     unitCode: $model.editObservationUnitCode,
                     notes: $model.editObservationNotes,
+                    notesLocked: model.editingObservationLockedFields.contains(.notes),
                     observedAt: $model.editObservationObservedAt,
                     codeResults: model.editObservationCodeTerminologyResults,
                     unitResults: model.editObservationUnitTerminologyResults,
@@ -214,7 +216,10 @@ struct PairedPatientClinicalSections: View {
                 .font(.caption2)
                 .registro()
                 .foregroundStyle(.secondary)
-            if let notes = checkup.notes, !notes.isEmpty {
+            if checkup.lockedFields.contains(.notes) {
+                Label("Dato protetto", systemImage: "lock.fill")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else if let notes = checkup.notes, !notes.isEmpty {
                 Text(notes)
                     .font(.caption)
                     .foregroundStyle(checkup.deletedAt == nil ? .primary : .secondary)
@@ -332,7 +337,10 @@ struct PairedPatientClinicalSections: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
-            if let notes = observation.notes, !notes.isEmpty {
+            if observation.lockedFields.contains(.notes) {
+                Label("Dato protetto", systemImage: "lock.fill")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else if let notes = observation.notes, !notes.isEmpty {
                 Text(notes)
                     .font(.caption)
                     .foregroundStyle(observation.deletedAt == nil ? .primary : .secondary)
@@ -415,6 +423,7 @@ struct PairedPatientClinicalSections: View {
         title: String,
         checkupTitle: Binding<String>,
         notes: Binding<String>,
+        notesLocked: Bool = false,
         status: Binding<PairedCheckupStatus>,
         statusOptions: [PairedCheckupStatus] = PairedCheckupStatus.allCases,
         date: Binding<Date>,
@@ -447,8 +456,12 @@ struct PairedPatientClinicalSections: View {
                     .accessibilityIdentifier("\(primaryIdentifier)-status")
                     DatePicker("Data", selection: date, displayedComponents: [.date, .hourAndMinute])
                         .accessibilityIdentifier("\(primaryIdentifier)-date")
-                    TextField("Note (opzionale)", text: notes)
-                        .accessibilityIdentifier("\(primaryIdentifier)-notes")
+                    if notesLocked {
+                        ProtectedFormField(label: "Note", identifier: "\(primaryIdentifier)-notes")
+                    } else {
+                        TextField("Note (opzionale)", text: notes)
+                            .accessibilityIdentifier("\(primaryIdentifier)-notes")
+                    }
                 }
             }
             PairedPatientFormButtons(
@@ -468,6 +481,7 @@ struct PairedPatientClinicalSections: View {
         value: Binding<String>,
         unitCode: Binding<String>,
         notes: Binding<String>,
+        notesLocked: Bool = false,
         observedAt: Binding<Date>,
         codeResults: [HomeBaseTerminologyItem],
         unitResults: [HomeBaseTerminologyItem],
@@ -528,8 +542,12 @@ struct PairedPatientClinicalSections: View {
                     )
                     DatePicker("Rilevata", selection: observedAt, displayedComponents: [.date, .hourAndMinute])
                         .accessibilityIdentifier("\(primaryIdentifier)-observed-at")
-                    TextField("Note (opzionale)", text: notes)
-                        .accessibilityIdentifier("\(primaryIdentifier)-notes")
+                    if notesLocked {
+                        ProtectedFormField(label: "Note", identifier: "\(primaryIdentifier)-notes")
+                    } else {
+                        TextField("Note (opzionale)", text: notes)
+                            .accessibilityIdentifier("\(primaryIdentifier)-notes")
+                    }
                 }
             }
             PairedPatientFormButtons(

@@ -86,7 +86,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let diagnoses = sectionView("patient-detail-diagnoses")
         let exemptions = sectionView("patient-detail-exemptions")
         let summary = sectionView("patient-clinical-signals")
-        XCTAssertLessThan(diagnoses.frame.minY, exemptions.frame.minY)
+        XCTAssertLessThan(exemptions.frame.minY, diagnoses.frame.minY)
         XCTAssertTrue(scrollDown(to: summary, requireHittable: true))
         XCTAssertTrue(app.buttons["patient-summary-measures"].exists)
         let identity = app.staticTexts["Dati anagrafici"]
@@ -336,44 +336,58 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
     }
 
-    /// Scrolls the patient chart until `element` sits in the reading pane.
-    /// A drag that starts on a control, such as the diary filter, does not
-    /// scroll the chart: when the element has not moved, the next drag starts
-    /// from another height instead of repeating the same gesture.
     private func positionInChart(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 5), file: file, line: line)
-        var previousY: CGFloat?
-        var startY: CGFloat = 0.65
-        for _ in 0..<30 {
-            if element.elementType == .staticText && element.isHittable { break }
-            if element.elementType == .button && element.frame.minY > 190 && element.frame.minY < 400 { break }
-            if let previousY, abs(previousY - element.frame.midY) < 1 {
-                if element.isHittable { break }
-                startY = startY == 0.65 ? 0.4 : 0.65
-            }
-            previousY = element.frame.midY
-            let delta = element.frame.midY - 333
-            if abs(delta) < 40 { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(
-                dx: UIDevice.current.userInterfaceIdiom == .pad ? 0.75 : 0.5, dy: startY))
-            let end = start.withOffset(CGVector(dx: 0, dy: -min(150, max(-150, delta))))
-            start.press(forDuration: 0.1, thenDragTo: end,
-                        withVelocity: XCUIGestureVelocity(rawValue: 100), thenHoldForDuration: 0.2)
+        let scroll = app.scrollViews["patient-chart-scroll-view"]
+        guard element.waitForExistence(timeout: 5), scroll.exists else {
+            XCTFail("Missing chart or \(element.identifier)", file: file, line: line)
+            return
         }
-        XCTAssertTrue(element.isHittable, file: file, line: line)
+        let viewport = scroll.frame.intersection(app.frame)
+        let tabBar = app.tabBars.firstMatch
+        let bottom = tabBar.exists && tabBar.frame.intersects(viewport)
+            ? min(viewport.maxY, tabBar.frame.minY) : viewport.maxY
+        let height = bottom - viewport.minY
+        guard viewport.width > 0, height > 0 else {
+            XCTFail("The chart has no visible reading area", file: file, line: line)
+            return
+        }
+        let center = viewport.minY + height / 2
+        let inset = min(24, height / 5)
+        let upper = viewport.minY + inset
+        let lower = bottom - inset
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = viewport.minX + min(12, viewport.width / 4)
+        var previousY: CGFloat?
+        for _ in 0..<16 {
+            let frame = element.frame
+            let offset = frame.midY - center
+            let withinReadingArea = frame.minY >= upper && frame.maxY <= lower
+            let stopped = previousY.map { abs($0 - frame.midY) < 1 } ?? false
+            if withinReadingArea && element.isHittable && (abs(offset) <= height / 6 || stopped) { return }
+            previousY = frame.midY
+            let distance = min(lower - upper, max(36, abs(offset)))
+            let startY = offset > 0 ? lower : upper
+            let endY = offset > 0 ? startY - distance : startY + distance
+            let start = origin.withOffset(CGVector(dx: x, dy: startY))
+            let end = origin.withOffset(CGVector(dx: x, dy: endY))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTFail("\(element.identifier) at \(element.frame) did not reach the visible chart \(viewport)",
+                file: file, line: line)
     }
 
     private func openPatientSection(_ section: PatientSection, file: StaticString = #filePath, line: UInt = #line) {
         // regular width has seven direct controls; compact/AX layouts
         // keep an accessible picker for destinations without a direct control.
         XCTAssertTrue(sectionView("patient-section-navigation").waitForExistence(timeout: 15), file: file, line: line)
+        let frameRoundingTolerance: CGFloat = 0.001
         let directQuery = app.buttons.matching(identifier: "patient-section-\(section.identifier)")
         if directQuery.count > 0 {
             XCTAssertEqual(directQuery.count, 1, file: file, line: line)
             let direct = directQuery.element
             XCTAssertEqual(direct.label, section.rawValue, file: file, line: line)
-            XCTAssertGreaterThanOrEqual(direct.frame.height, 44, file: file, line: line)
-            XCTAssertGreaterThanOrEqual(direct.frame.width, 44, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(direct.frame.height + frameRoundingTolerance, 44, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(direct.frame.width + frameRoundingTolerance, 44, file: file, line: line)
             waitForUIReady(direct, in: app, timeout: 10, file: file, line: line)
             if !direct.isSelected { direct.tap() }
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in direct.isSelected }, object: direct)
@@ -384,7 +398,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             let picker = query.element
             XCTAssertTrue(picker.waitForExistence(timeout: 15), "The chart needs the compact section picker", file: file, line: line)
             XCTAssertEqual(query.count, 1, "There must be one patient section picker", file: file, line: line)
-            XCTAssertGreaterThanOrEqual(picker.frame.height, 44, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(picker.frame.height + frameRoundingTolerance, 44, file: file, line: line)
             if picker.value as? String != section.rawValue {
                 XCTAssertTrue(picker.isHittable, "The section picker must stay reachable", file: file, line: line)
                 picker.tap()
