@@ -235,7 +235,7 @@ function installBrowserProbe({ profile, budget }: { profile: boolean; budget: bo
 
 const absoluteNow = () => performance.timeOrigin + performance.now();
 const pathOf = (url: string) => new URL(url).pathname;
-const documentName = (iteration: number, surface: Surface) => `documento-sintetico-${surface}-${iteration}.pdf`;
+const documentName = (iteration: number | 'warmup', surface: Surface) => `documento-sintetico-${surface}-${iteration}.pdf`;
 const patient = (index: number) => ({
   id: 'perf-patient-' + String(index).padStart(6, '0'),
   firstName: 'Persona' + String(index).padStart(6, '0'),
@@ -374,7 +374,7 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
 
     await openPatientSection(page, 'documenti');
     await expect(page.locator('#documenti [data-document-area="list"]')).toHaveAttribute('aria-busy', 'false', { timeout });
-    const name = documentName(iteration, 'web');
+    const name = documentName(record ? iteration : 'warmup', 'web');
     const attachment = page.waitForResponse(response => response.request().method() === 'POST' && pathOf(response.url()) === '/api/attachments');
     void attachment.catch(() => {});
     save('importDocument', await measure('change', () => page.locator('#documenti input[type="file"]')
@@ -486,7 +486,7 @@ async function httpGestures(origin: string, requests: ServerRequest[], cohort: C
 
     const attachment = await measure('importDocument', async phases => {
       const listed = await readJson(await client.get('/api/attachments?metadata=true&patientId=' + target.id), 200, phases);
-      const name = documentName(iteration, 'headlessHttp');
+      const name = documentName(record ? iteration : 'warmup', 'headlessHttp');
       const start = performance.now();
       const [encryptedName, encryptedPath, data] = await Promise.all([
         encrypted(name, key), encrypted('uploads/' + name, key),
