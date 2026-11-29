@@ -24,7 +24,7 @@ npm ci
 npm run prepare:dependencies
 ```
 
-Apri `MediFlow.command` su macOS, `MediFlow.cmd` su Windows o `MediFlow.sh` su Linux. Da terminale, senza browser, usa `node scripts/mediflow.mjs --scelta sviluppo --senza-browser` per un albero modificato. Per la produzione usa `node scripts/mediflow.mjs --scelta web --senza-browser`: servono Git pulito e una build verificata della revisione corrente. `--scegli` ignora la preferenza salvata. Per il client Mac consulta la [guida nativa](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/native-launch.md).
+Apri `MediFlow.command` su macOS, `MediFlow.cmd` su Windows o `MediFlow.sh` su Linux. Da terminale, senza browser, usa `node scripts/mediflow.mjs --scelta sviluppo --senza-browser` per un albero modificato. Per la produzione usa `node scripts/mediflow.mjs --scelta web --senza-browser`: servono Git pulito e una build verificata della revisione corrente. `--scegli` ignora la preferenza salvata.
 
 Per `scripts/run-strip-types.mjs --test`, anche tramite npm, imposta `MEDIFLOW_DATA_DIR` su una directory sintetica posseduta dal run. Non usare la directory reale e pulisci solo dopo la fine dei processi figli, perché il launcher conserva il percorso fornito esplicitamente ma non pulisce la directory. Fuori dal launcher E2E imposta anche `MEDIFLOW_E2E_DISABLE_LEGACY_COPY=1`. I test devono creare le proprie fixture. I motivi sono negli [ADR 0130](./docs/adr/0130-node-test-data-dir-preflight.md) e 0138, indicati nella [mappa degli ADR](./docs/README.md).
 
@@ -32,7 +32,7 @@ Se `MEDIFLOW_DATA_DIR` è assente o vuota, il launcher termina prima del target 
 
 Il launcher verifica ogni percorso e glob incluso prima di avviare i test. Se una selezione richiesta non trova alcun file, l'intero comando fallisce anche quando gli altri percorsi sono validi.
 
-Per la produzione il lanciatore costruisce la build quando serve. La pagina Avvio e Ctrl+C arrestano solo i figli che gli appartengono. `scripts/Launch_MediFlowMac.command` prepara il bundle come strumento interno, mentre la voce «App per Mac» è l’ingresso per l’utente e richiede un bundle costruito e un’identità coerente.
+Per la produzione il lanciatore costruisce la build quando serve. La pagina Avvio e Ctrl+C arrestano solo i figli che gli appartengono. GPUI ed il target Swift per Mac sono in ritiro.
 
 ## Verifica
 
@@ -69,6 +69,9 @@ Nel registro di quarantena WUL-729 ogni voce ha responsabile, diagnosi e scadenz
 
 Per la nuova anagrafica esegui il test indicato anche se tocchi `components/patient-document-import-review.tsx`, `lib/domain/documents/patient-import-decision.ts`, `lib/domain/documents/patient-document-review.ts` o la persistenza prudente delle terapie nel create-flow. I test di document intelligence valgono anche per `lib/ai-providers/fabric/document-synthesis-production-operation.ts`, `lib/domain/documents/document-parse-evidence-artifact.ts`, `lib/ai-context.ts`, `lib/domain/documents/anydoc-*`, route OCR legacy, `components/document-upload.tsx`, `app/api/attachments/route.ts` e lettura o persistenza di `summarySnapshot` e `parseEvidenceArtifactSnapshot`.
 
+<details>
+<summary>Vincoli per servizi clinici, AI e database</summary>
+
 ## Confini tecnici
 
 Per schema e migrazioni segui [ADR 0080](./docs/adr/0080-serialize-sqlite-schema-guards-at-bootstrap.md): conserva apertura esplicita, transazione e separazione della build dal database persistente. Preferisci migrazioni esplicite e verifica schema, route e client. Per dubbi su `drizzle-kit` consulta la documentazione Drizzle ORM, mentre per auth e dati consulta [SECURITY.md](./SECURITY.md). Gli endpoint web richiedono sessione valida, mentre quelli nativi richiedono un token API locale e restano versionati. Non mettere campi cifrati nei log. Se aggiungi un endpoint, ti chiedo di documentarlo almeno nella descrizione della PR, così la modifica è accompagnata dalle informazioni sul nuovo percorso.
@@ -90,6 +93,8 @@ Nel crosswalk i quattro percorsi sono Patient Insight, Smart Import, Document Sy
 Per F7, le prove amministrative Document Synthesis restano soggette a revisione e `default OFF`. Tieni distinte le credenziali `local_model`, `api_key`, `provider_oauth` tramite flusso ufficiale e `host_subscription`, che non equivale ad accesso API. Il modello provider v2 comprende secret broker e adapter HTTPS ufficiali OpenAI e Anthropic. La composizione production richiede ciclo di vita attivo, opt-in dell’host, condizioni esplicite di invio e conservazione e riferimento al segreto. I test usano trasporto simulato: non dichiarare verificati credenziali, rete reale o disponibilità cloud e non usare OAuth ricostruito tramite reverse engineering.
 
 Tieni distinta l’esecuzione di un provider in MediFlow dall’invocazione di MediFlow da un host intelligente. Nel secondo caso il Supervisor Node locale avvia Web standalone e MCP `stdio` come figli distinti su IPC ereditato, e MCP usa solo RPC AIP e Application Services nominate, senza listener proprio o accesso diretto a SQLite. La lane WUL-696 usa `mini:production`, con Web e Mini figli, sessione NDJSON con gli stessi comandi della CLI e attivazione Web obbligatoria. Mini si arresta senza parent AIP. Per la 0.8.5 non dichiarare installer, onboarding o compatibilità con host MCP esterni e non introdurre broker residente o UDS.
+
+</details>
 
 ## Aprire una PR
 

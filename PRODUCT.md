@@ -8,11 +8,6 @@ read_when:
 <a id="mediflow-product"></a>
 # MediFlow: contratto di prodotto
 
-## Banner
-
-**Serve the right information at the right time.**<br>
-**Porta l'informazione giusta nel momento giusto.**
-
 <a id="purpose"></a>
 ## Finalità
 
@@ -22,7 +17,7 @@ i passaggi evitabili per ritrovare un’informazione, registrarla o preparare un
 decisione, rispettando la complessità del caso e mantenendo insieme i dati, la
 loro provenienza, la riservatezza e la responsabilità professionale.
 
-Parto dal lavoro, non dall’AI. Cartelle, strumenti deterministici e documenti
+Cartelle, strumenti deterministici e documenti
 devono restare utili anche quando tutti i provider sono spenti. Ho scelto una
 struttura modulare per aggiungere funzioni solo dove servono, senza imporre un
 servizio esterno per rendere utilizzabile il gestionale. Questa
@@ -45,9 +40,7 @@ Sono pazienti che tornano. La loro storia clinica deve essere durevole, tracciab
 ed esportabile in un formato comune. Il prodotto è fatto prima di tutto per questo lavoro ed è aperto a
 chiunque faccia lo stesso lavoro altrove.
 
-MediFlow resta anche un laboratorio intelligente. La codifica dei dati e i percorsi dell'app devono
-permettere sempre un'ampia operabilità automatizzata da parte di agenti e di strumenti futuri. L'app
-funziona anche senza alcun modello. L'intelligenza la porta chi la usa.
+MediFlow resta anche un progetto di ricerca. Strumenti ed agenti possono usare i servizi documentati, con le capacità e i permessi previsti. Si può lavorare in cartella anche senza alcun modello.
 
 <a id="audience-and-setting"></a>
 ## A chi si rivolge e in quale lavoro
@@ -74,26 +67,11 @@ Devono conservare significato clinico, evidenze, autorità e azioni
 consentite.
 
 <a id="platform-roles-in-the-08-line"></a>
-## Ruoli delle piattaforme nella linea 0.8
+## Dove si usa
 
-Questi sono i ruoli del disegno di prodotto, non un elenco di applicazioni
-complete distribuite. La release sorgente 0.8.6 riguarda il runtime locale e
-headless sul Mac, con interfaccia browser localhost. Il client nativo segue
-un percorso separato.
+Per il lavoro alla scrivania sto preparando il Web come interfaccia standard. Il launcher apre MediFlow nel browser su Mac, Windows e Linux. I client desktop GPUI e Swift sono in ritiro. Il [manuale](./docs/MANUALE.md) spiega l'avvio. Per sapere quali sistemi e pacchetti sono stati verificati, consulta la nota della versione che vuoi usare.
 
-| Superficie | Ruolo |
-| --- | --- |
-| iPhone | Recuperare e acquisire informazioni in momenti brevi, anche con una sola mano. |
-| iPad | Lavorare sul campo con più contesto, acquisizione strutturata, revisione documentale ed editing più ampio. |
-| macOS | Conservare il dato autorevole e governare amministrazione, sicurezza, riconciliazione, backup e flussi complessi. |
-| localhost | Offrire sulla postazione principale lo spazio di lavoro completo, con struttura web e modello condiviso delle funzioni. |
-
-iOS e iPadOS condividono un’app universale nel disegno Apple, adattando layout,
-multitasking, tastiera, puntatore e densità al dispositivo. macOS adotta le
-convenzioni desktop native. Localhost segue quelle del Web. La parità riguarda
-funzioni equivalenti e significato clinico entro il ruolo dichiarato, non
-l’identità dei pixel. Non ne deriva una qualifica delle app mobili o della
-distribuzione nativa della 0.8.6.
+Per telefono e tablet, l'app Swift resta nel repository. L'iPhone serve quando occorre consultare o registrare qualcosa in pochi minuti. Su iPad c'è spazio per rivedere una scheda e lavorare sui documenti. L'[ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) spiega come il launcher può diventare il riferimento dei dispositivi mobili abbinati.
 
 <a id="product-voice"></a>
 ## Come il prodotto parla a chi lo usa
