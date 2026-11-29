@@ -214,6 +214,7 @@ struct PairedPatientsWorklistView: View {
     var onOpenPatient: ((HomeBasePatientSummary) -> Void)? = nil
     var onOpenVisitComposer: (() -> Void)? = nil
     var isTabletList: Bool = false
+    var previewedPatientID: String?
 
     private var mobileVisitPresentation: Binding<Bool> {
         Binding(get: { showingMobileVisit }, set: { showingMobileVisit = $0
@@ -333,6 +334,7 @@ struct PairedPatientsWorklistView: View {
                     Text("Pazienti")
                         .inkVoice(26)
                         .accessibilityHeading(.h1)
+                        .accessibilityIdentifier("patient-worklist-heading")
                     Spacer(minLength: 8)
                     mobileResultCount
                 }
@@ -540,6 +542,7 @@ struct PairedPatientsWorklistView: View {
                         .accessibilityAddTraits(model.selectedPatientID == patient.id ? .isSelected : [])
                         .accessibilityIdentifier("patient-cell-\(patient.id)")
                         #else
+                        let isSelected = (previewedPatientID ?? model.selectedPatientID) == patient.id
                         Button {
                             guard model.canChangePatientSelection else { return }
                             if let onOpenPatient {
@@ -563,10 +566,12 @@ struct PairedPatientsWorklistView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!model.canChangePatientSelection)
-                        // Flat, separated records; selection is still model-owned.
-                        .background(model.selectedPatientID == patient.id ? PlatformColors.selection : .clear)
-                        .overlay(alignment: .bottom) { Divider() }
-                        .accessibilityAddTraits(model.selectedPatientID == patient.id ? .isSelected : [])
+                        .background(isSelected ? PlatformColors.selection : .clear,
+                                    in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+                        .overlay(alignment: .bottom) {
+                            if patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
+                        }
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("patient-cell-\(patient.id)")
                         #endif
                     }
@@ -581,12 +586,11 @@ struct PairedPatientsWorklistView: View {
                     )
                 )
                 #else
-                // The rows own their own spacing, so row-to-row separation stays
-                // fixed regardless of what the outer worklist stack does with the
-                // controls above it.
                 VStack(alignment: .leading, spacing: 0) {
                     rows
                 }
+                .padding(4)
+                .mobileClinicalIsland()
                 #endif
             }
         }
@@ -961,8 +965,12 @@ struct PairedPatientsWorklistView: View {
                     Text(title)
                         .fontWeight(patientViewMode == mode ? .semibold : .regular)
                         .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight)
+                        #if os(iOS)
+                        .background(patientViewMode == mode ? PlatformColors.selection : .clear, in: Capsule())
+                        #else
                         .background(patientViewMode == mode ? PlatformColors.selection : .clear,
                                     in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+                        #endif
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -971,8 +979,12 @@ struct PairedPatientsWorklistView: View {
         }
         .padding(4)
         .foregroundStyle(PlatformColors.ink)
+        #if os(iOS)
+        .mobileClinicalIsland(glass: true)
+        #else
         .background(PlatformColors.chartCardSurface,
                     in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Stato")
         .accessibilityIdentifier("patient-view-mode")

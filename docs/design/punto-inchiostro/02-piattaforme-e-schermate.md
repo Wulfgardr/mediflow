@@ -104,65 +104,35 @@ valgono qualunque essa sia.
 
 ### iPhone Duo
 
-La compatibilità richiesta riguarda il layout completo. Il target seguente
-resta da completare e qualificare con Xcode/SDK 27.1 e Device Hub Duo.
-Le dimensioni ricavate dalla stampa non sono un vincolo hardware, una
-soglia di riconoscimento del dispositivo o una misura della piega.
+**Implementazione 0.9.1**
 
-**Target di prodotto**
-
-- **Chiuso:** tutti i percorsi dell'iPhone restano disponibili, adattati allo
-  spazio effettivo; elenco, scheda e scrittura mantengono continuità.
-- **Aperto, Pazienti:** elenco e anteprima nelle due regioni disponibili.
-- **Aperto, Scheda:** quadro e diario nelle due regioni disponibili.
-- **Aperto, Scrittura:** quadro e voce viva nelle due regioni disponibili.
-  Il messaggio della soglia e i suoi comandi occupano regioni distinte,
-  mantenendo chiaro a quale paziente e a quale operazione si riferiscono.
-- Ogni regione ha una testata e comandi di conferma distinti, con contesto
-  paziente e operazione espliciti. Le quattro schede restano visibili anche
-  aperto: due per regione, secondo la composizione da qualificare con le
-  API ufficiali.
-- Contenuti, testo e controlli non si sovrappongono alle regioni di divisione
-  o di occlusione. Posizione e spazio derivano dalle API ufficiali, non da
-  una distanza centrale fissa. Le safe area asimmetriche restano rispettate.
-- Aprire, chiudere o cambiare postura preserva paziente selezionato, sezione,
-  bozza completa e stato della soglia/conferma, senza registrare dati o
-  confermare operazioni. Tutte le funzioni restano raggiungibili.
-- **Parziale, anche appoggiato:** adattare le regioni effettivamente usabili
-  senza perdere questi contenuti o comandi. Non assumere la geometria della
-  postura aperta; definire e verificare la composizione con l'SDK ufficiale.
-
-**Incremento adattivo implementato**
-
-Il client usa una sola gerarchia mobile: `TabView` con quattro schede
-native e `NavigationSplitView` per elenco e scheda. Su spazio regolare la
-navigazione principale è un elenco nativo in overlay: non aggiunge una
-terza colonna alla cartella. Le colonne dipendono dallo spazio effettivo, dalla dimensione
-del testo e dalla size class verticale, senza riconoscere il dispositivo
-per nome o idiom. Il 42% è una larghezza ideale dell'elenco entro limiti di
-contenuto, non la posizione della piega. Altro e Progetto restano percorsi
-per le altre superfici.
-
-Questo incremento compila con SDK 27.0 e prepara la continuità durante i
-cambi di spazio. Non implementa ancora quadro/diario e quadro/voce in regioni
-distinte, né la composizione Duo delle testate, delle quattro schede e della
-soglia. Le prove simulate verificano anche che la navigazione laterale non
-riduca l'area clinica protetta dall'overlay (#142).
+- Chiuso, l'app usa la navigazione compatta dell'iPhone.
+- Con il Duo aperto e la divisione verticale, Pazienti mostra l’elenco a
+  sinistra e l’anteprima a destra quando c’è spazio per entrambi. Dall'anteprima si apre la
+  scheda, con il quadro a sinistra e il diario a destra. Ogni regione ha la
+  sua testata. Le quattro schede sono distribuite in due gruppi lungo il
+  bordo inferiore.
+- Durante la scrittura, il quadro rimane consultabile accanto alla voce.
+  La soglia di registrazione resta nella regione del diario. Il paziente,
+  la sezione e il contenuto della bozza appartengono alla stessa sessione
+  di lavoro anche quando il dispositivo si apre o si chiude. Per registrare
+  occorre usare il comando nella soglia.
+- La composizione usa la size class e le dimensioni della scena. Lo SDK
+  restituisce la posizione della divisione anche quando la piega è piatta.
+  Le larghezze sono calcolate dai bordi della divisione nel contenitore
+  SwiftUI. Se manca lo spazio utile, si applica il layout adattivo ordinario.
 
 **Qualifica residua**
 
-Le fonti Apple sono [Above the fold](https://developer.apple.com/videos/play/tech-talks/111461/)
-e [Adaptive layouts](https://developer.apple.com/videos/play/tech-talks/111463/).
-Con Xcode/SDK 27.1 occorre verificare i contenitori di sistema e le API
-`ReservedRegion` (divisione e occlusione) e `ArrangementView` prima di
-utilizzarle. Non sono sostituite da API ricostruite.
+Il collaudo di questa tranche riguarda le posture chiusa e completamente
+aperta nel simulatore di Xcode 27.3. Restano da progettare la postura
+parziale e appoggiata e una composizione dedicata per la divisione
+orizzontale. Restano da qualificare le occlusioni, le combinazioni di safe
+area, tastiera e testo accessibile con `ReservedRegion` e
+`ArrangementView`, e il funzionamento su Duo fisico.
 
-Restano aperte implementazione e qualifica del target completo: posture
-chiusa/aperta/parziale, divisione, occlusioni, safe area, tastiera, dimensioni
-accessibili, quattro schede e continuità di bozze e conferme attraverso le
-transizioni reali. Larghezze sintetiche, runtime 27.1 senza il relativo SDK
-e build riuscite non qualificano la compatibilità fisica Duo. Lo stato
-resta **non completo** fino alla verifica con SDK 27.1 e alle prove richieste.
+Fonti Apple: [Prepare your app for iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111461/)
+e [Strike a pose with adaptive layouts on iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111463/).
 
 ### Mini e Headless
 

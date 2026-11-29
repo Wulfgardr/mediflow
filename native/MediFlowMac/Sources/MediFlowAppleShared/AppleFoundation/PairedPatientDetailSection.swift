@@ -1030,7 +1030,11 @@ private extension PairedPatientDetailSection {
         let exemptionRead = PatientStructuredFields.exemptions(detail.exemptions)
         let exemptions = exemptionRead.values ?? []
         return VStack(alignment: .leading, spacing: 0) {
-            mobilePatientHeader.padding(.bottom, 16)
+            mobilePatientHeader
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .mobileClinicalIsland()
+                .padding(.bottom, 16)
             PatientClinicalOverview(model: model, detail: detail)
                 .padding(.bottom, 20)
             PatientChartGroup((model.isPatientFieldLocked(.exemptions) || exemptionRead.isUnreadable) ? "Esenzioni" : "Esenzioni · \(exemptions.count)", anchorID: "patient-detail-exemptions") {

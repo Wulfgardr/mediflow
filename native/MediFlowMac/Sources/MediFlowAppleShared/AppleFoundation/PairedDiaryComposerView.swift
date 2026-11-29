@@ -183,6 +183,10 @@ struct PairedDiaryComposerView: View {
                 .foregroundStyle(PlatformColors.freshInk)
                 .accessibilityAddTraits(.isHeader)
             TextField("Titolo (opzionale)", text: $model.newEntryTitle)
+                #if os(iOS)
+                .padding(10)
+                .lumeSurface(zone: .focal, cornerRadius: 6)
+                #endif
                 .disabled(model.isWorking)
                 .focused($focusedTitle, equals: .newEntry)
                 .accessibilityLabel("Titolo (opzionale)")
