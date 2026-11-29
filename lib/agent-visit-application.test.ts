@@ -377,3 +377,31 @@ test('discard wins against a delayed close of the same open visit', async () => 
     assert.equal(readAgentCassetteIndex(database, fixture.session.userId, null).visits.some(row => row.id === f.id), false);
     assert.equal(discardAgentVisit(fixture.session, { visitId: f.id, cassetteRevision, decision: 'discard_visit' }).eventId, receipt.eventId);
 });
+
+test('natural expiry preserves explicit review of a closed deposit without restoring agent writes', async () => {
+    for (const channel of ['whole', 'item'] as const) {
+        const f = await visit('local', false, 'note', Date.now() - 86400000);
+        const input = f.whole(), note = input.items[0]!;
+        const sealed = readAgentCassette(database, f.id, fixture.session.userId)!;
+        assert.equal(sealed.status, 'closed');
+        assert.ok(sealed.modifiedAt < f.mandate.expiresAt && f.mandate.expiresAt <= Date.now());
+        assert.equal(f.mandate.revokedAt, null);
+        const store = createAgentCassetteStore(database);
+        const itemId = randomUUID(), bytes = new TextEncoder().encode(JSON.stringify({ text: 'synthetic late note' }));
+        const deposit = { id: itemId, kind: 'note', documentHash: null, byteLength: bytes.length,
+            envelope: sealAgentItemNode(f.mandate.publicKey, { mandateRef: f.mandate.id, visitId: f.id, itemId, kind: 'note' }, bytes) };
+        const before = snapshot();
+        assert.throws(() => database.transaction(() => store.add(f.principal, f.id, sealed.revision, deposit)).immediate(), /AGENT_MANDATE_DENIED/);
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...input, phase: 'automatic' }), /AGENT_APPLICATION_DENIED/);
+        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(readAgentCassette(database, f.id, fixture.session.userId), sealed);
+        const commit = () => channel === 'whole' ? applyAgentVisit(request, fixture.session, input)
+            : decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision: sealed.revision,
+                decision: 'keep', patientId: fixture.patientId, expectedVersion: version(), item: note });
+        assert.doesNotThrow(commit, 'explicit physician review survives natural expiry');
+        assert.deepEqual(database.prepare('SELECT patient_id FROM entries WHERE id=?').get(note.id), { patient_id: fixture.patientId });
+        assert.deepEqual(database.prepare("SELECT proposer_ref,mandate_ref FROM audit_events WHERE subject_ref=? AND event_type='agent.item.applied'").all(note.id),
+            [{ proposer_ref: f.principal.agentRef, mandate_ref: f.mandate.id }]);
+        assert.deepEqual(readAgentCassette(database, f.id, fixture.session.userId), sealed);
+    }
+});
