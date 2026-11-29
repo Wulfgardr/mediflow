@@ -38,13 +38,6 @@ export interface PatientReviewQueueSummary {
     attentionCount: number;
 }
 
-export interface SmartImportReviewSnapshot {
-    hasAnalysis: boolean;
-    reviewable: number;
-    blocked: number;
-    ready: number;
-}
-
 export interface ReviewQueueEvidenceItem {
     qualityLevel?: ReviewQueueQualityLevel;
     appliedDiagnosesCount: number;
