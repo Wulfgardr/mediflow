@@ -70,10 +70,10 @@ export type PatientInsightPreviewWire =
     | (Common & Readonly<{ status: 'failed'; code: PatientInsightFailureCode; proposal: null; receipt: PatientInsightReceiptWire; provenance: PatientInsightProvenanceWire; reviewRef: null }>);
 export type PatientInsightPreviewWireRoot = Readonly<{ preview: PatientInsightPreviewWire }>;
 
-/** Riga sopra ogni proposta del Quadro; stesso testo in GPUI (`PATIENT_INSIGHT_REVIEW_NOTICE`) e nell'app Apple. */
+/** Riga sopra ogni proposta del Quadro; stesso testo nell'app Apple. */
 export const PATIENT_INSIGHT_REVIEW_NOTICE = 'Controlla ogni frase sulla fonte che cita: il modello può scambiare ciò che è fatto con ciò che è da fare.';
 
-/** Testo a schermo di un esito senza proposta; GPUI usa le stesse frasi (`patient_insight_message`). */
+/** Testo a schermo di un esito senza proposta. */
 export const PATIENT_INSIGHT_UNFAITHFUL_MESSAGE = 'Il modello ha dato per presa una decisione ancora aperta nella scheda, '
     + 'o per urgente qualcosa che la scheda non segnala come urgente.';
 export function patientInsightFailureMessage(preview: Exclude<PatientInsightPreviewWire, { status: 'available' }>): string {

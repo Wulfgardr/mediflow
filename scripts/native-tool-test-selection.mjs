@@ -63,16 +63,7 @@ export function cargoTestCommand(root) {
   return { files, executable: 'cargo', args: ['test', '--manifest-path', cargoManifest] };
 }
 
-const gpuiDirectory = 'experiments/gpui-patient-pilot';
-const gpuiWorkflow = '.github/workflows/rust-gpui-pilot.yml';
-const gpuiPaths = [`${gpuiDirectory}/**`, 'native/local-voice/**', 'app/fonts/**', 'native/MediFlowMac/Sources/MediFlowAppleShared/Resources/Fonts/**',
-  'docs/design/punto-inchiostro/tokens/punto-inchiostro.tokens.json', 'docs/design/lume/tokens/lume.tokens.json',
-  'public/brand/mediflow/*.svg', 'native/contracts/crypto-golden-vectors.v3.json', 'native/contracts/recovery-backup-golden.v1.json', 'native/contracts/dossier-conformance/**', 'scripts/*dossier*', 'app/api/**', 'lib/**', 'drizzle/**',
-  'packages/web-auth-lifecycle-owner/**', 'package.json', 'package-lock.json', 'scripts/prepare-e2e-db.mjs',
-  'scripts/web-auth-control-test-client.mjs', 'scripts/chat-card-*.mjs', 'scripts/*chat-therapy*', 'scripts/fixtures/chat-card-owned-tree.mjs',
-  'scripts/native-tool-test-selection.mjs', 'scripts/probe-patient-document-key-erasure.mjs', 'scripts/check-test-selection.test.mjs', gpuiWorkflow];
-const gpuiTriggers = { pull_request: { paths: gpuiPaths }, push: { branches: ['main'], paths: gpuiPaths }, workflow_dispatch: null };
-function gpuiTables(root, file, allowed) {
+function cargoTables(root, file, allowed) {
   const tables = Object.create(null);
   let table;
   for (const raw of read(root, file).split(/\r?\n/u)) {
@@ -94,173 +85,6 @@ function exactFields(actual, expected, label) {
   if (!actual || Object.keys(actual).length !== Object.keys(expected).length
     || Object.entries(expected).some(([key, value]) => actual[key] !== value)) throw new Error(`Pilot Cargo ${label} changed`);
 }
-export function cargoGpuiPilotTestCommand(root) {
-  const manifest = `${gpuiDirectory}/Cargo.toml`;
-  const workspace = gpuiTables(root, manifest, ['[workspace]', '[workspace.package]', '[workspace.dependencies]', '[patch.crates-io]', '[profile.dev]', '[profile.dev.package.mediflow-runtime-client]', '[profile.dev.package.sha2]', '[profile.dev.package.hmac]', '[profile.dev.package.pbkdf2]', '[profile.dev.package.digest]', '[profile.dev.package.block-buffer]', '[profile.dev.package.generic-array]', '[profile.dev.package.crypto-common]', '[profile.release]']);
-  exactFields(workspace['[workspace]'], { members: '["client", "transport", "app", "state"]', 'default-members': '["client"]', resolver: '"3"' }, 'workspace membership');
-  const toolchain = /^"(\d+\.\d+\.\d+)"$/u.exec(workspace['[workspace.package]']?.['rust-version'])?.[1];
-  if (!toolchain) throw new Error('Pilot requires an exact Rust version');
-  const rust = gpuiTables(root, `${gpuiDirectory}/rust-toolchain.toml`, ['[toolchain]']);
-  exactFields(rust['[toolchain]'], { channel: `"${toolchain}"`, profile: '"minimal"', components: '["rustfmt", "clippy"]' }, 'toolchain');
-  const client = gpuiTables(root, `${gpuiDirectory}/client/Cargo.toml`, ['[package]', '[lib]', '[dependencies]', '[dev-dependencies]', '[[test]]']);
-  const transport = gpuiTables(root, `${gpuiDirectory}/transport/Cargo.toml`, ['[package]', '[lib]', '[[bin]]', '[dependencies]', "[target.'cfg(windows)'.dependencies]"]);
-  const app = gpuiTables(root, `${gpuiDirectory}/app/Cargo.toml`, ['[package]', '[[bin]]', "[target.'cfg(windows)'.dependencies]", '[dependencies]', '[dev-dependencies]', "[target.'cfg(target_os = \"macos\")'.dependencies]", "[target.'cfg(target_os = \"macos\")'.dev-dependencies]"]);
-  if (app["[target.'cfg(target_os = \"macos\")'.dependencies]"]) throw new Error('Pilot Cargo macOS local voice engine moved to native/local-voice');
-  exactFields(app["[target.'cfg(windows)'.dependencies]"], {
-    'raw-window-handle': '"0.6"',
-    'mediflow-local-state': '{ path = "../state" }',
-    'windows-sys': '{ version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem"] }',
-  }, 'Windows platform dependencies');
-  exactFields(transport["[target.'cfg(windows)'.dependencies]"], {
-    'mediflow-local-state': '{ path = "../state" }',
-  }, 'transport Windows state boundary');
-  const state = gpuiTables(root, `${gpuiDirectory}/state/Cargo.toml`, ['[package]', '[lib]', "[target.'cfg(windows)'.dependencies]"]);
-  exactFields(state['[lib]'], { path: '"src/lib.rs"' }, 'state library target');
-  exactFields(state["[target.'cfg(windows)'.dependencies]"], {
-    'windows-sys': '{ version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem"] }',
-  }, 'state Windows dependencies');
-  exactFields(app['[dev-dependencies]'], {
-    gpui: '{ workspace = true, features = ["test-support"] }', gpui_platform: '{ workspace = true, features = ["test-support"] }', 'chrono-tz': '"0.10"',
-    'mediflow-local-voice': '{ path = "../../../native/local-voice/engine", features = ["test-support"] }',
-  }, 'app test-support dependencies');
-  exactFields(app["[target.'cfg(target_os = \"macos\")'.dev-dependencies]"], {
-    gpui_apple: '{ git = "https://github.com/zed-industries/zed", rev = "56934ec0560bce8929025497411de7f5322fb6ca" }',
-  }, 'Apple text support on macOS');
-  for (const [tables, name] of [[client, 'mediflow-patient-client'], [transport, 'mediflow-runtime-client'], [app, 'mediflow-gpui-patient-pilot'], [state, 'mediflow-local-state']]) {
-    exactFields(tables['[package]'], { name: `"${name}"`, 'version.workspace': 'true', 'edition.workspace': 'true',
-      'rust-version.workspace': 'true', 'license.workspace': 'true', 'publish.workspace': 'true' }, 'package');
-  }
-  exactFields(client['[lib]'], { path: '"src/lib.rs"' }, 'library target');
-  exactFields(client['[[test]]'], { name: '"flow"', path: '"tests/flow.rs"' }, 'integration test target');
-  exactFields(transport['[lib]'], { path: '"src/lib.rs"' }, 'transport library target');
-  exactFields(transport['[[bin]]'], { name: '"mediflow-runtime-probe"', path: '"src/bin/mediflow-runtime-probe.rs"' }, 'transport probe target');
-  exactFields(app['[[bin]]'], { name: '"mediflow-gpui-patient-pilot"', path: '"src/main.rs"' }, 'binary test target');
-  const main = read(root, `${gpuiDirectory}/app/src/main.rs`).replace(/^(?:\s|\/\/[^\n]*(?:\n|$))*/u, '');
-  if (!/^mod appointments;\s*#\[cfg\(unix\)\]\s*mod chat_access;\s*mod clinical_text;\s*mod clinical_units;\s*mod components;\s*mod demo;\s*mod demo_app;\s*mod documents;\s*mod editing;\s*mod icons;\s*#\[cfg\(unix\)\]\s*mod local_voice;\s*mod native_lock;\s*mod navigation;\s*mod patient_forms;\s*mod patient_text;\s*mod platform_integration;\s*mod references;\s*mod shell;\s*mod text_input;\s*mod theme;\s*mod title;/u.test(main)) throw new Error('Pilot binary module binding changed');
-  const shell = read(root, `${gpuiDirectory}/app/src/shell.rs`).replace(/^(?:\s|\/\/[^\n]*(?:\n|$))*/u, '');
-  if (!/^mod account_profile;\s*mod agenda_flow;\s*mod ai_preferences;\s*mod ai_status;\s*mod ambulatories;\s*mod ambulatory_commands;\s*mod analytics;\s*#\[cfg\(unix\)\]\s*mod chat_access;\s*mod clinical_forms;\s*mod document_curation;\s*mod document_details;\s*mod document_library;\s*mod document_synthesis;\s*mod dossier_import;\s*#\[cfg\(unix\)\]\s*mod evidence_queue;\s*mod generation;\s*mod local_host;\s*pub\(crate\) mod local_preferences;\s*mod local_settings;\s*#\[cfg\(unix\)\]\s*mod local_voice;\s*#\[cfg\(test\)\]\s*mod notes_recovery_tests;\s*mod open_loops;\s*#\[cfg\(unix\)\]\s*mod patient_document;\s*mod patient_insight;\s*mod patient_record;\s*#\[cfg\(all\(test, target_os = "macos"\)\)\]\s*mod record_capture;\s*mod record_changes;\s*#\[cfg\(test\)\]\s*pub\(crate\) mod rendered_command;\s*mod scales;\s*#\[cfg\(unix\)\]\s*mod service_matching;\s*mod settings;\s*mod smart_import;\s*mod therapy_picker;\s*mod threshold_actions;\s*#\[cfg\(test\)\]\s*mod ui_cli;\s*mod view_state;\s*#\[cfg\(target_os = "macos"\)\]\s*mod voice_model;\s*mod who_lookup;/u.test(shell)) throw new Error('Pilot shell module binding changed');
-  for (const file of ['app/src/shell/local_host.rs', 'transport/src/local_host.rs']) {
-    let binding = read(root, `${gpuiDirectory}/${file}`);
-    if (file === 'transport/src/local_host.rs') {
-      if (!/^mod archives;\s*mod chatgpt;\s*mod controls;\s*mod document_synthesis;\s*mod documents;\s*mod dossier;\s*(?:mod drug_catalog;\s*)?mod generation;\s*mod governance;/u.test(binding)) throw new Error('Pilot document archive module binding changed');
-      binding = binding.replace('mod document_synthesis;', '').replace('mod documents;', '').replace('mod dossier;', '').replace('mod generation;', '');
-    }
-    if (!/^mod archives;\s*mod chatgpt;\s*mod controls;\s*(?:mod drug_catalog;\s*)?mod governance;\s*(?:mod macos_preferences;\s*)?mod models;\s*mod network;\s*mod parameters;\s*(?:mod patient_insight;\s*)?mod references;\s*(?:mod retention;\s*)?(?:mod rich_text;\s*)?mod security;\s*(?:mod smart_import;\s*)?(?:mod territorial;\s*)?mod who_administration;\s*mod work_profile;/u.test(binding)) throw new Error('Pilot local settings module binding changed');
-  }
-  if (!/^mod network;/mu.test(read(root, `${gpuiDirectory}/app/src/shell/local_host.rs`))) throw new Error('Pilot network module binding changed');
-  if (!/^mod schedule;/u.test(read(root, `${gpuiDirectory}/app/src/shell/local_host/archives.rs`))) throw new Error('Pilot archive schedule module binding changed');
-  if (!/^mod provider;/u.test(read(root, `${gpuiDirectory}/app/src/shell/local_host/models.rs`))) throw new Error('Pilot local provider module binding changed');
-  const documents = read(root, `${gpuiDirectory}/app/src/documents.rs`).replace(/^(?:\s|\/\/[^\n]*(?:\n|$))*/u, '');
-  if (!/^pub\(crate\) mod pdf;/u.test(documents)) throw new Error('Pilot PDF module binding changed');
-  const library = read(root, `${gpuiDirectory}/transport/src/lib.rs`).replace(/^(?:\s|\/\/[^\n]*(?:\n|$))*/u, '');
-  if (!/^#!\[forbid\(unsafe_code\)\]\s*mod account_profile;\s*mod ai_preferences;\s*mod ambulatories;\s*mod ambulatory_command_recovery;\s*mod ambulatory_command_transport;\s*mod ambulatory_commands;\s*mod analytics;\s*mod catalogs;\s*mod context;\s*mod crypto;\s*pub mod dossier;\s*mod dto;\s*mod error;\s*mod http;\s*mod local_host;\s*pub mod patient_identity;\s*mod ports;\s*mod profile_query;\s*mod retirement_notice;\s*mod scales;\s*mod session;\s*mod tls;\s*mod who;/u.test(library)) throw new Error('Pilot transport module binding changed');
-  if (!/^pub mod evidence_queue;\s*pub mod open_loops;\s*pub mod patient_document;\s*pub mod service_matching;/u.test(read(root, `${gpuiDirectory}/transport/src/session.rs`))) throw new Error('Patient document transport module binding changed');
-  const build = read(root, `${gpuiDirectory}/app/build.rs`);
-  if (!build.includes('[\"src/chat_access/native.m\", \"chat-access.o\"]')
-    && !build.includes('(\"src/chat_access/native.m\", \"chat-access.o\")')) throw new Error('Pilot native bridge binding changed');
-  if (!build.includes('(\"src/documents/pdf_native.m\", \"pdf-preview.o\")')) throw new Error('Pilot PDFKit bridge binding changed');
-  if (!read(root, `${gpuiDirectory}/app/src/documents/pdf_native.m`).includes('#include "adobe_glyph_names.h"')
-    || !build.includes('cargo:rerun-if-changed=src/documents/adobe_glyph_names.h')) throw new Error('Pilot glyph list binding changed');
-  read(root, `${gpuiDirectory}/app/src/documents/adobe_glyph_names.h`);
-  const files = ['client/tests/flow.rs', 'client/tests/patient_names.rs', 'app/src/demo_app_tests.rs', 'app/src/demo_ui_cli.rs', 'app/src/shell/ui_cli.rs', 'app/src/chat_access/owner.rs', 'app/src/chat_access/chain.rs', 'app/src/chat_access/native.rs', 'app/src/chat_access/card.rs', 'app/src/chat_access/references.rs', 'app/src/clinical_text.rs', 'app/src/clinical_units.rs', 'app/src/components.rs', 'app/src/demo.rs', 'app/src/documents.rs', 'app/src/documents/pdf.rs', 'app/tests/document_pdf.rs', 'app/tests/identity_contract.rs', 'app/src/editing.rs', 'app/src/main.rs', 'app/src/native_lock.rs', 'app/src/navigation.rs', 'app/src/patient_forms.rs', 'app/src/patient_text.rs', 'app/src/platform_integration.rs', 'app/src/references.rs', 'app/src/shell.rs', 'app/src/shell/account_profile.rs', 'app/src/shell/agenda_flow.rs', 'app/src/shell/ambulatories.rs', 'app/src/shell/ambulatory_commands.rs', 'app/src/shell/ai_preferences.rs', 'app/src/shell/ai_status.rs', 'app/src/shell/analytics.rs', 'app/src/shell/chat_access.rs', 'app/src/shell/document_details.rs', 'app/src/shell/document_library.rs', 'app/src/shell/patient_document.rs', 'app/src/shell/settings.rs', 'app/src/shell/local_preferences.rs', 'app/src/shell/local_settings.rs', 'app/src/shell/local_host.rs', 'app/src/shell/local_host/archives.rs', 'app/src/shell/local_host/security.rs', 'app/src/shell/local_host/models.rs', 'app/src/shell/local_host/models/provider.rs', 'app/src/shell/local_host/parameters.rs', 'app/src/shell/local_host/chatgpt.rs', 'app/src/shell/notes_recovery_tests.rs', 'app/src/shell/rendered_command.rs', 'app/src/shell/scales.rs', 'app/src/shell/therapy_picker.rs', 'app/src/shell/view_state.rs', 'app/src/shell/voice_model.rs', 'app/src/shell/who_lookup.rs', 'app/src/text_input.rs', 'app/src/theme.rs', 'app/src/title.rs',
-    'transport/src/dto.rs', 'transport/src/account_profile.rs', 'transport/src/ambulatories.rs', 'transport/src/ambulatory_command_recovery.rs', 'transport/src/ambulatory_command_transport.rs', 'transport/src/ambulatory_commands.rs', 'transport/src/ai_preferences.rs', 'transport/src/analytics.rs', 'transport/src/catalogs.rs', 'transport/src/context.rs', 'transport/src/crypto.rs', 'transport/src/http.rs', 'transport/src/local_host.rs', 'transport/src/local_host/models.rs', 'transport/src/local_host/parameters.rs', 'transport/src/local_host/chatgpt.rs', 'transport/src/ports.rs', 'transport/src/profile_query.rs', 'transport/src/retirement_notice.rs', 'transport/src/scales.rs', 'transport/src/session.rs', 'transport/src/session/patient_document.rs', 'transport/src/who.rs', 'transport/src/bin/mediflow-runtime-probe.rs', 'app/src/shell/local_host/controls.rs', 'transport/src/local_host/controls.rs', 'app/src/shell/local_host/network.rs', 'app/src/shell/local_host/governance.rs', 'transport/src/local_host/governance.rs', 'app/src/shell/local_host/references.rs', 'transport/src/local_host/references.rs', 'app/src/shell/local_voice.rs', 'app/src/shell/local_host/archives/schedule.rs', 'transport/src/local_host/archives.rs', 'app/src/chat_access/adapter.rs', 'app/src/chat_access/clinical.rs', 'app/src/shell/local_host/work_profile.rs', 'app/src/shell/local_host/macos_preferences.rs', 'transport/src/local_host/work_profile.rs', 'transport/src/local_host/who_administration.rs', 'app/src/shell/local_host/who_administration.rs', 'app/src/shell/local_host/controls/audit.rs', 'app/src/shell/local_host/controls/diagnostics.rs', 'app/src/shell/document_curation.rs', 'app/src/shell/dossier_import.rs', 'transport/src/dossier.rs', 'transport/src/dossier_transport_tests.rs', 'transport/src/local_host/dossier.rs', 'transport/src/local_host/documents.rs', 'transport/src/local_host/territorial.rs', 'transport/src/local_host/drug_catalog.rs', 'app/src/shell/local_host/drug_catalog.rs', 'transport/src/local_host/retention.rs', 'app/src/shell/local_host/retention.rs', 'transport/src/local_host/patient_insight.rs', 'transport/src/local_host/rich_text.rs', 'transport/tests/patient_insight_live.rs', 'app/src/shell/patient_insight/tests.rs', 'transport/src/local_host/document_synthesis.rs', 'transport/tests/document_synthesis_live.rs', 'app/src/shell/document_synthesis/tests.rs',
-    'app/src/shell/document_synthesis/tests/chat.rs', 'app/src/shell/generation.rs', 'transport/src/local_host/smart_import/tests.rs', 'transport/tests/smart_import_live.rs', 'app/src/shell/smart_import/tests.rs', 'app/src/shell/smart_import/tests/chat.rs', 'app/src/shell/who_lookup/tests/chat.rs', 'app/src/shell/open_loops.rs', 'transport/src/session/open_loops.rs', 'app/src/shell/patient_record.rs', 'app/src/shell/record_changes.rs', 'app/src/shell/record_capture.rs'].map(file => `${gpuiDirectory}/${file}`);
-  for (const file of [...files, `${gpuiDirectory}/app/src/shell/clinical_forms.rs`, `${gpuiDirectory}/app/src/shell/threshold_actions.rs`, `${gpuiDirectory}/client/src/lib.rs`, `${gpuiDirectory}/transport/src/bin/mediflow-runtime-probe.rs`, `${gpuiDirectory}/Cargo.lock`, `${gpuiDirectory}/state/src/lib.rs`, `${gpuiDirectory}/transport/src/local_host/archives.rs`, `${gpuiDirectory}/transport/src/local_host/security.rs`, `${gpuiDirectory}/transport/src/patient_identity.rs`]) read(root, file);
-  return { files, executable: 'cargo', args: ['test', '--manifest-path', manifest, '--workspace', '--all-targets', '--locked'], toolchain };
-}
-export function collectGpuiPilotSelection(root) {
-  const command = cargoGpuiPilotTestCommand(root);
-  const suite = { workflow: gpuiWorkflow, job: 'native-tests',
-    triggers: gpuiTriggers };
-  const binding = collectLiteralCiBinding(root, { ...suite, ciCall: [command.executable, ...command.args].join(' ') });
-  const install = collectLiteralCiBinding(root, { ...suite, ciCall: `rustup toolchain install ${command.toolchain} --profile minimal --component rustfmt --component clippy` });
-  const ci = yaml(root, gpuiWorkflow), job = ci.jobs['native-tests'];
-  const env = { ...ci.env, ...job.env, ...job.steps[binding.stepIndex].env };
-  if (env.RUSTUP_TOOLCHAIN !== command.toolchain || install.stepIndex >= binding.stepIndex
-    || binding.jobIf !== null || binding.stepIf !== null || install.stepIf !== null
-    || binding.runsOn !== '${{ matrix.os }}'
-    || JSON.stringify(binding.matrix) !== JSON.stringify({ os: ['ubuntu-24.04', 'macos-latest', 'windows-latest'] })) throw new Error('Pilot CI toolchain or platform binding changed');
-  return { files: command.files, errors: [], mode: 'conditional', conditional: true,
-    binding: { ...binding, command: [command.executable, ...command.args], toolchain: command.toolchain,
-      scope: 'Synthetic tests and native target compilation; no UI execution or product qualification' } };
-}
-
-function collectGpuiTherapyWithdrawal(root) {
-  const files = ['scripts/check-chat-therapy-withdraw.mjs', 'scripts/chat-therapy-withdraw-host.ts'];
-  for (const file of files) read(root, file);
-  const binding = collectLiteralCiBinding(root, {
-    workflow: gpuiWorkflow, job: 'native-tests', triggers: gpuiTriggers, ciCall: `node ${files[0]}`,
-  });
-  if (binding.jobIf !== null || binding.stepIf !== "runner.os == 'macOS'"
-    || !read(root, files[0]).includes("'real_route_withdraw_during_pin'")
-    || !read(root, files[0]).includes(files[1])) throw new Error('Native therapy withdrawal CI binding changed');
-  return { files, errors: [], mode: 'conditional', conditional: true, binding };
-}
-
-export function collectGpuiBundleSelection(root) {
-  const file = `${gpuiDirectory}/scripts/test_bundle_macos.py`;
-  read(root, file);
-  const command = `python3 -m unittest discover -s ${gpuiDirectory}/scripts -p 'test_bundle_macos.py'`;
-  const binding = collectLiteralCiBinding(root, {
-    workflow: gpuiWorkflow, job: 'native-tests', triggers: gpuiTriggers, ciCall: command,
-  });
-  if (binding.jobIf !== null || binding.stepIf !== "runner.os == 'Linux'"
-    || binding.runsOn !== '${{ matrix.os }}'
-    || JSON.stringify(binding.matrix) !== JSON.stringify({ os: ['ubuntu-24.04', 'macos-latest', 'windows-latest'] })) throw new Error('GPUI bundle test CI binding changed');
-  const packaging = collectLiteralCiBinding(root, {
-    workflow: gpuiWorkflow, job: 'native-tests', triggers: gpuiTriggers,
-    ciCall: `python3 ${gpuiDirectory}/scripts/bundle_macos.py --staging "$RUNNER_TEMP/gpui-bundle" --target-dir "$RUNNER_TEMP/gpui-release"\n"$RUNNER_TEMP/gpui-bundle/MediFlow GPUI.app/Contents/MacOS/mediflow-gpui-patient-pilot" --verify-bundled-assets`,
-  });
-  if (packaging.stepIf !== "runner.os == 'macOS'" || packaging.jobIf !== null) throw new Error('GPUI package build CI binding changed');
-  return { files: [file], errors: [], mode: 'conditional', conditional: true, binding };
-}
-
-export function collectGpuiComparisonSelection(root) {
-  const command = `node ${gpuiDirectory}/comparison/run.mjs --rust-probe ${gpuiDirectory}/target/release/mediflow-runtime-probe --output-dir comparison-results --samples 5`;
-  const suite = { workflow: gpuiWorkflow, job: 'runtime-comparison', triggers: gpuiTriggers };
-  const binding = collectLiteralCiBinding(root, { ...suite, ciCall: command });
-  const build = collectLiteralCiBinding(root, { ...suite, ciCall: `cargo build --manifest-path ${gpuiDirectory}/Cargo.toml -p mediflow-runtime-client --bin mediflow-runtime-probe --locked --release` });
-  if (binding.jobIf !== null || binding.stepIf !== null || build.stepIf !== null
-    || binding.runsOn !== 'ubuntu-24.04' || build.stepIndex >= binding.stepIndex) throw new Error('Runtime comparison CI binding changed');
-  const governance = collectLiteralCiBinding(root, { ...suite, ciCall: `node --import ./scripts/register-strip-types-loader.mjs ${gpuiDirectory}/comparison/governance.mjs --check` });
-  if (governance.jobIf !== null || governance.stepIf !== null) throw new Error('Governance fixture CI binding changed');
-  const source = read(root, `${gpuiDirectory}/comparison/run.mjs`);
-  const files = ['prepare-runtime.mjs', 'js-client.mjs', 'compare.mjs', 'verify-vectors.mjs', 'governance.mjs', 'audit.mjs'].map(file => `${gpuiDirectory}/comparison/${file}`);
-  for (const file of files) read(root, file);
-  for (const required of [
-    "import { compareReports, compareResourceWritesReports, comparePatientProfileWritesReports } from './compare.mjs';",
-    "import { clinicalEvents, expectedAudit, verifyClinicalAudit } from './audit.mjs';",
-    "[path.join(directory, 'verify-vectors.mjs')]",
-    "[path.join(directory, 'prepare-runtime.mjs'), 'candidate', privatePath, workspace]",
-    "[path.join(directory, 'js-client.mjs'), '--config', configPath]",
-    'compareReports(mutationReports.javascript, mutationReports.rust)',
-    'compareResourceWritesReports(resourceReports.javascript, resourceReports.rust)',
-    'comparePatientProfileWritesReports(profileReports.javascript, profileReports.rust)',
-    'checkAudit(cursor, expectedAudit.writes)',
-    'checkAudit(cursor, expectedAudit.resources)',
-    'checkAudit(cursor, expectedAudit.profiles)',
-  ]) {
-    if (source.split(required).length !== 2) throw new Error('Runtime comparison child binding changed');
-  }
-  return { files, errors: [], mode: 'conditional', conditional: true, binding: {
-    ...binding, build, command, scope: 'Golden vectors and real paired HTTP comparison on an owned synthetic Linux runtime; no GUI qualification',
-  } };
-}
-
-export function collectPatientDocumentKeyErasureSelection(root) {
-  const runner = 'scripts/probe-patient-document-key-erasure.mjs';
-  const example = `${gpuiDirectory}/transport/examples/patient_document_key_erasure.rs`;
-  const suite = { workflow: gpuiWorkflow, job: 'native-tests', triggers: gpuiTriggers };
-  const build = collectLiteralCiBinding(root, { ...suite, ciCall: `cargo rustc --manifest-path ${gpuiDirectory}/Cargo.toml -p mediflow-runtime-client --example patient_document_key_erasure --locked -- -C opt-level=2` });
-  const binding = collectLiteralCiBinding(root, { ...suite, ciCall: `node ${runner} ${gpuiDirectory}/target/debug/examples/patient_document_key_erasure key-erasure-ci --ci` });
-  if (binding.jobIf !== null || build.jobIf !== null || binding.stepIf !== "runner.os == 'Linux'"
-    || build.stepIf !== binding.stepIf || build.stepIndex >= binding.stepIndex) throw new Error('Key erasure CI binding changed');
-  read(root, example); read(root, runner);
-  return { files: [example, runner], errors: [], mode: 'conditional', conditional: true, binding: {
-    ...binding, build, scope: 'Dedicated optimized executable, 5 MiB/403; cancellation and 10 MiB remain manual',
-  } };
-}
-
 const localVoiceDirectory = 'native/local-voice';
 const localVoiceWorkflow = '.github/workflows/local-voice.yml';
 const localVoicePaths = [`${localVoiceDirectory}/**`, 'lib/local-voice/**', 'scripts/local-voice-service*', 'scripts/local-voice-model-install*',
@@ -269,10 +93,10 @@ const localVoicePaths = [`${localVoiceDirectory}/**`, 'lib/local-voice/**', 'scr
 const localVoiceTriggers = { pull_request: { paths: localVoicePaths }, push: { branches: ['main'], paths: localVoicePaths }, workflow_dispatch: null };
 export function collectLocalVoiceSelection(root) {
   const manifest = `${localVoiceDirectory}/Cargo.toml`;
-  const workspace = gpuiTables(root, manifest, ['[workspace]', '[workspace.package]']);
+  const workspace = cargoTables(root, manifest, ['[workspace]', '[workspace.package]']);
   exactFields(workspace['[workspace]'], { members: '["engine", "service"]', resolver: '"3"' }, 'local voice workspace membership');
   const toolchain = /^"(\d+\.\d+\.\d+)"$/u.exec(workspace['[workspace.package]']?.['rust-version'])?.[1];
-  const rust = gpuiTables(root, `${localVoiceDirectory}/rust-toolchain.toml`, ['[toolchain]']);
+  const rust = cargoTables(root, `${localVoiceDirectory}/rust-toolchain.toml`, ['[toolchain]']);
   if (!toolchain) throw new Error('Local voice requires an exact Rust version');
   exactFields(rust['[toolchain]'], { channel: `"${toolchain}"`, profile: '"minimal"', components: '["rustfmt", "clippy"]' }, 'local voice toolchain');
   const engine = ['lib.rs', 'drug_review.rs', 'listening.rs', 'model.rs', 'recording.rs', 'voices.rs', 'whisper.rs'].map(file => `${localVoiceDirectory}/engine/src/${file}`);
@@ -382,18 +206,6 @@ export function collectNativeToolSelections(root) {
   if (fs.existsSync(path.join(root, cargoManifest))) {
     try { const command = cargoTestCommand(root); result['cargo:boundary:local'] = { files: command.files, errors: [], mode: 'local', binding: { command: [command.executable, ...command.args], prerequisites: 'Rust/Cargo and dependencies; synthetic research, no CI or product qualification' } }; }
     catch (error) { result['cargo:boundary:local'] = { files: [], errors: [error.message], mode: 'local' }; }
-  }
-  if (fs.existsSync(path.join(root, `${gpuiDirectory}/Cargo.toml`))) {
-    try { result['cargo:gpui-pilot'] = collectGpuiPilotSelection(root); }
-    catch (error) { result['cargo:gpui-pilot'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
-    try { result['http:gpui-therapy-withdraw'] = collectGpuiTherapyWithdrawal(root); }
-    catch (error) { result['http:gpui-therapy-withdraw'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
-    try { result['python:gpui-bundle'] = collectGpuiBundleSelection(root); }
-    catch (error) { result['python:gpui-bundle'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
-    try { result['memory:patient-document-key'] = collectPatientDocumentKeyErasureSelection(root); }
-    catch (error) { result['memory:patient-document-key'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
-    try { result['http:gpui-comparison'] = collectGpuiComparisonSelection(root); }
-    catch (error) { result['http:gpui-comparison'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
   }
   if (fs.existsSync(path.join(root, localVoiceDirectory))) {
     try { result['cargo:local-voice'] = collectLocalVoiceSelection(root); }

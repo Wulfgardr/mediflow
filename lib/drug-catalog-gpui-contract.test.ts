@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
 
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const FIXTURES = path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/tests/fixtures/drug-catalog');
+const FIXTURES = path.join(ROOT_DIR, 'lib/fixtures/local-host-wire/drug-catalog');
 const CONTENT_TYPE = 'multipart/form-data; boundary=mediflow-fixture';
 
 const dataDir = fs.mkdtempSync(path.join(process.env.MEDIFLOW_DATA_DIR ?? os.tmpdir(), 'mediflow-drug-catalog-gpui-'));

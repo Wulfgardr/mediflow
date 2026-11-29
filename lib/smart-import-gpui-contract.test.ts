@@ -13,7 +13,7 @@ import test, { after, afterEach, type TestContext } from 'node:test';
 import Database from 'better-sqlite3';
 
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const FIXTURES = path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/tests/fixtures/smart_import');
+const FIXTURES = path.join(ROOT_DIR, 'lib/fixtures/local-host-wire/smart_import');
 const read = (name: string) => JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'));
 const WRITE = process.env.MEDIFLOW_WRITE_FIXTURES !== undefined;
 const CHART = read('chart');

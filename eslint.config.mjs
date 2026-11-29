@@ -66,9 +66,7 @@ const eslintConfig = defineConfig([
     "scripts/__pycache__/**",
     "native/MediFlowMac/.build/**",
     "native/MediFlowMac/Build/**",
-    "experiments/gpui-patient-pilot/target/**",
     "experiments/rust-boundary/target/**",
-    "experiments/gpui-patient-pilot/worker/dossier.bundle.mjs",
   ]),
 ]);
 

@@ -30,7 +30,7 @@ test('host port discovery declares revisions and scopes without granting authori
             { id: 'file', revision: 1, scope: 'chosen-file', authority: 'explicit-file-choice', state: 'client-local' },
         ],
     } as const satisfies HostPortsContract);
-    assert.deepEqual(projected.hostPorts, JSON.parse(readFileSync(new URL('../experiments/gpui-patient-pilot/transport/tests/fixtures/host-ports.json', import.meta.url), 'utf8')));
+    assert.deepEqual(projected.hostPorts, JSON.parse(readFileSync(new URL('./fixtures/local-host-wire/host-ports.json', import.meta.url), 'utf8')));
     assert.ok(projected.capabilities.filter(c => c.requiresPairing).every(c => c.status !== 'available'));
 });
 
@@ -60,7 +60,7 @@ test('protocol 1.14 schema admits only the complete canonical host port roster',
     const validate = new Ajv({ logger: false }).compile({
         $ref: '#/components/schemas/HostPortsContract', components: spec.components,
     });
-    const fixture = JSON.parse(readFileSync(new URL('../experiments/gpui-patient-pilot/transport/tests/fixtures/host-ports.json', import.meta.url), 'utf8'));
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/local-host-wire/host-ports.json', import.meta.url), 'utf8'));
     assert.equal(validate(fixture), true, JSON.stringify(validate.errors));
     const reordered = structuredClone(fixture);
     reordered.ports.reverse();

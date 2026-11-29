@@ -14,7 +14,7 @@ type Entry = { file: string; category: string; sha256: string };
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const support = new URL('./test-support/', import.meta.url);
 const fixtures = new URL('./pdf-glyphs/', support);
-const gpuiFixtures = path.join(root, 'experiments/gpui-patient-pilot/app/test_support/pdf-limits');
+const limitFixtures = fileURLToPath(new URL('./pdf-limits/', support));
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', fixtures), 'utf8')) as Entry[];
 function inspect(file: string): Observation {
     const result = spawnSync(process.execPath, [
@@ -28,7 +28,7 @@ const fixture = (file: string) => fileURLToPath(new URL(file, fixtures));
 
 test('a page whose digit or letter has no outline is refused instead of painted with a gap', () => {
     for (const file of [fixture('lab-missing-digit.pdf'), fixture('missing-glyph.pdf'),
-        path.join(gpuiFixtures, 'simple-three-missing.pdf'), path.join(gpuiFixtures, 'cid-three-missing.pdf')]) {
+        path.join(limitFixtures, 'simple-three-missing.pdf'), path.join(limitFixtures, 'cid-three-missing.pdf')]) {
         assert.ok(inspect(file).failures.includes('unresolved_glyph'), path.basename(file));
     }
 });

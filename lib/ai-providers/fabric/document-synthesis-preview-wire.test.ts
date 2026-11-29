@@ -9,7 +9,7 @@ import {
 
 /* Risposte reali del modello locale con campi strutturati inventati (codici ICD,
  * priorità, farmaci): file condiviso con il client Rust di GPUI. */
-const INVENTED = JSON.parse(fs.readFileSync(new URL('../../../experiments/gpui-patient-pilot/transport/tests/fixtures/document_synthesis/model-output-invented-fields.json', import.meta.url), 'utf8')) as {
+const INVENTED = JSON.parse(fs.readFileSync(new URL('../../fixtures/local-host-wire/document_synthesis/model-output-invented-fields.json', import.meta.url), 'utf8')) as {
     cases: { name: string; output: { summary: string; data: { qualityLevel: string } }; invented: string[] }[];
 };
 const STRUCTURED_KEYS = ['data', 'qualityReason', 'medications', 'diagnoses', 'problemStatements', 'therapyCandidates', 'servicePrescriptions', 'claims', 'priority', 'explicitCode', 'code'];
