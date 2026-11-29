@@ -19,6 +19,7 @@ import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto.
 import { agentRequest } from '../packages/agent-client/src/visit-client.ts';
 import { decryptData, encryptData } from '../lib/security/security.ts';
 import { deriveUnlockMaterial, openUnlockWrapping } from '../lib/security/unlock-credential.ts';
+import { installSearchObservation } from './observe-gesture-search.mjs';
 import { standaloneDirectory } from './node-runtime-contract.mjs';
 import { stopServer, trackClose } from '../visual-qualification/owned-server.mjs';
 
@@ -28,6 +29,7 @@ const passphrase = 'Accesso al banco sintetico MediFlow';
 const lockTitle = 'Sblocca MediFlow';
 const searchSelector = '#ricerca-pazienti';
 const rows = '[data-testid="lume-patient-row"]';
+const worklist = '[data-testid="lume-worklist"]';
 const sheet = '[data-testid="lume-scheda-header"]';
 const receiptText = 'Registrata alle';
 const noteText = 'Nota sintetica per il banco di misura.';
@@ -74,7 +76,7 @@ type ServerRequest = {
   sqliteMs: number; sqliteCalls: number; sqliteWriteMs?: number; sqliteWrites?: number;
   jsonMs?: number; jsonCalls?: number; sqliteCommitMs?: number; sqliteCommits?: number;
 };
-type Gesture = 'coldStart' | 'unlockList' | 'openPatient' | 'search' | 'saveNote' | 'importDocument';
+type Gesture = 'coldStart' | 'unlockList' | 'openPatient' | 'search' | 'searchImmediate' | 'saveNote' | 'importDocument';
 type AgentGesture = 'context' | 'openDeposit' | 'depositNote' | 'depositPdf' | 'closeDeposit';
 type Surface = 'web' | 'headlessHttp' | 'agentCassette';
 type Sample = {
@@ -94,6 +96,7 @@ type BrowserSample = {
 };
 declare global {
   interface Window {
+    searchObservation: { arm: (id: string) => void; sample: { ms: number } | null };
     gestureProbe: { arm: (trigger: string) => void; take: () => BrowserSample };
   }
 }
@@ -264,8 +267,9 @@ async function sampleWeb(page: Page, requests: ServerRequest[], cdp: CDPSession 
   await page.evaluate(event => window.gestureProbe.arm(event), trigger);
   const start = absoluteNow();
   await act();
-  await ready();
+  const observed = await ready();
   const browser = await page.evaluate(() => window.gestureProbe.take());
+  if (typeof observed === 'number') browser.ms = observed;
   const end = absoluteNow();
   const after = await browserMetrics(cdp);
   const fields = ['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'TaskDuration'];
@@ -320,7 +324,20 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
   const context = await browser.newContext({ baseURL: origin, viewport: { width: 1440, height: 960 } });
   try {
     const page = await context.newPage();
+    const active = new Set<Request>();
+    let lastActivity = absoluteNow();
+    page.on('request', request => {
+      if (new URL(request.url()).origin !== origin) return;
+      active.add(request);
+      lastActivity = absoluteNow();
+    });
+    const settle = (request: Request) => {
+      if (active.delete(request)) lastActivity = absoluteNow();
+    };
+    page.on('requestfinished', settle);
+    page.on('requestfailed', settle);
     page.setDefaultTimeout(timeout);
+    await page.addInitScript(installSearchObservation, { input: searchSelector, row: rows, worklist });
     await page.addInitScript(installBrowserProbe, { profile: Boolean(values.profile), budget: Boolean(budgets) });
     const cdp = values.profile ? await context.newCDPSession(page) : undefined;
     await cdp?.send('Performance.enable');
@@ -329,6 +346,16 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     const save = (gesture: Gesture, sample: Sample) => { if (record) put(cohort, 'web', gesture, sample); };
     const measure = (trigger: string, act: () => Promise<unknown>, ready: () => Promise<unknown>) =>
       sampleWeb(page, requests, cdp, trigger, act, ready);
+
+    const target = patient(iteration % cohort.patients);
+    const armSearch = () => page.evaluate(id => window.searchObservation.arm(id), target.id);
+    const searchInput = page.locator(searchSelector);
+    const search = () => measure('input', () => searchInput.fill(target.firstName), async () => {
+      const observed = await page.waitForFunction(() => window.searchObservation.sample, undefined, { timeout });
+      try { return (await observed.jsonValue())!.ms; }
+      finally { await observed.dispose(); }
+    });
+    await armSearch();
 
     const reads: Request[] = [];
     const onRequest = (request: Request) => {
@@ -356,9 +383,14 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
       assert(actual <= limit, `Unlock budget exceeded for ${cohort.patients}/${counter}: ${actual} > ${limit}`);
     }
 
-    const target = patient(iteration % cohort.patients);
-    save('search', await measure('input', () => page.locator(searchSelector).fill(target.firstName), () =>
-      waitDom(page, ['[data-testid="lume-worklist"] span', '1 risultato', true], [rows + '[data-patient-id="' + target.id + '"]'])));
+    save('searchImmediate', await search());
+    await searchInput.fill('');
+    await waitDom(page, [worklist + ' span', cohort.patients + ' risultati', true], [rows]);
+    await expect.poll(() => active.size === 0 && absoluteNow() - lastActivity >= 120,
+      { timeout, intervals: [25] }).toBe(true);
+    await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 1000 })));
+    await armSearch();
+    save('search', await search());
     save('openPatient', await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
       waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce'])));
 
