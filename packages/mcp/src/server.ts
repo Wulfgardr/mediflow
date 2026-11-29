@@ -126,13 +126,14 @@ export async function createUsefulMcpServer() {
   });
   server.registerTool(PATIENT_PROFILE_QUERY_OPERATION_ID, {
     title: 'Read the admitted patient profile projection',
-    description: 'Uses the host-admitted projection and current selection or opaque handle. No clinical writes.',
+    description: 'Uses the host-admitted projection and current selection or opaque handle. Refer to the patient using patientAlias. No clinical writes.',
     inputSchema: patientProfileQueryArgumentsSchema, outputSchema: patientProfileQueryOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': PATIENT_PROFILE_QUERY_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
   }, async (args, context) => {
     try {
       const output = await bound().readPatientProfile(args, context.mcpReq.signal);
-      return { content: [{ type: 'text', text: 'Admitted patient projection read.' }], structuredContent: output };
+      const text = output.patientAlias ? `Patient pseudonym: ${output.patientAlias}.` : 'Admitted patient projection read.';
+      return { content: [{ type: 'text', text }], structuredContent: output };
     } catch (error) { return toolError(error); }
   });
   return Object.freeze({ server, close: () => client?.close() });

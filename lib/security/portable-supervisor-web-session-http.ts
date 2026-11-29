@@ -9,6 +9,8 @@ import {
     type PortableSupervisorWebSessionActivationInputV1,
     type PortableSupervisorWebSessionActivationV1,
 } from './portable-supervisor-web-session-controller.ts';
+import { PROFILE_CHAT_ALIAS_TICKET_HEADER, PROFILE_CHAT_ALIAS_TICKET_PATTERN } from '../profile-chat-alias-protocol';
+import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
 import { isTrustedWebMutationRequest } from './request-transport.ts';
 
 const HOST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
@@ -16,7 +18,7 @@ const MESSAGE = 'Host intelligente non disponibile.';
 
 type Sources = Readonly<{
     readAuthenticated(): Promise<unknown>;
-    activate(input: PortableSupervisorWebSessionActivationInputV1):
+    activate(input: PortableSupervisorWebSessionActivationInputV1, aliasTicket?: string):
         Promise<PortableSupervisorWebSessionActivationV1>;
 }>;
 type RouteContext = Readonly<{ params: Promise<{ id: string }> }>;
@@ -101,10 +103,14 @@ export function createPortableSupervisorWebSessionActivationHttpHandlerV1(source
         const selected = activation(value);
         if (!selected) return failure('input_invalid', 400);
 
+        const aliasTicket = request.headers.get(PROFILE_CHAT_ALIAS_TICKET_HEADER);
+        if (aliasTicket !== null && (!selected.patientProfileQuery || !PROFILE_CHAT_ALIAS_TICKET_PATTERN.test(aliasTicket)
+            || request.headers.has('authorization') || !hasAttestedLoopbackIngress(request))) return failure('input_invalid', 400);
+
         try {
             const result = output(await sources.activate(Object.freeze({
                 expectedPatientId: patientId, ...selected,
-            })));
+            }), aliasTicket ?? undefined));
             if (!result) return failure('host_unavailable', 503);
             const response = NextResponse.json({ state: result.state, expiresAt: result.expiresAt });
             response.headers.set('Cache-Control', 'no-store');
