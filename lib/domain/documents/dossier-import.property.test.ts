@@ -147,3 +147,36 @@ test('property: collectDossierTaxCodes is deterministic across repeated evaluati
         { seed: SEED + 1, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });
+
+test('property: a tax code repeated outside any explicit professional label is never excluded as professional_cf', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            ([cfA, cfB]) => {
+                const text = `Paziente CF ${cfA}\nCodice fiscale medico: ${cfB}\n\nNote aggiuntive: ${cfB}`;
+                const codes = collectDossierTaxCodes(text);
+                const found = codes.find((c) => c.value === cfB);
+                assert.ok(found !== undefined);
+                assert.notEqual(found.role, 'professional_cf');
+            },
+        ),
+        { seed: SEED + 4, numRuns: 60, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: a professional label separated from the tax code by unrelated lines never marks it as professional_cf', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            fc.constantFrom('Codice fiscale operatore:', 'Codice fiscale compilatore:'),
+            ([cfA, cfB], label) => {
+                const text = `Paziente CF ${cfA}\n${label}\nSezione intermedia sintetica\n${cfB}`;
+                const codes = collectDossierTaxCodes(text);
+                const found = codes.find((c) => c.value === cfB);
+                assert.ok(found !== undefined);
+                assert.notEqual(found.role, 'professional_cf');
+            },
+        ),
+        { seed: SEED + 5, numRuns: 60, interruptAfterTimeLimit: 5000 },
+    );
+});

@@ -122,6 +122,30 @@ function extractPassingTestNames(output) {
   return names;
 }
 
+function extractFailureEvidenceByTest(output) {
+  const evidence = new Map();
+  let current = null;
+  for (const line of output.split('\n')) {
+    const header = line.match(/^✖\s+(.+?)\s+\(\d+(?:\.\d+)?ms\)\s*$/u);
+    if (header) {
+      current = header[1].trim();
+      continue;
+    }
+    if (current === null) continue;
+    if (/^\S/u.test(line)) {
+      current = null;
+      continue;
+    }
+    const entry = evidence.get(current) ?? { seme: null, controesempio: null };
+    const seed = line.match(/\{\s*seed:\s*(-?\d+)/u);
+    const counter = line.match(/Counterexample:\s*(.+)$/u);
+    if (seed && entry.seme === null) entry.seme = Number(seed[1]);
+    if (counter && entry.controesempio === null) entry.controesempio = counter[1].trim();
+    evidence.set(current, entry);
+  }
+  return evidence;
+}
+
 function classifyFailure(output, timedOut) {
   if (timedOut) {
     return { stato: 'non_eseguibile', motivo: 'timeout esecuzione (>30s)' };
@@ -146,13 +170,10 @@ function classifyFailure(output, timedOut) {
     return { stato: 'non_eseguibile', motivo: firstErr.trim().slice(0, 140) };
   }
 
-  const seedMatch = output.match(/\{\s*seed:\s*(-?\d+)/u);
-  const counterMatch = output.match(/Counterexample:\s*([^\n]+)/u);
   return {
     stato: 'provato',
-    seme: seedMatch ? Number(seedMatch[1]) : null,
-    controesempio: counterMatch ? counterMatch[1].trim() : null,
     failingTests: extractFailingTestNames(output),
+    evidenceByTest: extractFailureEvidenceByTest(output),
   };
 }
 
@@ -271,10 +292,13 @@ function runReplayCase({ repoDir, suiteRelPath, sha, logsDir, timeoutMs }) {
     };
   }
 
+  const fixedEvidence = passedAfterFix
+    .map((name) => classified.evidenceByTest.get(name))
+    .find((entry) => entry && (entry.seme !== null || entry.controesempio !== null));
   const result = {
     stato: 'provato',
-    seme: classified.seme,
-    controesempio: classified.controesempio,
+    seme: fixedEvidence?.seme ?? null,
+    controesempio: fixedEvidence?.controesempio ?? null,
   };
 
   if (logsDir) {
@@ -313,7 +337,8 @@ function loadExclusions(repoDir, exclusionsPath) {
   const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
   for (const item of parsed.esclusioni ?? []) {
     if (typeof item?.suite === 'string' && typeof item?.sha === 'string' && typeof item?.motivo === 'string') {
-      map.set(`${item.suite}::${item.sha}`, item.motivo);
+      const categoria = item.categoria === 'non_difetto' ? 'non_difetto' : 'altra_regola';
+      map.set(`${item.suite}::${item.sha}`, { categoria, motivo: item.motivo });
     }
   }
   return map;
@@ -349,7 +374,14 @@ export function replayPropertyCoverage({
   const perClasse = {};
   const bumpClass = (classe, key) => {
     if (!perClasse[classe]) {
-      perClasse[classe] = { candidati: 0, provati: 0, non_catturati: 0, fuori_regola: 0, non_eseguibili: 0 };
+      perClasse[classe] = {
+        candidati: 0,
+        provati: 0,
+        non_catturati: 0,
+        altra_regola: 0,
+        non_difetto: 0,
+        non_eseguibili: 0,
+      };
     }
     perClasse[classe].candidati += 1;
     perClasse[classe][key] += 1;
@@ -358,7 +390,8 @@ export function replayPropertyCoverage({
   let totalCandidati = 0;
   let totalProvati = 0;
   let totalNonCatturati = 0;
-  let totalFuoriRegola = 0;
+  let totalAltraRegola = 0;
+  let totalNonDifetto = 0;
   let totalNonEseguibili = 0;
 
   const suiteReports = [];
@@ -366,7 +399,14 @@ export function replayPropertyCoverage({
   for (const suiteRelPath of suites) {
     const targetModules = extractTargetModules(repoDir, suiteRelPath);
     const targetSet = new Set(targetModules);
-    const conteggi = { candidati: 0, provati: 0, non_catturati: 0, fuori_regola: 0, non_eseguibili: 0 };
+    const conteggi = {
+      candidati: 0,
+      provati: 0,
+      non_catturati: 0,
+      altra_regola: 0,
+      non_difetto: 0,
+      non_eseguibili: 0,
+    };
     const casi = [];
 
     for (const defect of defects) {
@@ -378,10 +418,10 @@ export function replayPropertyCoverage({
       totalCandidati += 1;
 
       const classe = defect.classe ?? 'sconosciuta';
-      const exclusionReason = exclusions.get(`${suiteRelPath}::${defect.sha}`);
+      const exclusion = exclusions.get(`${suiteRelPath}::${defect.sha}`);
       let outcome;
-      if (exclusionReason) {
-        outcome = { stato: 'fuori_regola', motivo: exclusionReason };
+      if (exclusion) {
+        outcome = { stato: exclusion.categoria, motivo: exclusion.motivo };
       } else if (!hasParentCommit(repoDir, defect.sha)) {
         outcome = { stato: 'non_eseguibile', motivo: 'commit iniziale senza genitore' };
       } else if (!matchedModules.some((m) => fileExistsAtParent(repoDir, defect.sha, m))) {
@@ -404,10 +444,14 @@ export function replayPropertyCoverage({
         conteggi.non_catturati += 1;
         totalNonCatturati += 1;
         bumpClass(classe, 'non_catturati');
-      } else if (outcome.stato === 'fuori_regola') {
-        conteggi.fuori_regola += 1;
-        totalFuoriRegola += 1;
-        bumpClass(classe, 'fuori_regola');
+      } else if (outcome.stato === 'altra_regola') {
+        conteggi.altra_regola += 1;
+        totalAltraRegola += 1;
+        bumpClass(classe, 'altra_regola');
+      } else if (outcome.stato === 'non_difetto') {
+        conteggi.non_difetto += 1;
+        totalNonDifetto += 1;
+        bumpClass(classe, 'non_difetto');
       } else {
         conteggi.non_eseguibili += 1;
         totalNonEseguibili += 1;
@@ -435,13 +479,15 @@ export function replayPropertyCoverage({
   );
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     riepilogo: {
       suite_esaminate: suiteReports.length,
       candidati_totali: totalCandidati,
+      difetti_effettivi: totalCandidati - totalNonDifetto,
       provati: totalProvati,
       non_catturati: totalNonCatturati,
-      fuori_regola: totalFuoriRegola,
+      altra_regola: totalAltraRegola,
+      non_difetto: totalNonDifetto,
       non_eseguibili: totalNonEseguibili,
     },
     per_classe: sortedPerClasse,

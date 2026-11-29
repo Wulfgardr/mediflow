@@ -167,3 +167,19 @@ test('document identity requires one typed identifier across candidate permutati
         }
     }
 });
+
+test('structured therapy requires inclusion, active state and a nonblank name and dose for every match type', () => {
+    const draft = buildPatientDocumentReviewDraft({ rawText: 'Documento sintetico', source: 'hybrid', confidence: 1 });
+    const target = { action: 'create_new_patient', rationale: 'Sintetico' } as const;
+    for (const included of [false, true])
+        for (const therapyState of ['active', 'inactive', 'uncertain', 'transition'] as const)
+            for (const drugName of ['  ', ' Terapia sintetica '])
+                for (const dosage of ['  ', ' Dose sintetica '])
+                    for (const matchType of ['none', 'manual', 'catalog'] as const) {
+                        const medication = { id: 'synthetic', sourceLabel: 'Documento sintetico', included, therapyState, drugName, dosage, matchType };
+                        const decision = buildPatientImportDecision({ ...draft, medications: [medication] }, { target });
+                        const expected = Boolean(included && therapyState === 'active' && drugName.trim() && dosage.trim());
+                        assert.equal(decision.therapyDecisions[0].action === 'persist_structured', expected, JSON.stringify(medication));
+                        assert.equal(applyPatientImportDecision(decision).therapies?.length ?? 0, Number(expected), JSON.stringify(medication));
+                    }
+});

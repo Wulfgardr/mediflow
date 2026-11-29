@@ -5,6 +5,7 @@ import { checkupCreateIdSchema } from '@/lib/api-schemas/clinical-writes';
 import { readCheckupJsonObject } from '@/lib/checkup-json-body';
 // Codex: created 2026-02-01
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { checkups } from '@/lib/schema';
 import { and, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
@@ -46,12 +47,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         const dateTo = parseDateParam(searchParams.get('dateTo'));
         const includeDeleted = parseIncludeDeleted(searchParams.get('includeDeleted'));
 
-        const filters = [eq(checkups.patientId, id)];
+        const filters = [eq(checkups.patientId, id), ofActivePatient(checkups.patientId)];
         if (!includeDeleted) filters.push(isNull(checkups.deletedAt));
         if (statusFilterValues) filters.push(inArray(checkups.status, statusFilterValues));
         if (dateFrom) filters.push(gte(checkups.date, dateFrom));
         if (dateTo) filters.push(lte(checkups.date, dateTo));
-        const whereClause = filters.length > 1 ? and(...filters) : filters[0];
+        const whereClause = and(...filters);
 
         const rows = limit
             ? await dbServer.select().from(checkups).where(whereClause).orderBy(desc(checkups.date)).limit(limit)
