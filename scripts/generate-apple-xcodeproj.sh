@@ -16,6 +16,29 @@ fi
 echo "Generating MediFlowAppleApp.xcodeproj from project.yml ..."
 ( cd "$PROJECT_DIR" && xcodegen generate --spec project.yml )
 
+python3 - "$PROJECT_DIR/MediFlowAppleApp.xcodeproj/project.pbxproj" <<'PY'
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+project = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(path)]))
+objects = project["objects"]
+root = objects[project["rootObject"]]
+targets = [objects[target] for target in root["targets"]]
+target_configs = [objects[config] for target in targets
+                  for config in objects[target["buildConfigurationList"]]["buildConfigurations"]]
+if target_configs and all(config["buildSettings"].get("SDKROOT") == "iphoneos" for config in target_configs):
+    source = path.read_text()
+    for config_id in objects[root["buildConfigurationList"]]["buildConfigurations"]:
+        block = rf"^\t\t{config_id} [^\n]* = \{{\n.*?^\t\t\}};\n"
+        source = re.sub(block, lambda match: match[0].replace("\t\t\t\tSDKROOT = iphoneos;\n", ""),
+                        source, flags=re.M | re.S)
+    path.write_text(source)
+PY
+
 echo "Running structure guard ..."
 "$ROOT_DIR/scripts/check-apple-structure.sh"
 
