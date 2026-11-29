@@ -89,6 +89,7 @@ for (const family of families) {
         assert.equal(rejected.status, 422, createRefusal);
         assert.equal(JSON.parse(createRefusal).code, 'ENCRYPTED_FIELD_REQUIRED');
         assert.equal(JSON.parse(createRefusal).field, family.field);
+        assert.equal(JSON.parse(createRefusal).error, 'Aggiorna MediFlow su questo dispositivo per salvare la prescrizione. Quanto hai scritto resta nel modulo.');
         assert.equal(snapshot(), before);
         const accepted = await collection!.POST!(request('POST', { ...family.create, id, [family.field]: sealed }));
         assert.equal(accepted.status, 201, await accepted.text());
