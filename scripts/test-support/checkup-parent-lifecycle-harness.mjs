@@ -82,9 +82,8 @@ export function createHarness({ sharedWal = false, sourceOverrides = {} } = {}) 
     };
     function load(relative) {
         assert.ok(allowed.has(relative), `unexpected production import: ${relative}`);
-        if (relative === 'lib/security/loopback-ingress.mjs' || relative === 'lib/backup-encrypted-fields.json') {
-            return nativeRequire(path.join(ROOT, relative));
-        }
+        if (relative === 'lib/security/loopback-ingress.mjs') return nativeRequire(path.join(ROOT, relative));
+        if (relative === 'lib/backup-encrypted-fields.json') return { default: nativeRequire(path.join(ROOT, relative)) };
         if (cache.has(relative)) return cache.get(relative).exports;
         const filename = path.join(ROOT, relative), loadedModule = { exports: {} }; cache.set(relative, loadedModule);
         const source = Object.hasOwn(sourceOverrides, relative)
