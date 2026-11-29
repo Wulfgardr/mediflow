@@ -95,9 +95,11 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
     assert.deepEqual(run1.riepilogo, {
       suite_esaminate: 1,
       candidati_totali: 3,
+      difetti_effettivi: 3,
       provati: 1,
       non_catturati: 1,
-      fuori_regola: 0,
+      altra_regola: 0,
+      non_difetto: 0,
       non_eseguibili: 1,
     });
 
@@ -105,8 +107,15 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
     fs.writeFileSync(
       exclPath,
       JSON.stringify({
-        schemaVersion: 1,
-        esclusioni: [{ suite: 'lib/sample.property.test.ts', sha: shaNotCaught, motivo: 'fuori perimetro test' }],
+        schemaVersion: 2,
+        esclusioni: [
+          {
+            suite: 'lib/sample.property.test.ts',
+            sha: shaNotCaught,
+            categoria: 'non_difetto',
+            motivo: 'estensione additiva fuori perimetro test',
+          },
+        ],
       }),
       'utf8',
     );
@@ -114,9 +123,11 @@ test('replayPropertyCoverage classifies provato, non_catturato, and non_eseguibi
     assert.deepEqual(runWithExcl.riepilogo, {
       suite_esaminate: 1,
       candidati_totali: 3,
+      difetti_effettivi: 2,
       provati: 1,
       non_catturati: 0,
-      fuori_regola: 1,
+      altra_regola: 0,
+      non_difetto: 1,
       non_eseguibili: 1,
     });
 
