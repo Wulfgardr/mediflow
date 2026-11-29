@@ -26,7 +26,7 @@ import {
     type ServicePrescriptionPriority,
     type ServicePrescriptionStatus,
 } from '@/lib/db';
-import { notifyDbChange, useLiveQuery, useLiveQueryState } from '@/lib/live-query';
+import { notifyDbChange, useLiveQuery, useLiveQueryState, type LiveQueryState } from '@/lib/live-query';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { Badge } from '@/components/ui/badge';
@@ -195,7 +195,22 @@ function childServiceCodeForDraft(
     return draft.serviceCode ?? inheritedServiceCode;
 }
 
-export default function ServicePrescriptionManager({ patientId, embedded = false, surfaceClassName = 'patient-detail-section', before }: Props) {
+export default function ServicePrescriptionManager(props: Props) {
+    const { patientId } = props;
+    const query = useLiveQueryState(
+        () => db.servicePrescriptions.filter((item: ServicePrescription) => item.patientId === patientId).toArray(),
+        [patientId], undefined, ['service_prescriptions'],
+    );
+    const items = useLiveQuery(
+        () => db.servicePrescriptionItems.filter((item: ServicePrescriptionItem) => item.patientId === patientId).toArray(),
+        [patientId], undefined, ['service_prescription_items'],
+    );
+    return <ServicePrescriptionRegister {...props} query={query} items={items} />;
+}
+
+export function ServicePrescriptionRegister({
+    patientId, embedded = false, surfaceClassName = 'patient-detail-section', before, query, items,
+}: Props & { query: LiveQueryState<ServicePrescription[]>; items: ServicePrescriptionItem[] | undefined }) {
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -214,31 +229,11 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
     /* the conditional form's open state is the pending-form signal. */
     useRuntimeTwinPendingForm(isFormOpen);
 
-    const { data: prescriptions, error: prescriptionsError, refresh: refreshPrescriptions } = useLiveQueryState(
-        async () => {
-            const items = await db.servicePrescriptions
-                .filter((item: ServicePrescription) => item.patientId === patientId)
-                .toArray();
-            return items.sort(
-                (left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime(),
-            );
-        },
-        [patientId],
-        undefined,
-        ['service_prescriptions'],
-    );
-
-    const prescriptionItems = useLiveQuery(
-        async () => {
-            const items = await db.servicePrescriptionItems
-                .filter((item: ServicePrescriptionItem) => item.patientId === patientId)
-                .toArray();
-            return items.sort((left, right) => left.ordinal - right.ordinal);
-        },
-        [patientId],
-        undefined,
-        ['service_prescription_items'],
-    );
+    const { data, error: prescriptionsError, refresh: refreshPrescriptions } = query;
+    const prescriptions = useMemo(() => data?.toSorted(
+        (left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime(),
+    ), [data]);
+    const prescriptionItems = useMemo(() => items?.toSorted((left, right) => left.ordinal - right.ordinal), [items]);
 
     const itemsByPrescription = useMemo(() => {
         const map = new Map<string, ServicePrescriptionItem[]>();
