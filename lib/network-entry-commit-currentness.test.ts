@@ -113,3 +113,24 @@ test('a host-owned capability set is nonempty, closed to mutation and requires e
     authority.pairedClient.grantedCapabilities.push(catalog); setClients([authority.pairedClient]);
     assert.equal(dbServer.transaction(tx => guard(tx)), null);
 });
+
+test('a repeated mobile diary create returns the committed version without a second write', async () => {
+    const authority = fixture();
+    const url = `http://127.0.0.1/api/v1/network/patients/${PATIENT}/entries`;
+    const submit = (body: typeof createBody) => invoke('create', new Request(url, {
+        method: 'POST', headers: authority.request.headers, body: JSON.stringify(body),
+    }));
+    const first = await submit(createBody);
+    assert.equal(first.status, 201);
+    assert.deepEqual(await first.json(), { id: ENTRY, version: 1 });
+    const committed = snapshot();
+    assert.deepEqual(dbServer.$client.prepare('SELECT id, version FROM entries').all(), [{ id: ENTRY, version: 1 }]);
+    assert.equal(dbServer.$client.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'entry.created' AND subject_ref = ?").pluck().get(ENTRY), 1);
+    const retry = await submit(createBody);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), { id: ENTRY, version: 1, idempotent: true });
+    assert.deepEqual(snapshot(), committed);
+    const conflict = await submit({ ...createBody, content: 'ENC:c3ludGhldGlj:b3RoZXI=' });
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(snapshot(), committed);
+});

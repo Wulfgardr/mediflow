@@ -769,11 +769,16 @@ test('choice page serves locally, rejects cross-origin actions and redirects onl
 
 test('same-folder receipt reuses an exact running instance and refuses changed sources', async (t) => {
     const target = await fakeRuntime(t);
-    const page = await createChoiceServer({ root: repoRoot, state: () => ({ ready: true, url: target }),
+    let active = target;
+    const page = await createChoiceServer({ root: repoRoot, state: () => ({ ready: true, url: active }),
         choose: () => {}, install: () => {}, stop: async () => {} });
     t.after(page.close);
     const receipt = { pid: process.pid, checkoutPath: repoRoot, choiceUrl: page.url };
     assert.equal((await findExistingInstance(receipt, cleanIdentity)).url, target);
+    active = await fakeRuntime(t, 'different-synthetic-build');
+    await assert.rejects(findExistingInstance(receipt, cleanIdentity), /non corrisponde/u);
+    active = target;
+    assert.deepEqual(await findExistingInstance(receipt, cleanIdentity), { url: target, choiceUrl: page.url });
     assert.equal(await findExistingInstance({ ...receipt, checkoutPath: '/another/folder' }, cleanIdentity), null);
     await assert.rejects(findExistingInstance(receipt, { ...cleanIdentity, sourceFingerprint: 'changed' }), /non corrisponde/u);
     await assert.rejects(requireFreePort(Number(new URL(target).port)), /non è disponibile/u);
