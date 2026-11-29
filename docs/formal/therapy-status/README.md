@@ -1327,3 +1327,7 @@ audit o ricevute; `syncCommit` resta invariato. Sono aggiornati i digest dei due
 file. Il caso è provato in `lib/therapy-status-command-confirmation.test.ts`
 (rosso sul codice di main, verde dopo la correzione) e nel percorso a due schede
 di `e2e/therapy-status-confirmation.spec.ts`.
+
+## Raccordo WUL-991: data di assegnazione nel piano di ripristino
+
+`lib/backup-restore-executor.ts` passa a `planBackupRestore` il manufatto intero invece del solo payload, perché il piano usi la data di creazione del backup per le assegnazioni alla sede prive di ogni data. Ledger dei comandi, ricevute, audit e ordine della transazione non cambiano. È aggiornato il solo digest di `lib/backup-restore-executor.ts`; la prova è in `lib/backup-restore-receipt.test.ts`.

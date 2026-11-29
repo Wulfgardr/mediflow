@@ -92,7 +92,7 @@ test('scheduled backup roundtrip restores both ambulatory memberships for one pa
                         patient?.createdAt ?? null,
                         patient?.updatedAt ?? null,
                     );
-                for (const link of derivePatientAmbulatoryLinks(artifact.payload.patients)) {
+                for (const link of derivePatientAmbulatoryLinks(artifact.payload.patients, new Date(artifact.manifest.createdAt))) {
                     targetDb.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id, assigned_at) VALUES (?, ?, ?)')
                         .run(link.patientId, link.ambulatoryId, Math.floor(link.assignedAt.getTime() / 1000));
                 }
