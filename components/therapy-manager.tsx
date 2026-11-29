@@ -742,7 +742,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                             <p className="type-strong">{statusConfirmation.patientLabel}</p>
                             <p className="type-body">{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</p>
                         </>}
-                        {statusConfirmation.replaced && <p className="type-body">La richiesta fatta qui è stata ritirata da un’altra scheda, che ne ha inviata una nuova.</p>}
+                        {statusConfirmation.replaced && <p className="type-body">La richiesta fatta qui è stata gestita da un’altra scheda, che ne ha inviata una nuova.</p>}
                         {statusConfirmation.phase === 'conflict' && <p className="type-body">La terapia è stata modificata da un&apos;altra postazione. Nulla è stato scritto.</p>}
                         {statusConfirmation.phase === 'rejected' && <p className="type-body">La richiesta è stata rifiutata. Rileggi la terapia prima di scegliere una nuova azione.</p>}
                         {statusConfirmation.origin === 'imported' && <p className="type-body">Ricevuta importata da un file portabile. Non prova un’esecuzione prodotta da questa postazione né lo stato attuale della terapia.</p>}
