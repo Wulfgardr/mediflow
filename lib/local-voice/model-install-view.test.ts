@@ -38,5 +38,5 @@ test('an installed model reads as done', () => {
 
 test('a missing or altered program asks to reinstall MediFlow', () => {
     assert.deepEqual(localVoiceModelView({ phase: 'unavailable', received: 0, total: 0, reason: 'program' }),
-        { kind: 'program', status: 'Il programma della voce manca o non corrisponde: reinstalla MediFlow.' });
+        { kind: 'program', status: 'La registrazione della visita non è disponibile: reinstalla MediFlow.' });
 });

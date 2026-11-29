@@ -18,7 +18,7 @@ export type LocalVoiceModelView =
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
 
 export function localVoiceModelView(state: LocalVoiceModelState | null): LocalVoiceModelView | null {
-    if (state?.phase === 'unavailable' && state.reason === 'program') return { kind: 'program', status: 'Il programma della voce manca o non corrisponde: reinstalla MediFlow.' };
+    if (state?.phase === 'unavailable' && state.reason === 'program') return { kind: 'program', status: 'La registrazione della visita non è disponibile: reinstalla MediFlow.' };
     if (!state || state.phase === 'unavailable') return null;
     if (state.phase === 'running') {
         const percent = state.total ? Math.floor((state.received / state.total) * 100) : 0;
