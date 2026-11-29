@@ -71,7 +71,8 @@ function sourceFiles(directory) {
     return entry.isFile() && /\.(?:[cm]?js|tsx?|swift|rs)$/.test(file) ? [file] : [];
   });
 }
-const files = ['app', 'lib', 'scripts', 'native', 'packages'].flatMap(sourceFiles).sort()
+const roots = ['app', 'components', 'experiments', 'hooks', 'lib', 'native', 'packages', 'plugins', 'scripts', 'tools'];
+const files = roots.flatMap(sourceFiles).sort()
   .filter(file => !/(?:^|[./_-])(?:tests?|specs?|fixtures?|smoke|benchmark|baseline|node_modules|build-artifacts|archive-v090|backup-restore-drill)(?:[./_-]|$)|^scripts\/(?:check-|verify-|inventory-)/i.test(file))
   .map(file => [file, read(file)]);
 const tables = parseTables(read('lib/schema.ts')).map(({ symbol, table }) => {
