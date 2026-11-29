@@ -215,6 +215,7 @@ struct PairedPatientsWorklistView: View {
     var onOpenVisitComposer: (() -> Void)? = nil
     var isTabletList: Bool = false
     var previewedPatientID: String?
+    var showsInlineHeading = true
 
     private var mobileVisitPresentation: Binding<Bool> {
         Binding(get: { showingMobileVisit }, set: { showingMobileVisit = $0
@@ -329,10 +330,10 @@ struct PairedPatientsWorklistView: View {
         // the list as a stack of loose cards instead of one list.
         VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
             // A named collection, followed directly by its filters and rows.
-            if verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
+            if showsInlineHeading && verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Pazienti")
-                        .inkVoice(26)
+                        .font(.title2.weight(.semibold))
                         .accessibilityHeading(.h1)
                         .accessibilityIdentifier("patient-worklist-heading")
                     Spacer(minLength: 8)
@@ -965,12 +966,8 @@ struct PairedPatientsWorklistView: View {
                     Text(title)
                         .fontWeight(patientViewMode == mode ? .semibold : .regular)
                         .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight)
-                        #if os(iOS)
-                        .background(patientViewMode == mode ? PlatformColors.selection : .clear, in: Capsule())
-                        #else
                         .background(patientViewMode == mode ? PlatformColors.selection : .clear,
                                     in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
-                        #endif
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

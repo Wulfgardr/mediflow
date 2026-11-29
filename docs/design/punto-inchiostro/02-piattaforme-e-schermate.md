@@ -110,8 +110,10 @@ valgono qualunque essa sia.
 - Con il Duo aperto e la divisione verticale, Pazienti mostra l’elenco a
   sinistra e l’anteprima a destra quando c’è spazio per entrambi. Dall'anteprima si apre la
   scheda, con il quadro a sinistra e il diario a destra. Ogni regione ha la
-  sua testata. Le quattro schede sono distribuite in due gruppi lungo il
-  bordo inferiore.
+  sua testata di sistema. L’anteprima mostra identità, problemi, terapie
+  attive e ultima voce quando la scheda è disponibile. Le quattro
+  destinazioni condividono una fascia lungo il bordo inferiore, con due
+  comandi centrati in ogni regione.
 - Durante la scrittura, il quadro rimane consultabile accanto alla voce.
   La soglia di registrazione resta nella regione del diario. Il paziente,
   la sezione e il contenuto della bozza appartengono alla stessa sessione

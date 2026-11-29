@@ -186,6 +186,7 @@ public struct AppleFoundationMobileRootView: View {
     @State private var showsProjectSurfaces = false
     @State private var selectedOtherSection: ClinicalWorkspaceSection?
     @State private var patientDestinationID: String?
+    @State private var patientPreviewID: String?
     // URL intents and project paths belong to this window, never to defaults.
     @State private var projectNavigationPath: [ClinicalWorkspaceSection] = []
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
@@ -279,7 +280,10 @@ public struct AppleFoundationMobileRootView: View {
             workspaceModel.updateTerritorialPacks(capabilitiesStore.territorialPacks)
         }
         .onChange(of: workspaceModel.selectedPatientID) { selected in
-            if selected == nil { patientDestinationID = nil }
+            if selected == nil {
+                patientDestinationID = nil
+                patientPreviewID = nil
+            }
         }
         .sheet(isPresented: $showsProjectSurfaces) { projectSurfaceSheet }
         .modifier(ClinicalNavigationReception(
@@ -376,13 +380,15 @@ public struct AppleFoundationMobileRootView: View {
         } trailing: {
             spreadTabs([.diary, .settings])
         }
+        .background(PlatformColors.groupedBackground)
+        .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Schede")
         .accessibilityIdentifier("mobile-spread-tabs")
     }
 
     private func spreadTabs(_ items: [ClinicalWorkspaceSection]) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(items) { item in
                 let isOther = item == .settings
                 let isSelected = isOther ? ![.patients, .agenda, .diary].contains(section) : section == item
@@ -393,18 +399,14 @@ public struct AppleFoundationMobileRootView: View {
                         .font(.subheadline.weight(isSelected ? .semibold : .regular))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(isSelected ? PlatformColors.freshInk : PlatformColors.ink)
-                        .background(isSelected ? PlatformColors.selection : .clear, in: Capsule())
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("mobile-spread-tab-\(item.rawValue)")
             }
         }
-        .padding(4)
-        .mobileClinicalIsland(glass: true)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 4)
+        .padding(.vertical, 4)
     }
     #endif
 
@@ -514,7 +516,7 @@ public struct AppleFoundationMobileRootView: View {
         switch section {
         case .patients:
             PairedPatientsWorkspaceView(model: workspaceModel, capabilities: capabilitiesStore,
-                patientDestinationID: $patientDestinationID, onShowProject: {
+                patientDestinationID: $patientDestinationID, patientPreviewID: $patientPreviewID, onShowProject: {
                 navigationRouter.cancel()
                 projectNavigationPath = []
                 showsProjectSurfaces = true

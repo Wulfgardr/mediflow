@@ -55,8 +55,12 @@ struct MobilePatientSectionNavigation: View {
                 .foregroundStyle(selection == section ? PlatformColors.freshInk : PlatformColors.secondaryInk)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(selection == section ? PlatformColors.selection : .clear, in: Capsule())
                 .frame(minWidth: 44, minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    if selection == section {
+                        Rectangle().fill(PlatformColors.freshInk).frame(height: 2)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
