@@ -423,16 +423,6 @@
     {
       "table": "patients",
       "methods": [
-        "PUT v1/network/patients/[id]"
-      ],
-      "fields": [
-        "deletionReason"
-      ],
-      "reason": "La rete abbinata riceve la motivazione del cestino dal DELETE, non dal profilo."
-    },
-    {
-      "table": "patients",
-      "methods": [
         "DELETE patients/[id]",
         "DELETE v1/patients/[id]",
         "DELETE v1/network/patients/[id]"
