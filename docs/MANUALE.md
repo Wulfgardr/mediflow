@@ -1,22 +1,10 @@
-# Manuale Operativo MediFlow
+# Manuale di MediFlow
 
-> Guida pratica all'avvio locale e alle prime operazioni.
+Apri MediFlow dal launcher e scegli **Nel browser**. Quando hai aperto l'archivio, la [scheda](#ambulatori-e-pazienti) è il punto da cui riprendere il lavoro. Il [README](../README.md#provalo) rimanda alle istruzioni della versione pubblicata.
 
-La versione web distingue titoli e nomi dei pazienti dal testo dei comandi
-e dai codici. La dimensione dei caratteri segue quella scelta nelle
-preferenze del browser, e puoi usare anche lo zoom per ingrandire
-la pagina. Newsreader e IBM Plex Mono sono inclusi nell'applicazione e non
-richiedono download durante l'uso. Le verifiche visuali e i loro limiti
-sono distinti dalla disponibilità di queste impostazioni.
+Puoi cambiare la dimensione dei caratteri nelle preferenze del browser o usare lo zoom. I font dell'interfaccia sono inclusi e disponibili anche offline.
 
-Se vuoi orientarti prima dell'avvio o approfondire una scelta, trovi qui i riferimenti:
-- [README.md](../README.md) presenta il progetto e il primo accesso
-- [docs/COMPLIANCE.md](./COMPLIANCE.md) raccoglie il quadro privacy/GDPR/FHIR
-- [docs/ROADMAP.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/ROADMAP.md) descrive la direzione del prodotto
-
----
-
-## ⚙️ 1. Installazione e avvio
+## Installazione e avvio
 
 ### Requisiti
 
@@ -58,7 +46,7 @@ accesso clinico da solo, mentre i servizi AI restano facoltativi.
 
 ---
 
-## 🔑 2. Sicurezza e PIN
+## Sicurezza e PIN
 
 Puoi fare il primo avvio in una cartella senza database che contiene solo
 i file di servizio riconosciuti. Se contiene backup, residui SQLite o altre voci
@@ -68,7 +56,7 @@ ripristina esplicitamente un backup. Non eliminare file per aggirare il controll
 Al primo avvio MediFlow ti chiede di creare un **Profilo Medico** e un
 **PIN**, con cui proteggere l'accesso ai dati cifrati.
 
-### Regola d'oro
+### Conservare il PIN
 
 Il PIN protegge i dati attraverso la gestione locale della chiave: conservarlo
 è quindi essenziale per poterli riaprire.
@@ -80,7 +68,7 @@ La protezione è a livello di campo, non di intero database: il limite di recupe
 
 ---
 
-## 🩺 3. Ambulatori e pazienti
+## Ambulatori e pazienti
 
 ### Ambulatori Multipli
 
@@ -112,7 +100,7 @@ valutazioni, visite e follow-up già pianificati nella sezione controlli.
 
 ---
 
-## 🤖 4. AI locale (senza internet)
+## AI locale
 
 Con le funzioni AI locali abilitate, MediFlow può aiutarti a leggere i
 documenti clinici e prepararne sintesi sul computer, senza richiedere
@@ -146,7 +134,7 @@ internet per l'elaborazione.
 
 ---
 
-## 🩺 5. Terapie e ICD-11
+## Terapie e ICD-11
 
 ### Terapie
 
@@ -167,23 +155,11 @@ opzionale. La selezione richiede revisione e salvataggio esplicito.
 
 ---
 
-## 🍎 6. App nativa (sperimentale)
+## Su telefono e tablet
 
-Il client nativo Mac è un percorso sperimentale separato: la release 0.9.0
-è distribuita come sorgente e il seguito nativo non è necessario per usare
-il runtime locale attraverso il browser.
+L'app Swift per iPhone e iPad resta nel repository. Per sapere quali pacchetti puoi installare e quali sistemi sono stati provati, consulta la [nota della release](https://github.com/Wulfgardr/mediflow/releases/latest). Alla scrivania usa il browser, anche su Mac.
 
-* **Vantaggi**: avvio rapido, integrazione macOS e schermata di blocco con PIN.
-* **Come si usa**: scegli **App per Mac** in Avvio. La voce è disponibile
-  solo su Mac con il bundle già costruito per questa revisione. Per costruirlo
-  serve Xcode completo, seguendo [la guida nativa](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/native-launch.md).
-* **Nota**: la vecchia shell macOS resta una fotografia alpha, mentre il
-  lavoro attivo prosegue sul backend/API `home-base`. In caso di problemi
-  usa l'interfaccia web, che resta la superficie operativa primaria.
-
----
-
-## 📚 FAQ
+## FAQ
 
 **Posso usare MediFlow su iPad?**
 I client dedicati sono in sviluppo. Il computer principale resta la home-base:

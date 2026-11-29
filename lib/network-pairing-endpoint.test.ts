@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -42,4 +43,19 @@ test('a virtual-machine bridge listed before Wi-Fi does not become the address i
     const endpoint = await readNetworkPairingEndpoint('Mac di prova');
     assert.ok(endpoint);
     assert.equal(new URL(endpoint.origin).hostname, '172.20.10.3');
+    const descriptorPath = join(directory, 'runtime-status.json');
+    const descriptor = JSON.parse(readFileSync(descriptorPath, 'utf8'));
+    const expectedPin = new X509Certificate(readFileSync(descriptor.certPath)).fingerprint256.replaceAll(':', '').toLowerCase();
+    assert.equal(endpoint.fingerprint, expectedPin);
+    assert.equal(endpoint.origin, `https://172.20.10.3:${descriptor.port}`);
+    const otherCert = join(directory, 'other.crt');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=Fixture',
+        '-keyout', join(directory, 'other.key'), '-out', otherCert], { stdio: 'ignore' });
+    try {
+        writeFileSync(descriptorPath, JSON.stringify({ ...descriptor, certPath: otherCert }));
+        assert.equal(await readNetworkPairingEndpoint('Mac di prova'), null);
+    } finally {
+        writeFileSync(descriptorPath, JSON.stringify(descriptor));
+    }
+    assert.deepEqual(await readNetworkPairingEndpoint('Mac di prova'), endpoint);
 });

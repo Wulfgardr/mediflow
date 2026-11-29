@@ -318,11 +318,9 @@ e con le mie decisioni (Leonardo Pegollo). Non costituiscono fonti del prodotto.
 [![Repo Prompt CE](https://img.shields.io/badge/contesto-Repo%20Prompt%20CE-2ea043)](https://github.com/repoprompt/repoprompt-ce)
 [![CodexBar](https://img.shields.io/badge/uso-CodexBar-181717?logo=github&logoColor=white)](https://github.com/steipete/CodexBar)
 
-Codex e Claude Code hanno scritto il codice e i test, proposto alternative di
-progetto ed eseguito revisioni e verifiche. Lo sviluppo assistito ha usato le famiglie
-OpenAI GPT-5.2, GPT-5.3 Codex/Spark, GPT-5.4/mini, GPT-5.5, GPT-5.6
-Sol/Terra/Luna e GPT-6 Astra/Sol/Luna; per Anthropic, Opus 4.8, Fable 5, Sonnet 5 e,
-in una quota esplorativa storica, Haiku 4.5.
+Codex e Claude Code scrivono codice e test ed aiutano a verificare le modifiche. Nello storico compaiono, fra gli altri, GPT-6.2 Sol ed Astra, GPT-6.1 Sol e Terra, Claude Opus 5.5, Sonnet 5.5 e Fable 5.2. Le famiglie precedenti restano nelle serie della dashboard.
+
+Per le verifiche di sicurezza del progetto, lo storico registra anche Claude Mythos 5.2 e `gpt-daybreak-blue-latest`. Anthropic rende Mythos disponibile ad organizzazioni ammesse al suo [Cyber Verification Program](https://www.anthropic.com/news/cyber-verification-program). OpenAI descrive [Daybreak Blue](https://help.openai.com/en/articles/20001258-openai-daybreak-trusted-access-for-cyber-overview) come un livello di accesso verificato per il lavoro difensivo, con meno rifiuti sui modelli compatibili. Restano in vigore le altre protezioni e le regole d'uso.
 
 La [dashboard pubblica](./docs/development-usage.md) mostra lo storico dei token
 per provider e modello e una serie separata per l’effort registrato, con fonte,

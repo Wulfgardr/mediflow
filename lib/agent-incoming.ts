@@ -2,6 +2,7 @@
 
 import { clientArchiveGeneration } from './security/client-auth-api';
 import { db } from './db';
+import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
 import { openAgentVisit } from './agent-cassette-client';
 import { agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
@@ -142,7 +143,7 @@ export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), r
                 publish({ ...empty, applicationErrors: snapshot.applicationErrors, batch: snapshot.batch });
                 return;
             }
-            const [patients, profileResponse, contextResponse] = await Promise.all([db.patients.toArray({ signal, rejectAuthUnavailable: true }),
+            const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
                 fetch('/api/auth/profile', { cache: 'no-store', signal }), fetch('/api/context', { cache: 'no-store', signal })]);
             if (!profileResponse.ok) throw new Error('Profilo medico non disponibile.');
             const profile: { doctorTaxCode?: string } = await profileResponse.json();

@@ -3,6 +3,7 @@ import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { readCheckupJsonObject } from '@/lib/checkup-json-body';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { checkups } from '@/lib/schema';
 import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
@@ -45,10 +46,10 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const filters: SQL[] = [];
+        const filters: SQL[] = [ofActivePatient(checkups.patientId)];
         if (patientId) filters.push(eq(checkups.patientId, patientId));
         if (!includeDeleted) filters.push(isNull(checkups.deletedAt));
-        const whereClause = filters.length > 0 ? and(...filters) : undefined;
+        const whereClause = and(...filters);
 
         const sortColumn = CHECKUP_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof CHECKUP_SORT_COLUMNS];
         const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);

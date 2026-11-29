@@ -5,70 +5,31 @@ read_when:
   - "Placing code, documentation, publication assets, or private local artifacts."
 ---
 
-# Dove vive MediFlow: topologia della repository
+# Mappa del codice di MediFlow
 
-Ultimo aggiornamento: 2026-10-16
+Quando apri una scheda, il browser mostra i dati che gli restituisce il computer su cui gira MediFlow. La schermata sta in [`app/patients/`](../app/patients/). Se vuoi capire che cosa succede al salvataggio, segui la richiesta dalla route al servizio e da lì alla scrittura ed all'audit. L'[architettura](../ARCHITECTURE.md) spiega come si dividono queste responsabilità.
 
-Questa mappa aiuta agenti e contributori a collocare il lavoro senza confondere
-ambiti che hanno responsabilità diverse: il **runtime clinico**, cioè il codice
-che lavora con i dati paziente, gli **artefatti di pubblicazione e del sito** e
-gli **strumenti di sviluppo**.
+## Da dove partire
 
-## Orientarsi prima dei percorsi
+| Se vuoi capire… | Parti da qui | Confine da rispettare |
+| --- | --- | --- |
+| Come si apre MediFlow | [`MediFlow.command`](../MediFlow.command), [`MediFlow.cmd`](../MediFlow.cmd), [`MediFlow.sh`](../MediFlow.sh), [`scripts/mediflow.mjs`](../scripts/mediflow.mjs) | Il launcher gestisce l'avvio locale e i processi che ha avviato. L'archivio segue la configurazione del runtime. |
+| Come si legge o si modifica una scheda | [`app/patients/`](../app/patients/), [`components/`](../components/), [`app/api/`](../app/api/), [`lib/`](../lib/) | L'interfaccia chiede l'operazione. Il servizio verifica sessione, paziente, ambito e, dove previsto, conferma e versione prima di scrivere. |
+| Dove si aprono o si proteggono i dati | [`lib/db.ts`](../lib/db.ts), [`lib/sqlite-schema-open.ts`](../lib/sqlite-schema-open.ts), [`lib/security/`](../lib/security/), [`SECURITY.md`](../SECURITY.md) | L'apertura va separata dall'import dei moduli. Lo schema storico in [`drizzle/`](../drizzle/) serve a ricostruire le modifiche. La politica di sicurezza descrive cifratura, chiavi e recupero. |
+| Dove si registra una modifica | [`lib/security/audit.ts`](../lib/security/audit.ts) ed il servizio dell'operazione | L'audit clinico registra l'operazione con i metadati previsti. I log dell'applicazione hanno uno scopo distinto e vanno privati degli identificativi. |
+| Come un documento diventa una proposta | [`app/api/`](../app/api/), [`lib/ai-providers/fabric/`](../lib/ai-providers/fabric/), [`lib/ai-preparation/`](../lib/ai-preparation/) | Il sistema locale seleziona funzione e modello. Errori di estrazione restano visibili. Una proposta da rivedere e una scrittura clinica hanno autorità distinte. I provider remoti richiedono opt-in. |
+| Come accedono altri client | [`app/api/v1/`](../app/api/v1/), [`packages/aip/`](../packages/aip/), [`packages/mcp/`](../packages/mcp/), [`packages/mini/`](../packages/mini/) | I client usano i contratti previsti. L'accesso a SQLite resta al processo che ospita l'archivio. Pairing, autorizzazione e capacità dipendono dal canale. |
+| Dove lavorare su iPhone e iPad | [`native/MediFlowAppleApp/`](../native/MediFlowAppleApp/) e [`native/contracts/`](../native/contracts/) | L'app mobile resta nel repository. L'[ADR 0200](./adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) descrive la direzione. GPUI ed il target Swift per Mac sono in ritiro dalla linea desktop. |
+| Come si verifica un flusso | [`e2e/`](../e2e/), [`scripts/`](../scripts/), test accanto ai servizi | Usa dati sintetici e un archivio isolato. Parti dal [flusso di contribuzione](../CONTRIBUTING.md) per i comandi e le prove. |
 
-Il gestionale si costruisce in questa repository, insieme agli strumenti che
-lo verificano e ai documenti che lo spiegano. Il sito
-[Get MediFlow](https://getmediflow.dev) presenta invece il prodotto: non ospita
-la cartella, non importa i servizi clinici e non riceve dati del runtime.
-La separazione deve rimanere riconoscibile anche quando codice, documentazione
-e materiali pubblici sono vicini nello stesso albero.
-
-[Inizia qui](./start-here.md) introduce il progetto. La release 0.8.6 distribuisce
-sorgenti: né questa mappa né la presenza del codice nativo attestano installer
-firmati, notarizzazione o ammissione a un deployment clinico.
+Per ricostruire un'operazione locale esposta ai client parti dalla [specifica OpenAPI](./openapi/mediflow-v1.yaml). Per capire perché è fatto così, cerca l'operazione o il confine nell'[indice degli ADR](./adr/README.md).
 
 ## Repository operativa
 
-[`Wulfgardr/mediflow`](https://github.com/Wulfgardr/mediflow) è l'unica
-repository operativa per sviluppo, issue, branch, pull request, tag e release.
-La precedente `Wulfgardr/mediflow_private` è archiviata: non costituisce una
-seconda linea principale e non riceve più lavoro.
+Sviluppo, issue, PR, tag e release vivono in [Wulfgardr/mediflow](https://github.com/Wulfgardr/mediflow). Il repository privato precedente è archiviato. [Get MediFlow](https://getmediflow.dev) è il sito di presentazione, con sorgente e pubblicazione separati dal runtime clinico. Database, dati identificativi, credenziali e prove con dati reali restano fuori da Git.
 
-Non c'è quindi un flusso di esportazione dal privato all'OSS. Il materiale
-pubblicabile nasce e viene revisionato qui, mentre database, PHI/PII,
-credenziali, artefatti di esecuzione e fonti riservate rimangono fuori da Git,
-secondo [`SECURITY.md`](../SECURITY.md).
-
-> [!IMPORTANT]
-> Le directory di **publication/site** non vanno trattate come parte del runtime
-> clinico: non contengono PHI, non vengono caricate dal server Next.js e non
-> devono essere referenziate da codice di produzione.
-
-## 🧱 Aree
-
-| Path | Categoria | Note |
-| --- | --- | --- |
-| `app/` | runtime clinico | App Router Next.js (UI + API). |
-| `components/` | runtime clinico | Componenti React condivisi. |
-| `lib/` | runtime clinico | Logica di dominio, accesso DB, servizi AI. |
-| `hooks/` | runtime clinico | Custom React hooks. |
-| `drizzle/` | schema del runtime clinico | Artefatti SQL storici; non sono migrazioni eseguite automaticamente all’avvio. L’allineamento effettivo spetta ai controlli del backend. |
-| `native/` | runtime clinico (client) | Client macOS/iOS/iPadOS. |
-| `e2e/` | qualità | Test end-to-end Playwright. |
-| `scripts/` | tooling | Script di build, test, benchmark, smoke. |
-| `public/` | runtime clinico (asset) | Asset statici serviti dall'app. |
-| `docs/` | documentazione | Documentazione canonica del progetto. |
-| `oss-assets/` | publication/site | Asset pubblici storicamente raccolti per la distribuzione open source. |
-| `tmp-*/` | tooling effimero | Output di test e build temporanei (in `.gitignore` o esclusi dal typecheck). |
-| `tmp/` | tooling effimero | Scratchpad locale. |
-| `Farmaci/` | dati di riferimento | Dataset farmaceutici di riferimento. |
-| `certs/` | dev tooling | Certificati TLS locali per dev. |
-
-Il [whitepaper storico](https://github.com/Wulfgardr/mediflow/blob/v0.9.0/whitepaper/index.html), gli strumenti del
-gemello 0.8.6, sei verbali di luglio, quattro proposte superate e gli originali
-PNG 0.8 restano nello storico Git e nel tag v0.9.0. Non fanno più parte
-dell’albero corrente. `tools/code-explorer/`, le immagini ottimizzate e i
-manifest di provenienza restano disponibili.
+<details>
+<summary>Confini dei servizi, regole operative e controlli</summary>
 
 ## Confine Application Services, Fabric e integrazioni opzionali
 
@@ -282,3 +243,5 @@ contratto che non descrive più una scrittura reale fa fallire il gate tanto qua
 scrittura non dichiarata. `--self-test` verifica che il gate sappia distinguere le forme
 di scrittura dai casi leciti che gli somigliano: un `Map.delete` ha la stessa forma di
 `tx.delete(<table>)`, e il divieto di `auto_apply` non deve segnalare sé stesso.
+
+</details>

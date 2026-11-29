@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { TherapySummary } from './api/v1/types';
 import { therapies, patientsToAmbulatories } from './schema';
+import { ofActivePatient } from './patient-lifecycle';
 import { normalizeTherapyStatus, therapyStatusFilterValues } from './status-normalization';
 
 type NetworkTherapyListFilters = {
@@ -50,7 +51,7 @@ export async function listNetworkScopedTherapies(
     const statusFilterValues = filters.status ? therapyStatusFilterValues(filters.status) : null;
     const whereFilters = [
         eq(therapies.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
     ];
     if (statusFilterValues) whereFilters.push(inArray(therapies.status, statusFilterValues));
     if (filters.dateFrom) whereFilters.push(gte(therapies.startDate, filters.dateFrom));
@@ -79,7 +80,7 @@ export async function getNetworkScopedTherapy(
         .where(and(
             eq(therapies.id, therapyId),
             eq(therapies.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .get();
 

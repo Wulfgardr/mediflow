@@ -11,6 +11,8 @@ read_when:
 
 <a id="design-intent"></a>
 
+La scheda Web è l'interfaccia di riferimento per la postazione. I criteri qui sotto valgono anche quando la stessa operazione si presenta su iPhone o iPad. Per verifiche e limiti per piattaforma consulta i [limiti noti](./docs/known-limitations.md).
+
 ## Intento progettuale
 
 Ho progettato MediFlow per medici impegnati in un lavoro clinico denso di

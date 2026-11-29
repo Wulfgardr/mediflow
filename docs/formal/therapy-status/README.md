@@ -1331,3 +1331,7 @@ di `e2e/therapy-status-confirmation.spec.ts`.
 ## Raccordo WUL-991: data di assegnazione nel piano di ripristino
 
 `lib/backup-restore-executor.ts` passa a `planBackupRestore` il manufatto intero invece del solo payload, perché il piano usi la data di creazione del backup per le assegnazioni alla sede prive di ogni data. Ledger dei comandi, ricevute, audit e ordine della transazione non cambiano. È aggiornato il solo digest di `lib/backup-restore-executor.ts`; la prova è in `lib/backup-restore-receipt.test.ts`.
+
+## Raccordo WUL-994: letture ordinarie e schede nel cestino
+
+`app/api/therapies/route.ts` aggiunge alla lettura dell'elenco il predicato condiviso `ofActivePatient` di `lib/patient-lifecycle.ts`: le terapie di una scheda nel cestino non compaiono più nelle letture ordinarie. Transizioni, CAS, ledger, ricevute e scritture non cambiano. È aggiornato il solo digest del file; la prova è in `lib/patient-trash-read-matrix.test.ts`.

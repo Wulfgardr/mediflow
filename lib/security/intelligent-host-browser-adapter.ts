@@ -6,6 +6,8 @@ import {
     createSmartImportSelectionBrowserAdapter,
 } from './smart-import-selection-browser-adapter';
 
+import { PROFILE_CHAT_ALIAS_TICKET_HEADER } from '../profile-chat-alias-protocol';
+
 type PatientScope = Readonly<{ patientId: string; ambulatoryId: string }>;
 type ActiveHost = Readonly<{ state: 'active'; expiresAt: number }>;
 type Sources = Readonly<{ fetch?: typeof fetch }>;
@@ -106,7 +108,8 @@ export function createIntelligentHostBrowserAdapter(sources: Sources = {}) {
             operation += 1;
             selection.reset();
         },
-        async activate(value: unknown, confirmed: true, patientProfileQuery?: Readonly<{ projection: 'profile' | 'notes' }>): Promise<ActiveHost> {
+        async activate(value: unknown, confirmed: true, patientProfileQuery?: Readonly<{ projection: 'profile' | 'notes' }>,
+            aliasTicket?: string): Promise<ActiveHost> {
             if (confirmed !== true) return fail('confirmation_required');
             if (terminal) return fail('operation_terminal');
             const grant = patientProfileQuery === undefined ? null : exact(patientProfileQuery, ['projection']);
@@ -133,7 +136,8 @@ export function createIntelligentHostBrowserAdapter(sources: Sources = {}) {
                     `/api/patients/${encodeURIComponent(scope.patientId)}/intelligent-host/activate`,
                     {
                         method: 'POST', cache: 'no-store',
-                        headers: { 'content-type': 'application/json' },
+                        headers: { 'content-type': 'application/json',
+                            ...(aliasTicket ? { [PROFILE_CHAT_ALIAS_TICKET_HEADER]: aliasTicket } : {}) },
                         body: JSON.stringify({ selectionEpoch: selected.selectionEpoch,
                             ...(grant ? { patientProfileQuery: { projection: grant.projection } } : {}) }),
                     },

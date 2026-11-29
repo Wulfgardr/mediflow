@@ -2,18 +2,23 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createIntelligentHostBrowserAdapter, IntelligentHostBrowserAdapterError } from '@/lib/security/intelligent-host-browser-adapter';
+import { db } from '@/lib/db';
+import { subscribeToProfileChatAliases } from '@/lib/profile-chat-alias-browser';
+import PrivacyBlur from './privacy-blur';
 import workspaceStyles from './kree8/kree8-workspace-shell.module.css';
 
-export function PatientProfileAccessAction({ patientId, ambulatoryId, embedded = false }: Readonly<{ patientId: string; ambulatoryId: string | null; embedded?: boolean }>) {
+export function PatientProfileAccessAction({ patientId, ambulatoryId, patientLabel, embedded = false }: Readonly<{ patientId: string; ambulatoryId: string | null; patientLabel: string; embedded?: boolean }>) {
     const [client] = useState(() => createIntelligentHostBrowserAdapter());
     const [projection, setProjection] = useState<'none' | 'notes' | 'profile'>('none');
     const [busy, setBusy] = useState(false), [active, setActive] = useState(false);
     const [message, setMessage] = useState('Scegli quali dati consentire nella sessione dell’assistente collegato.');
-    const lifecycle = useRef({ active: true });
+    const [aliases, setAliases] = useState<readonly string[]>([]);
+    const lifecycle = useRef({ active: true, aliases: new AbortController() });
     useEffect(() => {
-        const token = { active: true }; lifecycle.current = token; client.reset(); setProjection('none'); setBusy(false); setActive(false);
+        const token = { active: true, aliases: new AbortController() }; lifecycle.current = token;
+        client.reset(); setProjection('none'); setBusy(false); setActive(false); setAliases([]);
         setMessage('Senza consenso aggiuntivo, profilo e note non vengono concessi.');
-        return () => { token.active = false; client.reset(); };
+        return () => { token.active = false; token.aliases.abort(); client.reset(); };
     }, [patientId, ambulatoryId, client]);
     const activate = async () => {
         if (!ambulatoryId || busy || active) return;
@@ -21,12 +26,21 @@ export function PatientProfileAccessAction({ patientId, ambulatoryId, embedded =
         try {
             await client.initialize();
             if (!current.active) return;
-            await client.activate({ patientId, ambulatoryId }, true, projection === 'none' ? undefined : { projection });
+            let ticket: string | undefined;
+            if (projection !== 'none') {
+                current.aliases = new AbortController();
+                ticket = await subscribeToProfileChatAliases(db.getSessionReadSignal(), current.aliases, value => {
+                    if (current.active) setAliases(value);
+                });
+                if (!current.active || current.aliases.signal.aborted) return;
+            }
+            await client.activate({ patientId, ambulatoryId }, true, projection === 'none' ? undefined : { projection }, ticket);
             if (!current.active) return;
             setActive(true); setMessage(projection === 'none' ? 'Assistente attivo senza accesso aggiuntivo a profilo o note.'
                 : projection === 'notes' ? 'Assistente attivo con accesso alle sole note del paziente selezionato.'
                     : 'Assistente attivo con accesso al profilo del paziente selezionato, comprese le note.');
         } catch (error) {
+            current.aliases.abort();
             if (!current.active) return;
             setMessage(error instanceof IntelligentHostBrowserAdapterError && error.code === 'session_unavailable'
                 ? 'Sblocca MediFlow prima di attivare l’assistente.'
@@ -47,6 +61,13 @@ export function PatientProfileAccessAction({ patientId, ambulatoryId, embedded =
             {projection !== 'none' && <p>La chat collegata può leggere nelle note i nomi di chi non è in anagrafica.</p>}
             <button type="button" className={workspaceStyles.headerPrimaryAction} disabled={busy || active || !ambulatoryId} onClick={() => void activate()}>{busy ? 'Attivazione…' : 'Conferma e attiva assistente'}</button>
             <p role="status">{ambulatoryId ? message : 'Accesso non disponibile: manca l’ambulatorio del paziente.'}</p>
+            {aliases.length > 0 ? <section aria-label="Pseudonimi della chat" className="space-y-2">
+                <h3 className="font-semibold">Pseudonimi della chat</h3>
+                <ul className="break-all">{aliases.map(alias => <li key={alias}><code>{alias}</code></li>)}</ul>
+                <a className="underline" href={`/patients/${encodeURIComponent(patientId)}/modules#identita`}>
+                    <PrivacyBlur>{patientLabel}</PrivacyBlur> · Apri scheda
+                </a>
+            </section> : null}
         </div>
     </Container>;
 }
