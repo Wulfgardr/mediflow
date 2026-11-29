@@ -37,7 +37,10 @@ function query(value: unknown): ProfileQuery {
   return parseProfileQuery(parsed) ?? fail();
 }
 function result(value: unknown): ProfileResult {
-  const parsed = exact(value, ['schemaVersion', 'operationId', 'contractVersion', 'handle', 'projection', 'currentness', 'profile']);
+  field(value, 'schemaVersion');
+  const keys = ['schemaVersion', 'operationId', 'contractVersion', 'handle', 'projection', 'currentness', 'profile'];
+  if (Object.hasOwn(value as object, 'patientAlias')) keys.push('patientAlias');
+  const parsed = exact(value, keys);
   const currentness = exact(parsed.currentness, ['revision', 'selectionEpoch', 'observedAt', 'expiresAt']);
   const profile = exact(parsed.profile, parsed.projection === 'profile' ? PROFILE_FIELD_NAMES : ['notes']);
   const output = record({ ...parsed, currentness, profile });

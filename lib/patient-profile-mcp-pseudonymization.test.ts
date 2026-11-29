@@ -1,17 +1,19 @@
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto, { randomBytes } from 'node:crypto';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { retire as retireWebSession } from './security/web-auth-lifecycle-owner-adapter';
 import { eq } from 'drizzle-orm';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { issueSyntheticWebSessionContext } from './security/web-auth-lifecycle-owner-test-fixture';
 import { clearAllSessions } from './security/server-session';
+import { fixture as startLocalUiMcp } from './security/local-ui-mcp-test-fixture';
 import { currentArchiveGeneration } from './security/archive-session-generation';
 import { ambulatories, patients, patientsToAmbulatories, settings, users } from './schema';
 import { PROFILE_FIELD_NAMES, PROFILE_QUERY_MAX_RESULT_BYTES, isProfileResult, type ProfileFields, type ProfileQuery,
@@ -19,7 +21,8 @@ import { PROFILE_FIELD_NAMES, PROFILE_QUERY_MAX_RESULT_BYTES, isProfileResult, t
 import { createAipOperationRpcChildEnvironmentV1, createAipOperationRpcHostV1 } from '../packages/aip/src/operation-rpc.ts';
 
 const load = createRequire(import.meta.url);
-const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-profile-pseudonyms-'));
+const restartedData = process.env.MEDIFLOW_C3B_SYNTHETIC_RESTART;
+const dataDir = restartedData ?? mkdtempSync(join(tmpdir(), 'mediflow-profile-pseudonyms-'));
 process.env.MEDIFLOW_DATA_DIR = dataDir;
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db-server');
 openDbServer();
@@ -60,10 +63,14 @@ function reset(overrides: Partial<typeof patients.$inferInsert> = {}) {
         dbServer.insert(patientsToAmbulatories).values({ patientId: id, ambulatoryId: 'scope-a' }).run();
     }
     const authority = syntheticNetworkPatientAuthority(dbServer, 'scope-a');
-    webSession = issueSyntheticWebSessionContext({ id: authority.session.userId, username: authority.session.username, role: authority.session.role }, Math.random().toString());
-    cookieState.cookies.clear(); cookieState.cookies.set('mediflow_session', webSession.session.id);
-    cookieState.cookies.set('mediflow_auth_control', webSession.controlId); cookieState.cookies.set('ambulatory_id', 'scope-a');
+    setFixtureSession(issueSyntheticWebSessionContext({ id: authority.session.userId, username: authority.session.username,
+        role: authority.session.role }, Math.random().toString()));
     return authority;
+}
+function setFixtureSession(session: typeof webSession) {
+    webSession = session;
+    cookieState.cookies.clear(); cookieState.cookies.set('mediflow_session', session.session.id);
+    cookieState.cookies.set('mediflow_auth_control', session.controlId); cookieState.cookies.set('ambulatory_id', 'scope-a');
 }
 function httpRequest(body: unknown, headers = new Headers()) {
     headers.set('content-type', 'application/json'); headers.set('origin', 'http://127.0.0.1'); headers.set('sec-fetch-site', 'same-origin');
@@ -130,7 +137,7 @@ function startMcp(executeProfileQuery: (input: unknown, signal: AbortSignal) => 
     return { call, stop, stdout: () => stdout, stderr: () => stderr, child };
 }
 
-test.after(() => { clearAllSessions(); cleanup(); dbServer.$client.close(); rmSync(dataDir, { recursive: true, force: true }); });
+test.after(() => { clearAllSessions(); cleanup(); dbServer.$client.close(); if (!restartedData) rmSync(dataDir, { recursive: true, force: true }); });
 
 test('M1: the MCP stdio transport serves both projections without any identity value of the patient', async t => {
     reset(); const selected = await select();
@@ -357,4 +364,160 @@ test('M7: pseudonymizing one read of a profile near the budget adds little time'
         t.diagnostic(`${label}: source ${new TextEncoder().encode(JSON.stringify(source)).byteLength} bytes, median ${median.toFixed(3)} ms, max ${maximum.toFixed(3)} ms`);
         assert.ok(median < 50, `${label} median ${median} ms`);
     }
+});
+
+const aliasHeader = 'x-mediflow-chat-alias-ticket';
+const aliasPath = 'http://127.0.0.1/api/patient-profile/chat-aliases';
+
+async function aliasStream(signal?: AbortSignal, headers?: Headers) {
+    let handler: typeof import('../app/api/patient-profile/chat-aliases/route').POST;
+    try { handler = load('../app/api/patient-profile/chat-aliases/route.ts').POST; }
+    catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND'
+            || !String(error).includes("Cannot find module '../app/api/patient-profile/chat-aliases/route.ts'")) throw error;
+        return new Response(null, { status: 404 });
+    }
+    return handler(syntheticLoopbackRequest(aliasPath, { method: 'POST', signal, headers: headers ?? {
+        origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin',
+    } }));
+}
+
+async function aliasDocument(signal?: AbortSignal) {
+    const response = await aliasStream(signal);
+    assert.equal(response.status, 200, 'the unlocked Web document can open a private alias stream');
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/u);
+    const ticket = response.headers.get(aliasHeader);
+    assert.match(ticket ?? '', /^[a-f0-9]{64}$/u);
+    assert.ok(ticket);
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    assert.equal((await reader.read()).value, '\n');
+    return { ticket, reader };
+}
+
+async function issueChatAlias(t: TestContext, projection: 'notes' | 'profile' = 'profile', selection?: ProfileResult) {
+    const document = new AbortController();
+    t.after(() => document.abort());
+    const selected = selection ?? await select();
+    const { reader, ticket } = await aliasDocument(document.signal);
+    const port = await acquirePatientProfileQueryHostPort(projection, Date.now() + 60_000, 'pseudonymized', ticket);
+    assert.ok(port);
+    const { supervisor, webFrames } = ipcChain(port);
+    const mcp = startMcp((input, signal) => supervisor.executeProfileQuery(input as ProfileQuery, signal));
+    t.after(async () => { port.dispose(); await mcp.stop(); });
+    const result = await mcp.call(open(selected.currentness.selectionEpoch, projection));
+    const output = (result.result as { structuredContent: ProfileResult }).structuredContent;
+    const alias = output?.patientAlias;
+    assert.ok(alias);
+    const aliases = JSON.parse((await reader.read()).value ?? 'null') as string[];
+    assert.ok(aliases.includes(alias));
+    return { alias, aliases, reader, ticket, document, port, mcp, webFrames, selected, output };
+}
+
+test('C-3b: the admitted MCP pseudonym arrives on the consenting Web document, without a name in either wire', { timeout: 20_000 }, async t => {
+    reset();
+    const profile = await issueChatAlias(t);
+    const fields = profile.output.profile as ProfileFields;
+    assert.ok(profile.aliases.includes(fields.firstName));
+    assert.ok(profile.aliases.includes(fields.lastName));
+    const rereadResponse = await profile.mcp.call(reread(profile.output, 'notes'));
+    assert.match(JSON.stringify(rereadResponse), new RegExp(profile.alias, 'u'));
+    assert.ok((await profile.reader.read()).value?.includes(profile.alias));
+    assert.equal(IDENTITY.test(profile.mcp.stdout()), false);
+    assert.equal(IDENTITY.test(profile.webFrames.join('\n')), false);
+    assert.equal(IDENTITY.test(JSON.stringify(profile.aliases)), false);
+    assert.doesNotMatch(profile.mcp.stdout(), new RegExp(profile.ticket, 'u'));
+
+    const plugin = startLocalUiMcp();
+    t.after(() => { plugin.runtime.terminate(); });
+    const navigation = await plugin.request('tools/call', {
+        name: 'mediflow.local_ui.navigate.v1', arguments: { intent: 'history' },
+    });
+    assert.deepEqual(navigation.result.structuredContent, { status: 'continue_in_mediflow' });
+    const pluginFrames = [...plugin.wire, ...plugin.web, ...plugin.stderr].join('\n');
+    assert.equal(IDENTITY.test(pluginFrames), false);
+    assert.ok(!pluginFrames.includes(profile.alias));
+});
+
+test('C-3b: invented references cannot resolve or claim the consenting document', { timeout: 20_000 }, async t => {
+    reset({ notes: 'Nota sintetica senza nome.' });
+    const profile = await issueChatAlias(t, 'notes');
+    const invented = 'Paziente-' + '0'.repeat(24);
+    assert.deepEqual(profile.aliases, [profile.alias]);
+    assert.notEqual(profile.alias, invented);
+    const wrong = await aliasStream(undefined, new Headers({ origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin',
+        [aliasHeader]: invented, authorization: 'Bearer synthetic-agent' }));
+    assert.equal(wrong.status, 403);
+    const noScope = await profile.mcp.call({
+        ...reread(profile.output), handle: 'pph_' + '0'.repeat(64),
+    } as ProfileQuery);
+    assert.equal((noScope.result as { isError: boolean }).isError, true);
+    assert.doesNotMatch(JSON.stringify(noScope), /Paziente-[a-f0-9]{24}/u);
+});
+
+test('C-3b: another authenticated Web session cannot claim a private alias stream', { timeout: 20_000 }, async t => {
+    const authority = reset();
+    const old = await issueChatAlias(t);
+    const waiting = new AbortController();
+    t.after(() => waiting.abort());
+    const otherDocument = await aliasDocument(waiting.signal);
+    const replacement = issueSyntheticWebSessionContext({ id: authority.session.userId, username: authority.session.username,
+        role: authority.session.role }, 'separate-alias-session');
+    setFixtureSession(replacement);
+    const selected = await select();
+    assert.equal(await acquirePatientProfileQueryHostPort('profile', Date.now() + 60_000, 'pseudonymized', otherDocument.ticket), null);
+    const next = await issueChatAlias(t, 'profile', selected);
+    assert.ok(!next.aliases.includes(old.alias));
+});
+
+test('C-3b: Web lock retires the stream and the next unlock starts without old aliases', { timeout: 20_000 }, async t => {
+    reset();
+    const old = await issueChatAlias(t);
+    const locked = retireWebSession(webSession.session, 'lock', {
+        controlId: webSession.controlId, ifMatch: webSession.etag, idempotencyKey: 'synthetic-c3b-lock',
+    });
+    assert.equal(locked.outcome, 'completed');
+    assert.equal((await old.reader.read()).done, true);
+    assert.equal((await aliasStream()).status, 403);
+    reset();
+    const next = await issueChatAlias(t);
+    assert.ok(!next.aliases.includes(old.alias));
+});
+
+test('C-3b: document disconnect and reload cannot replay a consumed alias ticket', { timeout: 20_000 }, async t => {
+    reset();
+    const old = await issueChatAlias(t);
+    old.document.abort();
+    assert.equal((await old.reader.read()).done, true);
+    const reloaded = await aliasDocument();
+    t.after(() => reloaded.reader.cancel());
+    assert.notEqual(reloaded.ticket, old.ticket);
+    assert.equal(await acquirePatientProfileQueryHostPort('profile', Date.now() + 60_000, 'pseudonymized', old.ticket), null);
+});
+
+test('C-3b: a restarted Web runtime opens the same archive and cannot restore aliases', { timeout: 20_000 }, async t => {
+    reset();
+    const old = await issueChatAlias(t);
+    old.port.dispose();
+    const loader = new URL('../scripts/register-strip-types-loader.mjs', import.meta.url).href;
+    const env: NodeJS.ProcessEnv = { ...process.env, MEDIFLOW_C3B_SYNTHETIC_RESTART: dataDir,
+        MEDIFLOW_C3B_PRIOR_ALIAS: old.alias, MEDIFLOW_C3B_PRIOR_TICKET: old.ticket };
+    delete env.NODE_TEST_CONTEXT;
+    const child = spawnSync(process.execPath, ['--import', loader, '--test',
+        '--test-name-pattern=^C-3b restart child', fileURLToPath(import.meta.url)], {
+        env, encoding: 'utf8', timeout: 15_000,
+    });
+    assert.equal(child.status, 0, child.error?.message ?? child.stdout + child.stderr);
+    assert.match(child.stdout, /C-3b restart child: prior ticket and alias are absent/u);
+});
+
+if (restartedData) test('C-3b restart child: prior ticket and alias are absent', { timeout: 20_000 }, async t => {
+    const actor = dbServer.select({ id: users.id, username: users.username, role: users.role }).from(users).get();
+    assert.ok(actor?.role);
+    setFixtureSession(issueSyntheticWebSessionContext({ ...actor, role: actor.role }, 'c3b-restart-child'));
+    const selected = await select();
+    assert.equal(await acquirePatientProfileQueryHostPort('profile', Date.now() + 60_000, 'pseudonymized',
+        process.env.MEDIFLOW_C3B_PRIOR_TICKET), null);
+    const next = await issueChatAlias(t, 'profile', selected);
+    assert.ok(process.env.MEDIFLOW_C3B_PRIOR_ALIAS);
+    assert.ok(!next.aliases.includes(process.env.MEDIFLOW_C3B_PRIOR_ALIAS));
 });
