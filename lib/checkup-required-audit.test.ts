@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -187,8 +188,8 @@ test('checkup writes reject inherited status names without row or audit effects'
 test('all eight operations rollback on audit FAIL and IGNORE',async()=>{
     for (const surface of ['web','v1','network'] as const)
       for (const operation of (surface==='network'?['POST','PUT']:['POST','PUT','DELETE']) as Operation[])
-        for (const fault of ['FAIL','IGNORE'] as const) {
-          sql.exec(`CREATE TRIGGER c05_checkup_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault==='FAIL'?", 'synthetic audit fault'":''}); END`);
+        for (const [timing, fault] of auditInsertFaults) {
+          sql.exec(`CREATE TRIGGER c05_checkup_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault==='FAIL'?", 'synthetic audit fault'":''}); END`);
           try {
             const r=await capture(`${surface}-${operation}-audit-${fault}`,surface,operation);
             assert.equal(r.status,500,r.name);

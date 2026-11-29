@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { LEGACY_REVISION_REQUIRED, openLegacyDiaryRevision, prepareLegacyRevisionProtection } from './diary-revision-envelope';
 import { syntheticLoopbackRequest } from './security/loopback-ingress-test-fixture';
@@ -189,11 +190,11 @@ function assertAccepted(result: Awaited<ReturnType<typeof capture>>, status: num
 
 for (const surface of ['web', 'v1', 'network'] as const) {
     for (const operation of (surface === 'network' ? ['POST', 'PUT'] : ['POST', 'PUT', 'DELETE']) as Operation[]) {
-        for (const fault of ['FAIL', 'IGNORE'] as const) {
-            test(`${surface} ${operation} audit INSERT ${fault} candidate`, async () => {
-                sql.exec(`CREATE TRIGGER c05_diary_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
+        for (const [timing, fault] of auditInsertFaults) {
+            test(`${surface} ${operation} audit ${timing} INSERT ${fault} candidate`, async () => {
+                sql.exec(`CREATE TRIGGER c05_diary_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
                 try {
-                    const result = await capture(`${surface}-${operation}-${fault}`, surface, operation);
+                    const result = await capture(`${surface}-${operation}-${timing}-${fault}`, surface, operation);
                     assert.equal(result.after.audit.length, 0);
                     assert.equal(result.response.status, 500);
                     assert.deepEqual(result.after, result.before);

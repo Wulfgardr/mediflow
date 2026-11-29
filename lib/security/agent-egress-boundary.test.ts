@@ -30,7 +30,7 @@ const generation = readSqliteArchiveGeneration(database);
 const mandates = createAgentMandateStore(database), pairings = createAgentPairingStore(database), store = createAgentCassetteStore(database);
 const wrappedPrivateKey = 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64);
 const tables = ['agent_cassettes', 'agent_mandates', 'agent_clients', 'audit_events', 'settings'];
-const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${table}`).all());
+const snapshot = (selected = tables) => selected.map(table => database.prepare(`SELECT * FROM ${table}`).all());
 installLoopbackIngress();
 
 async function agent(provider: AgentMandateInput['provider'], allowsClinicalEgress: boolean) {
@@ -60,6 +60,7 @@ async function agent(provider: AgentMandateInput['provider'], allowsClinicalEgre
     return { mandate, token, principal, anchor, item, note, deposited, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } };
 }
 
+let consumptions = 0;
 const server = createServer(async (incoming, outgoing) => {
     try {
         const chunks: Buffer[] = []; for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
@@ -70,6 +71,14 @@ const server = createServer(async (incoming, outgoing) => {
         if (pathname === '/api/agent/v1/visits') response = await visits(request);
         else if (pathname === '/api/agent/v1/confirmation') response = await (incoming.method === 'POST' ? confirm(request) : confirmation(request));
         else if (pathname === '/api/agent/v1/context') response = await context(request);
+        else if (pathname.startsWith('/synthetic-counter/')) {
+            const operation = AGENT_OPERATIONS.find(value => pathname === '/synthetic-counter/' + value);
+            assert.ok(operation);
+            try {
+                withAuthenticatedAgentTransaction(database, request, operation, () => { consumptions++; });
+                response = new Response(null, { status: 204 });
+            } catch (error) { response = agentChannelFailure(error); }
+        }
         else {
             try { response = withAuthenticatedAgentTransaction(database, request, 'visita.proponi.osservazione', () => {
                 database.prepare("INSERT INTO settings(key,value) VALUES ('synthetic-egress-route-write','ciphertext')").run(); return Response.json({ status: 'accepted' });
@@ -209,4 +218,33 @@ test('the real deposit route atomically replaces one pending cassette and refuse
     assert.deepEqual(await (await post(endpoint, proposer.headers, first.opening)).json(), receipt);
     assert.deepEqual(await (await first.close()).json(), receipt);
     assert.deepEqual(snapshot(), after);
+});
+
+test('declared clinical operations check provider consent and exact mandate expiry before consumption', async t => {
+    for (const provider of ['local', 'openai', 'anthropic'] as const) {
+        for (const consent of [false, true]) {
+            if (provider === 'local' && consent) {
+                await assert.rejects(agent(provider, consent), { name: 'Error', message: 'AGENT_MANDATE_DENIED' });
+                continue;
+            }
+            const admitted = await agent(provider, consent);
+            const observed = [...tables, 'patients', 'therapies', 'checkups', 'observations', 'entries', 'attachments'];
+            const before = snapshot(observed);
+            const clock = t.mock.method(Date, 'now');
+            try {
+                for (const offset of [-1, 0, 1]) {
+                    clock.mock.mockImplementation(() => admitted.mandate.expiresAt + offset);
+                    for (const operation of AGENT_OPERATIONS) {
+                        const previous = consumptions;
+                        const expected = offset >= 0 ? 401 : (provider === 'local' || consent ? 204 : 403);
+                        const response = await fetch(origin + '/synthetic-counter/' + operation, { headers: admitted.headers });
+                        const label = [provider, consent, offset, operation].join(' ');
+                        assert.equal(response.status, expected, label);
+                        assert.equal(consumptions - previous, Number(expected === 204), label);
+                        assert.deepEqual(snapshot(observed), before, label);
+                    }
+                }
+            } finally { clock.mock.restore(); }
+        }
+    }
 });

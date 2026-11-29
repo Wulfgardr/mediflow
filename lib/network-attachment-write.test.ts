@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -276,13 +277,13 @@ function atomicSnapshot() {
 }
 
 test('paired attachment audit FAIL and IGNORE roll back data, currentness and events', async () => {
-    for (const fault of ["FAIL, 'synthetic paired audit fault'", 'IGNORE']) {
+    for (const [timing, fault] of auditInsertFaults) {
         resetDatabase();
         const before = atomicSnapshot();
         const sql = new Database(path.join(DATA_DIR, 'medical.db'));
         try {
-            sql.exec(`CREATE TRIGGER synthetic_paired_audit_fault BEFORE INSERT ON audit_events
-                BEGIN SELECT RAISE(${fault}); END`);
+            sql.exec(`CREATE TRIGGER synthetic_paired_audit_fault ${timing} INSERT ON audit_events
+                BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
             let rejected = false;
             try { await createNetworkScopedAttachment(makeContext(), validCreateBody()); }
             catch { rejected = true; }

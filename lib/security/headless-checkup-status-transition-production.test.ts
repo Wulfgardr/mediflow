@@ -375,36 +375,38 @@ test('replays the same storage command exactly once and denies a different diges
     } finally { check.close(); storage.dispose(); }
 });
 
-test('rolls back the checkup CAS when the atomic audit and receipt insert is unavailable', () => {
-    currentScope = availableScope(ROLLBACK_CHECKUP_ID);
-    const rollbackCandidate = createHeadlessCheckupStatusTransitionInternalCandidateV1(closed({
-        now: () => clock,
-        readHostScopeCandidate: () => currentScope,
-    }));
-    const checkupRef = rollbackCandidate.candidateController.issueSelectedCheckupRef();
-    const preview = rollbackCandidate.service.preview(closed({ schemaVersion: 'mediflow.patient.checkup.status.transition.input.v1',
-        operationId: 'mediflow.patient.checkup.status.transition.v1', checkupRef,
-        targetStatus: 'completed' as const, expectedRevision: 6 }));
-    const proof = rollbackCandidate.candidateController.issueConfirmationProof(preview.proposalRef);
-    const before = new Database(databasePath, { readonly: true });
-    const auditCount = (before.prepare("SELECT count(*) AS count FROM audit_events WHERE event_id LIKE 'hcsa_%'")
-        .get() as { count: number }).count;
-    before.close();
-    const sabotage = new Database(databasePath);
-    sabotage.exec(`CREATE TRIGGER synthetic_checkup_audit_failure BEFORE INSERT ON audit_events
-        WHEN NEW.event_id LIKE 'hcsa_%' BEGIN SELECT RAISE(ABORT, 'synthetic audit unavailable'); END`);
-    sabotage.close();
-    assert.throws(() => rollbackCandidate.service.confirm(preview.proposalRef, proof),
-        (error: unknown) => (error as { code?: unknown }).code === 'audit_unavailable');
-    const check = new Database(databasePath);
-    try {
-        assert.deepEqual(check.prepare('SELECT status, version FROM checkups WHERE id = ?')
-            .get(ROLLBACK_CHECKUP_ID), { status: 'pending', version: 6 });
-        assert.equal((check.prepare("SELECT count(*) AS count FROM audit_events WHERE event_id LIKE 'hcsa_%'")
-            .get() as { count: number }).count, auditCount);
-        check.exec('DROP TRIGGER synthetic_checkup_audit_failure');
-    } finally { check.close(); rollbackCandidate.service.dispose(); }
-});
+for (const timing of ['BEFORE', 'AFTER'] as const) {
+    test(`rolls back the checkup CAS on ${timing} audit and receipt failure`, () => {
+        currentScope = availableScope(ROLLBACK_CHECKUP_ID);
+        const rollbackCandidate = createHeadlessCheckupStatusTransitionInternalCandidateV1(closed({
+            now: () => clock,
+            readHostScopeCandidate: () => currentScope,
+        }));
+        const checkupRef = rollbackCandidate.candidateController.issueSelectedCheckupRef();
+        const preview = rollbackCandidate.service.preview(closed({ schemaVersion: 'mediflow.patient.checkup.status.transition.input.v1',
+            operationId: 'mediflow.patient.checkup.status.transition.v1', checkupRef,
+            targetStatus: 'completed' as const, expectedRevision: 6 }));
+        const proof = rollbackCandidate.candidateController.issueConfirmationProof(preview.proposalRef);
+        const before = new Database(databasePath, { readonly: true });
+        const auditCount = (before.prepare("SELECT count(*) AS count FROM audit_events WHERE event_id LIKE 'hcsa_%'")
+            .get() as { count: number }).count;
+        before.close();
+        const sabotage = new Database(databasePath);
+        sabotage.exec(`CREATE TRIGGER synthetic_checkup_audit_failure ${timing} INSERT ON audit_events
+            WHEN NEW.event_id LIKE 'hcsa_%' BEGIN SELECT RAISE(ABORT, 'synthetic audit unavailable'); END`);
+        sabotage.close();
+        assert.throws(() => rollbackCandidate.service.confirm(preview.proposalRef, proof),
+            (error: unknown) => (error as { code?: unknown }).code === 'audit_unavailable');
+        const check = new Database(databasePath);
+        try {
+            assert.deepEqual(check.prepare('SELECT status, version FROM checkups WHERE id = ?')
+                .get(ROLLBACK_CHECKUP_ID), { status: 'pending', version: 6 });
+            assert.equal((check.prepare("SELECT count(*) AS count FROM audit_events WHERE event_id LIKE 'hcsa_%'")
+                .get() as { count: number }).count, auditCount);
+            check.exec('DROP TRIGGER synthetic_checkup_audit_failure');
+        } finally { check.close(); rollbackCandidate.service.dispose(); }
+    });
+}
 
 test('allows at most one CAS winner across two independent internal candidates', () => {
     const sharedScope = availableScope(CONCURRENT_CHECKUP_ID);

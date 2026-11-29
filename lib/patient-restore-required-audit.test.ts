@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* C05 real admin restore handler and synthetic SQLite with auth seam. */
 import assert from 'node:assert/strict';
@@ -117,12 +118,12 @@ const boundedBody = (id: string, size: number) => {
     return encoder.encode(`${json}${' '.repeat(padding)}`);
 };
 
-for (const fault of ['FAIL', 'IGNORE'] as const) {
-    test(`admin restore audit ${fault} rolls back full state`, async () => {
-        const id = `c05-admin-restore-${fault.toLowerCase()}`;
+for (const [timing, fault] of auditInsertFaults) {
+    test(`admin restore audit ${timing} ${fault} rolls back full state`, async () => {
+        const id = `c05-admin-restore-${timing}-${fault.toLowerCase()}`;
         reset(id);
         const before = readBack(id);
-        sql.exec(`CREATE TRIGGER c05_admin_restore_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
+        sql.exec(`CREATE TRIGGER c05_admin_restore_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
         const response = await post(JSON.stringify({ patientId: id }));
         const after = readBack(id);
         observations.push({ case: `audit-${fault}`, status: response.status,

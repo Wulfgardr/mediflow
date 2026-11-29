@@ -71,17 +71,19 @@ test('a refused item of a single entry leaves its prescription unwritten', async
     assert.deepEqual(snapshot(), before);
 });
 
-test('a failing item audit rolls back the prescriptions already written in the same gesture', async () => {
-    const before = snapshot();
-    dbServer.$client.exec("CREATE TRIGGER synthetic_set_item_audit_failure BEFORE INSERT ON audit_events WHEN NEW.subject_ref='set-audit-b-item' BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_SET_AUDIT_FAILURE'); END");
-    try {
-        await assert.rejects(writers.createHostServicePrescriptionSet(context, { entries: [entry('set-audit-a', '95.11'), entry('set-audit-b', '90.28.1')] }),
-            /SYNTHETIC_SET_AUDIT_FAILURE/);
-    } finally {
-        dbServer.$client.exec('DROP TRIGGER synthetic_set_item_audit_failure');
-    }
-    assert.deepEqual(snapshot(), before);
-});
+for (const timing of ['BEFORE', 'AFTER'] as const) {
+    test(`a failing item audit ${timing} rolls back the prescriptions already written in the same gesture`, async () => {
+        const before = snapshot();
+        dbServer.$client.exec(`CREATE TRIGGER synthetic_set_item_audit_failure ${timing} INSERT ON audit_events WHEN NEW.subject_ref='set-audit-b-item' BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_SET_AUDIT_FAILURE'); END`);
+        try {
+            await assert.rejects(writers.createHostServicePrescriptionSet(context, { entries: [entry('set-audit-a', '95.11'), entry('set-audit-b', '90.28.1')] }),
+                /SYNTHETIC_SET_AUDIT_FAILURE/);
+        } finally {
+            dbServer.$client.exec('DROP TRIGGER synthetic_set_item_audit_failure');
+        }
+        assert.deepEqual(snapshot(), before);
+    });
+}
 
 test('ids already used by another write are a conflict, not a replay', async () => {
     assert.equal((await writers.createHostServicePrescription(context, entry('set-taken', '95.11').prescription)).status, 201);
