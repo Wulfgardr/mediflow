@@ -27,5 +27,17 @@ Leonardo, 29/11/2026: le operazioni di logistica come questa devono essere fatti
 ## Conseguenze
 
 - Un programma della voce con il comando nuovo ha un'impronta nuova: `scripts/local-voice-binary.json` si aggiorna con la build CI di questa revisione, come per ogni versione del programma.
-- Il binario della voce si installa ancora solo da riga di comando (`scripts/install-local-voice-binary.mjs`). Portarlo nel launcher e nel Web, con lo stesso proxy e i suoi host, è il passo successivo.
+- Il binario della voce si installa ancora solo da riga di comando (`scripts/install-local-voice-binary.mjs`). Come arriva con l'installazione lo dice l'emendamento.
 - Chi ha già il modello non nota differenze: il comando trova i file buoni e non scarica nulla.
+
+## Emendamento del 29/11/2026: il programma della voce arriva con l'installazione
+
+Stato: **decisione del coordinatore** (29/11/2026). Sostituisce la proposta precedente di scaricare il programma da un asset di release: per la decisione D5 del contratto 0.9.1 prima del GO non si pubblica nulla, quindi quell'asset non esisterebbe durante collaudi e seduta.
+
+1. **Il prodotto non scarica il programma.** Né il launcher né il Web aprono connessioni per ottenere `mediflow-voice`. L'unica uscita di rete della voce resta quella del modello, descritta sopra.
+2. **Il programma arriva con l'installazione per macOS.** È quello costruito dalla CI (`.github/workflows/local-voice.yml`) e fissato in `scripts/local-voice-binary.json` con dimensione e SHA-256. Il launcher lo esegue solo se l'impronta coincide, come oggi.
+3. **Se manca o ha un'impronta diversa**, launcher e Web lo dicono e indicano di reinstallare MediFlow; non offrono altri rimedi e non avviano la voce.
+4. **Windows e Linux:** la registrazione della visita resta dichiarata assente, come scrive il CHANGELOG.
+5. **Reversibile.** Togliere il programma riporta allo stato «programma mancante»; nessun dato clinico dipende da lui.
+
+Punto aperto: oggi la 0.9.1 si installa da un checkout Git della revisione, costruito in locale dal launcher, e `native/local-voice/target` è escluso da Git. Il veicolo con cui il programma entra nell'installazione va scelto prima del workflow.
