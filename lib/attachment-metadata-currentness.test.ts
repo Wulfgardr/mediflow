@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -134,13 +135,13 @@ function atomicSnapshot() {
 }
 
 test('required metadata audit FAIL and IGNORE roll back the nested currentness transaction', async () => {
-    for (const fault of ["FAIL, 'synthetic update audit fault'", 'IGNORE']) {
+    for (const [timing, fault] of auditInsertFaults) {
         reset();
         const before = atomicSnapshot();
         const sql = new Database(dbPath);
         try {
-            sql.exec(`CREATE TRIGGER synthetic_update_audit_fault BEFORE INSERT ON audit_events
-                BEGIN SELECT RAISE(${fault}); END`);
+            sql.exec(`CREATE TRIGGER synthetic_update_audit_fault ${timing} INSERT ON audit_events
+                BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
             const response = await invoke('PUT', { summarySnapshot: 'synthetic updated summary' });
             assert.deepEqual(atomicSnapshot(), before, 'data, currentness and events must roll back together');
             assert.equal(response.status, 500);

@@ -178,5 +178,7 @@ function selfTest() {
   process.exit(1);
 }
 
-if (process.argv.includes('--self-test')) selfTest();
-else main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--self-test')) selfTest();
+  else main();
+}
