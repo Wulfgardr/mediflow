@@ -10,7 +10,8 @@ import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto'
 import { encryptData, generateMasterKey } from './security/security';
 import { db, type Patient } from './db';
 import { observeArchiveGeneration } from './security/client-auth-api';
-import { agentApplicationSchema, type AgentApplicationInput } from './agent-visit-application-contract';
+import type { AgentPrincipal } from './agent-pairing-store';
+import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
 import { visitConfirmationPurpose } from './agent-visit-confirmation-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-incoming-'));
@@ -292,7 +293,7 @@ async function openPresentation(reference: string, privateKey: CryptoKey, sealed
 }
 
 type ShownPlan = { reference: string; plan: unknown; presentation: string };
-async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: ShownPlan[], actions: string[]) => Promise<void>) {
+async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: ShownPlan[], actions: string[]) => Promise<void>, afterPrepare?: () => void) {
     const environment = ['MEDIFLOW_VISIT_CONFIRMATION_HELPER', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_SHA256', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_CDHASH'] as const;
     const previous = environment.map(name => process.env[name]), platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.assign(process.env, { [environment[0]]: '/synthetic/visit-confirmation-helper', [environment[1]]: 'a'.repeat(64), [environment[2]]: 'b'.repeat(40) });
@@ -305,7 +306,10 @@ async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: Sho
             if (init?.method !== 'POST') return Response.json(nextVisitConfirmation(fixture.session));
             const body = JSON.parse(String(init.body));
             actions.push(body.action);
-            if (body.action === 'prepare') return Response.json({ agreementPublicKey });
+            if (body.action === 'prepare') {
+                afterPrepare?.();
+                return Response.json({ agreementPublicKey });
+            }
             if (body.action === 'show') shown.push(body);
             return Response.json({});
         };
@@ -316,6 +320,21 @@ async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: Sho
         Object.defineProperty(process, 'platform', platform);
         environment.forEach((name, index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; });
     }
+}
+
+function approveShownPlan(principal: AgentPrincipal, plan: AgentApplication,
+    reference: string, presentation: string) {
+    const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const jwk = keys.publicKey.export({ format: 'jwk' });
+    const signingPublicKey = Buffer.concat([Buffer.of(4), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64');
+    const binding = { reference, ...principal, sessionId: fixture.session.id, visitId: plan.visitId, revision: plan.cassetteRevision,
+        patientId: plan.patientId, patientVersion: plan.expectedVersion, patientState: agentConfirmationPatientState(plan.patientId, plan.expectedVersion),
+        fiscalCode: agentConfirmationFiscalCode(plan.patientId), expiresAt: Date.now() + 60_000 };
+    const challenge = createVisitConfirmationChallenge(binding, plan, presentation, signingPublicKey);
+    const policy = 'biometrics-or-companion' as const;
+    const grant = { challenge, assertLive() {}, proof: { policy, signature: sign('sha256', Buffer.from(challenge.bytes + '\n' + policy),
+        { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') } };
+    return { binding, challenge, signingPublicKey, grant };
 }
 
 test('L3 L4: the native confirmation shows note, dictation and the text of every PDF whole, and binds them to the plan', async () => {
@@ -345,22 +364,13 @@ test('L3 L4: the native confirmation shows note, dictation and the text of every
         ]);
         assert.ok(pdfText(f.original).includes(phrase.toLowerCase()));
 
-        const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-        const jwk = keys.publicKey.export({ format: 'jwk' });
-        const signingPublicKey = Buffer.concat([Buffer.of(4), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64');
-        const binding = { reference, ...f.principal, sessionId: fixture.session.id, visitId: plan.visitId, revision: plan.cassetteRevision,
-            patientId: plan.patientId, patientVersion: plan.expectedVersion, patientState: agentConfirmationPatientState(plan.patientId, plan.expectedVersion),
-            fiscalCode: agentConfirmationFiscalCode(plan.patientId), expiresAt: Date.now() + 60_000 };
-        const challenge = createVisitConfirmationChallenge(binding, plan, presentation, signingPublicKey);
+        const { binding, challenge, signingPublicKey, grant } = approveShownPlan(f.principal, plan, reference, presentation);
         assert.equal(JSON.parse(challenge.bytes).presentationDigest, createHash('sha256').update(Buffer.from(presentation, 'base64')).digest('hex'));
         const signed = JSON.parse(challenge.bytes);
         assert.equal(signed.fiscalCode, opened.fiscalCode);
         assert.deepEqual(signed.items, opened.proposals.map(({ id, kind }: Record<string, unknown>) => ({ id, kind })));
         const hidden = createVisitConfirmationChallenge(binding, { ...plan, items: plan.items.filter(item => item.id !== f.originalId) }, presentation, signingPublicKey);
         assert.notDeepEqual(JSON.parse(hidden.bytes).items, signed.items);
-        const policy = 'biometrics-or-companion' as const;
-        const grant = { challenge, assertLive() {}, proof: { policy, signature: sign('sha256', Buffer.from(challenge.bytes + '\n' + policy),
-            { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') } };
         const before = snapshot();
         const shortened = { ...plan, items: await Promise.all(plan.items.map(async item => item.kind === 'note'
             ? { ...item, values: { ...item.values, content: await db.sealLocalDraft(soap.slice(0, 600)) } } : item)) };
@@ -507,4 +517,75 @@ test('a therapy without a stated status keeps the native confirmation out; «App
             assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE id=?').pluck().get(therapyId), 1);
         });
     } finally { therapies.mock.restore(); }
+});
+
+test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {
+    const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
+    const { createEmptyDataset, parseBackupArtifact, serializeBackupArtifact } = await import('./backup-artifact.ts');
+    const { currentArchiveGeneration } = await import('./security/archive-session-generation.ts');
+    const { patients } = await import('./schema.ts');
+    const other = { ...patient(), id: randomUUID(), firstName: 'Secondo' };
+    dbServer.insert(patients).values({ id: other.id, firstName: other.firstName, lastName: other.lastName,
+        taxCode: cf, version: other.version }).run();
+    let selected = fixture.patientId;
+    const readChart = (id: string) => id === fixture.patientId ? patient() : id === other.id ? other : undefined;
+    t.mock.method(db.patients, 'toArray', async () => [readChart(selected)!]);
+    t.mock.method(db.patients, 'get', async (id: string) => readChart(id));
+    const selectOther = () => { selected = other.id; };
+    const signal = db.getSessionReadSignal();
+    const request = new Request('http://127.0.0.1' + inbox, { method: 'POST' });
+    const setup = async () => {
+        selected = fixture.patientId;
+        const visit = await modelNoteVisit();
+        await refreshAgentIncoming(signal, contentReadPdf);
+        const reviewed = shownVisit(visit.visitId)?.patient;
+        assert.equal(reviewed?.id, fixture.patientId);
+        assert.equal(startVisitConfirmation(visit.principal, visit.visitId).status, 'waiting');
+        return visit;
+    };
+
+    await withNativeConfirmation(async (_agreement, shown, actions) => {
+        await setup();
+        const before = snapshot();
+        await attemptNativeConfirmation(signal, contentReadPdf);
+        assert.deepEqual(actions, ['prepare', 'dismiss'], 'a different first recipient must never be presented');
+        assert.equal(shown.length, 0);
+        assert.deepEqual(snapshot(), before);
+    }, selectOther);
+
+    for (const replace of [false, true]) {
+        await withNativeConfirmation(async (agreement, shown) => {
+            const visit = await setup();
+            await attemptNativeConfirmation(signal, contentReadPdf);
+            assert.equal(shown.length, 1);
+            const [{ reference, presentation, plan: rawPlan }] = shown as [ShownPlan];
+            const plan = agentApplicationSchema.parse(rawPlan);
+            const display = await openPresentation(reference, agreement.privateKey, presentation);
+            assert.equal(display.fiscalCode, cf);
+            assert.equal(display.patient, patient().lastName + ' ' + patient().firstName);
+            assert.equal(plan.patientId, fixture.patientId);
+            const { grant, binding } = approveShownPlan(visit.principal, plan, reference, presentation);
+            const commit = () => applyConfirmedAgentVisit(request, fixture.session, plan, grant);
+            selectOther();
+            if (replace) {
+                const payload = createEmptyDataset();
+                payload.ambulatories = [{ id: 'synthetic-replacement', name: 'Replacement', type: 'synthetic', version: 1 }];
+                payload.patients = [{ id: fixture.patientId, firstName: 'Replacement', lastName: 'Synthetic', taxCode: cf,
+                    ambulatoryId: 'synthetic-replacement', assignedAmbulatoryIds: ['synthetic-replacement'], version: plan.expectedVersion }];
+                const artifact = await parseBackupArtifact(JSON.parse(await serializeBackupArtifact(payload)));
+                restoreBackupArtifact(artifact, () => true);
+                assert.notEqual(currentArchiveGeneration(), binding.archiveGeneration);
+                assert.deepEqual(database.prepare('SELECT first_name, version FROM patients WHERE id=?').get(plan.patientId),
+                    { first_name: 'Replacement', version: plan.expectedVersion });
+                const before = snapshot();
+                assert.throws(commit, (error: unknown) => error instanceof AgentApplicationDenied && error.status === 403);
+                assert.deepEqual(snapshot(), before);
+            } else {
+                const receipt = commit();
+                assert.equal(receipt.visitId, visit.visitId);
+                assert.deepEqual(database.prepare('SELECT patient_id FROM entries WHERE id=?').get(visit.noteId), { patient_id: fixture.patientId });
+                assert.equal(database.prepare('SELECT count(*) FROM entries WHERE patient_id=?').pluck().get(other.id), 0);
+            }
+        });
+    }
 });
