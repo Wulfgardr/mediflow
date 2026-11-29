@@ -39,6 +39,11 @@ pub const VAD: ModelFile = ModelFile {
 };
 pub const FILES: [&ModelFile; 2] = [&WHISPER, &VAD];
 
+/// Host da cui l'installazione può ricevere byte: quello degli URL fissati e la
+/// CDN verso cui Hugging Face reindirizza i file. Un nome che comincia con il
+/// punto vale per i sottodomini.
+pub const DOWNLOAD_HOSTS: [&str; 2] = ["huggingface.co", ".cdn.hf.co"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelStatus {
     /// Nessun file del modello nella cartella.
