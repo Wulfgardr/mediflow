@@ -141,3 +141,29 @@ test('patient import decision splits structured writes from note-only carryover'
     assert.match(defaults.notes || '', /Terapie documentali da riconciliare manualmente/i);
     assert.match(defaults.notes || '', /Nutridrink/i);
 });
+
+test('document identity requires one typed identifier across candidate permutations', () => {
+    const demographic = { firstName: 'René', lastName: 'Sintetico', birthDate: '1980-03-04' };
+    for (const identifierType of ['stp', 'eni', 'cf', 'passport', 'other'] as const) {
+        const value = identifierType === 'cf' ? 'RSSMRA80A01F205X' : identifierType === 'passport' || identifierType === 'other' ? 'Ab-123' : identifierType.toUpperCase() + '0000000000001';
+        for (const count of [0, 1, 2]) {
+            const candidates = Array.from({ length: 3 }, (_, index) => ({
+                ...demographic, id: 'synthetic-' + index, taxCode: index < count ? value : 'other-' + index, identifierType,
+            }));
+            for (const first of candidates) {
+                const others = candidates.filter(row => row !== first);
+                for (const order of [[first, ...others], [first, ...others.reverse()]]) {
+                    const decision = decidePatientImportTarget({ ...demographic, firstName: ' RENE ', taxCode: ' ' + value + ' ', identifierType, candidates: order });
+                    if (count === 1) {
+                        assert.equal(decision.action, 'merge_existing_patient');
+                        assert.equal(decision.patientId, 'synthetic-0');
+                    } else {
+                        assert.equal(decision.action, 'review_identity');
+                        assert.equal(decision.matchBasis, count ? 'tax_code_conflict' : 'demographics');
+                        assert.deepEqual(decision.candidatePatientIds?.slice().sort(), candidates.slice(0, count || 3).map(row => row.id));
+                    }
+                }
+            }
+        }
+    }
+});
