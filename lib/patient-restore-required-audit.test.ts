@@ -392,3 +392,38 @@ test('admin restore rejects exhausted database versions without effects', async 
     assert.equal((await post(JSON.stringify({ patientId: id }))).status, 200);
     assert.equal((readBack(id).patient as {version:number}).version, Number.MAX_SAFE_INTEGER);
 });
+
+test('restore commits once across version boundaries and delivery orders', async () => {
+    for (const version of [1, 17, Number.MAX_SAFE_INTEGER - 1]) {
+        for (const first of ['A', 'B', 'both'] as const) {
+            const id = 'synthetic-restore-' + first + '-' + version;
+            reset(id);
+            sql.prepare('UPDATE patients SET version=? WHERE id=?').run(version, id);
+            const before = readBack(id);
+            const send = (client: string) => post(JSON.stringify({ patientId: id }), { 'x-request-id': id + '-' + client });
+            const replies = first === 'both' ? await Promise.all([send('A'), send('B')])
+                : [await send(first), await send(first === 'A' ? 'B' : 'A')];
+            assert.deepEqual(replies.map(reply => reply.status).sort(), [200, 409]);
+            const winner = replies.findIndex(reply => reply.status === 200);
+            const accepted = await replies[winner].json();
+            assert.equal(accepted.version, version + 1);
+            const after = readBack(id);
+            const patient = after.patient as Record<string, unknown>;
+            assert.deepEqual(patient, { ...(before.patient as Record<string, unknown>), deleted_at: null, deletion_reason: null,
+                version: version + 1, updated_at: patient.updated_at });
+            assert.deepEqual(after.memberships, before.memberships);
+            assert.deepEqual(after.entries, before.entries);
+            assert.equal(after.audit.length, 1);
+            const event = after.audit[0] as Record<string, unknown>;
+            const winningClient = first === 'both' ? ['A', 'B'][winner] : first;
+            assert.equal(event.request_id, id + '-' + winningClient);
+            assert.equal(event.event_type, 'patient.restored');
+            assert.equal(event.outcome, 'success');
+            assert.equal(JSON.parse(String(event.redacted_metadata)).resourceVersion, version + 1);
+            for (const client of ['A', 'B']) {
+                assert.equal((await send(client)).status, 409);
+                assert.deepEqual(readBack(id), after);
+            }
+        }
+    }
+});
