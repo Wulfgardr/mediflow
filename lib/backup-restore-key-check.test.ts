@@ -144,3 +144,42 @@ test('a scheduled restore receives its receipt when completion retires the forme
             { excludedRetiredPatients: 1 });
     } finally { db.setKey(null); }
 });
+
+test('Web preview checks each declared protected field in JSON and row backups', async t => {
+    const { readFileSync } = await import('node:fs');
+    const { BACKUP_ROWS_HEADER, BACKUP_ROWS_MANIFEST } = await import('./backup-row-layout.ts');
+    const { db, verifyRawDatabase } = await import('./db.ts');
+    const declared: Record<string, string[]> = JSON.parse(readFileSync(new URL('./backup-encrypted-fields.json', import.meta.url), 'utf8'));
+    const key = await generateMasterKey();
+    const good = await seal(key);
+    const foreign = await seal(await generateMasterKey());
+    let requests = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        requests++;
+        return Response.json({ expectedSnapshot: 'a'.repeat(64), sourceChecksum: 'b'.repeat(64) });
+    });
+    const warn = console.warn.bind(console);
+    t.mock.method(console, 'warn', (message: unknown, ...details: unknown[]) => {
+        if (message !== 'Decryption failed, returning null') warn(message, ...details);
+    });
+    const encodings = (collection: string, row: Record<string, string>) => [
+        artifact({ [collection]: [row] }),
+        new Blob([[BACKUP_ROWS_HEADER, JSON.stringify(collection) + ':[', JSON.stringify(row), ']', BACKUP_ROWS_MANIFEST + '{}}', ''].join('\n')]),
+    ];
+    db.setKey(key);
+    try {
+        for (const [table, fields] of Object.entries({ ...declared, agent_cassettes: ['wrappedPrivateKey'] })) {
+            const collection = table === 'siss_handoff_events' ? 'sissHandoffs' : table.replace(/_([a-z])/gu, (_, letter: string) => letter.toUpperCase());
+            const valid = Object.fromEntries(fields.map(field => [field, good]));
+            const start = requests;
+            for (const source of encodings(collection, valid)) await verifyRawDatabase(source);
+            assert.equal(requests, start + 2, collection);
+            for (const field of fields) {
+                for (const source of encodings(collection, { ...valid, [field]: foreign })) {
+                    await assert.rejects(verifyRawDatabase(source), { name: 'BackupRestoreKeyError' }, collection + '.' + field);
+                }
+                assert.equal(requests, start + 2, collection + '.' + field);
+            }
+        }
+    } finally { db.setKey(null); }
+});

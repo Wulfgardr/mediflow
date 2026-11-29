@@ -38,31 +38,6 @@ enum PlatformColors {
 
 }
 
-public extension View {
-    /// Compatibility alias for chrome, controls and transient overlays.
-    func vetroGlass<S: Shape>(in shape: S = Capsule()) -> some View {
-        lumeGlass(in: shape)
-    }
-}
-
-/// Legacy card name retained while call sites migrate to Lume terminology.
-/// The rendered surface is opaque on every supported OS.
-@available(*, deprecated, message: "Use clinicalCardStyle(cornerRadius:) for clinical content.")
-public struct GlassCard<Content: View>: View {
-    private let cornerRadius: CGFloat
-    private let content: Content
-
-    public init(cornerRadius: CGFloat = LumeGeometry.planeRadius, @ViewBuilder content: () -> Content) {
-        self.cornerRadius = cornerRadius
-        self.content = content()
-    }
-
-    public var body: some View {
-        content
-            .clinicalCardStyle(cornerRadius: cornerRadius)
-    }
-}
-
 /// A capsule status badge tinted by clinical tone.
 public struct StatusBadge: View {
     private let text: String

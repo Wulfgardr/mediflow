@@ -5,21 +5,6 @@ import MediFlowCore
 import AppKit
 #endif
 
-public struct AppleFoundationWindowContent: View {
-    public let snapshot: AppleFoundationSnapshot
-
-    public init(snapshot: AppleFoundationSnapshot) {
-        self.snapshot = snapshot
-    }
-
-    public var body: some View {
-        AppleFoundationOverviewView(snapshot: snapshot)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(PlatformColors.chartCardSurface)
-    }
-}
-
 public struct AppleFoundationOverviewView: View {
     public let snapshot: AppleFoundationSnapshot
 
