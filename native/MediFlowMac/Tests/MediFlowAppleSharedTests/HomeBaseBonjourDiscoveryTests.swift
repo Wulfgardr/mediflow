@@ -68,3 +68,35 @@ final class HomeBaseBonjourDiscoveryTests: XCTestCase {
         )
     }
 }
+
+#if os(iOS)
+private final class ResolvedFixtureService: NetService {
+    override var hostName: String? { "127.0.0.1" }
+    override var port: Int { 3443 }
+    override func txtRecordData() -> Data? {
+        NetService.data(fromTXTRecord: [HomeBaseBonjourService.txtKeyPin: Data("synthetic-candidate".utf8)])
+    }
+}
+
+private extension NetServiceBrowser {
+    @objc func resolveFixtureService(_ type: String, inDomain domain: String) {
+        let service = ResolvedFixtureService(domain: domain, type: type, name: "Fixture")
+        (delegate as? HomeBaseBonjourDiscovery)?.netServiceDidResolveAddress(service)
+    }
+}
+
+extension HomeBaseBonjourDiscoveryTests {
+    @MainActor func testDiscoveryProposesTheNewBaseAndKeepsItsPinPendingReview() async throws {
+        let model = try LockReadHarness(test: self).model
+        model.tlsPin = "previously-confirmed"
+        let search = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.searchForServices(ofType:inDomain:))))
+        let fixture = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.resolveFixtureService(_:inDomain:))))
+        method_exchangeImplementations(search, fixture)
+        defer { method_exchangeImplementations(search, fixture) }
+        await model.discoverHomeBase()
+        XCTAssertEqual(model.serverURL, "https://127.0.0.1:3443")
+        XCTAssertEqual(model.tlsPin, "")
+        XCTAssertTrue(model.discoveryMessage?.contains("synthetic-candidate") == true)
+    }
+}
+#endif
