@@ -76,7 +76,7 @@ type ServerRequest = {
   sqliteMs: number; sqliteCalls: number; sqliteWriteMs?: number; sqliteWrites?: number;
   jsonMs?: number; jsonCalls?: number; sqliteCommitMs?: number; sqliteCommits?: number;
 };
-type Gesture = 'coldStart' | 'unlockList' | 'openPatient' | 'search' | 'searchImmediate' | 'saveNote' | 'importDocument';
+type Gesture = 'coldStart' | 'unlockList' | 'openPatient' | 'search' | 'searchImmediate' | 'searchFrame' | 'searchImmediateFrame' | 'saveNote' | 'importDocument';
 type AgentGesture = 'context' | 'openDeposit' | 'depositNote' | 'depositPdf' | 'closeDeposit';
 type Surface = 'web' | 'headlessHttp' | 'agentCassette';
 type Sample = {
@@ -96,7 +96,7 @@ type BrowserSample = {
 };
 declare global {
   interface Window {
-    searchObservation: { arm: (id: string) => void; sample: { ms: number } | null };
+    searchObservation: { arm: (id: string) => void; sample: { ms: number; frameMs: number } | null };
     gestureProbe: { arm: (trigger: string) => void; take: () => BrowserSample };
   }
 }
@@ -350,11 +350,19 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     const target = patient(iteration % cohort.patients);
     const armSearch = () => page.evaluate(id => window.searchObservation.arm(id), target.id);
     const searchInput = page.locator(searchSelector);
-    const search = () => measure('input', () => searchInput.fill(target.firstName), async () => {
-      const observed = await page.waitForFunction(() => window.searchObservation.sample, undefined, { timeout });
-      try { return (await observed.jsonValue())!.ms; }
-      finally { await observed.dispose(); }
-    });
+    const search = async (gesture: 'search' | 'searchImmediate') => {
+      let frameMs = 0;
+      const sample = await measure('input', () => searchInput.fill(target.firstName), async () => {
+        const observed = await page.waitForFunction(() => window.searchObservation.sample, undefined, { timeout });
+        try {
+          const result = (await observed.jsonValue())!;
+          frameMs = result.frameMs;
+          return result.ms;
+        } finally { await observed.dispose(); }
+      });
+      save(gesture, sample);
+      save(gesture === 'search' ? 'searchFrame' : 'searchImmediateFrame', { ms: frameMs });
+    };
     await armSearch();
 
     const reads: Request[] = [];
@@ -383,14 +391,14 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
       assert(actual <= limit, `Unlock budget exceeded for ${cohort.patients}/${counter}: ${actual} > ${limit}`);
     }
 
-    save('searchImmediate', await search());
+    await search('searchImmediate');
     await searchInput.fill('');
     await waitDom(page, [worklist + ' span', cohort.patients + ' risultati', true], [rows]);
     await expect.poll(() => active.size === 0 && absoluteNow() - lastActivity >= 120,
       { timeout, intervals: [25] }).toBe(true);
     await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 1000 })));
     await armSearch();
-    save('search', await search());
+    await search('search');
     save('openPatient', await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
       waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce'])));
 

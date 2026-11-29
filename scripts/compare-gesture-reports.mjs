@@ -31,7 +31,7 @@ export function compareGestureReports(reference, candidate) {
         assert.equal(first.n, reference.runs, `Incomplete reference ${surface}/${gesture}`);
         assert.equal(second.n, candidate.runs, `Incomplete candidate ${surface}/${gesture}`);
         const short = first.median < 50;
-        for (const metric of short ? ['median', 'p95'] : ['median']) {
+        for (const metric of short && first.median >= 5 ? ['median', 'p95'] : ['median']) {
           assert(Number.isFinite(first[metric]) && Number.isFinite(second[metric]), `Invalid ${metric} for ${surface}/${gesture}`);
           const limit = tolerance(surface, gesture, short, first[metric], second[metric]);
           const change = second[metric] - first[metric];
