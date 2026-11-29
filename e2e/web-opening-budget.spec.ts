@@ -35,7 +35,7 @@ test('the sheet keeps its overview, commands, keyboard focus and current notes',
     await create.focus();
     await create.press('Enter');
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
-    await expect(editor).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Tipo di voce' })).toBeFocused();
     await editor.fill(note);
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
@@ -48,12 +48,25 @@ test('the sheet keeps its overview, commands, keyboard focus and current notes',
 type ReadGate = { aborted: () => boolean; held: boolean; delivered: boolean; release: () => void };
 declare global { interface Window { heldRecordRead?: ReadGate } }
 
-for (const retirement of ['lock', 'archive'] as const) {
-    test(`an earlier record response is discarded after ${retirement}`, async ({ page }) => {
+for (const { retirement, section } of [
+    { retirement: 'lock', section: null },
+    { retirement: 'archive', section: null },
+    { retirement: 'archive', section: 'documenti' },
+] as const) {
+    test(`an earlier ${section ?? 'record'} response is discarded after ${retirement}`, async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 960 });
         await bootstrapUnlockedSession(page, pin);
         const patient = await createPatient(page);
         await openUnlockedDocument(page, '/?area=incarico', pin);
+        const openSheet = async () => {
+            await page.locator('#ricerca-pazienti').fill(patient.name);
+            await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
+        };
+        if (section) {
+            await openSheet();
+            await expect(page.getByTestId('lume-scheda-header')).toContainText(patient.name);
+            await page.waitForLoadState('networkidle');
+        }
         await page.evaluate(path => {
             const fetchOriginal = window.fetch.bind(window);
             let release!: () => void;
@@ -71,10 +84,10 @@ for (const retirement of ['lock', 'archive'] as const) {
                 state.delivered = true;
                 return new Response(body, { status: response.status, headers: { 'Content-Type': 'application/json' } });
             };
-        }, '/api/patients/' + patient.id);
-        await page.locator('#ricerca-pazienti').fill(patient.name);
-        await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
-        await page.waitForFunction(() => window.heldRecordRead?.held);
+        }, section ? '/api/attachments' : '/api/patients/' + patient.id);
+        if (section) await openPatientSection(page, section);
+        else await openSheet();
+        await page.waitForFunction(() => window.heldRecordRead?.held, undefined, { timeout: 8000 });
         if (retirement === 'lock') {
             const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/auth/lock' && res.ok());
             await page.getByRole('button', { name: 'Blocca', exact: true }).click();
