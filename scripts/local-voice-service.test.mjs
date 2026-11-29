@@ -8,7 +8,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localVoiceClient, localVoiceEndpoint, localVoiceRequest, signLocalVoiceRequest } from '../lib/local-voice/client.mjs';
-import { installLocalVoiceBinary } from './install-local-voice-binary.mjs';
 import {
   localVoiceBinary,
   localVoiceLaunch,
@@ -255,8 +254,8 @@ test('verifyLocalVoiceBinary accepts only a regular file matching the pinned man
   const work = mkdtempSync(path.join(os.tmpdir(), 'voce-verify-'));
   try {
     mkdirSync(path.join(work, 'scripts'), { recursive: true });
-    mkdirSync(path.join(work, 'native/local-voice/target/release'), { recursive: true });
-    const binPath = path.join(work, 'native/local-voice/target/release/mediflow-voice');
+    mkdirSync(path.join(work, 'native/local-voice/bin/darwin-arm64'), { recursive: true });
+    const binPath = path.join(work, 'native/local-voice/bin/darwin-arm64/mediflow-voice');
     const payload = Buffer.from('#!/bin/sh\necho ok\n');
     writeFileSync(binPath, payload, { mode: 0o755 });
     const digest = sha256Buffer(payload);
@@ -264,7 +263,7 @@ test('verifyLocalVoiceBinary accepts only a regular file matching the pinned man
       schemaVersion: 1,
       version: '0.9.1',
       binary: 'mediflow-voice',
-      relativePath: 'native/local-voice/target/release/mediflow-voice',
+      relativePath: 'native/local-voice/bin/darwin-arm64/mediflow-voice',
       platforms: { 'darwin-arm64': { sha256: digest, bytes: payload.length } },
     }));
 
@@ -302,64 +301,6 @@ test('startLocalVoiceService requires expectedSha256 and refuses mismatched bina
     await assert.rejects(startLocalVoiceService({ binary: binPath }), { message: 'local-voice-sha256-required' });
     await assert.rejects(startLocalVoiceService({ binary: binPath, expectedSha256: '0'.repeat(64) }), { message: 'local-voice-binary-mismatch' });
   } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-});
-
-test('installLocalVoiceBinary downloads, verifies SHA-256 and rejects altered payloads from a local HTTP server', async () => {
-  const work = mkdtempSync(path.join(os.tmpdir(), 'voce-install-'));
-  const goodBytes = Buffer.from('#!/bin/sh\nexit 0\n');
-  const badBytes = Buffer.from(goodBytes);
-  badBytes[badBytes.length - 1] ^= 0x01;
-  const goodDigest = sha256Buffer(goodBytes);
-  let hits = 0;
-  const server = http.createServer((req, res) => {
-    hits++;
-    if (req.url === '/good') { res.writeHead(200, { 'content-length': String(goodBytes.length) }); res.end(goodBytes); return; }
-    if (req.url === '/bad') { res.writeHead(200, { 'content-length': String(badBytes.length) }); res.end(badBytes); return; }
-    res.writeHead(404); res.end('missing');
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = /** @type {net.AddressInfo} */ (server.address());
-  const baseUrl = `http://127.0.0.1:${port}`;
-  try {
-    mkdirSync(path.join(work, 'scripts'), { recursive: true });
-    writeFileSync(path.join(work, 'package.json'), JSON.stringify({ version: '0.9.1' }));
-    writeFileSync(path.join(work, 'scripts/local-voice-binary.json'), JSON.stringify({
-      schemaVersion: 1,
-      version: '0.9.1',
-      binary: 'mediflow-voice',
-      relativePath: 'native/local-voice/target/release/mediflow-voice',
-      platforms: { 'darwin-arm64': { asset: 'mediflow-voice-0.9.1-darwin-arm64', sha256: goodDigest, bytes: goodBytes.length } },
-    }));
-    const target = path.join(work, 'native/local-voice/target/release/mediflow-voice');
-
-    await assert.rejects(
-      installLocalVoiceBinary({ root: work, url: `${baseUrl}/bad`, platform: 'darwin', arch: 'arm64' }),
-      /Impronta SHA-256 non corrispondente/u,
-    );
-    assert.equal(existsSync(target), false);
-
-    await assert.rejects(
-      installLocalVoiceBinary({ root: work, url: `${baseUrl}/missing`, platform: 'darwin', arch: 'arm64' }),
-      /HTTP 404/u,
-    );
-    assert.equal(existsSync(target), false);
-
-    const installed = await installLocalVoiceBinary({ root: work, url: `${baseUrl}/good`, platform: 'darwin', arch: 'arm64' });
-    assert.equal(installed.status, 'installed');
-    assert.equal(installed.sha256, goodDigest);
-    assert.equal(existsSync(target), true);
-    const read = readRegularBinaryBytes(target);
-    assert.equal(read.ok, true);
-    assert.equal(sha256Buffer(read.bytes), goodDigest);
-
-    const beforeReuse = hits;
-    const reused = await installLocalVoiceBinary({ root: work, url: `${baseUrl}/good`, platform: 'darwin', arch: 'arm64' });
-    assert.equal(reused.status, 'already-installed');
-    assert.equal(hits, beforeReuse);
-  } finally {
-    await new Promise(resolve => server.close(() => resolve(undefined)));
     rmSync(work, { recursive: true, force: true });
   }
 });

@@ -120,6 +120,11 @@ jobs:
         run: |
           npm run test:public-sanitization
           npm run check:public-sanitization
+      - name: Local voice binary matches its build and sources
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run test:local-voice-binary
+          npm run check:local-voice-binary
       - name: Public sanitization guard on PR metadata and commits
         if: ${{ !cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request' }}
         env:

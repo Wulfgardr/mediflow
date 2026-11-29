@@ -27,17 +27,19 @@ Leonardo, 29/11/2026: le operazioni di logistica come questa devono essere fatti
 ## Conseguenze
 
 - Un programma della voce con il comando nuovo ha un'impronta nuova: `scripts/local-voice-binary.json` si aggiorna con la build CI di questa revisione, come per ogni versione del programma.
-- Il binario della voce si installa ancora solo da riga di comando (`scripts/install-local-voice-binary.mjs`). Come arriva con l'installazione lo dice l'emendamento.
+- Come arriva il programma della voce lo dice l'emendamento.
 - Chi ha già il modello non nota differenze: il comando trova i file buoni e non scarica nulla.
 
 ## Emendamento del 29/11/2026: il programma della voce arriva con l'installazione
 
-Stato: **decisione del coordinatore** (29/11/2026). Sostituisce la proposta precedente di scaricare il programma da un asset di release: per la decisione D5 del contratto 0.9.1 prima del GO non si pubblica nulla, quindi quell'asset non esisterebbe durante collaudi e seduta.
+Stato: **decisione del coordinatore** (29/11/2026), forma concordata con il coordinatore dell'uscita, che la riporta a Leonardo con il prezzo. Sostituisce la proposta precedente di scaricare il programma da un asset di release: per la decisione D5 del contratto 0.9.1 prima del GO non si pubblica nulla, quindi quell'asset non esisterebbe durante collaudi e seduta.
 
 1. **Il prodotto non scarica il programma.** Né il launcher né il Web aprono connessioni per ottenere `mediflow-voice`. L'unica uscita di rete della voce resta quella del modello, descritta sopra.
-2. **Il programma arriva con l'installazione per macOS.** È quello costruito dalla CI (`.github/workflows/local-voice.yml`) e fissato in `scripts/local-voice-binary.json` con dimensione e SHA-256. Il launcher lo esegue solo se l'impronta coincide, come oggi.
-3. **Se manca o ha un'impronta diversa**, launcher e Web lo dicono e indicano di reinstallare MediFlow; non offrono altri rimedi e non avviano la voce.
-4. **Windows e Linux:** la registrazione della visita resta dichiarata assente, come scrive il CHANGELOG.
-5. **Reversibile.** Togliere il programma riporta allo stato «programma mancante»; nessun dato clinico dipende da lui.
+2. **Il programma sta nel repository.** La 0.9.1 si installa da un checkout Git della revisione, quindi il programma arriva con il checkout: `native/local-voice/bin/darwin-arm64/mediflow-voice`, il file costruito dalla CI (`.github/workflows/local-voice.yml`) e preso dalla run che `scripts/local-voice-binary.json` fissa con dimensione, SHA-256, run, commit di costruzione e impronta dei sorgenti. Prezzo: circa 3 MB nella storia a ogni versione del programma.
+3. **Il programma non può restare indietro rispetto ai sorgenti.** `npm run check:local-voice-binary`, in locale e nel job `repository-guards`, fallisce se l'impronta del file differisce dal manifesto, se il manifesto non nomina run, commit e impronta dei sorgenti, se il commit di costruzione non è antenato di HEAD, o se i sorgenti di `native/local-voice` (esclusa la cartella `bin`) sono cambiati da quel commit. La CI registra come commit la testa della PR, non il merge sintetico, e l'impronta dei sorgenti dell'albero effettivamente costruito: un main che cambia i sorgenti dopo la build fa fallire il controllo. Il rimedio è uno solo: ricostruire con la CI e aggiornare manifesto e file insieme.
+4. **Esecuzione invariata.** Il launcher legge il file, ne verifica l'impronta e lo esegue da una copia temporanea scritta byte per byte (`stageVerifiedBinary`), senza attributi estesi: una quarantena eventualmente presente sul file del checkout non arriva alla copia eseguita. Il programma ha la sola firma ad-hoc del linker e non è notarizzato.
+5. **Se manca o ha un'impronta diversa**, launcher e Web dicono «Il programma della voce manca o non corrisponde: reinstalla MediFlow.» e non avviano la voce.
+6. **Windows e Linux:** la registrazione della visita resta dichiarata assente, come scrive il CHANGELOG.
+7. **Reversibile.** Togliere il programma riporta allo stato «programma mancante»; nessun dato clinico dipende da lui.
 
-Punto aperto: oggi la 0.9.1 si installa da un checkout Git della revisione, costruito in locale dal launcher, e `native/local-voice/target` è escluso da Git. Il veicolo con cui il programma entra nell'installazione va scelto prima del workflow.
+`scripts/install-local-voice-binary.mjs`, che scaricava il programma da un artefatto CI o da un indirizzo, esce dal repository: il prodotto non scarica il programma e il checkout lo porta già.

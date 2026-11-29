@@ -143,6 +143,8 @@ test('the IPC answer carries only state; bad frames are not requests', async () 
   const requestId = crypto.randomUUID();
   assert.deepEqual(await answerLocalVoiceModelRequest(null, { requestId, command: 'start' }),
     { type: LOCAL_VOICE_MODEL_RESULT, requestId, phase: 'unavailable', received: 0, total: 0, reason: 'not-installed' });
+  assert.deepEqual(await answerLocalVoiceModelRequest(null, { requestId, command: 'read' }, 'program'),
+    { type: LOCAL_VOICE_MODEL_RESULT, requestId, phase: 'unavailable', received: 0, total: 0, reason: 'program' });
 });
 
 test('the Web asks over the channel and reads the answer to its own request', async () => {

@@ -843,7 +843,7 @@ export async function main(args = process.argv.slice(2)) {
       owned.on('message', frame => {
         if (frame?.type === LOCAL_VOICE_ENDPOINT_REQUEST) { if (owned === voiceChild) sendVoiceEndpoint(voice?.current() ?? null); return; }
         if (isLocalVoiceModelRequest(frame)) {
-          if (owned === child) void answerLocalVoiceModelRequest(voiceModel, frame).then(result => { if (owned.connected) owned.send(result, () => {}); });
+          if (owned === child) void answerLocalVoiceModelRequest(voiceModel, frame, ['absent', 'untrusted'].includes(initialVoiceState) ? 'program' : 'not-installed').then(result => { if (owned.connected) owned.send(result, () => {}); });
           return;
         }
         if (frame?.type === 'mediflow-ui-lease' && owned === child && leases) {
