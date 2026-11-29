@@ -86,7 +86,8 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
         </div>
 
         {view.notice ? <p className={styles.notice} role={view.phase === 'unavailable' || view.notice === 'draining' ? 'status' : 'alert'} data-testid="local-voice-notice">{NOTICES[view.notice]}</p> : null}
-        {view.notice === 'model-missing' || view.notice === 'model-incomplete' || view.notice === 'model-invalid' ? <LocalVoiceModelInstall /> : null}
+        {view.notice === 'model-missing' || view.notice === 'model-incomplete' || view.notice === 'model-invalid'
+            ? <LocalVoiceModelInstall repair={view.notice === 'model-invalid'} onInstalled={() => void recorder.refresh()} /> : null}
         {snapshot?.limitReached ? <p className={styles.notice} role="status">La registrazione ha raggiunto la durata massima e si è fermata.</p> : null}
 
         {view.phase === 'idle' || view.phase === 'opening' ? <div className={styles.actions}>
