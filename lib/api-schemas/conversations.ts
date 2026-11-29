@@ -12,6 +12,4 @@ export const conversationUpdateSchema = z.object({
     isDeleted: optionalBooleanSchema,
 });
 
-export type ConversationCreatePayload = z.infer<typeof conversationCreateSchema>;
-export type ConversationUpdatePayload = z.infer<typeof conversationUpdateSchema>;
 

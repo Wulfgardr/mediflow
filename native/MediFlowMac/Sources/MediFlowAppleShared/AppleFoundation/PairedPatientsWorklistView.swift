@@ -850,13 +850,6 @@ struct PairedPatientsWorklistView: View {
         #endif
     }
 
-    /// "  +2", or nothing. A `Text` so it can be concatenated into the
-    /// description and stay inside its text flow.
-    private func additionalCountSuffix(_ summary: PatientWorklistDiagnosisSummary) -> Text {
-        guard summary.additionalCount > 0 else { return Text("") }
-        return Text("  +\(summary.additionalCount)").fontWeight(.medium)
-    }
-
     private func patientUpdate(_ patient: HomeBasePatientSummary, alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 4) {
             if let updated = patient.updatedAt {
