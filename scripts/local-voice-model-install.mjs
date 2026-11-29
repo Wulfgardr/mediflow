@@ -87,6 +87,8 @@ const idle = Object.freeze({ phase: 'idle', received: 0, total: 0, reason: null 
 export function createLocalVoiceModelInstaller({ binary, expectedSha256, expectedBytes, models, home = process.env.HOME ?? '', log = () => {}, onFinish = () => {}, platform = process.platform, spawnImpl = spawn, proxy = startHostProxy }) {
   let state = { ...idle };
   let running = null;
+  let starting = null;
+  let cancelOnStart = false;
   let plan = null;
   const env = proxyPort => ({ PATH: '/usr/bin:/bin', HOME: home, ...(models ? { MEDIFLOW_LOCAL_VOICE_MODELS: models } : {}),
     ...(process.env.MEDIFLOW_NETWORK_DISABLED ? { MEDIFLOW_NETWORK_DISABLED: process.env.MEDIFLOW_NETWORK_DISABLED } : {}),
@@ -116,38 +118,13 @@ export function createLocalVoiceModelInstaller({ binary, expectedSha256, expecte
     state: () => ({ ...state }),
     view: () => ({ ...state, ...(plan ? { plan: { total: plan.total, source: plan.source } } : {}) }),
     async plan() { plan = await readPlan(); return plan; },
-    async start() {
-      if (running) return { ...state };
-      const current = plan ?? await readPlan();
-      plan = current;
-      if (current.status === 'ready') { state = { phase: 'done', received: current.total, total: current.total, reason: null }; return { ...state }; }
-      mkdirSync(current.directory, { recursive: true, mode: 0o700 });
-      const directory = realpathSync(current.directory);
-      const tunnel = await proxy(current.hosts, { log });
-      let stage;
-      try { stage = staged(); } catch (error) { await tunnel.close(); throw error; }
-      state = { phase: 'running', received: 0, total: current.total, reason: null };
-      const child = spawnImpl('/usr/bin/sandbox-exec', ['-p', localVoiceInstallProfile({ executables: stage.executables, models: directory, proxyPort: tunnel.port }),
-        stage.executables[0], 'install-model'], { env: env(tunnel.port), stdio: ['pipe', 'pipe', 'ignore'] });
-      child.stdin.on('error', () => {});
-      running = { child, cancelled: false };
-      lines(child.stdout, event => {
-        if (event?.event === 'progress' && state.phase === 'running') state = { ...state, received: event.received, total: event.total };
-        else if (event?.event === 'done') state = { phase: 'done', received: event.total, total: event.total, reason: null };
-        else if (event?.event === 'failed') state = { phase: event.reason === 'cancelled' ? 'cancelled' : 'failed', received: 0, total: state.total, reason: event.reason ?? 'failed' };
-      });
-      const finish = () => {
-        if (state.phase === 'running') state = { phase: running?.cancelled ? 'cancelled' : 'failed', received: 0, total: state.total, reason: running?.cancelled ? 'cancelled' : 'exited' };
-        running = null; plan = null; stage.cleanup(); void tunnel.close();
-        log(`Voce: installazione del modello ${state.phase === 'done' ? 'completata' : `non completata (${state.reason})`}.`);
-        onFinish();
-      };
-      child.once('error', finish);
-      child.once('exit', finish);
-      log('Voce: installazione del modello avviata.');
-      return { ...state };
+    start() {
+      if (running) return Promise.resolve({ ...state });
+      starting ??= launch().finally(() => { starting = null; cancelOnStart = false; });
+      return starting;
     },
     cancel() {
+      if (starting && !running) cancelOnStart = true;
       if (!running) return { ...state };
       running.cancelled = true;
       running.child.stdin.end('cancel\n');
@@ -155,6 +132,37 @@ export function createLocalVoiceModelInstaller({ binary, expectedSha256, expecte
     },
     stop() { if (running) { running.cancelled = true; running.child.stdin.end('cancel\n'); } },
   };
+
+  async function launch() {
+    const current = plan ?? await readPlan();
+    plan = current;
+    mkdirSync(current.directory, { recursive: true, mode: 0o700 });
+    const directory = realpathSync(current.directory);
+    const tunnel = await proxy(current.hosts, { log });
+    let stage;
+    try { stage = staged(); } catch (error) { await tunnel.close(); throw error; }
+    state = { phase: 'running', received: 0, total: current.total, reason: null };
+    const child = spawnImpl('/usr/bin/sandbox-exec', ['-p', localVoiceInstallProfile({ executables: stage.executables, models: directory, proxyPort: tunnel.port }),
+      stage.executables[0], 'install-model'], { env: env(tunnel.port), stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdin.on('error', () => {});
+    running = { child, cancelled: cancelOnStart };
+    if (cancelOnStart) child.stdin.end('cancel\n');
+    lines(child.stdout, event => {
+      if (event?.event === 'progress' && state.phase === 'running') state = { ...state, received: event.received, total: event.total };
+      else if (event?.event === 'done') state = { phase: 'done', received: event.total, total: event.total, reason: null };
+      else if (event?.event === 'failed') state = { phase: event.reason === 'cancelled' ? 'cancelled' : 'failed', received: 0, total: state.total, reason: event.reason ?? 'failed' };
+    });
+    const finish = () => {
+      if (state.phase === 'running') state = { phase: running?.cancelled ? 'cancelled' : 'failed', received: 0, total: state.total, reason: running?.cancelled ? 'cancelled' : 'exited' };
+      running = null; plan = null; stage.cleanup(); void tunnel.close();
+      log(`Voce: installazione del modello ${state.phase === 'done' ? 'completata' : `non completata (${state.reason})`}.`);
+      onFinish();
+    };
+    child.once('error', finish);
+    child.once('exit', finish);
+    log('Voce: installazione del modello avviata.');
+    return { ...state };
+  }
 }
 
 /** Web requests reach the launcher on the existing IPC channel: three commands, nothing else. */
@@ -210,8 +218,8 @@ export async function runLocalVoiceModelInstallCli({ root, version, log, env = p
   let plan;
   try { plan = await installer.plan(); }
   catch { log('Il programma della voce non è installato o non corrisponde a questa versione.'); return 1; }
-  if (plan.status === 'ready') { log('Il modello della voce è già installato.'); return 0; }
-  log(`Scarico il modello della voce: ${megabytes(plan.total)} da ${plan.source}. Ctrl+C annulla.`);
+  log(plan.status === 'ready' ? 'Il modello della voce è presente: ne verifico le impronte. Ctrl+C annulla.'
+    : `Scarico il modello della voce: ${megabytes(plan.total)} da ${plan.source}. Ctrl+C annulla.`);
   const cancel = () => installer.cancel();
   signals.once('SIGINT', cancel);
   try {

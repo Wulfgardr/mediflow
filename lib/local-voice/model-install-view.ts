@@ -16,13 +16,17 @@ export type LocalVoiceModelView =
 
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
 
-export function localVoiceModelView(state: LocalVoiceModelState | null): LocalVoiceModelView | null {
+export function localVoiceModelJustInstalled(previous: LocalVoiceModelState | null, next: LocalVoiceModelState | null): boolean {
+    return previous?.phase === 'running' && next?.phase === 'done';
+}
+
+export function localVoiceModelView(state: LocalVoiceModelState | null, { repair = false }: { repair?: boolean } = {}): LocalVoiceModelView | null {
     if (!state || state.phase === 'unavailable') return null;
     if (state.phase === 'running') {
         const percent = state.total ? Math.floor((state.received / state.total) * 100) : 0;
         return { kind: 'running', status: `Installazione del modello: ${percent}%`, received: state.received, total: state.total || 1 };
     }
-    if (state.phase === 'done' || state.plan?.status === 'ready') return { kind: 'done', status: 'Modello della voce installato.' };
+    if (state.phase === 'done' || (state.plan?.status === 'ready' && !repair)) return { kind: 'done', status: 'Modello della voce installato.' };
     if (!state.plan) return null;
     const outcome = state.phase === 'failed' ? `Installazione non riuscita: ${REASONS[state.reason ?? ''] ?? 'errore imprevisto'}.`
         : state.phase === 'cancelled' ? 'Installazione annullata.' : null;
