@@ -1,0 +1,14 @@
+{
+  "files": {
+    "components/security-provider.tsx": "c87e5d52b8189dc88e3ac9b125d04937f169332cdfb7037882caf6b3fc86de57",
+    "docs/formal/credential-generation/CredentialGeneration.tla": "8a9d66cab2f69401add9b87a3d87f4b569fb4e5b2396b2635a9b91407ec780e6",
+    "docs/formal/credential-generation/MC.cfg": "250b5a37af9d5451fd60bc1562f50e6b677713bddaa32ac308042dbeeccd940c",
+    "lib/security/host-credential-verification.ts": "abf88b75ba881fbe909cccec06a069ebf91883c00e228b560616d18b0c5fdd46",
+    "lib/security/passphrase-adoption-validation.ts": "a978db045eef1a28cd13a37662b9cfac4f6e417435ad07bb01d4c06c9de26138",
+    "lib/security/pin-change-service.test.ts": "5b050a032edec889baa1b4563ca7405e980b2dd5edff04fb24cab2877ae07129",
+    "lib/security/pin-change-service.ts": "e7726a544d0ed6b6df4e1bea7e510fe6b5a177bb6113e890fcf1cd8690329107",
+    "lib/security/security.ts": "f4b7dd61a044a50ec30e9fb8adbb6fbb5e43d8a15335952712c4ac89c89d7fdf",
+    "lib/security/unlock-credential.ts": "e6f5df77e6c8871a95853a3794ef17e7d073deb1a0f3be456655bbb61abc01cb"
+  },
+  "filesSha256": "ed5adf3bc93ac109ae932f4fcc1e14d139bca4f941c470d3974234e8e2de55bb"
+}
