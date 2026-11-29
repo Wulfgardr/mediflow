@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTables } from './check-schema-writers.mjs';
@@ -64,8 +63,15 @@ const nonOrdinary = new Map([
   ['scripts/chat-therapy-withdraw-host.ts', 'host di prova sintetico'],
   ['scripts/document-evidence-backfill-currentness-cas.ts', 'manutenzione delle estrazioni pregresse'],
 ]);
-const files = execFileSync('git', ['ls-files', '-z', '--', 'app', 'lib', 'scripts', 'native', 'packages'], { cwd: root, encoding: 'utf8' })
-  .split('\0').filter(file => /\.(?:[cm]?js|tsx?|swift|rs)$/.test(file))
+const generated = new Set(['node_modules', 'target', '.build', '.swiftpm', '.next', 'coverage', 'dist', 'out']);
+function sourceFiles(directory) {
+  return readdirSync(path.join(root, directory), { withFileTypes: true }).flatMap(entry => {
+    const file = directory + '/' + entry.name;
+    if (entry.isDirectory() && !generated.has(entry.name)) return sourceFiles(file);
+    return entry.isFile() && /\.(?:[cm]?js|tsx?|swift|rs)$/.test(file) ? [file] : [];
+  });
+}
+const files = ['app', 'lib', 'scripts', 'native', 'packages'].flatMap(sourceFiles).sort()
   .filter(file => !/(?:^|[./_-])(?:tests?|specs?|fixtures?|smoke|benchmark|baseline|node_modules|build-artifacts|archive-v090|backup-restore-drill)(?:[./_-]|$)|^scripts\/(?:check-|verify-|inventory-)/i.test(file))
   .map(file => [file, read(file)]);
 const tables = parseTables(read('lib/schema.ts')).map(({ symbol, table }) => {
@@ -92,7 +98,7 @@ const tables = parseTables(read('lib/schema.ts')).map(({ symbol, table }) => {
     if (/\/SQLite(?:Patient|Clinical)Store\.swift$/.test(file)) perimetro = 'store Swift con chiamanti di test';
     if (prove.length) stato = 'provata';
     if (file === 'lib/entry-write-operation.ts') {
-      stato = 'presidiata da guard';
+      stato = 'provata';
       prove = ['scripts/audit-quality-gate.mjs', 'lib/entry-required-audit.test.ts', 'PR #1200 · lib/entry-write-operation.property.test.ts'];
     }
     writers.push({ file, righe: locations, perimetro, stato, prove });
