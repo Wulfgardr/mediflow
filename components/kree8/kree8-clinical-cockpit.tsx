@@ -28,6 +28,7 @@ import { projectWorklistTodos, type WorklistTodos } from '@/lib/worklist-todo';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { readCockpitRows } from './cockpit-read-snapshot';
+import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { ThemeToggle } from '@/components/theme-toggle';
 // WUL-297: persistent privacy affordance in the app header.
 import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
@@ -419,7 +420,7 @@ export function Kree8ClinicalCockpit({
     loading: livePatientLoading,
     refresh: refreshPatients,
   } = useLiveQueryState(
-    async () => isReview ? null : readCockpitRows(options => db.patients.toArray(options), snapshotVisibility.current),
+    async () => isReview ? null : readCockpitRows(({ signal }) => readWorkspacePatientDirectory(signal), snapshotVisibility.current),
     [isReview],
     undefined,
     ['patients', 'patients_to_ambulatories'],
