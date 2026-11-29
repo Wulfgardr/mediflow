@@ -47,6 +47,25 @@ final class HomeBaseEntryFetchTests: XCTestCase {
         }
     }
 
+    func testDiaryRegistrationOmitsUnreadableAuthorFromDecodedEntry() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let cases = [
+            ("Ada Sintetica", "Registrata da Ada Sintetica"),
+            ("[LOCKED DATA]", "Registrata"),
+            (" Contenuto cifrato non leggibile con la chiave di questa sessione. ", "Registrata"),
+            ("ENC:synthetic", "Registrata"),
+            ("ENC2:synthetic", "Registrata")
+        ]
+        for (author, expected) in cases {
+            var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body().utf8)) as? [String: Any])
+            wire["recordedBy"] = author
+            let entry = try decoder.decode(HomeBaseEntrySummary.self, from: JSONSerialization.data(withJSONObject: wire))
+            let opened = ClinicalFieldCrypto.decryptEntry(entry, masterKey: nil)
+            XCTAssertEqual(PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: opened.recordedBy, createdAt: opened.createdAt), expected)
+        }
+    }
+
     func testRegistrationDateAcrossMidnightWithoutAnAuthor() throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
