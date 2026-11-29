@@ -482,7 +482,7 @@ export function Kree8ClinicalCockpit({
   const diaryHasSnapshot = Boolean(livePatientRows && liveDiaryRows
     && (!(diaryPending || diaryFailed) || (patientSnapshot?.retainOnRefresh && diarySnapshot?.retainOnRefresh)));
   const diaryState: Kree8DiaryClientState = isReview ? REVIEW_DIARY_STATE : {
-    ...(diaryHasSnapshot ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients) : { entries: [], activeCount: 0, patientCount: 0 }),
+    ...(diaryHasSnapshot ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients, area === 'diario') : { entries: [], activeCount: 0, patientCount: 0 }),
     status: diaryPending ? 'loading' : diaryFailed ? 'error' : diaryHasSnapshot ? 'ready' : 'loading',
     hasSnapshot: diaryHasSnapshot,
     canRefresh: Boolean(livePatientRows && liveDiaryRows),
