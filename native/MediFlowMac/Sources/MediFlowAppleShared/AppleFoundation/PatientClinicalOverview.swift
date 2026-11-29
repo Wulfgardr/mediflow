@@ -106,6 +106,10 @@ struct PatientClinicalOverview: View {
             Divider()
             content()
         }
+        #if os(iOS)
+        .padding(14)
+        .mobileClinicalIsland()
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("patient-overview-\(identifier)")
     }

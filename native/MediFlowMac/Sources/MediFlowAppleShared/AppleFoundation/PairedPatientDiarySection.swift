@@ -84,6 +84,9 @@ struct PairedPatientDiarySection: View {
     private var diaryHeaderTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
             ClinicalSectionTitle("Diario clinico", systemImage: "list.bullet.clipboard", accent: .diario)
+                #if os(iOS)
+                .accessibilityIdentifier("patient-diary-header")
+                #endif
             Text("Ultime \(PairedPatientsWorkspaceSupport.clinicalPreviewCap) voci")
                 .chartMetadata()
         }
@@ -184,6 +187,11 @@ struct PairedPatientDiarySection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.groupSpacing) {
             diaryHeader
+            #if os(iOS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .mobileClinicalIsland(glass: true)
+            #endif
 
             if isCreatingEntry || model.isEditingEntry || model.isWorking {
                 PairedDiaryComposerView(
