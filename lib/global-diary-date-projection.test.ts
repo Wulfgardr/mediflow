@@ -15,7 +15,7 @@ const declarations = diaryFunctions.map(name => {
     return declaration.getText(diarySource);
 }).join('\n');
 const buildDiary = runInNewContext(ts.transpileModule(declarations, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nbuildGlobalDiaryState;',
-    { stripMarkdownMarks, clinicalEntryTypeLabel, formatWorkspaceDate, patientDiaryRegistration, patientDiaryWorkflowState, PATIENT_DIARY_WORKFLOW_LABELS }) as (entries: { id: string; patientId: string; date: unknown; content: string }[], patients: Kree8Patient[]) => { entries: { monthLabel: string; dateLabel: string }[] };
+    { stripMarkdownMarks, clinicalEntryTypeLabel, formatWorkspaceDate, patientDiaryRegistration, patientDiaryWorkflowState, PATIENT_DIARY_WORKFLOW_LABELS }) as (entries: { id: string; patientId: string; date: unknown; content: string; deletedAt?: string }[], patients: Kree8Patient[], includeEntries?: boolean) => { activeCount: number; patientCount: number; entries: { monthLabel: string; dateLabel: string }[] };
 
 for (const [label, date] of [['invalid', 'not-a-date'], ['null', null], ['absent', undefined]] as const) {
     test(`global diary month remains readable for ${label} date`, () => {
@@ -29,4 +29,21 @@ test('global diary preserves the valid date month', () => {
     const state = buildDiary([{ id: 'invented-entry', patientId: 'invented-patient', date: '2026-10-15T12:00:00.000Z', content: 'Invented software fixture.' }], []);
     assert.equal(state.entries[0].monthLabel, 'ottobre 2026');
     assert.notEqual(state.entries[0].dateLabel, 'n/d');
+});
+
+
+test('the diary count outside its view does not project clinical entries', () => {
+    let detailsRead = 0;
+    const entries = Array.from({ length: 52 }, (_, index) => ({
+        id: 'invented-entry-' + index,
+        patientId: 'invented-patient-' + index % 2,
+        date: '2026-10-15T12:00:00.000Z',
+        deletedAt: index === 0 ? '2026-10-16' : undefined,
+        get content() { detailsRead++; return 'Invented software fixture.'; },
+    }));
+    const state = buildDiary(entries, [], false);
+    assert.equal(detailsRead, 0);
+    assert.equal(state.entries.length, 0);
+    assert.equal(state.activeCount, 49);
+    assert.equal(state.patientCount, 2);
 });

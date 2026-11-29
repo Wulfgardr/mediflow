@@ -5,6 +5,8 @@ import { types } from 'node:util';
 import { sql } from 'drizzle-orm';
 
 import { dbServer, runDbServerImmediateTransaction } from './db-server';
+import { ofActivePatient } from './patient-lifecycle';
+import { attachments } from './schema';
 import { canTransitionDocumentOcrQueueState, isDocumentOcrQueueState, type DocumentOcrQueueState } from './domain/documents/document-ocr-queue';
 
 const REF = /^[0-9a-f]{64}$/u;
@@ -193,7 +195,7 @@ export function observeHostAttachmentCurrentness(idValue: unknown): AttachmentCu
     const id = attachmentId(idValue);
     try {
         const row = dbServerGet<{ sourceRef: unknown; revision: unknown; freshnessEpoch: unknown }>(sql`
-            SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id = ${id}`);
+            SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id = ${id} AND ${ofActivePatient(attachments.patientId)}`);
         if (row === null || row === undefined) return null;
         return observed(row);
     } catch (error) { return storage(error); }
