@@ -1,5 +1,10 @@
 [
   {
+    "path": "scripts/benchmark-gestures.mts",
+    "reason": "WUL-986. Banco Playwright autonomo eseguito con benchmark:gestures su una build di produzione e un archivio sintetico.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "e2e/fixtures/recovery-file-picker.ts",
     "reason": "WUL-975. Selettore su disco usato dalle prove Playwright di backup completo e Dossier.",
     "owner": "@Wulfgardr"
