@@ -1335,3 +1335,7 @@ di `e2e/therapy-status-confirmation.spec.ts`.
 ## Raccordo WUL-994: letture ordinarie e schede nel cestino
 
 `app/api/therapies/route.ts` aggiunge alla lettura dell'elenco il predicato condiviso `ofActivePatient` di `lib/patient-lifecycle.ts`: le terapie di una scheda nel cestino non compaiono più nelle letture ordinarie. Transizioni, CAS, ledger, ricevute e scritture non cambiano. È aggiornato il solo digest del file; la prova è in `lib/patient-trash-read-matrix.test.ts`.
+
+## Raccordo WUL-992: riferimenti in ingresso nelle ricostruzioni
+
+`lib/sqlite-schema.ts` controlla, prima di ricostruire `attachments` e `physician_review_attestations`, che nessuna tabella estranea vi faccia riferimento; altrimenti l'aggiornamento si ferma con `SqliteForeignInboundReferenceError` e l'archivio resta com'era. Lo stesso controllo condiviso di `lib/sqlite-inbound-reference-guard.ts` vale per `agent_mandates` e, nella sola rilevazione, per `observations`. Transizioni, CAS, ledger, ricevute e audit non cambiano. È aggiornato il solo digest di `lib/sqlite-schema.ts`; la prova è in `lib/sqlite-inbound-reference-guard.test.ts`.

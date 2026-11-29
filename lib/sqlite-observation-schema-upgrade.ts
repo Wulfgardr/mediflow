@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { schemaSnapshot } from './sqlite-schema-shape';
+import { inboundReferrers } from './sqlite-inbound-reference-guard';
 
 const TABLE = 'observations';
 const STAGING = 'observations_timestamp_default_upgrade';
@@ -42,10 +43,7 @@ export function upgradeObservationTimestampDefault(
     if (!supported) deny();
 
     // DROP must never cascade into a dependent table, even for an empty child.
-    for (const { name } of connection.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all() as { name: string }[]) {
-        const keys = connection.pragma(`foreign_key_list(${quote(name)})`) as { table: string }[];
-        if (keys.some(key => key.table.toLowerCase() === TABLE)) deny();
-    }
+    if (inboundReferrers(connection, TABLE).length > 0) deny();
     if (connection.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name)=?').get(STAGING)) deny();
     const header = /^CREATE TABLE (?:observations|"observations"|`observations`|\[observations\])\s*\(/;
     if (!header.test(ddl)) deny();
