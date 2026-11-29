@@ -1316,8 +1316,8 @@ nella scelta della fase in `finish()`. Quando la scheda segue una richiesta
 propria e il marker condiviso ne contiene un'altra, lo stato `uncertain` adottato
 porta `replaced: true`; con quel segno una ricevuta applicata pubblica
 `reviewed` invece di `registered`. `components/therapy-manager.tsx` mostra in
-quel caso una riga che dice che un'altra scheda ha gestito la richiesta e ne ha
-inviata una nuova, e non mostra la riga sullo stato riletto diverso dalla
+quel caso una riga che dice che la richiesta fatta nella scheda è stata
+ritirata da un'altra scheda, che ne ha inviata una nuova, e non mostra la riga sullo stato riletto diverso dalla
 ricevuta. Ritiro, rilettura, retry dopo risposta persa e conflitto restano
 identici quando la richiesta seguita è la propria o è adottata da una scheda
 senza richiesta in corso.
