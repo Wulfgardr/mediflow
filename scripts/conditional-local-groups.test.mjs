@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { conditionalChildEnvironment, conditionalGroupPlan, conditionalLocalGroups, collectConditionalLocalSelections, copyTrackedWorkspace } from './conditional-local-groups.mjs';
 import { localTestCommands, localInvocationArguments } from './local-test-selection.mjs';
-import { cargoTestCommand } from './native-tool-test-selection.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const owned = path.join(os.tmpdir(), 'synthetic-conditional-plan');
 
@@ -89,21 +88,6 @@ test('browser plans retain canonical recipes and owned positional outputs withou
   }
 });
 
-test('research uses canonical Cargo tests with doctests, then release build and parameterized comparator', () => {
-  const plan = conditionalGroupPlan(root, 'research-toolchain', owned);
-  assert.deepEqual(plan.commands[0].args, cargoTestCommand(root).args);
-  assert.equal(plan.commands[0].executable, 'cargo');
-  assert.equal(plan.commands[0].args.includes('--lib'), false);
-  assert.equal(plan.commands[0].args.includes('--bins'), false);
-  assert.deepEqual(plan.commands[1].args, ['build', '--release', '--locked', '--manifest-path',
-    'experiments/rust-boundary/Cargo.toml', '--target-dir', path.join(owned, 'cargo-target')]);
-  const recipe = localTestCommands(root).find(item => item.id === 'experiments/rust-boundary/compare.mjs');
-  assert.deepEqual(plan.commands[2].args, localInvocationArguments(recipe, [
-    path.join(owned, 'cargo-target', 'release', `mediflow-rust-boundary-experiment${process.platform === 'win32' ? '.exe' : ''}`),
-    path.join(owned, 'outputs', 'codec-results.json'),
-  ]));
-});
-
 test('Apple default entrypoint is lane-backed and other platforms fail explicitly', () => {
   const plan = conditionalGroupPlan(root, 'apple-native', owned, 'darwin');
   assert.deepEqual(plan.commands[0].args, ['scripts/native-test.sh']);
@@ -117,7 +101,6 @@ test('selection exposes generator artifacts, Cargo targets and six individually 
   assert.equal(selection['conditional:headless-browser'].files.length, 5);
   assert.ok(selection['conditional:headless-browser'].files.includes('scripts/ink-layout-browser.test.mjs'));
   assert.equal(selection['conditional:fixture-generators'].files.length, 2);
-  assert.equal(selection['conditional:research-toolchain'].files.length, 3);
   assert.equal(conditionalGroupPlan(root, 'fixture-generators', owned).artifacts.length, 3);
   const conditions = conditionalLocalGroups.externalConditions;
   assert.equal(conditions.length, 6);

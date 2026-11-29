@@ -5,7 +5,6 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { localTestCommands, localInvocationArguments } from './local-test-selection.mjs';
-import { cargoTestCommand } from './native-tool-test-selection.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const conditionalLocalGroups = JSON.parse(fs.readFileSync(new URL('./conditional-local-groups.json', import.meta.url), 'utf8'));
@@ -22,22 +21,10 @@ export function conditionalGroupPlan(root, groupId, ownedRoot, platform = proces
   const commands = [];
   const outputs = path.join(ownedRoot, 'outputs');
   const env = { MEDIFLOW_DATA_DIR: path.join(ownedRoot, 'data'), MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' };
-  if (groupId === 'research-toolchain') {
-    const test = cargoTestCommand(root);
-    commands.push({ ...test, label: 'cargo-tests', env: { ...env, CARGO_TARGET_DIR: path.join(ownedRoot, 'cargo-target') } });
-    commands.push({ label: 'cargo-release-comparator', executable: 'cargo', args: [
-      'build', '--release', '--locked', '--manifest-path', 'experiments/rust-boundary/Cargo.toml',
-      '--target-dir', path.join(ownedRoot, 'cargo-target'),
-    ], env });
-  }
   for (const recipeId of group.recipes) {
     const recipe = registry.find(command => command.id === recipeId);
     if (!recipe || recipe.files.length !== 1 || recipe.files[0] !== recipeId) throw new Error(`Recipe drift: ${recipeId}`);
-    const values = groupId === 'research-toolchain' ? [
-      path.join(ownedRoot, 'cargo-target', 'release', `mediflow-rust-boundary-experiment${platform === 'win32' ? '.exe' : ''}`),
-      path.join(outputs, 'codec-results.json'),
-    ] : [];
-    const args = localInvocationArguments(recipe, values);
+    const args = localInvocationArguments(recipe, []);
     if (group.outputArguments?.includes(recipeId)) args.push(path.join(outputs, path.basename(path.dirname(recipeId))));
     commands.push({ label: recipeId, executable: recipe.executable, args, env: {
       ...env, ...recipe.env, ...(groupId === 'apple-native' ? { MEDIFLOW_NATIVE_TEST_RUNNER: 'swift' } : {}),
@@ -50,8 +37,7 @@ export function collectConditionalLocalSelections(root) {
   return Object.fromEntries(Object.keys(conditionalLocalGroups.groups).map(groupId => {
     const plan = conditionalGroupPlan(root, groupId, path.join(os.tmpdir(), 'mediflow-conditional-selection'),
       conditionalLocalGroups.groups[groupId].platform ?? process.platform);
-    const files = [...conditionalLocalGroups.groups[groupId].recipes,
-      ...(groupId === 'research-toolchain' ? cargoTestCommand(root).files : [])];
+    const files = [...conditionalLocalGroups.groups[groupId].recipes];
     return [`conditional:${groupId}`, { files, errors: [], mode: 'conditional', conditional: true,
       binding: { command: ['node', 'scripts/conditional-local-groups.mjs', '--group', groupId],
         prerequisites: plan.prerequisites.join(' '), platform: conditionalLocalGroups.groups[groupId].platform ?? null } }];
