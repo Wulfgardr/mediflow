@@ -1,0 +1,23 @@
+# La prima scrittura della visita
+
+Il medico rivede la scheda A. Durante la conferma la rilettura può trovare B oppure il ripristino può sostituire l’archivio con uno che contiene lo stesso identificativo alla stessa versione. La prima nota deve arrivare alla scheda verificata, nell’archivio in cui è stata preparata la conferma.
+
+| Passaggio | Riferimento nel prodotto |
+| --- | --- |
+| Revisione iniziale | `inspectAgentVisit` in `lib/agent-visit-review.ts` abbina l’identità della cassetta a una sola scheda attiva. |
+| Rilettura e presentazione | `attemptNativeConfirmation` in `lib/agent-incoming.ts` confronta scheda e versione rilette con la revisione iniziale. `agentVisitPresentation` prepara i dati mostrati al medico. |
+| Conferma | `presentVisitConfirmation` in `lib/agent-visit-confirmation.ts` lega il piano alla preparazione. La prova firmata comprende il piano e la presentazione. |
+| Prima scrittura | `commitAgentVisit` in `lib/agent-visit-application.ts` verifica sessione, generazione, piano e stato del paziente nella transazione che scrive le voci. |
+| Sostituzione | `restoreBackupArtifact` in `lib/backup-restore-executor.ts` ruota la generazione nella transazione del ripristino portabile. |
+
+## Modello e prova sul codice
+
+Il modello parte con una cassetta già revisionata, due possibili destinatari, una sessione, una generazione e una versione iniziali. `Select` cambia la scheda candidata alla rilettura. Se il cambio avviene prima di `Show`, il confronto può fermare la presentazione. Dopo `Show` il destinatario è fissato nel piano. `Edit` avanza la versione e `Replace` cambia l’archivio riportando la versione al valore iniziale. `EndSession` rappresenta il venir meno della sessione originaria. Il modello raccoglie l’approvazione valida e la transazione in `Commit`.
+
+TLC verifica il destinatario della prima riga, la generazione in cui compare e l’assenza di scritture sui percorsi di conflitto. Il comando `npm run verify:formal-models` verifica anche due mutazioni del modello che eliminano separatamente i confronti di destinatario e generazione. I testimoni raggiungono un commit valido dopo un cambio di selezione, un conflitto ordinario di versione e il rifiuto su un archivio sostitutivo con la stessa versione.
+
+La prova in `lib/agent-incoming.test.ts` usa due schede sintetiche. La lista di pazienti visibili, il trasporto e la conferma del sistema operativo sono sostituiti nella fixture. Revisione, preparazione, composizione del piano, verifica della prova, writer SQLite e ripristino portabile eseguono codice di prodotto. Il test osserva il piano presentato, il destinatario della nota e le tabelle cliniche e di audit dopo il diniego. Una copia temporanea senza il confronto del primo destinatario deve fallire sull’asserzione che la scheda discordante non arrivi alla presentazione.
+
+Il modello rappresenta un solo tentativo e una sola sostituzione. L’identità clinica iniziale e l’approvazione del sistema operativo sono premesse. La firma e la cifratura sono astratte. La prova del writer riguarda la conferma nativa di una visita già associata a una scheda esistente. La creazione di una nuova scheda e la decisione per singola voce seguono percorsi distinti. Le impronte in `coverage.json` segnalano i file da riesaminare quando cambia il codice.
+
+Le guardie del modello riassumono più confronti del prodotto. Il mutante eseguibile riguarda solo la rilettura del destinatario nel browser e si ferma quando un piano discordante raggiunge la presentazione simulata. Il server effettua anche un confronto con la preparazione della conferma. Per il ripristino la prova osserva l’esito complessivo dei controlli su sessione, generazione e cassetta. L’uguaglianza di ID e versione è verificata sulla riga del nuovo archivio prima di consegnare la vecchia conferma.

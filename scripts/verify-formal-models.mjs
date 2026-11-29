@@ -112,6 +112,32 @@ function runTlc(jar, outputDir, name, { modelDir, tlaFile, configText, deadlock 
     });
 }
 
+function verifyCassetteModels(jar, outputDir, dataDir) {
+    checkModel(jar, outputDir, 'cassette-review-expiry', 'CassetteReviewExpiry', [
+        ['RequireCurrentForReview = FALSE', 'RequireCurrentForReview = TRUE', 'ExplicitReviewSurvives'],
+        ['CheckReviewAuthority = TRUE', 'CheckReviewAuthority = FALSE', 'QualifiedReviewOnly'],
+        ['CheckDepositTerm = TRUE', 'CheckDepositTerm = FALSE', 'NoExpiredDeposit'],
+    ], ['NoExpiredReviewWitness', 'NoRevokedDenialWitness', 'NoLiveDepositWitness']);
+    checkModel(jar, outputDir, 'cassette-deposit-revision', 'CassetteDepositRevision', [
+        ['Increment = 1', 'Increment = 2', 'OneRevisionPerItem'],
+        ['CheckRevision = TRUE', 'CheckRevision = FALSE', 'StaleDeliveryInert'],
+        ['CheckOpen = TRUE', 'CheckOpen = FALSE', 'ClosedCassetteFrozen'],
+    ], ['NoStaleWitness', 'NoClosedWitness', 'NoTwoDepositsWitness']);
+    const cases = [
+        { name: 'cassette-review-expiry', file: 'lib/agent-visit-application.test.ts',
+            title: 'natural expiry preserves explicit review of a closed deposit without restoring agent writes',
+            anchor: '|| cassette.modifiedAt >= mandate.expiresAt', replacement: '|| cassette.modifiedAt >= mandate.expiresAt || Date.now() >= mandate.expiresAt',
+            assertion: 'explicit physician review survives natural expiry' },
+        { name: 'cassette-deposit-revision', file: 'lib/agent-cassette-store.test.ts',
+            title: 'queued deliveries conserve revision, deposited items and audit across close',
+            anchor: 'items_ciphertext=?,revision=revision+1', replacement: 'items_ciphertext=?,revision=revision+2',
+            assertion: 'one deposited item advances exactly one revision' },
+    ];
+    for (const proof of cases) {
+        checkRuntimePair(outputDir, dataDir, { ...proof, source: 'lib/agent-cassette-store.ts' });
+    }
+}
+
 function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
     const scratch = path.join(outputDir, 'code-mutant-pr943');
     const secDir = path.join(scratch, 'lib', 'security');
@@ -142,6 +168,169 @@ function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
         (status, log) => status === 1 && log.includes('ERR_ASSERTION'),
         { MEDIFLOW_DATA_DIR: mutantData },
     );
+}
+
+function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
+    const modelDir = path.join(ROOT, 'docs/formal/first-visit-recipient');
+    verifyCoverageHashes(path.join(modelDir, 'coverage.json'));
+    const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
+    const model = { modelDir, tlaFile: 'FirstVisitRecipient.tla' };
+    runTlc(jar, outputDir, 'first-recipient-current', { ...model, configText: config });
+    for (const [flag, rule] of [['CheckRecipient', 'FirstRecipient'], ['CheckGeneration', 'OriginalArchive']]) {
+        runTlc(jar, outputDir, 'first-recipient-mutant-' + flag, {
+            ...model, configText: config.replace(flag + ' = TRUE', flag + ' = FALSE'), expectViolation: rule,
+        });
+    }
+    for (const witness of ['NoValidCommitWitness', 'NoVersionConflictWitness', 'NoReplacementConflictWitness']) {
+        runTlc(jar, outputDir, 'first-recipient-reach-' + witness, {
+            ...model, configText: config.replace(/^INVARIANTS .*$/m, 'INVARIANT ' + witness), expectViolation: witness,
+        });
+    }
+    const file = 'lib/agent-incoming.test.ts';
+    const title = 'first visit recipient follows the reviewed chart across selection and archive changes';
+    const runner = 'scripts/run-strip-types.mjs';
+    const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
+    const env = { MEDIFLOW_DATA_DIR: dataDir };
+    runCommand(outputDir, 'first-recipient-code-current', process.execPath, [runner, ...args, file],
+        (status, log) => status === 0 && log.includes(' - ' + title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+    withCodeCopy(outputDir, 'first-recipient', scratch => {
+        const source = path.join(scratch, 'lib/agent-incoming.ts');
+        const original = fs.readFileSync(source, 'utf8');
+        const comparison = 'plan.patientId !== existing.patient.id || ';
+        if (original.split(comparison).length !== 2) throw new Error('Review the first recipient comparison before updating its mutant');
+        fs.writeFileSync(source, original.replace(comparison, ''));
+        runCommand(outputDir, 'first-recipient-code-mutant', process.execPath, [path.join(scratch, runner), ...args, path.join(scratch, file)],
+            (status, log) => status === 1 && log.includes('ERR_ASSERTION') && log.includes('a different first recipient must never be presented'), env);
+    });
+}
+
+function withCodeCopy(outputDir, name, verify) {
+    const scratch = fs.mkdtempSync(path.join(outputDir, name + '-code-'));
+    try {
+        for (const dir of ['lib', 'packages', 'scripts', 'components', 'native/contracts']) fs.cpSync(path.join(ROOT, dir), path.join(scratch, dir), { recursive: true });
+        fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+        verify(scratch);
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+    }
+}
+
+function checkModel(jar, outputDir, name, module, mutants, witnesses, coverageFile = 'coverage.json') {
+    const modelDir = path.join(ROOT, 'docs/formal', name);
+    verifyCoverageHashes(path.join(modelDir, coverageFile));
+    const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
+    const model = { modelDir, tlaFile: module + '.tla' };
+    runTlc(jar, outputDir, name + '-current', { ...model, configText: config });
+    for (const [setting, replacement, rule] of mutants) {
+        if (config.split(setting).length !== 2) throw new Error('Review model mutant setting: ' + setting);
+        runTlc(jar, outputDir, name + '-mutant-' + rule, {
+            ...model, configText: config.replace(setting, replacement), expectViolation: rule,
+        });
+    }
+    for (const witness of witnesses) {
+        runTlc(jar, outputDir, name + '-reach-' + witness, {
+            ...model, configText: config.replace(/^INVARIANTS? .*$/m, 'INVARIANT ' + witness), expectViolation: witness,
+        });
+    }
+}
+
+function verifyDurableCommands(jar, outputDir, dataDir) {
+    checkModel(jar, outputDir, 'durable-therapy-command', 'DurableTherapyCommand', [
+        ['ReplayOnce = TRUE', 'ReplayOnce = FALSE', 'SingleEffect'],
+        ['CheckBinding = TRUE', 'CheckBinding = FALSE', 'DistinctBinding'],
+        ['CheckHistory = TRUE', 'CheckHistory = FALSE', 'TruthfulRead'],
+    ], ['NoCompleted', 'NoLostCommit', 'NoCloseAfterLostCommit', 'NoPreSendFailure', 'NoReplay', 'NoCollision', 'NoClosedRead', 'NoHistoricalRead']);
+    const runner = 'scripts/run-strip-types.mjs';
+    const writer = 'lib/therapy-status-durable-model.test.ts';
+    const writerTitle = 'durable therapy command survives a lost reply and archive reopen';
+    const env = { MEDIFLOW_DATA_DIR: dataDir };
+    function checkTest(label, file, title) {
+        runCommand(outputDir, label, process.execPath, [runner, '--test', '--test-reporter=tap', '--test-name-pattern', title, file],
+            (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+    }
+    checkTest('durable-therapy-code-current', writer, writerTitle);
+    withCodeCopy(outputDir, 'durable-therapy', scratch => {
+        const source = path.join(scratch, 'lib/therapy-status-command-service.ts');
+        const original = fs.readFileSync(source, 'utf8');
+        const comparison = "|| (target !== undefined && row.outcome !== 'closed' && row.target !== target)";
+        if (original.split(comparison).length !== 2) throw new Error('Review the durable command target binding');
+        fs.writeFileSync(source, original.replace(comparison, ''));
+        runCommand(outputDir, 'durable-therapy-code-mutant', process.execPath, [
+            path.join(scratch, runner), '--test', '--test-reporter=tap', path.join(scratch, writer),
+        ], (status, log) => status === 1 && log.includes('a reused identifier must reject a different target') && log.includes('ERR_ASSERTION') && /^# fail 1$/m.test(log), env);
+    });
+    const controller = 'lib/therapy-status-command-confirmation.test.ts';
+    checkTest('durable-therapy-display-current', controller, 'an imported applied receipt is shown as history');
+    checkTest('durable-therapy-presend-current', controller, 'storage unavailable denies before transport');
+    checkTest('durable-therapy-unknown-current', controller, 'unknown does not retry on reread/reload');
+
+    checkModel(jar, outputDir, 'patient-import-reconciliation', 'PatientImportReconciliation',
+        [['RetryAbsent = FALSE', 'RetryAbsent = TRUE', 'NoSecondSend']], ['NoLateCommitWitness']);
+    checkTest('patient-import-code-current', 'lib/patient-bulk-import-session.test.ts', 'absent import row can commit late');
+
+    checkModel(jar, outputDir, 'local-operation', 'LocalOperation', [
+        ['UnsafePreparation = FALSE', 'UnsafePreparation = TRUE', 'NoUnreconciledPreparation'],
+        ['UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE', 'NoDispatchBeforeMarker'],
+    ], ['NoAutomaticWitness'], 'reconciliation-coverage.json');
+    checkTest('local-operation-marker-code-current', 'lib/local-operation/review-regressions.test.ts', 'dispatch unico vincolato a marker');
+    checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
+}
+
+function checkRuntimePair(outputDir, dataDir, { name, file, title, source, anchor, replacement, assertion }) {
+    const runner = 'scripts/run-strip-types.mjs';
+    const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
+    const env = { MEDIFLOW_DATA_DIR: dataDir };
+    runCommand(outputDir, name + '-code-current', process.execPath, [runner, ...args, file],
+        (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+    withCodeCopy(outputDir, name, scratch => {
+        const target = path.join(scratch, source);
+        const original = fs.readFileSync(target, 'utf8');
+        if (original.split(anchor).length !== 2) throw new Error('Review the runtime mutation in ' + source);
+        fs.writeFileSync(target, original.replace(anchor, replacement));
+        runCommand(outputDir, name + '-code-mutant', process.execPath, [path.join(scratch, runner), ...args, path.join(scratch, file)],
+            (status, log) => status === 1 && log.includes(assertion) && log.includes('ERR_ASSERTION') && /^# fail 1$/m.test(log), env);
+    });
+}
+
+function verifyCredentialGeneration(jar, outputDir, dataDir) {
+    const name = 'credential-generation';
+    checkModel(jar, outputDir, name, 'CredentialGeneration', [
+        ['WholeBundle = TRUE', 'WholeBundle = FALSE', 'OneGeneration'],
+        ['PreserveKey = TRUE', 'PreserveKey = FALSE', 'OpensCorpus'],
+        ['CheckCurrent = TRUE', 'CheckCurrent = FALSE', 'OneWinner'],
+    ], ['NoChange', 'NoRecovery', 'NoOldRead', 'NoLostCommit', 'NoConflict']);
+    checkRuntimePair(outputDir, dataDir, {
+        name, file: 'lib/security/pin-change-service.test.ts', title: 'both credential paths open the original corpus',
+        source: 'lib/security/pin-change-service.ts',
+        anchor: "eq(users.id, account.id),\n                mode === 'recovery'",
+        replacement: "eq(users.id, ''),\n                mode === 'recovery'",
+        assertion: 'a complete replacement kit must commit',
+    });
+    const file = 'lib/security/pin-change-service.test.ts';
+    const pattern = 'a concurrent credential change or an unavailable retirement|two recoveries at once, or one interrupted inside its write';
+    runCommand(outputDir, name + '-code-contention', process.execPath,
+        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', pattern, file],
+        (status, log) => status === 0 && /^# pass 2$/m.test(log) && /^# fail 0$/m.test(log), { MEDIFLOW_DATA_DIR: dataDir });
+}
+
+function verifyDocumentCreateTuple(jar, outputDir, dataDir) {
+    const name = 'document-create-tuple';
+    checkModel(jar, outputDir, name, 'DocumentCreateTuple', [
+        ['AtomicPublish = TRUE', 'AtomicPublish = FALSE', 'CompleteTuple'],
+        ['ReplayOnly = TRUE', 'ReplayOnly = FALSE', 'AtMostOnce'],
+        ['CheckReview = TRUE', 'CheckReview = FALSE', 'ReviewedSource'],
+    ], ['NoSuccessfulTuple', 'NoReplayAfterLoss', 'NoRetiredRead', 'NoInterruptedRead', 'NoStaleRetirement']);
+    checkRuntimePair(outputDir, dataDir, {
+        name, file: 'lib/patient-document-create-process.test.ts', title: 'document creation tuple survives reopen',
+        source: 'lib/patient-document-create-command.ts',
+        anchor: "if (known.outcome !== 'unknown') return known;\n            const preview = approvals.consume",
+        replacement: "if (known.outcome !== 'unknown') return { outcome: 'unknown' as const };\n            const preview = approvals.consume",
+        assertion: 'replay must return the committed document receipt',
+    });
+    const pattern = 'positive reviewed command then source-changed cannot create|another instance can retire an in-flight command';
+    runCommand(outputDir, name + '-code-review', process.execPath,
+        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', pattern, 'lib/patient-document-create-command.test.ts'],
+        (status, log) => status === 0 && /^# pass 2$/m.test(log) && /^# fail 0$/m.test(log), { MEDIFLOW_DATA_DIR: dataDir });
 }
 
 async function main() {
@@ -190,6 +379,8 @@ async function main() {
         { MEDIFLOW_DATA_DIR: flowData },
     );
     runAmbulatoryPr943CodeMutant(outputDir, dataDir);
+
+    verifyCassetteModels(jar, outputDir, dataDir);
 
     const unlockDir = path.join(ROOT, 'docs/formal/agent-unlock');
     const unlockCfg = fs.readFileSync(path.join(unlockDir, 'MC.cfg'), 'utf8');
@@ -257,6 +448,11 @@ async function main() {
         (status, log) => status === 0 && /# fail 0/.test(log),
         { MEDIFLOW_DATA_DIR: confirmData },
     );
+
+    verifyFirstVisitRecipient(jar, outputDir, dataDir);
+    verifyDurableCommands(jar, outputDir, dataDir);
+    verifyCredentialGeneration(jar, outputDir, dataDir);
+    verifyDocumentCreateTuple(jar, outputDir, dataDir);
 
     console.log('All formal models, bug-replay mutants, witnesses, and runtime proofs passed.');
 }
