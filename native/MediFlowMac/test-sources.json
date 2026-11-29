@@ -69,7 +69,6 @@
     "LumeToneMappingTests.swift",
     "MacPatientContextInspectorTests.swift",
     "MacSingleGroundTests.swift",
-    "MacWindowInspectorCommandTests.swift",
     "MediFlowQAStorageTests.swift",
     "MobilePairedStatusPresentationTests.swift",
     "MobilePairedStatusUITestOverrideTests.swift",

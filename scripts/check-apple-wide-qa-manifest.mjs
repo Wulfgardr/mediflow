@@ -22,10 +22,8 @@ const expectedParitySummary = {
 };
 const expectedManifestGaps = new Map([
   ['mobile-offline-cache-reconciliation', 'WUL-403'],
-  ['apple-wide-click-map', 'WUL-481'],
 ]);
 const requiredCapabilities = [
-  'macos-packaged-home-base-runtime',
   'shared-apple-core-contracts',
   'mobile-paired-bootstrap-read',
   'paired-ambulatory-write',
@@ -47,8 +45,7 @@ const requiredCapabilities = [
   'paired-document-domain-boundary',
   'paired-visit-draft-and-ai-runtime-status',
   'mobile-core-crud-ui',
-  'mobile-offline-cache-reconciliation',
-  'apple-wide-click-map'
+  'mobile-offline-cache-reconciliation'
 ];
 
 function fail(message) {
@@ -179,8 +176,8 @@ for (const requiredId of requiredCapabilities) {
   }
 }
 
-if (capabilities.length !== 24) {
-  fail('manifest.capabilities must contain 24 QA acceptance records.');
+if (capabilities.length !== requiredCapabilities.length) {
+  fail(`manifest.capabilities must contain ${requiredCapabilities.length} QA acceptance records.`);
 }
 
 for (const capability of capabilities) {

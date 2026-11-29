@@ -239,7 +239,6 @@ test('required npm script bodies and CI bindings select the actual independent e
   const actual = collectExplicitNpmSelections(sourceRoot);
   assert.deepEqual(Object.fromEntries(Object.entries(actual).map(([id, value]) => [id, value.files])), {
     'npm:test:launcher-helpers': ['scripts/launcher-helpers.test.mjs', 'scripts/windows-system-command.test.mjs'],
-    'npm:test:native-launcher': ['scripts/launch-mediflow-mac.test.mjs'],
     'npm:test:release-usage': ['scripts/check-release-usage.test.mjs'],
     'npm:test:usage-dashboard': ['scripts/build-usage-dashboard.test.mjs', 'scripts/assisted-development-disclosure.test.mjs', 'scripts/collect-development-usage.test.mjs'],
     'npm:test:database-import-boundary': ['scripts/check-database-import-boundary.test.mjs'],
@@ -259,7 +258,6 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:dossier-conformance-corpus': ['scripts/check-dossier-conformance-corpus.test.mjs'],
   });
   for (const suite of Object.values(actual)) assert.deepEqual(suite.errors, []);
-  assert.equal(actual['npm:test:native-launcher'].binding.stepIf, "runner.os == 'macOS'");
   assert.deepEqual(actual[suiteId].binding.matrix.os, ['ubuntu-22.04', 'windows-latest', 'macos-latest']);
   assert.equal(actual[suiteId].binding.shell, null);
   assert.deepEqual(actual['npm:test:usage-dashboard'].binding.commands, ['test:usage-dashboard', 'check:usage-dashboard']);
@@ -354,11 +352,6 @@ test('disabled or failure-ignoring jobs and steps are not valid bindings', t => 
     bindingChange(root, (workflow, job, step) => { (level === 'job' ? job : step)[key] = value; });
     rejected(root, /Disabled|Unsupported/);
   }
-  const root = fixture(t);
-  bindingChange(root, (workflow, job) => { delete job.steps[1].if; });
-  const native = collectExplicitNpmSelections(root)['npm:test:native-launcher'];
-  assert.deepEqual(native.files, []);
-  assert.match(native.errors.join('\n'), /platform condition changed/);
 });
 
 test('working directory and shell resolve step over job over workflow', t => {

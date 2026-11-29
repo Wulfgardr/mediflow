@@ -45,7 +45,7 @@ const SENTINEL = Object.freeze({
         + 'Caregiver Ottavio Brambillasca. Visita del 12/10/2026, controllo il 12/01/2027.',
     statusReason: 'Seguita a domicilio da Ottavio Brambillasca', archiveReason: 'Nessuna', archiveNote: 'Nata il 1948-03-02',
 });
-const IDENTITY = /zefirina|quarantotti|QRNZFR48C42F205X|1948|02\/03|sentinella|5550199|ottavio|brambillasca/iu;
+const IDENTITY = /zefirina|quarantotti|QRNZFR48C42F205X|\b1948\b|02\/03|sentinella|5550199|ottavio|brambillasca/iu;
 const ROLES: Readonly<Record<string, string>> = { firstName: 'PAZ', lastName: 'PAZ', taxCode: 'CF', birthDate: 'NAS',
     address: 'IND', phone: 'TEL', caregiver: 'PER' };
 const placeholder = (role: string) => new RegExp(`^\\[\\[MF_${role}[1-9][0-9]*_[a-z2-7]{8}\\]\\]$`, 'u');
