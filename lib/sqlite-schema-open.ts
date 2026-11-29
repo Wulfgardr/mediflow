@@ -152,8 +152,9 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
                         if (afterCopy.dev !== before.dev || afterCopy.ino !== before.ino) deny('database identity changed during snapshot');
                     }
                     const violationsBefore = foreignKeyViolations(connection);
+                    const introducesOriginIndex = !connection.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='portable_import_origins'").get();
                     initializeSqliteSchema(connection);
-                    if (!fresh) freezeUnattestedBackupHistory(connection);
+                    if (!fresh && introducesOriginIndex) freezeUnattestedBackupHistory(connection);
                     upgradeObservationTimestampDefault(connection, canonical);
                     upgradeAgentMandateDurationConstraint(connection, canonical);
                     assertCanonical(connection, canonical);

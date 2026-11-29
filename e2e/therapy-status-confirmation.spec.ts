@@ -406,6 +406,66 @@ test('a second tab inherits the unresolved barrier and cannot confirm its older 
     await other.close();
 });
 
+test('a tab whose request another tab withdrew and replaced shows the reread state, not its own registration', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const data = await fixture(page);
+    await open(page, data);
+    const dir = process.env.THERAPY_SCREENSHOT_DIR || test.info().outputPath('captures');
+    await mkdir(dir, { recursive: true });
+    const suffix = process.env.THERAPY_SCREENSHOT_SUFFIX || '';
+    const a = network(page);
+    await page.route(executeRoute, route => route.request().method() === 'POST' ? route.abort('failed') : route.continue());
+    await (await action(page, 'Concludi')).click();
+    await confirm(page).click();
+    await expectUncertainOutcome(page);
+    await page.screenshot({ path: `${dir}/1-esito-da-verificare${suffix}.png` });
+    const popup = page.waitForEvent('popup');
+    await page.evaluate(() => { window.open(location.href); });
+    const other = await popup;
+    await other.setViewportSize({ width: 1440, height: 960 });
+    await unlockIfNeeded(other, process.env.E2E_PIN || '1234');
+    await openPatientSection(other, 'terapie');
+    await expectUncertainOutcome(other);
+    const b = network(other);
+    await threshold(other).getByRole('button', { name: 'Ritira richiesta e verifica', exact: true }).click();
+    await expect(threshold(other)).toContainText('ID richiesta ritirato');
+    await threshold(other).getByRole('button', { name: 'Torna alla scheda', exact: true }).click();
+    await other.evaluate(() => {
+        const authenticatedFetch = window.fetch;
+        window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+            if (!/^\/api\/therapy-status-commands\/[^/]+\/execute$/u.test(url.pathname)
+                || (init?.method ?? (input instanceof Request ? input.method : 'GET')) !== 'POST') {
+                return authenticatedFetch(input, init);
+            }
+            window.fetch = authenticatedFetch;
+            await authenticatedFetch(input, init);
+            throw new TypeError('Synthetic missing response');
+        };
+    });
+    await (await action(other, 'Sospendi')).click();
+    await confirm(other).click();
+    await expectUncertainOutcome(other);
+    const replaced = 'Un’altra scheda ha gestito la richiesta fatta qui e ne ha inviata una nuova. Questo riquadro segue la nuova richiesta.';
+    await expect(threshold(page).getByText(replaced, { exact: true })).toBeVisible();
+    await expect(threshold(other).getByText(replaced, { exact: true })).toHaveCount(0);
+    await threshold(other).getByRole('button', { name: 'Rileggi e verifica', exact: true }).click();
+    await expect(threshold(other).getByText('Registrata', { exact: true })).toBeVisible();
+    await expect(threshold(other)).toContainText('Stato attuale: Sospesa');
+    await other.screenshot({ path: `${dir}/2-registrata-cambio-proprio${suffix}.png` });
+    await threshold(page).getByRole('button', { name: 'Rileggi e verifica', exact: true }).click();
+    await expect(threshold(page)).toContainText('Stato attuale: Sospesa');
+    await page.screenshot({ path: `${dir}/3-dopo-cambio-altra-scheda${suffix}.png` });
+    await expect(threshold(page).getByText('Registrata', { exact: true })).toHaveCount(0);
+    await expect(threshold(page).getByText('Terapia riletta', { exact: true })).toBeVisible();
+    await expect(threshold(page).getByText(replaced, { exact: true })).toBeVisible();
+    await expect(threshold(page)).not.toContainText('Lo stato corrente riletto differisce');
+    expect(a.commands.map(command => command.target)).toEqual(['completed']);
+    expect(b.commands.map(command => command.target)).toEqual(['suspended']);
+    expect(await stored(page, data)).toMatchObject({ version: 2, status: 'suspended' });
+    await other.close();
+});
+
 test('an HTTP error without a terminal receipt remains unknown until explicit close', async ({ page }) => {
     const data = await fixture(page);
     await open(page, data);
