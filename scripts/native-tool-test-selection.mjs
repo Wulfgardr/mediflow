@@ -263,7 +263,7 @@ export function collectPatientDocumentKeyErasureSelection(root) {
 
 const localVoiceDirectory = 'native/local-voice';
 const localVoiceWorkflow = '.github/workflows/local-voice.yml';
-const localVoicePaths = [`${localVoiceDirectory}/**`, 'lib/local-voice/**', 'scripts/local-voice-service*',
+const localVoicePaths = [`${localVoiceDirectory}/**`, 'lib/local-voice/**', 'scripts/local-voice-service*', 'scripts/local-voice-model-install*',
   'scripts/local-voice-binary*', 'scripts/install-local-voice-binary*', 'scripts/prove-ascolto-visita.mjs',
   'scripts/fixtures/visita-due-voci.json', localVoiceWorkflow];
 const localVoiceTriggers = { pull_request: { paths: localVoicePaths }, push: { branches: ['main'], paths: localVoicePaths }, workflow_dispatch: null };
@@ -276,23 +276,26 @@ export function collectLocalVoiceSelection(root) {
   if (!toolchain) throw new Error('Local voice requires an exact Rust version');
   exactFields(rust['[toolchain]'], { channel: `"${toolchain}"`, profile: '"minimal"', components: '["rustfmt", "clippy"]' }, 'local voice toolchain');
   const engine = ['lib.rs', 'drug_review.rs', 'listening.rs', 'model.rs', 'recording.rs', 'voices.rs', 'whisper.rs'].map(file => `${localVoiceDirectory}/engine/src/${file}`);
-  const service = ['auth.rs', 'http.rs', 'server.rs', 'stream.rs'].map(file => `${localVoiceDirectory}/service/src/${file}`);
+  const service = ['auth.rs', 'http.rs', 'install.rs', 'server.rs', 'stream.rs'].map(file => `${localVoiceDirectory}/service/src/${file}`);
   const node = 'scripts/local-voice-service.test.mjs';
-  for (const file of [...engine, ...service, node, `${localVoiceDirectory}/Cargo.lock`, `${localVoiceDirectory}/engine/build.rs`]) read(root, file);
+  const installer = 'scripts/local-voice-model-install.test.mjs';
+  for (const file of [...engine, ...service, node, installer, `${localVoiceDirectory}/Cargo.lock`, `${localVoiceDirectory}/engine/build.rs`]) read(root, file);
   const suite = { workflow: localVoiceWorkflow, job: 'local-voice', triggers: localVoiceTriggers };
   const install = collectLiteralCiBinding(root, { ...suite, ciCall: `rustup toolchain install ${toolchain} --profile minimal --component rustfmt --component clippy` });
   const cargo = collectLiteralCiBinding(root, { ...suite, ciCall: `cargo test --manifest-path ${manifest} --workspace --all-targets --locked` });
   const build = collectLiteralCiBinding(root, { ...suite, ciCall: `cargo build --manifest-path ${manifest} -p mediflow-voice --release --locked` });
   const binding = collectLiteralCiBinding(root, { ...suite, ciCall: `node --test ${node}` });
+  const installerBinding = collectLiteralCiBinding(root, { ...suite, ciCall: `node --test ${installer}` });
   const ci = yaml(root, localVoiceWorkflow), job = ci.jobs['local-voice'];
   const env = { ...ci.env, ...job.env, ...job.steps[binding.stepIndex].env };
   if (job.env?.RUSTUP_TOOLCHAIN !== toolchain || install.stepIndex >= cargo.stepIndex || cargo.stepIndex >= build.stepIndex || build.stepIndex >= binding.stepIndex
-    || [install, cargo, build, binding].some(item => item.jobIf !== null || item.stepIf !== null)
+    || binding.stepIndex >= installerBinding.stepIndex
+    || [install, cargo, build, binding, installerBinding].some(item => item.jobIf !== null || item.stepIf !== null)
     || binding.runsOn !== '${{ matrix.os }}'
     || JSON.stringify(binding.matrix) !== JSON.stringify({ os: ['macos-latest', 'ubuntu-24.04'] })
     || env.MEDIFLOW_LOCAL_VOICE_BINARY !== `\${{ github.workspace }}/${localVoiceDirectory}/target/release/mediflow-voice`) throw new Error('Local voice CI binding changed');
-  return { files: [...engine, ...service, node], errors: [], mode: 'conditional', conditional: true,
-    binding: { ...cargo, node: binding, toolchain,
+  return { files: [...engine, ...service, node, installer], errors: [], mode: 'conditional', conditional: true,
+    binding: { ...cargo, node: binding, installer: installerBinding, toolchain,
       scope: 'Synthetic engine and service tests; loopback, signature and sandbox checks on macOS; no model, no microphone' } };
 }
 

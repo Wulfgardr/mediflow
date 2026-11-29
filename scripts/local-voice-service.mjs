@@ -116,7 +116,7 @@ export function localVoiceLaunch(binary, platform = process.platform, executable
   return { command: binary, args: [] };
 }
 
-function stageVerifiedBinary(bytes) {
+export function stageVerifiedBinary(bytes) {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'mediflow-voice-'));
   chmodSync(directory, 0o700);
   const stagedBinary = path.join(directory, 'mediflow-voice');
