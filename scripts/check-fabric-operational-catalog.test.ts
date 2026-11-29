@@ -10,14 +10,13 @@ function fixture() {
         ['lib/synthetic-service.ts', 'export function lookup() { return 7; }'],
         ['app/api/synthetic/route.ts', "import { lookup } from '@/lib/synthetic-service'; export function GET() { requireSession(); return lookup(); }"],
         ['components/synthetic.tsx', "export const read = () => fetch('/api/synthetic');"],
-        ['experiments/gpui-patient-pilot/transport/src/synthetic.rs', 'let endpoint = "/api/synthetic";'],
         ['native/MediFlowMac/Synthetic.swift', 'let endpoint = "/api/synthetic"'],
         ['lib/synthetic-service.test.ts', "import { lookup } from './synthetic-service'; test('lookup', () => assert.equal(lookup(), 7));"],
     ]);
 }
 test('derives service, authentication, consumers and coverage from source paths', () => {
     const result = buildOperationalCatalog(fixture(), descriptors);
-    for (const expected of ['requireSession', 'components/synthetic.tsx', 'synthetic.rs', 'Synthetic.swift', 'lib/synthetic-service.test.ts']) assert.ok(result.text.includes(expected), expected);
+    for (const expected of ['requireSession', 'components/synthetic.tsx', 'Synthetic.swift', 'lib/synthetic-service.test.ts']) assert.ok(result.text.includes(expected), expected);
 });
 test('rejects a capability when the actual API guard is removed', () => {
     const sources = fixture();

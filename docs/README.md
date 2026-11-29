@@ -27,7 +27,7 @@ Il [README](../README.md) presenta la cartella clinica e spiega come provare la 
 
 ## Pianificazione corrente
 
-La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione per il browser con launcher locale. L'app iPhone e iPad resta nel repository. Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
+La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione per il browser con launcher locale. L'app iPhone e iPad resta nel repository; il client Rust/GPUI e l'app per Mac sono ritirati ([ADR 0207](./adr/0207-solo-web-con-app-mobile.md)), e quello che segue su GPUI descrive decisioni e prove passate. Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
 
 ## Stato dei documenti
 

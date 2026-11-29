@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "purpose": "Real static Newsreader faces for GPUI face selection; no faux weight or slant",
+  "purpose": "Real static Newsreader faces for renderers without variable-font support; no faux weight or slant",
   "generator": {
-    "path": "experiments/gpui-patient-pilot/scripts/build-newsreader-native.py",
-    "sha256": "8bddd4f78ba2b7022297ec41ddadf681710ff1381bc3e44ab0fd4f43462a3024",
+    "path": "scripts/fonts/build-newsreader-native.py",
+    "sha256": "cc1f933a5be679ec2a667f89d8c97490bcc3fb95c7f4de34003b7e1a78a832fc",
     "fonttools": "4.61.1",
     "axes": {
       "opsz": 18,

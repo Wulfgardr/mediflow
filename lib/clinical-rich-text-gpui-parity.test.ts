@@ -9,7 +9,7 @@ import test from 'node:test';
 import { clinicalRichTextToPlainText } from './clinical-rich-text.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const FILE = path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/tests/fixtures/rich_text_plain.json');
+const FILE = path.join(ROOT_DIR, 'lib/fixtures/local-host-wire/rich_text_plain.json');
 
 test('i casi condivisi con GPUI hanno il testo semplice del Web', () => {
     const cases = JSON.parse(fs.readFileSync(FILE, 'utf8')) as { name: string; input: string; plain: string }[];
