@@ -88,6 +88,7 @@ for (const family of families) {
         const createRefusal = await rejected.text();
         assert.equal(rejected.status, 422, createRefusal);
         assert.equal(JSON.parse(createRefusal).code, 'ENCRYPTED_FIELD_REQUIRED');
+        assert.equal(JSON.parse(createRefusal).field, family.field);
         assert.equal(snapshot(), before);
         const accepted = await collection!.POST!(request('POST', { ...family.create, id, [family.field]: sealed }));
         assert.equal(accepted.status, 201, await accepted.text());
@@ -100,6 +101,7 @@ for (const family of families) {
         const updateRefusal = await rejected.text();
         assert.equal(rejected.status, 422, updateRefusal);
         assert.equal(JSON.parse(updateRefusal).code, 'ENCRYPTED_FIELD_REQUIRED');
+        assert.equal(JSON.parse(updateRefusal).field, 'notes');
         assert.equal(snapshot(), before);
         const untouched = await item!.PUT!(request('PUT', { version: stored(family.table, family.column, family.historic).version, ...family.unprotected }),
             { params: Promise.resolve({ id: family.historic }) });

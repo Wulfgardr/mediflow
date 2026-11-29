@@ -13,7 +13,7 @@ import { dbServer, openDbServer } from './db-server';
 import { readTerritorialPacks } from './territorial-pack-store';
 import { territorialPackActive } from './territorial-pack-contract';
 import { activePatients, ofActivePatient } from './patient-lifecycle';
-import { firstUnsealedField, unsealedFieldRefusal } from './unsealed-field';
+import { firstUnsealedField, unsealedPrescriptionRefusal } from './unsealed-field';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import {
@@ -358,7 +358,7 @@ export async function deleteHostProstheticPrescription(context: HostContext & { 
 
 export async function createNetworkScopedProstheticPrescription(context: NetworkPatientContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('prosthetic_prescriptions', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = prostheticPrescriptionCreateSchema.safeParse({ ...rawBody, patientId: context.patientId });
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeCreate(parsed.data);
@@ -388,7 +388,7 @@ export async function createNetworkScopedProstheticPrescription(context: Network
 
 export async function updateNetworkScopedProstheticPrescription(context: NetworkPrescriptionContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('prosthetic_prescriptions', rawBody);
-    if (unsealed) return unsealedFieldRefusal(unsealed);
+    if (unsealed) return unsealedPrescriptionRefusal(unsealed);
     const parsed = prostheticPrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateProstheticPrescription({ ...context, id: context.prescriptionId }, parsed.data, 'network');
