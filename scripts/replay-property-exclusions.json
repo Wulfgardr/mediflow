@@ -81,12 +81,6 @@
     },
     {
       "suite": "lib/domain/documents/dossier-import.property.test.ts",
-      "sha": "53912224750de33eda16ac8891ef37e35fd391c0",
-      "categoria": "altra_regola",
-      "motivo": "Regola di attribuzione soggetto ICD e abbreviazioni di frase clinica, distinta dalla proprietà di attribuzione codici fiscali."
-    },
-    {
-      "suite": "lib/domain/documents/dossier-import.property.test.ts",
       "sha": "5bc05974dc8713c29ffad406edc4ba9a3dd4153f",
       "categoria": "non_difetto",
       "motivo": "Estensione estrazione sezioni e fatti clinici (dossier-sections), aggiunta funzionale fuori dalla regola CF/TXT."
