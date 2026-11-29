@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mockOrdinaryModule } from './ordinary-module.test-support.ts';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { syntheticOwner } from './ordinary-owner.test-support.ts';
 import { profiles, outputs, configuration, tokenFrom } from './ordinary-content.test-support.ts';
@@ -26,6 +26,14 @@ mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports
 }) } });
 const prep = await import('./ordinary-preparation');
 const consents = await import('../chatgpt-product/product-consent');
+const governance = await import('./ordinary-governance');
+let observeGovernance: ((...input: Parameters<typeof governance.readOrdinaryGovernance>) => Promise<void>) | undefined;
+mockOrdinaryModule(import.meta.url, './ordinary-governance', { namedExports: {
+    ...governance,
+    readOrdinaryGovernance(...input: Parameters<typeof governance.readOrdinaryGovernance>) {
+        return observeGovernance ? observeGovernance(...input) : governance.readOrdinaryGovernance(...input);
+    },
+} });
 const realGate = await import('./ordinary-egress-chokepoint');
 const audit = await import('../ai-egress-audit');
 const { ExecutionError } = await import('./execution-contract');
@@ -112,6 +120,57 @@ test('real unchanged gate denies ordinary content before thread/turn and audits 
         assert.equal(peer.closed, 1); assert.equal(prep.isPreparedOrdinaryProfileCurrent(value.handle), false);
     } finally { await service.dispose(); await value.job.close(); }
 });
+for (const scenario of ['authorized', 'consent-retired', 'governance-denied', 'audit-unavailable'] as const) {
+    test(`ordinary first content frame follows current consent, governance and audit: ${scenario}`, async () => {
+        const value = await context(), { peer, service } = engine(value);
+        const scratch = mkdtempSync(join(directory!, 'content-boundary-'));
+        const originalDataDir = process.env.MEDIFLOW_DATA_DIR;
+        process.env.MEDIFLOW_DATA_DIR = scratch;
+        const observed: string[] = [];
+        let checks = 0;
+        observeGovernance = async (lane, prepared) => {
+            assert.equal(lane, value.read.functionId);
+            assert.equal(prepared, value.read);
+            checks++;
+            await tick();
+            if (checks === 2) {
+                if (scenario === 'consent-retired') value.consent.close();
+                if (scenario === 'governance-denied') throw new Error('synthetic policy change');
+                if (scenario === 'audit-unavailable') {
+                    const unavailable = join(scratch, 'unavailable');
+                    writeFileSync(unavailable, '');
+                    process.env.MEDIFLOW_DATA_DIR = unavailable;
+                }
+            }
+        };
+        try {
+            const request = await selection(service);
+            const digest = value.consent.disclosure().payloadSha256;
+            peer.pendingOutput = JSON.stringify(outputs()[0]).replaceAll('Bea Riva', tokenFrom(value.read.content.input[0].text));
+            peer.onRequest = (method, params) => {
+                if (method !== 'thread/start' && method !== 'turn/start') return;
+                const authorization = rows().filter(row => row.status === 'allowed');
+                observed.push(method);
+                assert.equal(authorization.length, observed.length);
+                assert.ok(authorization.every(row => row.payloadSha256 === digest && row.lane === value.read.functionId));
+                if (method === 'turn/start') assert.equal(sha(JSON.stringify({ input: params.input, outputSchema: params.outputSchema })), digest);
+            };
+            if (scenario === 'authorized') await service.generate(request);
+            else await assert.rejects(service.generate(request));
+            assert.equal(checks, 2);
+            assert.deepEqual(observed, scenario === 'authorized' ? ['thread/start', 'turn/start'] : ['thread/start']);
+            process.env.MEDIFLOW_DATA_DIR = scratch;
+            assert.equal(rows().filter(row => row.status === 'allowed').length, scenario === 'authorized' ? 2 : 1);
+        } finally {
+            observeGovernance = undefined;
+            process.env.MEDIFLOW_DATA_DIR = originalDataDir;
+            await service.dispose();
+            value.consent.close();
+            await value.job.close();
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    });
+}
 for (const index of [0, 1, 2]) test(`TEST-ONLY admitted peer roundtrip profile ${index}; exact disclosure/audit/transport, original parser and final binding`, async () => {
     testOnlyAllowContent = true; const value = await context(index), { service, peer } = engine(value);
     const count = contentChecks, offset = rows().length;

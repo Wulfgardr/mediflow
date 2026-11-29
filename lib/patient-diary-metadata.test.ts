@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { db } from './db';
+import { encryptData } from './security/security';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, readPatientDiaryMetadata } from './patient-diary-metadata';
+import { patientDiaryRegistration, PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, readPatientDiaryMetadata } from './patient-diary-metadata';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 
 test('object and serialized JSON retain the same recorded metadata without mutation', () => {
@@ -52,4 +55,31 @@ test('a saved entry without any workflow value is the recorded entry', () => {
     for (const metadata of [undefined, null, '', {}, { authorName: 'Ada Sintetica' }]) {
         assert.equal(patientDiaryWorkflowState(metadata), 'recorded');
     }
+});
+
+test('registration keeps the wire author across Web decryption and a fresh read', async t => {
+    const cases = JSON.parse(readFileSync('native/contracts/entry-recording.v1.json', 'utf8')) as {
+        name: string; entry: { id: string; title: string; recordedBy?: string | null };
+    }[];
+    assert.deepEqual(cases.map(item => item.name), ['operatore', 'storico-null', 'storico-assente']);
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    db.setKey(key);
+    t.after(() => db.setKey(null));
+    let wire = '';
+    const fetcher = t.mock.method(globalThis, 'fetch', () => new Response(wire, { headers: { 'Content-Type': 'application/json' } }));
+    for (const { name, entry } of cases) {
+        const protectedTitle = await encryptData(entry.title, key);
+        wire = JSON.stringify({ ...entry, title: `ENC:${protectedTitle.iv}:${protectedTitle.data}` });
+        for (let read = 0; read < 2; read++) {
+            const opened = await db.entries.get(entry.id);
+            assert.ok(opened);
+            assert.equal(opened.title, entry.title);
+            const expected = name === 'operatore' ? 'Ada Sintetica' : null;
+            assert.equal(opened.recordedBy ?? null, expected);
+            const label = patientDiaryRegistration(opened);
+            if (expected) assert.ok(label.includes(` da ${expected}`));
+            else assert.doesNotMatch(label, / da /u);
+        }
+    }
+    assert.equal(fetcher.mock.callCount(), cases.length * 2);
 });

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import MediFlowAppleShared
@@ -23,6 +24,25 @@ final class HomeBaseEntryFetchTests: XCTestCase {
             let expected = item["name"] as? String == "operatore" ? "Ada Sintetica" : nil
             XCTAssertEqual(entry.recordedBy, expected)
             XCTAssertEqual(ClinicalFieldCrypto.decryptEntry(entry, masterKey: nil).recordedBy, expected)
+            let key = SymmetricKey(size: .bits256)
+            var wire = try XCTUnwrap(item["entry"] as? [String: Any])
+            let jsonTitle = try XCTUnwrap(CryptoService.jsonEncode(entry.title))
+            let protectedTitle = try XCTUnwrap(CryptoService.encryptField(jsonTitle, masterKey: key))
+            wire["title"] = protectedTitle
+            let encrypted = try decoder.decode(HomeBaseEntrySummary.self, from: JSONSerialization.data(withJSONObject: wire))
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let reloaded = try decoder.decode(HomeBaseEntrySummary.self, from: encoder.encode(encrypted))
+            XCTAssertEqual(reloaded.title, protectedTitle)
+            let opened = ClinicalFieldCrypto.decryptEntry(reloaded, masterKey: key)
+            XCTAssertEqual(opened.title, entry.title)
+            XCTAssertEqual(opened.recordedBy, expected)
+            let label = PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: opened.recordedBy, createdAt: opened.createdAt)
+            if let expected {
+                XCTAssertTrue(label.contains(" da " + expected))
+            } else {
+                XCTAssertFalse(label.contains(" da "))
+            }
             XCTAssertEqual(entry.createdAt, ISO8601DateFormatter().date(from: "2026-11-07T14:35:00Z"))
         }
     }
