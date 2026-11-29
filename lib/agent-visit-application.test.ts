@@ -193,17 +193,19 @@ test('application requires a closed audit receipt, a current admin session and a
 test('failure of every audit position rolls back the whole review and its consumption receipts', async () => {
     const f = await visit();
     const input = f.whole(), before = snapshot(), expectedAuditCount = 21;
-    const withFault = (offset: number, apply: () => unknown) => {
+    const withFault = (offset: number, timing: 'BEFORE' | 'AFTER', apply: () => unknown) => {
         const count = (database.prepare('SELECT count(*) AS n FROM audit_events').get() as { n: number }).n + offset;
-        database.exec(`CREATE TRIGGER synthetic_application_audit_fault BEFORE INSERT ON audit_events WHEN (SELECT count(*) FROM audit_events)=${count} BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_APPLICATION_AUDIT_FAULT'); END`);
+        database.exec(`CREATE TRIGGER synthetic_application_audit_fault ${timing} INSERT ON audit_events WHEN (SELECT count(*) FROM audit_events)=${count + Number(timing === 'AFTER')} BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_APPLICATION_AUDIT_FAULT'); END`);
         try { return apply(); } finally { database.exec('DROP TRIGGER synthetic_application_audit_fault'); }
     };
     for (let offset = 0; offset < expectedAuditCount; offset++) {
-        withFault(offset, () => assert.throws(() => applyAgentVisit(request, fixture.session, input), /SYNTHETIC_APPLICATION_AUDIT_FAULT/));
-        assert.deepEqual(snapshot(), before);
-        assert.deepEqual(agentAppliedItemIds(f.id), []);
+        for (const timing of ['BEFORE', 'AFTER'] as const) {
+            withFault(offset, timing, () => assert.throws(() => applyAgentVisit(request, fixture.session, input), /SYNTHETIC_APPLICATION_AUDIT_FAULT/));
+            assert.deepEqual(snapshot(), before);
+            assert.deepEqual(agentAppliedItemIds(f.id), []);
+        }
     }
-    assert.equal(withFault(expectedAuditCount, () => applyAgentVisit(request, fixture.session, input).status), 'applied');
+    assert.equal(withFault(expectedAuditCount, 'BEFORE', () => applyAgentVisit(request, fixture.session, input).status), 'applied');
 });
 
 test('native approval commits and audits exactly one plan, and a valid proof cannot be reused or moved', async () => {

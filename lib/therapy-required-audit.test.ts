@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import type { NetworkWriteContext } from './network-write-context';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* synthetic real-SQLite candidate oracle for required therapy audit and eight route contracts. */
@@ -196,8 +197,8 @@ test('therapy writes reject inherited status names without row or audit effects'
 test('eight therapy mutations rollback on audit FAIL and IGNORE', async () => {
     for (const surface of ['web','v1','network'] as const) {
         for (const operation of (surface === 'network' ? ['POST','PUT'] : ['POST','PUT','DELETE']) as Operation[]) {
-            for (const fault of ['FAIL','IGNORE'] as const) {
-                sql.exec(`CREATE TRIGGER c05_therapy_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
+            for (const [timing, fault] of auditInsertFaults) {
+                sql.exec(`CREATE TRIGGER c05_therapy_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
                 try {
                     const result = await capture(`${surface}-${operation}-audit-${fault}`, surface, operation);
                     assert.equal(result.status, 500);
@@ -709,4 +710,35 @@ test('Web and GPUI archive reads include the old active therapy behind 100 compl
     const filtered = await networkCreate.GET(new Request(`${pairedURL}?limit=100&status=active`), params);
     assert.equal(filtered.status, 200);
     assert.deepEqual((await filtered.json() as Array<{ id: string }>).map(row => row.id), [therapyId]);
+});
+
+test('the therapy writer enforces every status pair and clears a completed date on reopening', async () => {
+    const savedEnd = Date.parse('2026-03-15T00:00:00Z') / 1000;
+    const scheduled = '2099-03-15T00:00:00Z';
+    for (const from of ['active', 'suspended', 'completed']) {
+        for (const to of ['active', 'suspended', 'completed']) {
+            const endDates = from === 'completed' && to === 'active'
+                ? [undefined, null, new Date(savedEnd * 1000).toISOString(), scheduled] : [undefined];
+            for (const endDate of endDates) {
+                const ids = seed('transition', true);
+                sql.prepare('UPDATE therapies SET status=?, end_date=? WHERE id=?').run(from, savedEnd, ids.therapyId);
+                const before = readBack(ids.patientId, ids.therapyId);
+                const response = await invoke('web', 'PUT', ids, {
+                    version: 3, status: to, ...(endDate === undefined ? {} : { endDate }),
+                });
+                const after = readBack(ids.patientId, ids.therapyId);
+                if (from === 'completed' && to === 'suspended') {
+                    assert.equal(response.status, 409);
+                    assert.deepEqual(after, before);
+                    continue;
+                }
+                assert.equal(response.status, 200, from + ' -> ' + to);
+                const expectedEnd = from === 'completed' && to === 'active'
+                    ? (endDate === scheduled ? Date.parse(scheduled) / 1000 : null) : savedEnd;
+                assert.deepEqual(sql.prepare('SELECT status, end_date, version FROM therapies WHERE id=?').get(ids.therapyId),
+                    { status: to, end_date: expectedEnd, version: 4 });
+                assert.equal(after.audit.length, before.audit.length + 1);
+            }
+        }
+    }
 });
