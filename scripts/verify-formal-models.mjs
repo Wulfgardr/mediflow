@@ -250,6 +250,63 @@ function verifyDurableCommands(jar, outputDir, dataDir) {
     checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
 }
 
+function checkRuntimePair(outputDir, dataDir, { name, file, title, source, anchor, replacement, assertion }) {
+    const runner = 'scripts/run-strip-types.mjs';
+    const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
+    const env = { MEDIFLOW_DATA_DIR: dataDir };
+    runCommand(outputDir, name + '-code-current', process.execPath, [runner, ...args, file],
+        (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+    withCodeCopy(outputDir, name, scratch => {
+        const target = path.join(scratch, source);
+        const original = fs.readFileSync(target, 'utf8');
+        if (original.split(anchor).length !== 2) throw new Error('Review the runtime mutation in ' + source);
+        fs.writeFileSync(target, original.replace(anchor, replacement));
+        runCommand(outputDir, name + '-code-mutant', process.execPath, [path.join(scratch, runner), ...args, path.join(scratch, file)],
+            (status, log) => status === 1 && log.includes(assertion) && log.includes('ERR_ASSERTION') && /^# fail 1$/m.test(log), env);
+    });
+}
+
+function verifyCredentialGeneration(jar, outputDir, dataDir) {
+    const name = 'credential-generation';
+    checkModel(jar, outputDir, name, 'CredentialGeneration', [
+        ['WholeBundle = TRUE', 'WholeBundle = FALSE', 'OneGeneration'],
+        ['PreserveKey = TRUE', 'PreserveKey = FALSE', 'OpensCorpus'],
+        ['CheckCurrent = TRUE', 'CheckCurrent = FALSE', 'OneWinner'],
+    ], ['NoChange', 'NoRecovery', 'NoOldRead', 'NoLostCommit', 'NoConflict']);
+    checkRuntimePair(outputDir, dataDir, {
+        name, file: 'lib/security/pin-change-service.test.ts', title: 'both credential paths open the original corpus',
+        source: 'lib/security/pin-change-service.ts',
+        anchor: "eq(users.id, account.id),\n                mode === 'recovery'",
+        replacement: "eq(users.id, ''),\n                mode === 'recovery'",
+        assertion: 'a complete replacement kit must commit',
+    });
+    const file = 'lib/security/pin-change-service.test.ts';
+    const pattern = 'a concurrent credential change or an unavailable retirement|two recoveries at once, or one interrupted inside its write';
+    runCommand(outputDir, name + '-code-contention', process.execPath,
+        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', pattern, file],
+        (status, log) => status === 0 && /^# pass 2$/m.test(log) && /^# fail 0$/m.test(log), { MEDIFLOW_DATA_DIR: dataDir });
+}
+
+function verifyDocumentCreateTuple(jar, outputDir, dataDir) {
+    const name = 'document-create-tuple';
+    checkModel(jar, outputDir, name, 'DocumentCreateTuple', [
+        ['AtomicPublish = TRUE', 'AtomicPublish = FALSE', 'CompleteTuple'],
+        ['ReplayOnly = TRUE', 'ReplayOnly = FALSE', 'AtMostOnce'],
+        ['CheckReview = TRUE', 'CheckReview = FALSE', 'ReviewedSource'],
+    ], ['NoSuccessfulTuple', 'NoReplayAfterLoss', 'NoRetiredRead', 'NoInterruptedRead', 'NoStaleRetirement']);
+    checkRuntimePair(outputDir, dataDir, {
+        name, file: 'lib/patient-document-create-process.test.ts', title: 'document creation tuple survives reopen',
+        source: 'lib/patient-document-create-command.ts',
+        anchor: "if (known.outcome !== 'unknown') return known;\n            const preview = approvals.consume",
+        replacement: "if (known.outcome !== 'unknown') return { outcome: 'unknown' as const };\n            const preview = approvals.consume",
+        assertion: 'replay must return the committed document receipt',
+    });
+    const pattern = 'positive reviewed command then source-changed cannot create|another instance can retire an in-flight command';
+    runCommand(outputDir, name + '-code-review', process.execPath,
+        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', pattern, 'lib/patient-document-create-command.test.ts'],
+        (status, log) => status === 0 && /^# pass 2$/m.test(log) && /^# fail 0$/m.test(log), { MEDIFLOW_DATA_DIR: dataDir });
+}
+
 async function main() {
     const jar = await resolveTlaJar();
     const outputDir = externalDirectory(process.env.MEDIFLOW_FORMAL_OUTPUT_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-formal-models-')));
@@ -366,6 +423,8 @@ async function main() {
 
     verifyFirstVisitRecipient(jar, outputDir, dataDir);
     verifyDurableCommands(jar, outputDir, dataDir);
+    verifyCredentialGeneration(jar, outputDir, dataDir);
+    verifyDocumentCreateTuple(jar, outputDir, dataDir);
 
     console.log('All formal models, bug-replay mutants, witnesses, and runtime proofs passed.');
 }
