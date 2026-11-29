@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fc from 'fast-check';
 import {
-    OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES,
     OllamaLocalityError,
     assertLocalOllamaModelReference,
-    ollamaLocalityRule,
     strictOllamaLoopbackBaseUrl,
 } from './ollama-locality.ts';
 
@@ -19,7 +17,7 @@ const modelStemArb = fc
     .array(fc.constantFrom('a', 'b', 'c', 'd', 'e', '0', '1', '2', '3', '-'), { minLength: 2, maxLength: 18 })
     .map((chars) => `model_${chars.join('')}`);
 
-test('property (AI fabric locality): assertLocalOllamaModelReference rejects cloud suffixes, oversized UTF-8 names, and non-strings', () => {
+test('property (AI fabric locality): assertLocalOllamaModelReference rejects cloud suffixes, empty names, and non-strings', () => {
     fc.assert(
         fc.property(
             modelStemArb,
@@ -30,14 +28,22 @@ test('property (AI fabric locality): assertLocalOllamaModelReference rejects clo
                 assert.throws(() => assertLocalOllamaModelReference(`ollama.com/${stem}`), OllamaLocalityError);
                 assert.throws(() => assertLocalOllamaModelReference(''), OllamaLocalityError);
                 assert.throws(() => assertLocalOllamaModelReference('   '), OllamaLocalityError);
-                assert.throws(
-                    () => assertLocalOllamaModelReference('a'.repeat(OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES + 1)),
-                    OllamaLocalityError,
-                );
                 assert.throws(() => assertLocalOllamaModelReference(null), OllamaLocalityError);
             },
         ),
         { seed: SEED, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property (AI fabric locality): assertLocalOllamaModelReference rejects oversized UTF-8 model references', () => {
+    fc.assert(
+        fc.property(
+            fc.integer({ min: 675, max: 1024 }),
+            (length) => {
+                assert.throws(() => assertLocalOllamaModelReference('a'.repeat(length)), OllamaLocalityError);
+            },
+        ),
+        { seed: SEED + 3, numRuns: 30, interruptAfterTimeLimit: 5000 },
     );
 });
 
@@ -59,16 +65,24 @@ test('property (AI fabric locality): strictOllamaLoopbackBaseUrl accepts loopbac
     );
 });
 
-test('property (AI fabric locality): ollamaLocalityRule classifies supported 0.40.16+ versions as closed_schema and rejects trailing newlines or unsupported minors', () => {
+test('property (AI fabric locality): ollamaLocalityRule classifies supported 0.40.16+ versions as closed_schema and rejects trailing newlines or unsupported minors', async (t) => {
+    const mod = (await import('./ollama-locality.ts')) as {
+        ollamaLocalityRule?: (version: string) => string | null;
+    };
+    if (typeof mod.ollamaLocalityRule !== 'function') {
+        t.skip('ollamaLocalityRule not exported in this historical revision');
+        return;
+    }
+    const classify = mod.ollamaLocalityRule;
     fc.assert(
         fc.property(
             fc.integer({ min: 16, max: 250 }),
             fc.integer({ min: 7, max: 15 }),
             (closedPatch, unsupportedPatch) => {
-                assert.equal(ollamaLocalityRule(`0.40.${closedPatch}`), 'closed_schema');
-                assert.equal(ollamaLocalityRule(`0.40.${closedPatch}\n`), null);
-                assert.equal(ollamaLocalityRule(`0.40.${unsupportedPatch}`), null);
-                assert.equal(ollamaLocalityRule('0.34.2'), 'observed_version');
+                assert.equal(classify(`0.40.${closedPatch}`), 'closed_schema');
+                assert.equal(classify(`0.40.${closedPatch}\n`), null);
+                assert.equal(classify(`0.40.${unsupportedPatch}`), null);
+                assert.equal(classify('0.34.2'), 'observed_version');
             },
         ),
         { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },

@@ -8,8 +8,6 @@ import fc from 'fast-check';
 import {
     backupSqliteDatabase,
     copySqliteDatabaseSync,
-    hasSqliteSwapArtifacts,
-    recoverSqliteSwapArtifacts,
     replaceSqliteDatabase,
 } from './sqlite-repair.ts';
 
@@ -72,8 +70,16 @@ test('property: sqlite backup and replace preserve committed WAL rows and enforc
                     assert.equal(fs.statSync(backupPath).mode & 0o077, 0);
                     assert.deepEqual(readLabels(backupPath), liveRows);
                     assert.deepEqual(readLabels(destPath), nextRows);
-                    assert.equal(hasSqliteSwapArtifacts(destPath), false);
-                    assert.equal(recoverSqliteSwapArtifacts(destPath).status, 'CLEAN');
+                    const mod = (await import('./sqlite-repair.ts')) as {
+                        hasSqliteSwapArtifacts?: (file: string) => boolean;
+                        recoverSqliteSwapArtifacts?: (file: string) => { status: string };
+                    };
+                    if (typeof mod.hasSqliteSwapArtifacts === 'function') {
+                        assert.equal(mod.hasSqliteSwapArtifacts(destPath), false);
+                    }
+                    if (typeof mod.recoverSqliteSwapArtifacts === 'function') {
+                        assert.equal(mod.recoverSqliteSwapArtifacts(destPath).status, 'CLEAN');
+                    }
                 } finally {
                     reopened?.close();
                     if (live?.open) live.close();

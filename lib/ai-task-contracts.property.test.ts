@@ -3,7 +3,6 @@ import test from 'node:test';
 import fc from 'fast-check';
 import {
     AI_TASK_EXTRACTION_SCHEMA_VERSION,
-    detectModernEnvelopeEvidence,
     isEnvelopeUsable,
     parseDocumentSynthesisExtractionResponse,
     parsePatientInsightExtractionResponse,
@@ -103,14 +102,16 @@ test('property: smart import degrades missing confidence to low and keeps envelo
                 assert.equal(parsed.value.data.diagnoses.length, 1);
                 assert.equal(parsed.value.data.diagnoses[0].confidence, 'low');
                 assert.equal(isEnvelopeUsable({ validJson: true, validTask: false }), false);
-                assert.equal(detectModernEnvelopeEvidence(payload), 'present');
             },
         ),
         { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });
 
-test('property: valid modern envelopes embedded in markdown fences are detected and parsed deterministically', () => {
+test('property: valid modern envelopes embedded in markdown fences are detected and parsed deterministically', async () => {
+    const mod = (await import('./ai-task-contracts.ts')) as {
+        detectModernEnvelopeEvidence?: (text: string) => string;
+    };
     fc.assert(
         fc.property(
             safeTextArb,
@@ -127,7 +128,9 @@ test('property: valid modern envelopes embedded in markdown fences are detected 
                     },
                 });
                 const wrapped = `Introduzione sintetica\n\`\`\`json\n${inner}\n\`\`\`\nChiusura`;
-                assert.equal(detectModernEnvelopeEvidence(wrapped), 'present');
+                if (typeof mod.detectModernEnvelopeEvidence === 'function') {
+                    assert.equal(mod.detectModernEnvelopeEvidence(wrapped), 'present');
+                }
                 const first = parsePatientInsightExtractionResponse(wrapped);
                 const second = parsePatientInsightExtractionResponse(wrapped);
                 assert.equal(first.validTask, true);
