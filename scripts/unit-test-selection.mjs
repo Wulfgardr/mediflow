@@ -10,6 +10,8 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/local-provider-cold-start.test.ts',
   'scripts/measure-cb-redaction.test.ts',
   'scripts/measure-local-load.test.ts',
+  'scripts/compare-gesture-reports.test.mjs',
+  'scripts/observe-gesture-search.test.mjs',
   'scripts/estrai-unita-referti.test.mjs',
   'scripts/gpui-comparison-audit.test.mjs',
   'scripts/chat-card-native-owner.test.mjs',
