@@ -16,7 +16,6 @@ const appleCustodianSuites = [
 const hooks = [
   ['headless-browser', 'test:inventory-browser', 'e2e', 'e2e-shard'],
   ['fixture-generators', 'test:fixture-generators', 'web-core', 'web-core'],
-  ['research-toolchain', 'test:research-boundary', 'web-core', 'web-core'],
 ];
 export function verifyDispositionConsumer(source, fragments) {
   const tokens = consumerTokens(source);

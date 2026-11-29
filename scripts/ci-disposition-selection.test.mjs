@@ -64,7 +64,7 @@ test('production builds use complete checkouts and explicitly exercise prebuild'
 test('shared group selections have actual ordinary or Apple conditional CI consumers', () => {
   const selections = collectCiDispositionSelections(root);
   for (const selection of Object.values(selections)) assert.deepEqual(selection.errors, []);
-  for (const id of ['npm:test:inventory-browser', 'npm:test:fixture-generators', 'npm:test:research-boundary', 'npm:test:portable-local', 'npm:test:owned-http', 'npm:test:owned-http-standalone']) {
+  for (const id of ['npm:test:inventory-browser', 'npm:test:fixture-generators', 'npm:test:portable-local', 'npm:test:owned-http', 'npm:test:owned-http-standalone']) {
     assert.equal(selections[id].mode, 'ordinary');
     assert.ok(selections[id].files.length > 0, id);
     assert.equal(new Set(selections[id].files).size, selections[id].files.length, id);

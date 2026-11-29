@@ -66,7 +66,6 @@ const eslintConfig = defineConfig([
     "scripts/__pycache__/**",
     "native/MediFlowMac/.build/**",
     "native/MediFlowMac/Build/**",
-    "experiments/rust-boundary/target/**",
   ]),
 ]);
 

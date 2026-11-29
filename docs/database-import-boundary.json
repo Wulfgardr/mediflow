@@ -53,9 +53,11 @@
   },
   "nativeBoundary": {
     "rust": {
-      "classification": "No direct SQL dependency in first-party Rust code; HTTP/ENC client code is not DB authority.",
+      "classification": "The local voice workspace has no direct SQL dependency.",
       "manifests": [
-        "experiments/rust-boundary/Cargo.toml"
+        "native/local-voice/Cargo.toml",
+        "native/local-voice/engine/Cargo.toml",
+        "native/local-voice/service/Cargo.toml"
       ],
       "limit": "This guard does not parse Rust, Cargo feature graphs or macros. Existing Rust test/manifest selection guards remain separate."
     },

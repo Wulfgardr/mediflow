@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const kinds = new Set(['node-test', 'strip-test', 'mac-login', 'bash', 'python', 'network-write', 'network-fixed', 'wrapped-node', 'strip-serial', 'node-self', 'strip-self', 'bash-self', 'node-script', 'strip-script', 'node-parameters', 'rust-compare']);
+const kinds = new Set(['node-test', 'strip-test', 'mac-login', 'bash', 'python', 'network-write', 'network-fixed', 'wrapped-node', 'strip-serial', 'node-self', 'strip-self', 'bash-self', 'node-script', 'strip-script', 'node-parameters']);
 const relative = value => typeof value === 'string' && /^[\w./-]+$/u.test(value)
   && !value.startsWith('/') && value.split('/').every(part => part && part !== '.' && part !== '..');
 function regular(root, file) {
@@ -22,7 +22,7 @@ export function localTestCommands(root) {
       || typeof recipe.prerequisites !== 'string' || !recipe.prerequisites.trim()
       || !Array.isArray(recipe.files) || !recipe.files.length || new Set(recipe.files).size !== recipe.files.length
       || Object.keys(recipe).some(key => !['id', 'mode', 'kind', 'files', 'prerequisites', 'parameters'].includes(key))) throw new Error('Invalid local recipe');
-    if (['node-parameters', 'rust-compare'].includes(recipe.kind)) {
+    if (recipe.kind === 'node-parameters') {
       if (!Array.isArray(recipe.parameters) || !recipe.parameters.length
         || recipe.parameters.some(key => typeof key !== 'string' || !/^(?:--)?[a-z][a-z-]*$/u.test(key))
         || new Set(recipe.parameters).size !== recipe.parameters.length) throw new Error('Invalid local parameters');
@@ -32,9 +32,9 @@ export function localTestCommands(root) {
     let executable = process.execPath;
     let args;
     let env = {};
-    if (['node-parameters', 'rust-compare'].includes(recipe.kind)) {
+    if (recipe.kind === 'node-parameters') {
       if (recipe.files.length !== 1) throw new Error('Parameterized command requires one entrypoint');
-      args = recipe.kind === 'rust-compare' ? ['--experimental-transform-types', '--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', recipe.files[0]] : [...recipe.files];
+      args = [...recipe.files];
     }
     if (recipe.kind === 'node-test') args = ['--test', ...recipe.files];
     if (recipe.kind === 'strip-test') { regular(root, 'scripts/run-strip-types.mjs'); args = ['scripts/run-strip-types.mjs', '--test', ...recipe.files]; }

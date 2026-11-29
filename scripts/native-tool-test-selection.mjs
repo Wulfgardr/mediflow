@@ -1,12 +1,8 @@
 import fs from 'node:fs';
-import { assertNodeRuntime, readNodeContract } from './node-runtime-contract.mjs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 import { load, JSON_SCHEMA } from 'js-yaml';
 import { collectLiteralCiBinding } from './explicit-npm-test-selection.mjs';
 
-const cargoManifest = 'experiments/rust-boundary/Cargo.toml';
 const appleProject = 'native/MediFlowAppleApp';
 const workflow = '.github/workflows/apple-native.yml';
 function relative(value) {
@@ -26,41 +22,6 @@ function yaml(root, file) {
     for (const child of Object.values(node)) check(child, new Set([...ancestors, node]));
   }
   check(value); return value;
-}
-
-export function cargoTestCommand(root) {
-  const source = read(root, cargoManifest);
-  if (/"""|'''/u.test(source)) throw new Error('Unsupported multiline Cargo values');
-  const sections = [...source.matchAll(/^\s*(\[\[?[^\]\r\n]+\]\]?)\s*(?:#[^\r\n]*)?$/gmu)];
-  if (sections.some(match => !['[package]', '[dependencies]', '[lib]', '[[bin]]'].includes(match[1]))) throw new Error('Unsupported Cargo sections');
-  function section(header) {
-    const matches = sections.map((match, index) => ({ match, index })).filter(item => item.match[1] === header);
-    if (matches.length !== 1) throw new Error(`Expected one Cargo ${header}`);
-    const { match, index } = matches[0];
-    return source.slice(match.index + match[0].length, sections[index + 1]?.index ?? source.length);
-  }
-  function fields(header, expected) {
-    const out = {};
-    for (const raw of section(header).split(/\r?\n/u)) {
-      if (!raw.trim() || raw.trimStart().startsWith('#')) continue;
-      const match = /^\s*([a-z]+)\s*=\s*"([A-Za-z0-9_./-]+)"\s*(?:#.*)?$/u.exec(raw);
-      if (!match || !expected.includes(match[1]) || Object.hasOwn(out, match[1])) throw new Error(`Unsupported Cargo target fields: ${header}`);
-      out[match[1]] = match[2];
-    }
-    if (Object.keys(out).length !== expected.length) throw new Error(`Missing Cargo target fields: ${header}`);
-    return out;
-  }
-  const names = [...section('[package]').matchAll(/^\s*name\s*=\s*"([A-Za-z0-9_-]+)"\s*(?:#.*)?$/gmu)];
-  if (names.length !== 1 || /(?:^|\n)\s*(?:workspace|default-run)\s*=/u.test(section('[package]'))) throw new Error('Unsupported Cargo package');
-  const library = fields('[lib]', ['path']);
-  const binary = fields('[[bin]]', ['name', 'path']);
-  if (binary.name !== names[0][1]) throw new Error('Cargo default binary name changed');
-  const files = [library.path, binary.path].map(file => {
-    if (!relative(file) || !file.endsWith('.rs')) throw new Error('Invalid Cargo source path');
-    const full = path.posix.join(path.posix.dirname(cargoManifest), file); read(root, full); return full;
-  });
-  if (new Set(files).size !== files.length) throw new Error('Duplicate Cargo source');
-  return { files, executable: 'cargo', args: ['test', '--manifest-path', cargoManifest] };
 }
 
 function cargoTables(root, file, allowed) {
@@ -203,10 +164,6 @@ export function collectNativeToolSelections(root) {
     try { result['swift:visit-confirmation'] = collectVisitConfirmationTests(root); }
     catch (error) { result['swift:visit-confirmation'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
   }
-  if (fs.existsSync(path.join(root, cargoManifest))) {
-    try { const command = cargoTestCommand(root); result['cargo:boundary:local'] = { files: command.files, errors: [], mode: 'local', binding: { command: [command.executable, ...command.args], prerequisites: 'Rust/Cargo and dependencies; synthetic research, no CI or product qualification' } }; }
-    catch (error) { result['cargo:boundary:local'] = { files: [], errors: [error.message], mode: 'local' }; }
-  }
   if (fs.existsSync(path.join(root, localVoiceDirectory))) {
     try { result['cargo:local-voice'] = collectLocalVoiceSelection(root); }
     catch (error) { result['cargo:local-voice'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
@@ -216,15 +173,4 @@ export function collectNativeToolSelections(root) {
     catch (error) { result['xcode:mobile-ui'] = { files: [], errors: [error.message], mode: 'conditional', conditional: true }; }
   }
   return result;
-}
-const root = fileURLToPath(new URL('..', import.meta.url));
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    if (process.argv.length !== 3 || process.argv[2] !== '--run-cargo') throw new Error('Usage: node scripts/native-tool-test-selection.mjs --run-cargo');
-    const command = cargoTestCommand(root);
-    assertNodeRuntime(readNodeContract(root));
-    const result = spawnSync(command.executable, command.args, { cwd: root, stdio: 'inherit', shell: false });
-    if (result.error) throw result.error;
-    process.exitCode = result.signal ? 1 : result.status ?? 1;
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
