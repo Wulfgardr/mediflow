@@ -47,6 +47,7 @@ const { values } = parseArgs({ options: {
   out: { type: 'string' },
   profile: { type: 'boolean' },
   budget: { type: 'string' },
+  'opening-budget': { type: 'string' },
 } });
 const runs = Number(values.runs);
 const volumes = values.volumes.split(',').map(Number);
@@ -63,6 +64,23 @@ if (budgets) for (const volume of volumes) {
     assert(Number.isSafeInteger(limit) && limit > 0, `Invalid budget for ${volume}/${counter}`);
   }
 }
+
+const openingBudgets: Record<string, OpenPatientCounters> | undefined = values['opening-budget']
+  ? JSON.parse(await readFile(values['opening-budget'], 'utf8')) : undefined;
+const openingCounterNames = ['patientReads', 'clinicalReads'] as const;
+type OpenPatientCounters = Record<typeof openingCounterNames[number], number>;
+if (openingBudgets) for (const volume of volumes) {
+  for (const counter of openingCounterNames) {
+    const limit = openingBudgets[volume]?.[counter];
+    assert(Number.isSafeInteger(limit) && limit > 0, `Invalid opening budget for ${volume}/${counter}`);
+  }
+}
+
+const openingResources = new Set([
+  '/api/entries', '/api/checkups', '/api/attachments', '/api/therapies',
+  '/api/observations', '/api/service-prescriptions', '/api/service-prescription-items',
+  '/api/prosthetic-prescriptions', '/api/siss-handoffs',
+]);
 
 const bundle = standaloneDirectory(root);
 const identity = JSON.parse(await readFile(path.join(bundle, 'mediflow-build-identity.json'), 'utf8'));
@@ -87,6 +105,8 @@ type Sample = {
   requests?: ServerRequest[];
   browser?: BrowserSample;
   unlockCounters?: UnlockCounters;
+  openPatientCounters?: OpenPatientCounters;
+  openPatientRequests?: string[];
 };
 type BrowserSample = {
   ms: number;
@@ -386,13 +406,41 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     save('searchImmediate', await search());
     await searchInput.fill('');
     await waitDom(page, [worklist + ' span', cohort.patients + ' risultati', true], [rows]);
-    await expect.poll(() => active.size === 0 && absoluteNow() - lastActivity >= 120,
+    const settleRequests = () => expect.poll(() => active.size === 0 && absoluteNow() - lastActivity >= 120,
       { timeout, intervals: [25] }).toBe(true);
+    await settleRequests();
     await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 1000 })));
     await armSearch();
     save('search', await search());
-    save('openPatient', await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
-      waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce'])));
+    const patientResource = '/api/patients/' + target.id;
+    const openingRequests: Request[] = [];
+    const trackOpening = (request: Request) => {
+      const url = new URL(request.url());
+      if (url.origin === origin && request.method() === 'GET'
+        && (url.pathname === patientResource || openingResources.has(url.pathname))) openingRequests.push(request);
+    };
+    if (openingBudgets) page.on('request', trackOpening);
+    const opening = await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
+      waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce']));
+    if (openingBudgets) {
+      await settleRequests();
+      page.off('request', trackOpening);
+      const requested = openingRequests.map(request => {
+        const url = new URL(request.url());
+        return url.pathname === patientResource ? '/api/patients/:id' : url.pathname + (url.searchParams.has('patientId') ? '?patientId' : '');
+      });
+      opening.openPatientRequests = requested;
+      opening.openPatientCounters = {
+        patientReads: requested.filter(resource => resource === '/api/patients/:id').length,
+        clinicalReads: requested.filter(resource => resource !== '/api/patients/:id').length,
+      };
+      for (const counter of openingCounterNames) {
+        const actual = opening.openPatientCounters[counter];
+        const limit = openingBudgets[cohort.patients][counter];
+        assert(actual > 0 && actual <= limit, `Opening budget exceeded for ${cohort.patients}/${counter}: ${actual} (limit ${limit}); ${requested.join(', ')}`);
+      }
+    }
+    save('openPatient', opening);
 
     await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(noteText);

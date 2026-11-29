@@ -19,6 +19,7 @@ export function compareGestureReports(reference, candidate) {
     assert(after, `Missing ${before.patients}-patient cohort`);
     for (const cohort of [before, after]) {
       assert(!cohort.samples.web.unlockList.some(sample => sample.unlockCounters), 'Compare benchmark runs without a counter budget');
+      assert(!cohort.samples.web.openPatient?.some(sample => sample.openPatientCounters), 'Compare benchmark runs without a counter budget');
     }
     for (const key of ['fixtureSha256', 'cardinalities', 'audit']) {
       assert.deepEqual(after[key], before[key], `Different ${key} at ${before.patients} patients`);
