@@ -1,0 +1,18 @@
+{
+  "files": {
+    "docs/formal/first-visit-recipient/FirstVisitRecipient.tla": "1ed51b097911ba41c00abd60b261077cf8d72a32ef18b3231ef5ba4adef5974c",
+    "docs/formal/first-visit-recipient/MC.cfg": "481615cf8ecc27e2df050098c4c0a569b8aa669ada8a6db71a9639faee97b4f9",
+    "lib/agent-incoming.test.ts": "d37390cac09614a6edec4c0f2b51467db1c3081a78a615dbe6fa2b1034aa6abc",
+    "lib/agent-incoming.ts": "adb70f8d93d2c9d16757ecb22ca96df725bcf1a0c2b463ad157a9af5910b750d",
+    "lib/agent-visit-application.ts": "128a092ea100245ac48891a3ba4c66d30e14f9ce2557b539ddd9dc8e121d1ffd",
+    "lib/agent-visit-confirmation-browser.ts": "8af9ccd34b00dc09fe969bf36d78e549b96d653d043c2ad260f291dbaa81f494",
+    "lib/agent-visit-confirmation-proof.ts": "9aaea977a0939f4eee1c4ff32e5291f1c9e0a10ad6dcce04232ffeb32ccbf1ca",
+    "lib/agent-visit-confirmation.ts": "f7db70791a212a4b6a874cd855bef20ab664903eb18a37b56b3ac234c08e3edd",
+    "lib/agent-visit-review.ts": "d097858f52700cff9cf16a7ab7e0f89650ec2a6180c35b9e4b3e0b580b43231b",
+    "lib/archive-generation.ts": "0e35f093dd5c20c6aa4f374b95aa2e775d7262d1c7a9e459bc82b494abbfa6e2",
+    "lib/backup-restore-executor.ts": "3a160b2ab5292fa2963d3b20263d77015fb694763424ebcbd867f987583870e2",
+    "lib/entry-write-operation.ts": "bb71aa39f9ac6f31251d82715e450f28c9ee71ba89a5aa2314bd076910dbb299",
+    "lib/security/archive-session-generation.ts": "a2f58006964de24ec6452f383132ff9b7faf58f8b173c38e55fb48e65e187248"
+  },
+  "filesSha256": "0a5a9302fbef4dd15d83711b49e45391f0496dbc725c0f3cc84387b5a6b04ec8"
+}
