@@ -12,6 +12,7 @@ import { forgetRestoreReceipt, pendingRestoreReceipt, readWebRestoreReceipt, rem
 import { useSecurity } from './security-provider';
 import { RecoveryBackupUI } from './recovery-backup-ui';
 import { Disclosure } from './disclosure';
+import { Button } from './ui/button';
 import composition from './settings/backup-composition.module.css';
 
 // WUL-297: parola chiave richiesta per confermare il restore.
@@ -419,13 +420,13 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                         {outcome.title && <p className="font-semibold">{outcome.title}</p>}
                         <p className="font-medium">{outcome.message}</p>
                         {receiptId && <div className="flex gap-2">
-                            <button type="button" className="mf-btn-secondary px-3 py-1" disabled={isLoading}
-                                onClick={() => void verifyReceipt(receiptId)}>Verifica</button>
-                            <button type="button" className="mf-btn-secondary px-3 py-1" disabled={isLoading} onClick={() => {
+                            <Button variant="secondary" disabled={isLoading}
+                                onClick={() => void verifyReceipt(receiptId)}>Verifica</Button>
+                            <Button variant="secondary" disabled={isLoading} onClick={() => {
                                 forgetRestoreReceipt(receiptId);
                                 setReceiptId(null);
                                 setStatus(null);
-                            }}>Chiudi</button>
+                            }}>Chiudi</Button>
                         </div>}
                         {outcome.nextStep && <p className="text-sm">{outcome.nextStep}</p>}
                         {outcome.preflight && (
