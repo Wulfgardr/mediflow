@@ -207,6 +207,60 @@ function snapshot() {
     }
 }
 type Route = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>;
+const routeModules: Record<string, () => Record<Method, Route>> = {
+    'attachments': () => load('../app/api/attachments/route.ts'),
+    'attachments/[id]': () => load('../app/api/attachments/[id]/route.ts'),
+    'attachments/[id]/content': () => load('../app/api/attachments/[id]/content/route.ts'),
+    'checkups': () => load('../app/api/checkups/route.ts'),
+    'checkups/[id]': () => load('../app/api/checkups/[id]/route.ts'),
+    'conversations': () => load('../app/api/conversations/route.ts'),
+    'conversations/[id]': () => load('../app/api/conversations/[id]/route.ts'),
+    'entries': () => load('../app/api/entries/route.ts'),
+    'entries/[id]': () => load('../app/api/entries/[id]/route.ts'),
+    'messages': () => load('../app/api/messages/route.ts'),
+    'observations': () => load('../app/api/observations/route.ts'),
+    'observations/[id]': () => load('../app/api/observations/[id]/route.ts'),
+    'patients': () => load('../app/api/patients/route.ts'),
+    'patients/[id]': () => load('../app/api/patients/[id]/route.ts'),
+    'prosthetic-prescriptions': () => load('../app/api/prosthetic-prescriptions/route.ts'),
+    'prosthetic-prescriptions/[id]': () => load('../app/api/prosthetic-prescriptions/[id]/route.ts'),
+    'service-prescription-items': () => load('../app/api/service-prescription-items/route.ts'),
+    'service-prescription-items/[id]': () => load('../app/api/service-prescription-items/[id]/route.ts'),
+    'service-prescription-sets': () => load('../app/api/service-prescription-sets/route.ts'),
+    'service-prescriptions': () => load('../app/api/service-prescriptions/route.ts'),
+    'service-prescriptions/[id]': () => load('../app/api/service-prescriptions/[id]/route.ts'),
+    'siss-handoffs': () => load('../app/api/siss-handoffs/route.ts'),
+    'siss-handoffs/[id]': () => load('../app/api/siss-handoffs/[id]/route.ts'),
+    'therapies': () => load('../app/api/therapies/route.ts'),
+    'therapies/[id]': () => load('../app/api/therapies/[id]/route.ts'),
+    'v1/network/patients': () => load('../app/api/v1/network/patients/route.ts'),
+    'v1/network/patients/[id]': () => load('../app/api/v1/network/patients/[id]/route.ts'),
+    'v1/network/patients/[id]/attachments': () => load('../app/api/v1/network/patients/[id]/attachments/route.ts'),
+    'v1/network/patients/[id]/checkups': () => load('../app/api/v1/network/patients/[id]/checkups/route.ts'),
+    'v1/network/patients/[id]/checkups/[checkupId]': () => load('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts'),
+    'v1/network/patients/[id]/entries': () => load('../app/api/v1/network/patients/[id]/entries/route.ts'),
+    'v1/network/patients/[id]/entries/[entryId]': () => load('../app/api/v1/network/patients/[id]/entries/[entryId]/route.ts'),
+    'v1/network/patients/[id]/observations': () => load('../app/api/v1/network/patients/[id]/observations/route.ts'),
+    'v1/network/patients/[id]/observations/[observationId]': () => load('../app/api/v1/network/patients/[id]/observations/[observationId]/route.ts'),
+    'v1/network/patients/[id]/therapies': () => load('../app/api/v1/network/patients/[id]/therapies/route.ts'),
+    'v1/network/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts'),
+    'v1/network/prosthetic-prescriptions': () => load('../app/api/v1/network/prosthetic-prescriptions/route.ts'),
+    'v1/network/prosthetic-prescriptions/[id]': () => load('../app/api/v1/network/prosthetic-prescriptions/[id]/route.ts'),
+    'v1/network/service-prescription-items': () => load('../app/api/v1/network/service-prescription-items/route.ts'),
+    'v1/network/service-prescription-items/[id]': () => load('../app/api/v1/network/service-prescription-items/[id]/route.ts'),
+    'v1/network/service-prescriptions': () => load('../app/api/v1/network/service-prescriptions/route.ts'),
+    'v1/network/service-prescriptions/[id]': () => load('../app/api/v1/network/service-prescriptions/[id]/route.ts'),
+    'v1/patients': () => load('../app/api/v1/patients/route.ts'),
+    'v1/patients/[id]': () => load('../app/api/v1/patients/[id]/route.ts'),
+    'v1/patients/[id]/checkups': () => load('../app/api/v1/patients/[id]/checkups/route.ts'),
+    'v1/patients/[id]/checkups/[checkupId]': () => load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts'),
+    'v1/patients/[id]/entries': () => load('../app/api/v1/patients/[id]/entries/route.ts'),
+    'v1/patients/[id]/entries/[entryId]': () => load('../app/api/v1/patients/[id]/entries/[entryId]/route.ts'),
+    'v1/patients/[id]/observations': () => load('../app/api/v1/patients/[id]/observations/route.ts'),
+    'v1/patients/[id]/observations/[observationId]': () => load('../app/api/v1/patients/[id]/observations/[observationId]/route.ts'),
+    'v1/patients/[id]/therapies': () => load('../app/api/v1/patients/[id]/therapies/route.ts'),
+    'v1/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts'),
+};
 async function call(cell: Cell, id: Seed, body: Body) {
     const params = cell.params?.(id) ?? {};
     const path = cell.route.replace(/\[(\w+)\]/gu, (_, key: string) => params[key] ?? key);
@@ -214,7 +268,8 @@ async function call(cell: Cell, id: Seed, body: Body) {
         : cell.route.startsWith('v1/') ? { authorization: `Bearer ${token}` } : {});
     headers.set('content-type', 'application/json');
     headers.set('x-mediflow-archive-generation', archiveGeneration);
-    const handler = (load('../app/api/' + cell.route + '/route.ts') as Record<Method, Route>)[cell.method];
+    const handler = routeModules[cell.route]?.()[cell.method];
+    assert.ok(handler, 'missing handler for ' + cell.method + ' ' + cell.route);
     const response = await handler(syntheticLoopbackRequest('http://127.0.0.1/api/' + path, {
         method: cell.method, headers, body: JSON.stringify(body),
     }), { params: Promise.resolve(params) });
@@ -330,6 +385,7 @@ test('all write routes and classified fields have an executable case or a specif
     });
     assert.equal(new Set(excluded).size, excluded.length, 'duplicate excluded route');
     for (const file of Object.values(exclusions.testedElsewhere)) assert.ok(statSync(join(import.meta.dirname, file)).isFile());
+    assert.deepEqual(Object.keys(routeModules).sort(), [...new Set(cells.map(cell => cell.route))].sort());
     const covered = new Set([...cells.map(cell => cell.method + ' ' + cell.route), ...Object.keys(exclusions.testedElsewhere)]);
     assert.deepEqual(excluded.filter(path => covered.has(path)), [], 'stale exclusions overlap with a test');
     const discovered = writeRoutes();
