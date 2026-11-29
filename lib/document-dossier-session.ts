@@ -44,8 +44,10 @@ export interface DossierAttachmentMeta {
     artifactUnreadable?: boolean;
 }
 
+export type DossierDiagnosis = { code: string; description: string; system: string; date: string };
 export interface DossierPatient { id: string; firstName: string; lastName: string; taxCode: string; birthDate?: string; version?: number;
-    diagnoses: Array<{ code: string; description: string; system: string; date: string }>; exemptions: string[] }
+    diagnoses: readonly Readonly<DossierDiagnosis>[] | null; exemptions: readonly string[] | null }
+export type DossierPatientCode = { diagnosis: DossierDiagnosis } | { exemption: string };
 
 export type DossierRecordTable = 'therapies' | 'observations' | 'entries' | 'service_prescriptions' | 'service_prescription_items' | 'prosthetic_prescriptions';
 
@@ -53,6 +55,7 @@ export class DossierWriteRejected extends Error {
     constructor(readonly status: number | null, message = 'Write rejected') { super(message); }
 }
 export class DossierVersionConflict extends Error { constructor() { super('Version conflict'); } }
+export class DossierListUnreadable extends Error { constructor(readonly field: 'diagnoses' | 'exemptions') { super(`Unreadable ${field}`); } }
 export class DossierCollectionChanged extends Error { constructor() { super('Attachment collection changed'); } }
 
 export interface DossierPorts {
@@ -63,8 +66,7 @@ export interface DossierPorts {
     physicianTaxCode?(signal: AbortSignal): Promise<string | null>;
     listPatients(signal: AbortSignal): Promise<DossierPatient[]>;
     getPatient(id: string, signal: AbortSignal): Promise<DossierPatient | undefined>;
-    /** P-01 con versione attesa. Lancia DossierVersionConflict su 409 di versione. */
-    updatePatientCodes(id: string, change: { version: number; diagnoses?: DossierPatient['diagnoses']; exemptions?: string[] }): Promise<void>;
+    appendPatientCode(id: string, version: number, code: DossierPatientCode): Promise<void>;
     listAttachments(patientId: string, signal: AbortSignal): Promise<DossierAttachmentMeta[]>;
     /** Byte originali decifrati dell'allegato, o null se non leggibili. */
     readAttachmentBytes(id: string, patientId: string, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -876,6 +878,11 @@ async function writeIdempotent(
     return spec.matches(after) ? { outcome: 'applied' } : { outcome: 'conflict', detail: 'Il record riletto non corrisponde a quanto inviato.' };
 }
 
+const UNREADABLE_LIST = {
+    diagnoses: 'Le diagnosi di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
+    exemptions: 'Le esenzioni di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
+} as const;
+
 async function applyPatientCode(
     ports: DossierPorts, patientId: string, fact: DossierFact, signal: AbortSignal, guard: Guard, authorize: () => Promise<boolean>,
 ): Promise<WriteResult | 'unauthorized'> {
@@ -886,24 +893,28 @@ async function applyPatientCode(
         if (!title) return { outcome: 'failed', detail: 'Impossibile verificare il codice ICD-11 nel catalogo WHO. Controlla il codice e riprova.' };
     }
     const present = (patient: DossierPatient) => fact.kind === 'exemption'
-        ? patient.exemptions.some((code) => code.toUpperCase() === fact.values.code.toUpperCase())
-        : patient.diagnoses.some((diagnosis) => fact.values.code
+        ? (patient.exemptions ?? []).some((code) => code.toUpperCase() === fact.values.code.toUpperCase())
+        : (patient.diagnoses ?? []).some((diagnosis) => fact.values.code
             ? diagnosis.code.toUpperCase() === fact.values.code.toUpperCase() && diagnosis.system === fact.values.system
             : sameClinicalText(diagnosis.description, fact.values.description) && sameDay(diagnosis.date, fact.values.date));
     const patient = await ports.getPatient(patientId, signal);
     guard();
     if (!patient) return { outcome: 'failed', detail: 'Scheda non disponibile.' };
+    const field = fact.kind === 'exemption' ? 'exemptions' : 'diagnoses';
+    if (patient[field] === null) return { outcome: 'failed', detail: UNREADABLE_LIST[field] };
     if (present(patient)) return { outcome: 'already_present' };
     if (typeof patient.version !== 'number') return { outcome: 'failed', detail: 'Versione della scheda non disponibile.' };
-    const change = fact.kind === 'exemption'
-        ? { version: patient.version, exemptions: [...patient.exemptions, fact.values.code.toUpperCase()] }
-        : { version: patient.version, diagnoses: [...patient.diagnoses, { code: fact.values.code ?? '', description: fact.values.description.trim(),
-            system: fact.values.system || (fact.values.code ? 'ICD-10' : ''), date: dateIso(fact.values.date) }] };
+    const version = patient.version;
+    const code: DossierPatientCode = fact.kind === 'exemption'
+        ? { exemption: fact.values.code.toUpperCase() }
+        : { diagnosis: { code: fact.values.code ?? '', description: fact.values.description.trim(),
+            system: fact.values.system || (fact.values.code ? 'ICD-10' : ''), date: dateIso(fact.values.date) } };
     if (!await authorize()) return 'unauthorized';
     try {
-        await boundary(guard, () => ports.updatePatientCodes(patientId, change));
+        await boundary(guard, () => ports.appendPatientCode(patientId, version, code));
     } catch (error) {
         if (error instanceof DossierAbortedError) throw error;
+        if (error instanceof DossierListUnreadable) return { outcome: 'failed', detail: UNREADABLE_LIST[error.field] };
         const reread = await ports.getPatient(patientId, signal).catch(() => undefined);
         guard();
         if (error instanceof DossierVersionConflict) {
