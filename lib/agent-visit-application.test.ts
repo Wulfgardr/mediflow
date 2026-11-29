@@ -133,6 +133,7 @@ test('compound agent review rejects literal locked fields before its first archi
         ['therapy', encryptedFields.therapies.filter(field => field !== 'deletionReason')],
         ['service', encryptedFields.service_prescriptions],
         ['note', ['title', 'content', 'metadata']],
+        ['transcription', ['title', 'content', 'metadata']],
         ['pdf', ['name', 'data']],
         ['diagnosis', ['diagnoses']],
         ['exemption', ['exemptions']],
@@ -156,6 +157,21 @@ test('compound agent review rejects literal locked fields before its first archi
                 assert.equal(changes(), written);
             });
         }
+    }
+    for (const marker of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+        await t.test('sealed service line ' + (marker === LOCKED_DATA_PLACEHOLDER ? 'current' : 'legacy'), () => {
+            const before = read(), written = changes();
+            const items = whole.items.map(item => item.kind === 'service'
+                ? { ...item, values: { ...item.values, lineItems: [{ serviceName: marker }] } } : item);
+            const item = items.find(item => item.kind === 'service')!;
+            assert.throws(() => applyAgentVisit(request, fixture.session, { ...whole, items }), /AGENT_APPLICATION_DENIED/);
+            assert.throws(() => decideAgentVisitItem(request, fixture.session, {
+                visitId: whole.visitId, cassetteRevision: whole.cassetteRevision, decision: 'keep',
+                patientId: whole.patientId, expectedVersion: whole.expectedVersion, item,
+            }), /AGENT_APPLICATION_DENIED/);
+            assert.deepEqual(read(), before);
+            assert.equal(changes(), written);
+        });
     }
 });
 

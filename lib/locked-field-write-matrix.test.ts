@@ -315,7 +315,7 @@ test('ordinary Web patient text may include the locked words inside a longer not
     seed(caseId);
     const id = ids(caseId);
     const cell = cells.find(cell => cell.route === 'patients/[id]' && cell.method === 'PUT')!;
-    const notes = 'Nota sintetica: ' + LEGACY_LOCKED_DATA_PLACEHOLDER + ' è una citazione del messaggio.';
+    const notes = `La nota sintetica cita «${LEGACY_LOCKED_DATA_PLACEHOLDER}» e «${LOCKED_DATA_PLACEHOLDER}».`;
     const result = await call(cell, id, { ...cell.body(id), notes });
     assert.equal(result.status, 200, JSON.stringify(result));
     const read = new Database(join(dataDir, 'medical.db'), { readonly: true });
