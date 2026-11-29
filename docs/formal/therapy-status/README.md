@@ -1308,3 +1308,22 @@ combina i digest di `lib/recovery-backup-server.ts` (WUL-930),
 ## Raccordo WUL-993: classificazione prudente solo all'introduzione dell'indice
 
 `lib/sqlite-schema-open.ts` chiama `freezeUnattestedBackupHistory` solo nel passaggio in cui `portable_import_origins` non esisteva ancora prima del DDL, come chiede ADR 0173. Prima la chiamata si ripeteva a ogni aggiornamento successivo e segnava `unattested` le voci locali scritte dopo un ripristino. Transizioni, CAS, ledger, ricevute e il passaggio che introduce l'indice non cambiano. È aggiornato il solo digest di `lib/sqlite-schema-open.ts`; la prova è in `lib/portable-import-migration.test.ts`.
+
+## Raccordo WUL-990: richiesta sostituita da un'altra scheda
+
+`lib/therapy-status-command-confirmation.ts` cambia soltanto in `inspect()` e
+nella scelta della fase in `finish()`. Quando la scheda segue una richiesta
+propria e il marker condiviso ne contiene un'altra, lo stato `uncertain` adottato
+porta `replaced: true`; con quel segno una ricevuta applicata pubblica
+`reviewed` invece di `registered`. `components/therapy-manager.tsx` mostra in
+quel caso una riga che dice che un'altra scheda ha gestito la richiesta e ne ha
+inviata una nuova, e non mostra la riga sullo stato riletto diverso dalla
+ricevuta. Ritiro, rilettura, retry dopo risposta persa e conflitto restano
+identici quando la richiesta seguita è la propria o è adottata da una scheda
+senza richiesta in corso.
+
+Nessuna modifica a TLC, transizioni del modello legacy, CAS, ledger server,
+audit o ricevute; `syncCommit` resta invariato. Sono aggiornati i digest dei due
+file. Il caso è provato in `lib/therapy-status-command-confirmation.test.ts`
+(rosso sul codice di main, verde dopo la correzione) e nel percorso a due schede
+di `e2e/therapy-status-confirmation.spec.ts`.
