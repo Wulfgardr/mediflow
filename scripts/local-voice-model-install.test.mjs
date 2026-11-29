@@ -128,6 +128,9 @@ test('cancel stops the run and leaves no model file', { skip: !darwin && 'Seatbe
     assert.equal(installer.state().phase, 'cancelled');
     assert.equal(installer.state().reason, 'cancelled');
     assert.equal(existsSync(path.join(models, 'a.bin')), false);
+    const read = await answerLocalVoiceModelRequest(installer, { requestId: crypto.randomUUID(), command: 'read' });
+    assert.equal(read.phase, 'cancelled');
+    assert.deepEqual(read.plan, { status: 'missing', total: 1000, source: 'huggingface.co' });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
