@@ -6,6 +6,7 @@ on:
       - 'native/local-voice/**'
       - 'lib/local-voice/**'
       - 'scripts/local-voice-service*'
+      - 'scripts/local-voice-model-install*'
       - 'scripts/local-voice-binary*'
       - 'scripts/install-local-voice-binary*'
       - 'scripts/prove-ascolto-visita.mjs'
@@ -17,6 +18,7 @@ on:
       - 'native/local-voice/**'
       - 'lib/local-voice/**'
       - 'scripts/local-voice-service*'
+      - 'scripts/local-voice-model-install*'
       - 'scripts/local-voice-binary*'
       - 'scripts/install-local-voice-binary*'
       - 'scripts/prove-ascolto-visita.mjs'
@@ -70,6 +72,8 @@ jobs:
         env:
           MEDIFLOW_LOCAL_VOICE_BINARY: ${{ github.workspace }}/native/local-voice/target/release/mediflow-voice
         run: node --test scripts/local-voice-service.test.mjs
+      - name: Model installer boundary
+        run: node --test scripts/local-voice-model-install.test.mjs
       - name: Package and hash macOS arm64 binary
         if: matrix.os == 'macos-latest'
         run: |
