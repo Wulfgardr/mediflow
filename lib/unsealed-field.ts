@@ -13,6 +13,6 @@ export function unsealedFieldRefusal(field: string) {
 }
 
 export function unsealedPrescriptionRefusal(field: string) {
-    return { status: 422 as const, value: { error: 'Aggiorna MediFlow su questo dispositivo per salvare la prescrizione: questa versione non la cifra prima dell’invio. Quanto hai scritto resta nel modulo.',
+    return { status: 422 as const, value: { error: 'Aggiorna MediFlow su questo dispositivo per salvare la prescrizione. Quanto hai scritto resta nel modulo.',
         field, code: 'ENCRYPTED_FIELD_REQUIRED' } };
 }
