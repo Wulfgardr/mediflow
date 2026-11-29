@@ -51,7 +51,4 @@ export const therapyUpdateSchema = z.object({
     endDate: nullableDateInputSchema,
 });
 
-export type CheckupCreatePayload = z.infer<typeof checkupCreateSchema>;
-export type TherapyCreatePayload = z.infer<typeof therapyCreateSchema>;
-export type TherapyUpdatePayload = z.infer<typeof therapyUpdateSchema>;
 

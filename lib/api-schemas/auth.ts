@@ -32,6 +32,4 @@ export const authProfileConditionalUpdateSchema = z.object({
         .refine(value => !value || identifierError('cf', value) === null).nullable().optional(),
 }).strict();
 
-export type AuthSetupPayload = z.infer<typeof authSetupSchema>;
-export type AuthProfileConditionalUpdatePayload = z.infer<typeof authProfileConditionalUpdateSchema>;
 

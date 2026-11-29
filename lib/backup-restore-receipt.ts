@@ -29,7 +29,7 @@ export function readRestorePreviewSnapshot(): string {
 export function readRestorePreview(artifact: BackupRowArtifact): { expectedSnapshot: string; excludedRetiredPatients: number } {
     const db = openDbServer();
     return db.transaction(() => {
-        const { excludedRetiredPatients } = planBackupRestore(db, artifact.payload, dbServer);
+        const { excludedRetiredPatients } = planBackupRestore(db, artifact, dbServer);
         return { expectedSnapshot: restoreSnapshot(db), excludedRetiredPatients };
     })();
 }
