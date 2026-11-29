@@ -6,8 +6,9 @@ on:
       - 'native/local-voice/**'
       - 'lib/local-voice/**'
       - 'scripts/local-voice-service*'
+      - 'scripts/local-voice-model-install*'
       - 'scripts/local-voice-binary*'
-      - 'scripts/install-local-voice-binary*'
+      - 'scripts/check-local-voice-binary*'
       - 'scripts/prove-ascolto-visita.mjs'
       - 'scripts/fixtures/visita-due-voci.json'
       - '.github/workflows/local-voice.yml'
@@ -17,8 +18,9 @@ on:
       - 'native/local-voice/**'
       - 'lib/local-voice/**'
       - 'scripts/local-voice-service*'
+      - 'scripts/local-voice-model-install*'
       - 'scripts/local-voice-binary*'
-      - 'scripts/install-local-voice-binary*'
+      - 'scripts/check-local-voice-binary*'
       - 'scripts/prove-ascolto-visita.mjs'
       - 'scripts/fixtures/visita-due-voci.json'
       - '.github/workflows/local-voice.yml'
@@ -70,8 +72,12 @@ jobs:
         env:
           MEDIFLOW_LOCAL_VOICE_BINARY: ${{ github.workspace }}/native/local-voice/target/release/mediflow-voice
         run: node --test scripts/local-voice-service.test.mjs
+      - name: Model installer boundary
+        run: node --test scripts/local-voice-model-install.test.mjs
       - name: Package and hash macOS arm64 binary
         if: matrix.os == 'macos-latest'
+        env:
+          BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64"
@@ -83,6 +89,7 @@ jobs:
           SHA="$(shasum -a 256 "$OUT/mediflow-voice" | awk '{print $1}')"
           BYTES="$(wc -c < "$OUT/mediflow-voice" | tr -d '[:space:]')"
           printf '%s  mediflow-voice\n' "$SHA" > "$OUT/mediflow-voice.sha256"
+          SOURCE_DIGEST="$(node scripts/check-local-voice-binary.mjs --source-digest)"
           node -e '
             const fs = require("node:fs");
             const { execFileSync } = require("node:child_process");
@@ -93,7 +100,8 @@ jobs:
               sha256: process.argv[1],
               bytes: Number(process.argv[2]),
               runId: Number(process.env.GITHUB_RUN_ID || 0),
-              commit: process.env.GITHUB_SHA || "",
+              commit: process.env.BUILD_COMMIT || "",
+              sourceDigest: process.argv[4],
               rust: read("rustc", ["--version"]),
               cargo: read("cargo", ["--version"]),
               cmake: read("cmake", ["--version"]).split("\n")[0],
@@ -106,7 +114,7 @@ jobs:
             const manifest = JSON.parse(fs.readFileSync("scripts/local-voice-binary.json", "utf8"));
             const pinned = manifest.platforms?.["darwin-arm64"]?.sha256;
             console.log("PINNED_SHA256_MATCH", pinned === meta.sha256, { pinned, built: meta.sha256 });
-          ' "$SHA" "$BYTES" "$OUT/build-metadata.json"
+          ' "$SHA" "$BYTES" "$OUT/build-metadata.json" "$SOURCE_DIGEST"
           otool -L "$OUT/mediflow-voice"
       - name: Upload macOS arm64 binary artifact
         if: matrix.os == 'macos-latest'

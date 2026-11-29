@@ -255,6 +255,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:ci-guards-wired': ['scripts/check-ci-guards-wired.test.mjs'],
     'npm:test:seatbelt-profiles': ['scripts/check-seatbelt-profiles.test.mjs'],
     'npm:test:public-sanitization': ['scripts/check-public-sanitization.test.mjs'],
+    'npm:test:local-voice-binary': ['scripts/check-local-voice-binary.test.mjs'],
     'npm:test:dossier-conformance-corpus': ['scripts/check-dossier-conformance-corpus.test.mjs'],
   });
   for (const suite of Object.values(actual)) assert.deepEqual(suite.errors, []);

@@ -4,12 +4,12 @@ import http from 'node:http';
 import path from 'node:path';
 
 import { isLocalUiIntent } from '../packages/mcp/src/local-ui-intents.mjs';
+import { localVoiceServiceRow } from './local-voice-model-install.mjs';
 
 const escape = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const voiceDetail = { ready: 'Pronta.', missing: 'Manca il modello della voce.', incomplete: 'Il modello della voce è incompleto.',
-  stopped: 'Non attiva. Riapri MediFlow per riprovare.', absent: 'Non installata su questo Mac.',
-  untrusted: 'Non avviata: il programma della voce non corrisponde a questa versione.',
+  stopped: 'Non attiva. Riapri MediFlow per riprovare.', absent: 'La registrazione della visita non è disponibile: reinstalla MediFlow.', untrusted: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
   unpinned: 'Non disponibile per questa architettura.' };
 
 function lanDetail(lan, port) {
@@ -33,7 +33,7 @@ function lanDetail(lan, port) {
 
 export function launcherServices(state) {
   const rows = [];
-  if (state.voice && voiceDetail[state.voice]) rows.push({ id: 'voice', title: 'Registrazione della visita', detail: voiceDetail[state.voice], ready: state.voice === 'ready' });
+  if (state.voice && voiceDetail[state.voice]) rows.push(localVoiceServiceRow(state.voice, voiceDetail[state.voice], state.voiceModel));
   if (state.lan && state.lan.state !== 'unknown') rows.push({ id: 'lan', title: 'iPhone e iPad', detail: lanDetail(state.lan, state.lanPort), ready: state.lan.state === 'on' });
   return rows;
 }
@@ -126,13 +126,13 @@ say(state.step==='versione'?'Succede una volta per ogni nuova versione; i tempi 
 else say(state.step==='errore'?state.message:'',state.step==='errore');
 document.querySelectorAll('[data-choice]').forEach(b=>b.disabled=!!state.busy);$('install').hidden=!state.needsInstall;
 const rows=(state.services||[]).map(item=>{const li=document.createElement('li'),dot=document.createElement('span'),text=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
-li.dataset.service=item.id;li.className=item.ready?'ready':'';dot.className='dot';dot.setAttribute('aria-hidden','true');title.textContent=item.title;detail.textContent=item.detail;text.append(title,detail);li.append(dot,text);return li;});
+li.dataset.service=item.id;li.className=item.ready?'ready':'';dot.className='dot';dot.setAttribute('aria-hidden','true');title.textContent=item.title;detail.textContent=item.detail;text.append(title,detail);li.append(dot,text);if(item.action){const b=document.createElement('button');b.className='link';b.textContent=item.action.label;b.onclick=()=>action('voice-model',{command:item.action.command});li.append(b);}return li;});
 $('services').replaceChildren(...rows);$('status-section').hidden=!rows.length;}
 async function poll(){if(stopped)return;try{const r=await fetch(base+'/state');if(!r.ok)throw Error();const state=await r.json();render(state);if(state.ready&&state.url&&!choosing){location.replace(base+'/go');return;}}catch{say('Il lanciatore non risponde. Controlla il terminale.',true);}setTimeout(poll,500);}poll();
 </script></main></body></html>`;
 }
 
-export async function createChoiceServer({ root, state, choose, install, stop, navigate = undefined, cancelNavigation = undefined, nativeAvailable = false, development = false, version = '', folder = '', webPort = undefined }) {
+export async function createChoiceServer({ root, state, choose, install, stop, voiceModel = undefined, navigate = undefined, cancelNavigation = undefined, nativeAvailable = false, development = false, version = '', folder = '', webPort = undefined }) {
   const token = crypto.randomBytes(24).toString('hex');
   const nonce = crypto.randomBytes(18).toString('base64');
   const base = `/${token}`;
@@ -203,6 +203,10 @@ export async function createChoiceServer({ root, state, choose, install, stop, n
       }
       else if (route === `${base}/choose`) choose(data.choice, data.remember === true);
       else if (route === `${base}/install`) install();
+      else if (route === `${base}/voice-model`) {
+        if (!data || Object.keys(data).join(',') !== 'command' || !['start', 'cancel'].includes(data.command) || typeof voiceModel !== 'function') return respond(400, 'Azione non disponibile.');
+        await voiceModel(data.command);
+      }
       else if (route === `${base}/stop`) {
         const accepted = stop();
         if (accepted === false) return respond(409, 'MediFlow è ancora utilizzato da un altro client.');

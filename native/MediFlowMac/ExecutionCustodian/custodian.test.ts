@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, type Server } from 'node:net';
 import { Duplex } from 'node:stream';
@@ -20,7 +21,11 @@ const syntheticStub = `#define _DARWIN_C_SOURCE 1
 #include <signal.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
- if (argc == 2 && !strcmp(argv[1], "--version")) { puts("SYNTHETIC_CUSTODY_TEST_ONLY"); return 0; }
+ if (argc == 2 && !strcmp(argv[1], "--version")) {
+   dprintf(STDERR_FILENO, "SYNTHETIC_VERSION_PID %ld\\n", (long)getpid());
+   puts("SYNTHETIC_CUSTODY_TEST_ONLY");
+   return 0;
+ }
  signal(SIGTERM, SIG_IGN);
  for (;;) pause();
  return 1;
@@ -30,6 +35,70 @@ async function bounded<T>(work: Promise<T>, ms = 8000): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('native-test-timeout')), ms); })]); }
     finally { clearTimeout(timer); }
+}
+type VersionOwner = Pick<ReturnType<typeof launchMacCustodian>, 'started' | 'collect' | 'drained' | 'live'>;
+function versionChildPid(owner: ReturnType<typeof launchMacCustodian>) {
+    let reportedPid: number | undefined, startedPid: number | undefined;
+    let stderr = '', frames = '';
+    owner.child.stderr.on('data', (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString('ascii')).slice(-256);
+        const match = /(?:^|\n)SYNTHETIC_VERSION_PID ([1-9][0-9]{0,9})\n/u.exec(stderr);
+        if (match) reportedPid = Number(match[1]);
+    });
+    owner.child.stdio[3]?.on('data', (chunk: Buffer) => {
+        frames += chunk.toString('ascii');
+        let end: number;
+        while ((end = frames.indexOf('\n')) !== -1) {
+            const line = frames.slice(0, end);
+            frames = frames.slice(end + 1);
+            try {
+                const frame = parseMacOwnerFrame(line, nonce);
+                if (frame.kind === 'START') startedPid ??= frame.value;
+            } catch {
+                continue;
+            }
+        }
+        if (frames.length > 160) frames = '';
+    });
+    return () => reportedPid ?? startedPid ?? null;
+}
+function observeVersionChild(pid: number | null, executable: string, parentPid?: number) {
+    const observation = { pid, observedAt: new Date().toISOString() };
+    if (pid === null) return { ...observation, state: 'unobserved' };
+    const result = spawnSync('/bin/ps', ['-ww', '-p', String(pid), '-o', 'ppid=,state=,xstat=,ucomm=,comm='], {
+        encoding: 'utf8', env: { NODE_ENV: 'test', LC_ALL: 'C' }, timeout: 1000,
+    });
+    if (result.status === 1 && !result.stdout.trim() && !result.stderr.trim()) {
+        return { ...observation, state: 'reaped', evidence: 'pid-absent-from-process-table' };
+    }
+    const row = /^(\d+)\s+(\S+)\s+([\da-fA-F]+)\s+(\S+)\s*(.*)$/u.exec(result.stdout?.trim() ?? '');
+    if (result.status !== 0 || !row) {
+        const error = (result.error as NodeJS.ErrnoException | undefined)?.code ?? result.signal ?? result.status;
+        return { ...observation, state: 'unobserved', error };
+    }
+    const [, ppidText, osState, hexWaitStatus, commandName, command] = row;
+    const ppid = Number(ppidText);
+    const zombie = osState.startsWith('Z');
+    if (command !== executable && ppid !== parentPid && !(zombie && commandName === basename(executable))) {
+        return { ...observation, state: 'absent', evidence: 'pid-occupied-by-another-process' };
+    }
+    if (zombie) {
+        const status = Number.parseInt(hexWaitStatus, 16), signal = status & 127;
+        return { ...observation, state: 'exited-unreaped', ppid, osState,
+            exitCode: signal === 0 ? (status >> 8) & 255 : null, signal: signal || null };
+    }
+    return { ...observation, state: 'alive', ppid, osState };
+}
+async function confirmVersionCustody(owner: VersionOwner, evidence: () => object) {
+    const output = owner.collect(); void output.catch(() => undefined);
+    try {
+        await bounded(owner.started);
+        assert.equal(await bounded(output), 'SYNTHETIC_CUSTODY_TEST_ONLY\n');
+        assert.equal(owner.drained(), true); assert.equal(owner.live(), false);
+    } catch (error) {
+        assert.ok(error instanceof Error);
+        throw new Error(`${error.message}; child OS observation: ${JSON.stringify(evidence())}`, { cause: error });
+    }
 }
 async function fixture() {
     assert.notEqual(process.getuid?.(), 0, 'nonprivileged Mac required; never run sudo');
@@ -81,7 +150,7 @@ async function fixture() {
         writeFileSync(join(root, 'runtime', 'public-ca.pem'), 'PUBLIC_CA_SYNTHETIC_TEST_ONLY', { mode: 0o400, flag: 'wx' });
         writeFileSync(join(root, 'runtime', 'profile.sb'), executionSandboxProfile(root, binary, proxyPort), { mode: 0o400, flag: 'wx' });
         writeFileSync(join(root, 'runtime', 'profile-probe.sb'), executionSandboxProfile(root, binary, proxyPort, native.helper), { mode: 0o400, flag: 'wx' });
-        return { root, native, env, dispose, markUnsafe: () => { unsafe = true; },
+        return { root, native, binary, env, dispose, markUnsafe: () => { unsafe = true; },
             owner(mode: 'probe' | 'version' | 'server') { const owner = launchMacCustodian(root, nonce, mode, env, () => undefined); owners.push(owner); return owner; } };
     } catch (e) { if (e instanceof MacNativeBuildError && e.drainUnconfirmed) unsafe = true; await dispose(); throw e; }
 }
@@ -92,10 +161,42 @@ test('native: fast exec readiness, setsid/no descendants, protected files, IPC, 
     try {
         await t.test('20 fast version exits retain READY/START/STOP and direct reaping evidence', async () => {
             for (let i = 0; i < 20; i++) {
-                const owner = f.owner('version'), output = owner.collect(); void output.catch(() => undefined);
-                await bounded(owner.started);
-                assert.equal(await bounded(output), 'SYNTHETIC_CUSTODY_TEST_ONLY\n');
-                assert.equal(owner.drained(), true); assert.equal(owner.live(), false);
+                const owner = f.owner('version'), pid = versionChildPid(owner);
+                await confirmVersionCustody(owner, () => ({
+                    iteration: i + 1,
+                    child: observeVersionChild(pid(), f.binary, owner.child.pid),
+                    custodian: { pid: owner.child.pid, exitCode: owner.child.exitCode, signal: owner.child.signalCode },
+                }));
+            }
+        });
+        await t.test('missing reaping evidence rejects both a live child and a child already reaped by its parent', async t => {
+            const child = spawn('/bin/cat');
+            const closed = once(child, 'close');
+            const missing = new Error('unqualified_boundary');
+            const owner: VersionOwner = {
+                started: Promise.resolve(), collect: () => Promise.reject(missing),
+                drained: () => false, live: () => false,
+            };
+            try {
+                await once(child, 'spawn');
+                const pid = child.pid;
+                assert.ok(pid);
+                const check = (state: 'alive' | 'reaped') => assert.rejects(
+                    confirmVersionCustody(owner, () => observeVersionChild(pid, '/bin/cat', process.pid)),
+                    (error: Error) => {
+                        assert.equal(error.cause, missing);
+                        assert.match(error.message, new RegExp(`"pid":${pid},"observedAt":"[^"]+","state":"${state}"`));
+                        t.diagnostic(error.message);
+                        return true;
+                    },
+                );
+                await check('alive');
+                child.stdin.end();
+                assert.deepEqual(await bounded(closed), [0, null]);
+                await check('reaped');
+            } finally {
+                child.stdin.end();
+                await bounded(closed);
             }
         });
         await t.test('same native profile: no fork/posix_spawn, changed session, config/CA, TCP/Unix/Mach', async () => {

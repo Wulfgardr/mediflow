@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, ArrowUpRight, BrainCircuit, Database, LifeBuoy, Monitor, Palette, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BrainCircuit, Database, LifeBuoy, Mic, Monitor, Palette, Smartphone } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,6 +8,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { DevicePairingPanel, readDevicePairingList } from '@/components/settings/device-pairing-panel';
 import type { DevicePairingList } from '@/lib/network-pairing-offer-contract';
 import { Disclosure } from '@/components/disclosure';
+import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
+import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
+import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
 import { ViewState } from '@/components/ui/view-state';
 import { SettingsThemeControl } from '@/components/settings/settings-theme-control';
 import surface from '@/components/record-surface.module.css';
@@ -45,6 +48,7 @@ async function readNetworkOverview(): Promise<NetworkOverviewPayload> {
 /* LUME-110/68 */
 export default function SettingsPage() {
     const router = useRouter();
+    const voiceModel = useLocalVoiceModelInstall();
     const [pairings, setPairings] = useState<DevicePairingList | null>(null);
     const [networkOverview, setNetworkOverview] = useState<NetworkOverviewPayload | null>(null);
     const [confirmedNetworkMode, setConfirmedNetworkMode] = useState<
@@ -198,6 +202,15 @@ export default function SettingsPage() {
                         </div>
                         <DevicePairingPanel networkEnabled={isHomeBase} clients={pairings.clients}
                             onClientsChange={clients => setPairings({ clients })} />
+                    </section>
+                )}
+                {localVoiceModelView(voiceModel.state) && (
+                    <section className={surface.island} aria-labelledby="settings-voice-title" data-settings-section="local-voice">
+                        <div className={surface.islandHeader}>
+                            <span className={surface.islandIcon}><Mic size={16} aria-hidden="true" /></span>
+                            <h2 id="settings-voice-title">Voce locale</h2>
+                        </div>
+                        <LocalVoiceModelInstallView {...voiceModel} />
                     </section>
                 )}
                 <section className={`${surface.island} ${overviewStyles.appearance}`} aria-labelledby="settings-appearance-title"

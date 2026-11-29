@@ -1887,7 +1887,7 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
                 return result;
             }});`);
     }
-    for (const name of ['launcher-child-env.mjs', 'local-ui-navigation-deadline.mjs', 'mediflow.mjs', 'windows-system-command.mjs', 'mediflow-launcher-page.mjs', 'launcher-state.mjs', 'runtime-leases.mjs', 'windows-runtime-job-deadlines.mjs', 'windows-runtime-job.mjs', 'windows-runtime-job-helper.mjs', 'local-ui-web-identity.mjs', 'local-ui-pairing-transport.mjs', 'local-voice-service.mjs', 'local-voice-web-endpoint.mjs', 'launcher-lan-proxy.mjs']) {
+    for (const name of ['launcher-child-env.mjs', 'local-ui-navigation-deadline.mjs', 'mediflow.mjs', 'windows-system-command.mjs', 'mediflow-launcher-page.mjs', 'launcher-state.mjs', 'runtime-leases.mjs', 'windows-runtime-job-deadlines.mjs', 'windows-runtime-job.mjs', 'windows-runtime-job-helper.mjs', 'local-ui-web-identity.mjs', 'local-ui-pairing-transport.mjs', 'local-voice-service.mjs', 'local-voice-model-install.mjs', 'local-voice-web-endpoint.mjs', 'launcher-lan-proxy.mjs']) {
         const rawBytes = readFileSync(path.join(repoRoot, 'scripts', name), 'utf8');
         const bytes = name === 'mediflow.mjs' && !lifecycle?.job
             ? rawBytes.replaceAll("choice === 'web' && process.platform === 'win32'", 'false') : lifecycle?.job === 'simulated' && name === 'mediflow.mjs'
@@ -1901,7 +1901,7 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
         ? JSON.stringify(voice.manifest, null, 2) + '\n'
         : readFileSync(path.join(repoRoot, 'scripts/local-voice-binary.json')));
     if (voice.installBytes !== undefined) {
-        const target = path.join(source, 'native/local-voice/target/release/mediflow-voice');
+        const target = path.join(source, 'native/local-voice/bin/darwin-arm64/mediflow-voice');
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, voice.installBytes, { mode: 0o755 });
     }
@@ -1911,6 +1911,7 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
     writeFileSync(path.join(source, 'scripts/local-api-tls-proxy.mjs'), readFileSync(path.join(repoRoot, 'scripts/local-api-tls-proxy.mjs')));
     mkdirSync(path.join(source, 'lib/local-voice'), { recursive: true });
     writeFileSync(path.join(source, 'lib/local-voice/client.mjs'), readFileSync(path.join(repoRoot, 'lib/local-voice/client.mjs')));
+    writeFileSync(path.join(source, 'lib/local-voice/model-install.mjs'), readFileSync(path.join(repoRoot, 'lib/local-voice/model-install.mjs')));
     mkdirSync(path.join(source, 'scripts/windows-launcher-bootstrap'), { recursive: true });
     writeFileSync(path.join(source, 'scripts/windows-launcher-bootstrap/index.mjs'),
         'export {loadSystemDirectoryBinding} from ' + JSON.stringify(new URL('./windows-launcher-bootstrap/index.mjs',import.meta.url).href) + ';');
@@ -3679,7 +3680,7 @@ function voiceManifestForBytes(bytes) {
         schemaVersion: 1,
         version: '0.9.1',
         binary: 'mediflow-voice',
-        relativePath: 'native/local-voice/target/release/mediflow-voice',
+        relativePath: 'native/local-voice/bin/darwin-arm64/mediflow-voice',
         platforms: {
             [`${process.platform}-${process.arch}`]: {
                 sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
@@ -3861,7 +3862,7 @@ test('launcher refuses a voice binary altered by one byte and explains why in th
     assert.deepEqual(state.services, [{
         id: 'voice',
         title: 'Registrazione della visita',
-        detail: 'Non avviata: il programma della voce non corrisponde a questa versione.',
+        detail: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
         ready: false,
     }]);
     assert.deepEqual(liveVoicePids(f), []);
@@ -3878,7 +3879,7 @@ test('launcher refuses MEDIFLOW_LOCAL_VOICE_BINARY without a matching pinned SHA
     assert.deepEqual(state.services, [{
         id: 'voice',
         title: 'Registrazione della visita',
-        detail: 'Non avviata: il programma della voce non corrisponde a questa versione.',
+        detail: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
         ready: false,
     }]);
     assert.deepEqual(liveVoicePids(f), []);
@@ -3892,7 +3893,7 @@ test('without the voice binary the Web gets no voice address, even one inherited
     const { state, web } = await launcherVoice(f);
     assert.deepEqual(web, { url: null, available: false, status: null });
     assert.equal(state.voice, process.platform === 'darwin' ? 'absent' : 'unsupported');
-    assert.deepEqual(state.services.map(row => row.detail), process.platform === 'darwin' ? ['Non installata su questo Mac.'] : []);
+    assert.deepEqual(state.services.map(row => row.detail), process.platform === 'darwin' ? ['La registrazione della visita non è disponibile: reinstalla MediFlow.'] : []);
 });
 
 test('launcher with the real voice binary and the installed model', { skip: voiceSkip || (process.env.MEDIFLOW_LOCAL_VOICE_REAL_BINARY ? false : 'MEDIFLOW_LOCAL_VOICE_REAL_BINARY non impostato'), timeout: 120_000 }, async t => {

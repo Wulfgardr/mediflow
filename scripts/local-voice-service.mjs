@@ -6,7 +6,7 @@ import path from 'node:path';
 
 export const LOCAL_VOICE_READY = 'MEDIFLOW_LOCAL_VOICE_READY';
 export const LOCAL_VOICE_MANIFEST_RELATIVE = 'scripts/local-voice-binary.json';
-export const LOCAL_VOICE_BINARY_RELATIVE = 'native/local-voice/target/release/mediflow-voice';
+export const LOCAL_VOICE_BINARY_RELATIVE = 'native/local-voice/bin/darwin-arm64/mediflow-voice';
 export const LOCAL_VOICE_MAX_BINARY_BYTES = 256 * 1024 * 1024;
 
 /** @param {string[]} executables the only programs the confined service may execute, as resolved paths */
@@ -106,6 +106,10 @@ export function verifyLocalVoiceBinary(binary, { root, expectedSha256, expectedB
   return { ok: true, sha256: actualSha256, bytes: read.bytes };
 }
 
+export function localVoiceProgramDiagnosis(reason) {
+  return reason === 'absent' ? 'programma assente' : reason === 'mismatch' ? 'impronta diversa dal manifesto' : `verifica del programma fallita (${reason})`;
+}
+
 export function localVoiceBinary(root, env = process.env) {
   return env.MEDIFLOW_LOCAL_VOICE_BINARY || path.join(root, LOCAL_VOICE_BINARY_RELATIVE);
 }
@@ -116,7 +120,7 @@ export function localVoiceLaunch(binary, platform = process.platform, executable
   return { command: binary, args: [] };
 }
 
-function stageVerifiedBinary(bytes) {
+export function stageVerifiedBinary(bytes) {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'mediflow-voice-'));
   chmodSync(directory, 0o700);
   const stagedBinary = path.join(directory, 'mediflow-voice');
