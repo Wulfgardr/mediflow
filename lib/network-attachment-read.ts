@@ -11,6 +11,7 @@ import {
     type DocumentOcrQueueReason,
 } from './domain/documents/document-ocr-queue';
 import { attachments, patientsToAmbulatories } from './schema';
+import { ofActivePatient } from './patient-lifecycle';
 
 const NETWORK_DOCUMENT_OCR_QUEUE_REASONS: ReadonlySet<string> = new Set<DocumentOcrQueueReason>([
     'text_layer_absent',
@@ -87,7 +88,7 @@ export async function listNetworkScopedAttachments(
         .innerJoin(patientsToAmbulatories, eq(attachments.patientId, patientsToAmbulatories.patientId))
         .where(and(
             eq(attachments.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .orderBy(desc(attachments.createdAt));
 
@@ -106,7 +107,7 @@ export async function getNetworkScopedAttachment(
         .where(and(
             eq(attachments.id, attachmentId),
             eq(attachments.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .get();
 

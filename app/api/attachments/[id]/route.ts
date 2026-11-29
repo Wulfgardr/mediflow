@@ -3,6 +3,7 @@ import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request'
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
 import { writeAttachmentWebAudit } from '@/lib/attachment-web-audit';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { attachments } from '@/lib/schema';
 import { assertAttachmentNotHeld } from '@/lib/retention-store';
@@ -52,7 +53,7 @@ export async function GET(
 
     try {
         const { id } = await params;
-        const row = await dbServer.select(ATTACHMENT_DETAIL_RESPONSE_COLUMNS).from(attachments).where(eq(attachments.id, id)).get();
+        const row = await dbServer.select(ATTACHMENT_DETAIL_RESPONSE_COLUMNS).from(attachments).where(and(eq(attachments.id, id), ofActivePatient(attachments.patientId))).get();
         if (!row) {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }

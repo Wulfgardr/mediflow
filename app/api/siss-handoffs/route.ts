@@ -2,7 +2,8 @@ import { logServerError } from '@/lib/server-error-log';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
+import { and, desc, eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { dbServer } from '@/lib/db-server';
 import { patients, sissHandoffEvents } from '@/lib/schema';
@@ -44,13 +45,9 @@ export async function GET(request: Request) {
     const patientId = searchParams.get('patientId');
 
     try {
-        let query = dbServer.select().from(sissHandoffEvents);
-        if (patientId) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            query = query.where(eq(sissHandoffEvents.patientId, patientId)) as any;
-        }
-
-        const data = await query.orderBy(desc(sissHandoffEvents.startedAt));
+        const data = await dbServer.select().from(sissHandoffEvents)
+            .where(and(ofActivePatient(sissHandoffEvents.patientId), patientId ? eq(sissHandoffEvents.patientId, patientId) : undefined))
+            .orderBy(desc(sissHandoffEvents.startedAt));
         return NextResponse.json(data);
     } catch (error) {
         const replacement = archiveReplacementResponse(error);

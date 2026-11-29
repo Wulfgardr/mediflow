@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { ObservationSummary } from './api/v1/types';
 import { observations, patientsToAmbulatories } from './schema';
+import { ofActivePatient } from './patient-lifecycle';
 
 type NetworkObservationListFilters = {
     limit?: number | null;
@@ -49,7 +50,7 @@ export async function listNetworkScopedObservations(
 ): Promise<ObservationSummary[]> {
     const whereFilters = [
         eq(observations.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
     ];
     if (filters.code) whereFilters.push(eq(observations.code, filters.code));
     if (filters.dateFrom) whereFilters.push(gte(observations.observedAt, filters.dateFrom));
@@ -78,7 +79,7 @@ export async function getNetworkScopedObservation(
         .where(and(
             eq(observations.id, observationId),
             eq(observations.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId),
+            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
         ))
         .get();
 
