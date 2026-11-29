@@ -1,0 +1,11 @@
+{
+  "files": {
+    "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla": "2fb58e5a4fb593e47862a56af69ea64fb1a54e85bed03728a862af64707a67e6",
+    "docs/formal/archive-swap-recovery/MC.cfg": "1c15f1c91ea371d1c36d91bdc54d60e9a33e93105132bcc2d2e8ec5c1a227009",
+    "lib/db-server.ts": "95101f0cf75bd3f397fd511acc08c277b0befd1df210ce95301e228e5d0c9854",
+    "lib/security/security.ts": "f4b7dd61a044a50ec30e9fb8adbb6fbb5e43d8a15335952712c4ac89c89d7fdf",
+    "lib/sqlite-repair.ts": "1b348f34e1443f882d8f522dae9a9b648c6d1084526c93b535293a8f244116e2",
+    "lib/sqlite-swap-recovery.test.ts": "4d2ec5ab6a67d1ade48489dcd10c775547ebaf80a6700790f503604bdded5b04"
+  },
+  "filesSha256": "7b0dab936601eafffc5f7f34cba88fb53a697dd81deb769e8568d5dfd1bd9f49"
+}
