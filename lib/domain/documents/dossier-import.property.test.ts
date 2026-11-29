@@ -5,6 +5,8 @@ import {
     classifyDossierSource,
     collectDossierTaxCodes,
     evaluateDossierGroupIdentity,
+    extractDossierCandidates,
+    splitDossierUnits,
 } from './dossier-import.ts';
 
 const ODD_WEIGHTS: Record<string, number> = {
@@ -179,4 +181,25 @@ test('property: a professional label separated from the tax code by unrelated li
         ),
         { seed: SEED + 5, numRuns: 60, interruptAfterTimeLimit: 5000 },
     );
+});
+
+test('property: clinical abbreviations preserve the family subject of a diagnosis', () => {
+    const fragments = fc.constantFrom(
+        { phrase: 'deceduta per ca. Mammella', code: 'C50' },
+        { phrase: 'dec. per IMA', code: 'I21' },
+        { phrase: 'con diab. mell. tipo 2', code: 'E11' },
+    );
+    fc.assert(fc.property(fragments, fc.constantFrom('Madre', 'Padre'), fc.boolean(),
+        ({ phrase, code }, relative, withPatientDiagnosis) => {
+            const own = withPatientDiagnosis ? '. Diagnosi: ICD-10 I10 ipertensione' : '';
+            const text = `${relative} ${phrase} ICD-10 ${code}${own}`;
+            const { units } = splitDossierUnits(text, null);
+            const { facts } = extractDossierCandidates({
+                fileName: 'anamnesi-sintetica.pdf', text, units, documentDate: null, exemptionCodes: new Set(),
+            });
+            assert.deepEqual(facts.filter((fact) => fact.kind === 'diagnosis').map((fact) => fact.values.code),
+                withPatientDiagnosis ? ['I10'] : []);
+            assert.ok(facts.some((fact) => fact.kind === 'anamnesis' && fact.values.subject === 'familiare'));
+        },
+    ), { seed: SEED + 6, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 });
 });
