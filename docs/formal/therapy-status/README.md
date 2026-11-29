@@ -1331,3 +1331,7 @@ di `e2e/therapy-status-confirmation.spec.ts`.
 ## Raccordo WUL-991: data di assegnazione nel piano di ripristino
 
 `lib/backup-restore-executor.ts` passa a `planBackupRestore` il manufatto intero invece del solo payload, perché il piano usi la data di creazione del backup per le assegnazioni alla sede prive di ogni data. Ledger dei comandi, ricevute, audit e ordine della transazione non cambiano. È aggiornato il solo digest di `lib/backup-restore-executor.ts`; la prova è in `lib/backup-restore-receipt.test.ts`.
+
+## Raccordo WUL-992: riferimenti in ingresso nelle ricostruzioni
+
+`lib/sqlite-schema.ts` controlla, prima di ricostruire `attachments` e `physician_review_attestations`, che nessuna tabella estranea vi faccia riferimento; altrimenti l'aggiornamento si ferma con `SqliteForeignInboundReferenceError` e l'archivio resta com'era. Lo stesso controllo condiviso di `lib/sqlite-inbound-reference-guard.ts` vale per `agent_mandates` e, nella sola rilevazione, per `observations`. Transizioni, CAS, ledger, ricevute e audit non cambiano. È aggiornato il solo digest di `lib/sqlite-schema.ts`; la prova è in `lib/sqlite-inbound-reference-guard.test.ts`.
