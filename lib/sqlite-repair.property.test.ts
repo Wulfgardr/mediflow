@@ -81,7 +81,7 @@ test('property: sqlite backup and replace preserve committed WAL rows and enforc
                         assert.equal(mod.recoverSqliteSwapArtifacts(destPath).status, 'CLEAN');
                     }
                 } finally {
-                    reopened?.close();
+                    (reopened as Database.Database | null)?.close();
                     if (live?.open) live.close();
                     fs.rmSync(dir, { recursive: true, force: true });
                 }
