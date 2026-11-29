@@ -15,7 +15,6 @@ import { deriveUnlockMaterial, hashAccessVerifier, openRecoveryWrapping, openUnl
 import { decryptData } from './security/security';
 import { readTerritorialPacks, requireTerritorialPack } from './territorial-pack-store';
 import { decryptRecoveryBackup, type RecoveryKit } from './recovery-backup';
-import { normalizeAifaSearchText } from './aifa-catalog';
 import { prostheticsIdentity } from './reference-data/prosthetics-catalog-contract';
 
 const fixtureRoot = path.resolve('lib/fixtures/archive-v090');
@@ -281,12 +280,7 @@ function assertPreservedTables(before: Record<string, Row[]>, after: Record<stri
         });
         const columns = Object.keys(rows[0] ?? {});
         const project = (row: Row) => Object.fromEntries(columns.map(column => [column, row[column]]));
-        const expected = rows.map(row => {
-            if (table === 'prosthetics_catalog_entries' && !row.source_id) return expectedRow(table, row);
-            if (table === 'drugs' && row.packaging_search === null)
-                return { ...row, packaging_search: normalizeAifaSearchText(String(row.packaging ?? '')) };
-            return row;
-        });
+        const expected = rows.map(row => table === 'prosthetics_catalog_entries' && !row.source_id ? expectedRow(table, row) : row);
         assert.deepEqual(byJson(kept.map(project)), byJson(expected.map(project)), table);
     }
     for (const [table, rows] of Object.entries(after)) {
