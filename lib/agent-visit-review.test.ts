@@ -11,13 +11,15 @@ import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
 import { readPatientDiaryMetadata } from './patient-diary-metadata';
 import { agentVisitPdfText } from './agent-visit-pdf-text';
+import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
+import { UNREADABLE_LIST } from './encrypted-list';
 
 const pdfText = (text: string) => async () => ({ text, beyondText: false });
 
 const cfA = 'RSSMRA80A01F205X', cfB = 'RSSMRA85T10A562S';
 function patient(cf: string): Patient { return { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Persona', lastName: 'Sintetica',
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 }; }
-async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy'; values: Record<string, string>; quote: string },
+async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy' | 'diagnosis' | 'exemption'; values: Record<string, string>; quote: string },
     provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = provider !== 'local') {
     const f = await agentCassetteFixture(undefined, provider, allowsClinicalEgress);
     db.setKey(f.masterKey);
@@ -164,6 +166,24 @@ test('a proposal waits with the PDF it cites, and alone once the PDF entered und
         assert.deepEqual((await prepareAgentApplication(review, signal))?.items.map(item => item.kind), ['pdf', 'observation']);
         assert.deepEqual((await prepareAgentApplication({ ...review, appliedItemIds: [pdf] }, signal))?.items.map(item => item.kind), ['observation']);
     } finally { get.mock.restore(); query.mock.restore(); f.close(); }
+});
+
+for (const [kind, field, values, quote] of [
+    ['diagnosis', 'diagnoses', { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' }, 'Diagnosi sintetica E11.9 ICD-10 2026-11-17'],
+    ['exemption', 'exemptions', { code: '013' }, 'Esenzione 013'],
+] as const) test(`a ${field} list this session cannot read keeps the visit readable and blocks only what touches it`, async () => {
+    const f = await fixture(cfA, false, { kind, values, quote });
+    const unreadable = { ...patient(cfA), [field]: LOCKED_DATA_PLACEHOLDER } as unknown as Patient;
+    const get = mock.method(db.patients, 'get', async () => unreadable);
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [unreadable], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+        const item = review.visit.items.find(candidate => candidate.kind === kind)!;
+        assert.ok(review.itemBlockers.get(item.id)?.includes(UNREADABLE_LIST[field]));
+        assert.ok(review.proposalBlockers.includes(UNREADABLE_LIST[field]));
+        assert.equal(review.currentSummary.get(item.id), 'Dato protetto');
+        assert.equal(await prepareAgentApplication(review, signal), null);
+    } finally { get.mock.restore(); f.close(); }
 });
 
 test('a patient revision changed after the displayed review cannot be silently adopted', async () => {
