@@ -102,7 +102,6 @@ export function claimAttachmentExtractionProjection(session: ServerSession, atta
         },
     });
 }
-export type AttachmentExtractionProjectionUse = NonNullable<ReturnType<typeof claimAttachmentExtractionProjection>>;
 
 export function cancelAttachmentExtractionProjection(session: ServerSession, attachmentId: string, grantId: unknown): void {
     if (!tokenShape(grantId)) return;

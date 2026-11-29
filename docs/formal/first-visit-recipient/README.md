@@ -21,3 +21,7 @@ La prova in `lib/agent-incoming.test.ts` usa due schede sintetiche. La lista di 
 Il modello rappresenta un solo tentativo e una sola sostituzione. L’identità clinica iniziale e l’approvazione del sistema operativo sono premesse. La firma e la cifratura sono astratte. La prova del writer riguarda la conferma nativa di una visita già associata a una scheda esistente. La creazione di una nuova scheda e la decisione per singola voce seguono percorsi distinti. Le impronte in `coverage.json` segnalano i file da riesaminare quando cambia il codice.
 
 Le guardie del modello riassumono più confronti del prodotto. Il mutante eseguibile riguarda solo la rilettura del destinatario nel browser e si ferma quando un piano discordante raggiunge la presentazione simulata. Il server effettua anche un confronto con la preparazione della conferma. Per il ripristino la prova osserva l’esito complessivo dei controlli su sessione, generazione e cassetta. L’uguaglianza di ID e versione è verificata sulla riga del nuovo archivio prima di consegnare la vecchia conferma.
+
+## Raccordo WUL-991: data di assegnazione nel piano di ripristino
+
+`lib/backup-restore-executor.ts` passa a `planBackupRestore` il manufatto intero invece del solo payload. Il piano usa la data di creazione del backup per le assegnazioni alla sede prive di ogni data, così anteprima e scrittura producono lo stesso valore. Generazione, sessione, cassetta e conferma del primo destinatario non cambiano; la prova è in `lib/backup-restore-receipt.test.ts`.

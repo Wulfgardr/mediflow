@@ -124,5 +124,3 @@ export const attachmentOcrReplaySchema = z.object({
 });
 
 export type AttachmentCreatePayload = z.infer<typeof attachmentCreateSchema>;
-export type AttachmentUpdatePayload = z.infer<typeof attachmentUpdateSchema>;
-export type AttachmentOcrReplayPayload = z.infer<typeof attachmentOcrReplaySchema>;
