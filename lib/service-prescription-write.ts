@@ -16,7 +16,7 @@ import {
 import { dbServer } from './db-server';
 import { readPatientOpenLoopProjection } from './patient-open-loops-read';
 import { updateObservationOperationInTransaction } from './observation-write-operation';
-import { activePatients } from './patient-lifecycle';
+import { activePatients, ofActivePatient } from './patient-lifecycle';
 import type { NetworkWriteContext } from './network-write-context';
 import { buildPrescriptionVersionConflictPayload, parsePrescriptionExpectedVersion } from './prescription-concurrency';
 import { isServicePrescriptionTransitionAllowed, statusTransitionDenial } from './clinical-status-transitions';
@@ -358,31 +358,24 @@ function serviceAuditInput(
 }
 
 export async function listServicePrescriptions(patientId: string | null) {
-    let query = dbServer.select().from(servicePrescriptions);
-    if (patientId) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        query = query.where(eq(servicePrescriptions.patientId, patientId)) as any;
-    }
-    return query.orderBy(desc(servicePrescriptions.prescribedAt));
+    return dbServer.select().from(servicePrescriptions)
+        .where(and(ofActivePatient(servicePrescriptions.patientId), patientId ? eq(servicePrescriptions.patientId, patientId) : undefined))
+        .orderBy(desc(servicePrescriptions.prescribedAt));
 }
 
 export async function listServicePrescriptionItems(input: { patientId?: string | null; prescriptionId?: string | null }) {
-    let query = dbServer.select().from(servicePrescriptionItems);
-    if (input.prescriptionId) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        query = query.where(eq(servicePrescriptionItems.prescriptionId, input.prescriptionId)) as any;
-    } else if (input.patientId) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        query = query.where(eq(servicePrescriptionItems.patientId, input.patientId)) as any;
-    }
-    return query.orderBy(asc(servicePrescriptionItems.prescriptionId), asc(servicePrescriptionItems.ordinal));
+    const owner = input.prescriptionId ? eq(servicePrescriptionItems.prescriptionId, input.prescriptionId)
+        : input.patientId ? eq(servicePrescriptionItems.patientId, input.patientId) : undefined;
+    return dbServer.select().from(servicePrescriptionItems)
+        .where(and(ofActivePatient(servicePrescriptionItems.patientId), owner))
+        .orderBy(asc(servicePrescriptionItems.prescriptionId), asc(servicePrescriptionItems.ordinal));
 }
 
 export async function listNetworkScopedServicePrescriptions(patientId: string, scopeAmbulatoryId: string) {
     const rows = await dbServer.select({ item: servicePrescriptions })
         .from(servicePrescriptions)
         .innerJoin(patientsToAmbulatories, eq(servicePrescriptions.patientId, patientsToAmbulatories.patientId))
-        .where(and(eq(servicePrescriptions.patientId, patientId), eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)))
+        .where(and(eq(servicePrescriptions.patientId, patientId), eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(servicePrescriptions.patientId)))
         .orderBy(desc(servicePrescriptions.prescribedAt));
     return rows.map((row) => row.item);
 }
@@ -398,7 +391,7 @@ export async function listNetworkScopedServicePrescriptionItems(input: {
         const parent = await dbServer.select({ id: servicePrescriptions.id, patientId: servicePrescriptions.patientId })
             .from(servicePrescriptions)
             .innerJoin(patientsToAmbulatories, eq(servicePrescriptions.patientId, patientsToAmbulatories.patientId))
-            .where(and(eq(servicePrescriptions.id, input.prescriptionId), eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId)))
+            .where(and(eq(servicePrescriptions.id, input.prescriptionId), eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId), ofActivePatient(servicePrescriptions.patientId)))
             .get();
         if (!parent) return { status: 404, value: { error: 'Not found' } };
         return listServicePrescriptionItems({ prescriptionId: input.prescriptionId });
@@ -406,7 +399,7 @@ export async function listNetworkScopedServicePrescriptionItems(input: {
 
     const scoped = await dbServer.select({ patientId: patientsToAmbulatories.patientId })
         .from(patientsToAmbulatories)
-        .where(and(eq(patientsToAmbulatories.patientId, input.patientId ?? ''), eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId)))
+        .where(and(eq(patientsToAmbulatories.patientId, input.patientId ?? ''), eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId)))
         .get();
     if (!scoped) return { status: 404, value: { error: 'Not found' } };
     return listServicePrescriptionItems({ patientId: input.patientId });
@@ -868,7 +861,7 @@ export function readNetworkPatientOpenLoops(patientId: string, ambulatoryId: str
     return dbServer.transaction((tx) => {
         const member = tx.select({ id: patientsToAmbulatories.patientId }).from(patientsToAmbulatories)
             .where(and(eq(patientsToAmbulatories.patientId, patientId),
-                eq(patientsToAmbulatories.ambulatoryId, ambulatoryId))).get();
+                eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), ofActivePatient(patientsToAmbulatories.patientId))).get();
         if (!member) return null;
         const prescriptions = tx.select().from(servicePrescriptions).where(eq(servicePrescriptions.patientId, patientId)).limit(1025).all();
         const items = tx.select().from(servicePrescriptionItems).where(eq(servicePrescriptionItems.patientId, patientId)).limit(1025).all();

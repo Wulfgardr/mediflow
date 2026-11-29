@@ -369,3 +369,50 @@ test('checkup safe version boundary rejects exhaustion without effects and permi
     assert.equal((await invoke('web', 'PUT', ids, body)).status, 409);
     assert.deepEqual(readBack(ids.patientId, ids.checkupId), after);
 });
+
+test('editing another checkup field preserves unreadable notes through SQLite reopening', async t => {
+    const { db: client } = await import('./db');
+    const { generateMasterKey, encryptData } = await import('./security/security');
+    const { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const originalKey = await generateMasterKey();
+    const editingKey = await generateMasterKey();
+    t.after(() => client.setKey(null));
+    t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) => {
+        const url = new URL(input, 'http://127.0.0.1');
+        const headers = new Headers(init.headers);
+        headers.set('x-mediflow-archive-generation', archiveGeneration);
+        const request = new Request(url, { ...init, headers });
+        if (request.method === 'GET' && url.pathname === '/api/checkups') return webCreate.GET(request);
+        assert.equal(request.method, 'PUT');
+        assert.match(url.pathname, /^\/api\/checkups\/[^/]+$/u);
+        return webItem.PUT(request, { params: Promise.resolve({ id: url.pathname.split('/').at(-1)! }) });
+    });
+    for (const placeholder of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+        for (const edit of ['copy', 'partial', 'title-only'] as const) {
+            const { patientId, checkupId } = seed('protected-notes', true);
+            const plaintext = 'Synthetic checkup ' + checkupId;
+            const { iv, data } = await encryptData(plaintext, originalKey);
+            const original = 'ENC:' + iv + ':' + data;
+            sql.prepare('UPDATE checkups SET notes=? WHERE id=?').run(original, checkupId);
+            const read = async () => {
+                const rows = await client.checkups.query({ patientId }).toArray({ rejectAuthUnavailable: true });
+                assert.equal(rows.length, 1);
+                assert.equal(rows[0].id, checkupId);
+                return rows[0];
+            };
+            client.setKey(editingKey);
+            const locked = await read();
+            assert.equal(locked.notes, LOCKED_DATA_PLACEHOLDER);
+            const title = 'Updated synthetic checkup';
+            const changes = edit === 'copy' ? { ...locked, notes: placeholder, title }
+                : edit === 'partial' ? { version: locked.version, notes: placeholder, title } : { version: locked.version, title };
+            await client.checkups.update(checkupId, changes, { suppressNotify: true });
+            const row = readBack(patientId, checkupId).checkup as Record<string, unknown>;
+            assert.equal(row.version, 4);
+            assert.equal(row.title, title);
+            assert.equal(row.notes, original, 'original ciphertext after save');
+            client.setKey(originalKey);
+            assert.equal((await read()).notes, plaintext);
+        }
+    }
+});

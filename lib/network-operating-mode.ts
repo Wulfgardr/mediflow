@@ -397,7 +397,7 @@ export function deriveNetworkOperatingModeViewModel(
     const replicaStateCatalog = buildReplicaStateCatalog();
     const code = currentStateCode(overview.session);
     const aiStatus = overview.aiRuntime.centralRuntime.capabilityStatus;
-    const lastSnapshotAt = overview.session.replica.lastSnapshotAt ?? overview.lastContactAt;
+    const lastSnapshotAt = overview.session.replica.lastSnapshotAt;
     const lastReconciledAt = overview.session.replica.lastReconciledAt ?? overview.lastSyncAt;
 
     return {

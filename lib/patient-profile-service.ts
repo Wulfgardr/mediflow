@@ -51,6 +51,7 @@ import { PROFILE_REVIEW_MAX_NOTES_BYTES, PROFILE_REVIEW_POLICY, PROFILE_REVIEW_T
 import { PROFILE_NOTES_COMMIT_POLICY, parseProfileNotesCommitInput,
     type ProfileNotesCommitView, type ProfileNotesCommitReceipt } from '../packages/patient-profile-contracts/src/notes-commit';
 import { profileNotesCommitReference, readProfileNotesCommitReceipt, ProfileNotesCommitError } from './security/patient-profile-notes-commit-journal';
+import { claimProfileChatAliasChannel } from './security/profile-chat-aliases';
 import { archiveWriteRequestDenial } from './security/archive-write-request';
 
 type PatientRecord = typeof patients.$inferSelect;
@@ -202,6 +203,7 @@ type ProfileReviewBinding = Readonly<{
 const scopedReferences = new WeakMap<ServerSessionProfileSelectionOwner, ScopedReferences>();
 const scopedHostPorts = new WeakMap<PatientProfileQueryHostPort, Readonly<{
     context: ScopedContext; state: ScopedReferences; active(): boolean;
+    aliases: ReturnType<typeof claimProfileChatAliasChannel>;
 }>>();
 
 function scopedFail(code: ConstructorParameters<typeof ProfileQueryError>[0]): never { throw new ProfileQueryError(code); }
@@ -328,6 +330,7 @@ function executeScopedProfile(context: ScopedContext, query: ProfileQuery, expec
                 if (observedAt >= expiresAt) return scopedFail('handle_expired');
                 const output = Object.freeze({ schemaVersion: PROFILE_QUERY_RESULT_SCHEMA, operationId: PROFILE_QUERY_OPERATION_ID,
                     contractVersion: 1 as const, handle, projection: query.projection,
+                    ...(context.release ? { patientAlias: `Paziente-${createHash('sha256').update(handle).digest('hex').slice(0, 24)}` } : {}),
                     currentness: Object.freeze({ revision: snapshot.version, selectionEpoch: state.epoch, observedAt, expiresAt }),
                     profile: context.release ? context.release(handle, snapshot, query.projection)
                         : scopedProjection(snapshot, query.projection, context.lane) }) as ProfileResult;
@@ -604,11 +607,14 @@ export async function commitPatientProfileNotesHttp(request: Request, patientId:
 }
 
 export async function acquireScopedPatientProfileHostPort(projection: ProfileProjection, expiresAt: number,
-    release: ProfileRelease): Promise<PatientProfileQueryHostPort | null> {
+    release: ProfileRelease, aliasTicket?: string): Promise<PatientProfileQueryHostPort | null> {
     if ((projection !== 'profile' && projection !== 'notes') || (release !== 'identified' && release !== 'pseudonymized')
         || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return null;
     const authenticated = await acquireAuthenticatedWebSessionProjectionOwnerContext();
     if (!authenticated || expiresAt <= Date.now()) return null;
+    const aliases = aliasTicket && release === 'pseudonymized'
+        ? claimProfileChatAliasChannel(aliasTicket, authenticated.session.id, expiresAt) : null;
+    if (aliasTicket && release === 'pseudonymized' && !aliases) return null;
     let active = true;
     const pseudonyms = new Map<string, ProfilePseudonymizer>();
     const retirePseudonyms = (current: (handle: string) => boolean) => {
@@ -646,13 +652,14 @@ export async function acquireScopedPatientProfileHostPort(projection: ProfilePro
             dispose(): boolean {
                 if (!active) return false; active = false;
                 retirePseudonyms(() => false);
+                aliases?.close();
                 for (const [handle, reference] of state.handles) if (reference.lane === context.lane) state.handles.delete(handle);
                 return true;
             },
         });
-        scopedHostPorts.set(port, { context, state, active: () => active });
+        scopedHostPorts.set(port, { context, state, aliases, active: () => active });
         return port;
-    } catch { active = false; retirePseudonyms(() => false); return null; }
+    } catch { active = false; retirePseudonyms(() => false); aliases?.close(); return null; }
 }
 
 export function isCurrentScopedPatientProfileResult(port: PatientProfileQueryHostPort, result: ProfileResult): boolean {
@@ -712,4 +719,8 @@ export async function validateLocalPatientProfileUpdate(patientId: string, body:
     if (!existing) return { status: 404, value: { error: 'Not found' } };
     const normalized = normalizePatientUpdateInput(body, { expectedVersion });
     return normalized.ok ? null : { status: 400, value: { error: normalized.error } };
+}
+
+export function publishScopedPatientProfileAliases(port: PatientProfileQueryHostPort, result: ProfileResult): void {
+    scopedHostPorts.get(port)?.aliases?.publish(result);
 }

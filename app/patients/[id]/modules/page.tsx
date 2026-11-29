@@ -734,6 +734,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 {writing ? <Link href={`/patients/${id}/modules`} className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
+                    patientLabel={`${patient.firstName} ${patient.lastName}`}
                     editHref={`/patients/${id}/edit`}
                     canShareFhirFile={canShareFhirFile}
                     onExportFhir={() => setIsExportModalOpen(true)}

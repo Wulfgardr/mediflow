@@ -7,7 +7,7 @@ per mantenere il controllo delle informazioni, sapendo che questo non elimina i
 rischi legati all’accesso, alla conservazione e all’uso dei dati. Sicurezza e
 privacy orientano le scelte del progetto fin dall’inizio.
 
-Qui descrivo i confini da rispettare e i requisiti minimi per chi contribuisce.
+Per capire come si accede all'archivio, parti da [chiavi e recupero](#chiavi-passphrase-e-recupero). Se lavori sui servizi AI, leggi le regole per [i provider remoti](#-provider-remoti-con-opt-in-obbligatorio). Chi trova un problema può seguire la procedura di [segnalazione](#-segnalazione-vulnerabilità).
 
 ---
 

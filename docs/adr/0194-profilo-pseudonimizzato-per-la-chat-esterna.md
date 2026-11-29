@@ -2,7 +2,7 @@
 
 Data: 2026-11-19
 
-Stato: **Accettato** da Leonardo il 19/11/2026. Riferimenti: WUL-904, WUL-905,
+Stato: **Accettato** da Leonardo il 19/11/2026. Riferimenti: WUL-904, WUL-905, WUL-996,
 [ADR 0146](0146-patient-profile-query-application-boundary.md),
 [ADR 0160](0160-mediflow-in-desktop-chat.md),
 [ADR 0192](0192-segnaposto-con-ruolo-e-date-relative.md).
@@ -78,6 +78,23 @@ porto si chiudono tutte le sessioni. Un handle scaduto o non più valido chiude
 la sua sessione alla prima lettura successiva. Le mappe vivono solo in RAM e
 una sessione chiusa non risolve più nulla.
 
+### Ricomposizione nella scheda Web sbloccata
+
+L'emendamento D3 del 29 novembre 2026
+([WUL-996](https://linear.app/wulfgardr/issue/WUL-996)) sposta la ricomposizione
+nella scheda Web sbloccata che ha confermato l'accesso. Il risultato MCP indica
+lo pseudonimo del paziente in `patientAlias`, anche in una proiezione delle
+sole note che non contiene il nome. I segnaposto di ruolo restano nei campi
+in cui sono stati prodotti.
+
+I soli pseudonimi effettivamente rilasciati dal proprietario Web arrivano
+su un flusso locale riservato alla scheda che ha dato il consenso. Il flusso
+si aggancia una sola volta e appartiene alla sessione Web che lo ha aperto.
+La scheda collega i riferimenti alla cartella già selezionata. Il blocco,
+la chiusura del flusso, il ricaricamento e il riavvio scartano le
+corrispondenze. Il plugin di navigazione continua a ricevere le proprie
+ricevute senza dati del paziente.
+
 ### Ritorno
 
 Oggi nessuna operazione MCP porta testo dell'host verso una proposta o una
@@ -91,8 +108,8 @@ scrittura:
 | `mediflow.semantic_query_plan.execute.v1` | `read_only` | `explanation` e `query` dei passi, non scritte né mostrate |
 | `mediflow.patient.open_loops.read.v1`, `patient-profile.read.v1` | `read_only` | nessuno |
 
-Un segnaposto quindi non arriva mai nel database né nella UI fidata, e non
-serve ricomporlo. Una prova in `packages/mcp/src/contracts.test.ts` fallisce se
+La ricomposizione nella scheda Web serve alla consultazione. I segnaposto
+restano fuori dal database. Una prova in `packages/mcp/src/contracts.test.ts` fallisce se
 un'operazione oltre la sola lettura accetta testo libero: chi la aggiunge deve
 prima portare la ricomposizione dei segnaposto vivi ed il rifiuto tipizzato di
 quelli estranei, scaduti o alterati.
@@ -102,8 +119,8 @@ quelli estranei, scaduti o alterati.
 I quindici campi e i loro nomi non cambiano, e non c'è nessuna impostazione
 nuova. Il tetto di 32 KiB si misura sui byte pseudonimizzati: un profilo che
 con i valori veri ci stava può superarlo con i segnaposto, ed allora la lettura
-restituisce `output_too_large` senza troncare, come oggi. Lo schema MCP non
-vincola la forma dei campi e non cambia. Un testo che contiene già la forma
+restituisce `output_too_large` senza troncare, come oggi. Lo schema MCP ammette `patientAlias` nei metadati della risposta;
+i campi della proiezione restano gli stessi. Un testo che contiene già la forma
 riservata dei segnaposto fa fallire la lettura con `query_unavailable`.
 
 ## Invarianti e prove

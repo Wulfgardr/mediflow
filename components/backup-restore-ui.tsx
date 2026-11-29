@@ -4,17 +4,20 @@ import { checkAuthHealthRequest, readUnlockParameters } from '@/lib/security/cli
 import { deriveUnlockMaterial } from '@/lib/security/unlock-credential';
 import { planUnlock, LONG_PIN_NOTICE, LONG_PIN_CONFIRM_LABEL } from '@/lib/security/unlock-plan';
 import { formatCountLabel } from '@/lib/format-count';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, Upload, AlertTriangle, CheckCircle, RefreshCw, ShieldCheck } from 'lucide-react';
-import { BackupRestoreBlockedError, BackupRestorePreflightError, exportRawDatabase, importRawDatabase, verifyRawDatabase, type PreparedBackupRestore } from '@/lib/db';
+import { BackupRestoreBlockedError, BackupRestorePreflightError, BackupRestoreResponseLostError, exportRawDatabase, importRawDatabase, verifyRawDatabase, type PreparedBackupRestore } from '@/lib/db';
 import { BackupRestoreKeyError } from '@/lib/backup-restore-key-check';
+import { forgetRestoreReceipt, pendingRestoreReceipt, readWebRestoreReceipt, rememberRestoreReceipt } from '@/lib/web-restore-receipt-client';
 import { useSecurity } from './security-provider';
 import { RecoveryBackupUI } from './recovery-backup-ui';
 import { Disclosure } from './disclosure';
+import { Button } from './ui/button';
 import composition from './settings/backup-composition.module.css';
 
 // WUL-297: parola chiave richiesta per confermare il restore.
 const RESTORE_CONFIRM_KEYWORD = 'RIPRISTINA';
+const uncertainRestore: Outcome = { type: 'info', message: 'Esito del ripristino non accertato.' };
 
 // Each outcome names its state and says what to do next: a created backup is not a verified one,
 // a verified one is not a proven restore, and a blocked restore has changed nothing.
@@ -36,7 +39,8 @@ function retiredPatientsLabel(count: number): string {
 }
 
 function failedOutcome(err: unknown, action: 'verify' | 'restore'): Outcome {
-    const message = err instanceof Error ? err.message : 'Il file potrebbe essere corrotto.';
+    const message = err instanceof TypeError ? 'Impossibile contattare MediFlow.'
+        : err instanceof Error ? err.message : 'Il file potrebbe essere corrotto.';
     if (err instanceof BackupRestorePreflightError) {
         return {
             type: 'error', message, preflight: err.preflight,
@@ -85,8 +89,42 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     const [status, setStatus] = useState<Outcome | null>(null);
     const [pendingRestoreFile, setPendingRestoreFile] = useState<(PreparedBackupRestore & { name: string }) | null>(null);
     const [restoreConfirmText, setRestoreConfirmText] = useState('');
+    const [receiptId, setReceiptId] = useState(pendingRestoreReceipt);
+    const resumeAttempted = useRef(false);
 
-    useEffect(() => { onRestorePendingChange?.(pendingRestoreFile !== null); }, [pendingRestoreFile, onRestorePendingChange]);
+    const verifyReceipt = useCallback(async (id: string) => {
+        setIsLoading(true);
+        try {
+            const result = await readWebRestoreReceipt(id);
+            if (result.status === 'locked') {
+                window.location.reload();
+                return;
+            }
+            if (result.status === 'found') {
+                forgetRestoreReceipt(id);
+                setReceiptId(null);
+                const { excludedRetiredPatients } = result.receipt;
+                const exclusions = excludedRetiredPatients > 0 ? ` con esclusione di ${retiredPatientsLabel(excludedRetiredPatients)}` : '';
+                setStatus({ type: 'success', message: `Ripristino completato${exclusions} (ricevuta ${result.receipt.id}).` });
+            } else {
+                setStatus({ type: 'info', message: 'Nessun ripristino registrato finora.' });
+            }
+        } catch {
+            setStatus(uncertainRestore);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    const resumeReceipt = useCallback((element: HTMLDivElement | null) => {
+        if (!element || resumeAttempted.current) return;
+        resumeAttempted.current = true;
+        const id = pendingRestoreReceipt();
+        if (id) void verifyReceipt(id);
+    }, [verifyReceipt]);
+
+    const restorePending = pendingRestoreFile !== null || receiptId !== null;
+    useEffect(() => { onRestorePendingChange?.(restorePending); }, [restorePending, onRestorePendingChange]);
 
     const handleExport = async () => {
         setIsLoading(true);
@@ -153,7 +191,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     const handleRestoreFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         e.target.value = '';
-        if (!file || pendingRestoreFile || isLoading) return;
+        if (!file || pendingRestoreFile || receiptId || isLoading) return;
 
         cancelRestore();
         setIsLoading(true);
@@ -204,6 +242,13 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             }, 2000);
 
         } catch (err) {
+            if (err instanceof BackupRestoreResponseLostError) {
+                rememberRestoreReceipt(pendingRestoreFile.id);
+                setReceiptId(pendingRestoreFile.id);
+                cancelRestore();
+                setStatus(uncertainRestore);
+                return;
+            }
             console.error(err);
             if (err instanceof BackupRestoreBlockedError && (err.reason === 'snapshot' || err.reason === 'source'
                 || err.reason === 'legal_hold' || err.reason === 'retired_patient_material' || err.reason === 'retention_unreadable')) {
@@ -218,9 +263,10 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     };
 
     if (!isAuthenticated) return null;
+    const outcome = status ?? (receiptId ? uncertainRestore : null);
 
     return (
-        <div className={composition.workspace}>
+        <div className={composition.workspace} ref={resumeReceipt}>
             <RecoveryBackupUI primary={recoveryPrimary && !pendingRestoreFile} />
             {children}
             <section className={composition.section}>
@@ -287,7 +333,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                         type="file"
                         accept=".mediflow,.json"
                         onChange={handleRestoreFileSelected}
-                        disabled={isLoading || pendingRestoreFile !== null}
+                        disabled={isLoading || receiptId !== null || pendingRestoreFile !== null}
                         className="sr-only"
                     />
                 </label>
@@ -363,30 +409,39 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                 )}
             </section>
 
-            {status && (
-                <div className={`mf-alert p-4 flex items-center gap-3 ${status.type === 'success' ? 'mf-alert-success' :
-                        status.type === 'error' ? 'mf-alert-critical' :
+            {outcome && (
+                <div className={`mf-alert p-4 flex items-center gap-3 ${outcome.type === 'success' ? 'mf-alert-success' :
+                        outcome.type === 'error' ? 'mf-alert-critical' :
                             'mf-alert-info'
                     }`}>
-                    {status.type === 'success' && <CheckCircle className="w-5 h-5" />}
-                    {status.type === 'error' && <AlertTriangle className="w-5 h-5" />}
-                    <div className="space-y-3" data-testid="backup-outcome" role={status.type === 'error' ? 'alert' : 'status'}>
-                        {status.title && <p className="font-semibold">{status.title}</p>}
-                        <p className="font-medium">{status.message}</p>
-                        {status.nextStep && <p className="text-sm">{status.nextStep}</p>}
-                        {status.preflight && (
+                    {outcome.type === 'success' && <CheckCircle className="w-5 h-5" />}
+                    {outcome.type === 'error' && <AlertTriangle className="w-5 h-5" />}
+                    <div className="space-y-3" data-testid="backup-outcome" role={outcome.type === 'error' ? 'alert' : 'status'}>
+                        {outcome.title && <p className="font-semibold">{outcome.title}</p>}
+                        <p className="font-medium">{outcome.message}</p>
+                        {receiptId && <div className="flex gap-2">
+                            <Button variant="secondary" disabled={isLoading}
+                                onClick={() => void verifyReceipt(receiptId)}>Verifica</Button>
+                            <Button variant="secondary" disabled={isLoading} onClick={() => {
+                                forgetRestoreReceipt(receiptId);
+                                setReceiptId(null);
+                                setStatus(null);
+                            }}>Chiudi</Button>
+                        </div>}
+                        {outcome.nextStep && <p className="text-sm">{outcome.nextStep}</p>}
+                        {outcome.preflight && (
                             <Disclosure title="Dettagli della verifica">
                                 <div className="border-t border-[color:var(--lume-rule)] py-2">
                                     <p className="font-semibold">Preflight restore</p>
                                     <p>
-                                        Data dir: <code>{status.preflight.target.dataDir ?? 'n/d'}</code>
+                                        Data dir: <code>{outcome.preflight.target.dataDir ?? 'n/d'}</code>
                                     </p>
                                     <p>
-                                        Database target: <code>{status.preflight.target.dbPath ?? 'n/d'}</code>
+                                        Database target: <code>{outcome.preflight.target.dbPath ?? 'n/d'}</code>
                                     </p>
                                 </div>
                                 <div className="space-y-2">
-                                    {status.preflight.checks.map((check) => (
+                                    {outcome.preflight.checks.map((check) => (
                                         <div key={check.id} className="border-t border-[color:var(--lume-rule)] py-2">
                                             <p className="font-semibold">
                                                 {check.status === 'pass' ? 'PASS' : 'FAIL'} · <code>{check.id}</code>
