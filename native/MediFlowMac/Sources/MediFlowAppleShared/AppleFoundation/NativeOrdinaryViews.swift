@@ -26,7 +26,6 @@ struct NativeSmartImportView: View {
     var body: some View { NativeFabricExperience(workspaceModel: workspaceModel, function: .smartImport) }
 }
 struct NativeTreatmentReasoningView: View {
-    @ObservedObject var workspaceModel: PairedPatientsWorkspaceModel
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(NativeOrdinaryFunction.treatmentReasoning.title).chartGroupHeading()

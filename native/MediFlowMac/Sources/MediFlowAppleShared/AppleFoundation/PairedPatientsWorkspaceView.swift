@@ -2105,6 +2105,12 @@ struct PairedPatientsWorkspaceView: View {
                 therapyDeletionCandidateId: $therapyDeletionCandidateId
             )
             .chartCard()
+            #if os(iOS)
+            NativeTreatmentReasoningView()
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mobileChartIsland()
+            #endif
             case .clinical:
             PairedPatientClinicalSections(
                 model: model,
