@@ -9,8 +9,7 @@ import { localVoiceServiceRow } from './local-voice-model-install.mjs';
 const escape = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const voiceDetail = { ready: 'Pronta.', missing: 'Manca il modello della voce.', incomplete: 'Il modello della voce è incompleto.',
-  stopped: 'Non attiva. Riapri MediFlow per riprovare.', absent: 'Non installata su questo Mac.',
-  untrusted: 'Non avviata: il programma della voce non corrisponde a questa versione.',
+  stopped: 'Non attiva. Riapri MediFlow per riprovare.', absent: 'La registrazione della visita non è disponibile: reinstalla MediFlow.', untrusted: 'La registrazione della visita non è disponibile: reinstalla MediFlow.',
   unpinned: 'Non disponibile per questa architettura.' };
 
 function lanDetail(lan, port) {

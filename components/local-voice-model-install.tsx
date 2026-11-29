@@ -22,6 +22,7 @@ export function LocalVoiceModelInstallView({ state, busy, command }: LocalVoiceM
             <Button variant="text" disabled={busy} onClick={() => void command('cancel')}>Annulla</Button>
         </div>;
     }
+    if (view.kind === 'program') return <p className={styles.notice} role="alert" data-testid="local-voice-model" data-phase="program">{view.status}</p>;
     if (view.kind === 'done') return <p className={styles.notice} role="status" data-testid="local-voice-model" data-phase="done">{view.status}</p>;
     return <div className={styles.actions} data-testid="local-voice-model" data-phase={state?.phase}>
         {view.outcome ? <p role="alert">{view.outcome}</p> : null}
