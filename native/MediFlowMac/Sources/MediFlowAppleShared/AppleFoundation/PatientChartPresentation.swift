@@ -108,6 +108,20 @@ struct PatientChartReturnState {
     }
 }
 
+struct ProtectedFormField: View {
+    let label: String
+    let identifier: String
+
+    var body: some View {
+        LabeledContent(label) {
+            Label("Dato protetto", systemImage: "lock.fill")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 #if os(iOS)
 /// Keeps the disclosure's hit region on its label, outside the section links.
 struct PatientChartContentsDisclosureStyle: DisclosureGroupStyle {
@@ -204,20 +218,6 @@ struct PatientChartField: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct ProtectedFormField: View {
-    let label: String
-    let identifier: String
-
-    var body: some View {
-        LabeledContent(label) {
-            Label("Dato protetto", systemImage: "lock.fill")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(identifier)
     }
 }
 
