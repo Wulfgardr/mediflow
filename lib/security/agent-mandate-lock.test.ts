@@ -82,9 +82,10 @@ function renewedAgent(actor: string, templateRef: string) {
     assert.ok('registrationCredential' in polled && polled.registrationCredential);
     registrations.renew(actor, generation, 'synthetic-unlock-' + randomUUID());
     const { token, mandateRef } = registrations.retrieve(polled.registrationCredential.token);
-    const deposit = () => withAuthenticatedAgentTransaction(database, syntheticWebClientRequest('http://127.0.0.1/api/agent/v1/visits',
-        { method: 'POST', headers: { authorization: 'Bearer ' + token } }), 'visita.nota', principal => principal.mandateRef);
-    return { mandateRef, deposit };
+    const request = syntheticWebClientRequest('http://127.0.0.1/api/agent/v1/visits',
+        { method: 'POST', headers: { authorization: 'Bearer ' + token } });
+    const deposit = () => withAuthenticatedAgentTransaction(database, request, 'visita.nota', principal => principal.mandateRef);
+    return { mandateRef, deposit, request };
 }
 
 for (const ending of ['inactivity', 'manual'] as const) test(`a mandate renewed at unlock ${ending === 'inactivity' ? 'survives' : 'ends with'} the ${ending} lock`, async () => {
@@ -95,4 +96,34 @@ for (const ending of ['inactivity', 'manual'] as const) test(`a mandate renewed 
     assert.notEqual(resolve(context.session.id, context.controlId).status, 'active');
     if (ending === 'inactivity') assert.equal(agent.deposit(), agent.mandateRef);
     else assert.throws(agent.deposit, /AGENT_CHANNEL_DENIED/);
+});
+
+test('manual lock confirms retirement before pending Web and agent writes can resume', async () => {
+    const { readTherapyStatusReceipt, executeTherapyStatusCommand, TherapyStatusCommandDenied } = await import('../therapy-status-command-service');
+    const { context, mandate, lock } = lockFixture('pending-commands');
+    const agent = renewedAgent(context.session.userId, mandate.id);
+    const patientId = randomUUID(), therapyId = randomUUID();
+    database.prepare('INSERT INTO patients(id,first_name,last_name,tax_code) VALUES (?,?,?,?)').run(patientId, 'Synthetic', 'Lock', randomUUID());
+    database.prepare('INSERT INTO therapies(id,patient_id,status,version,drug_name,dosage,start_date) VALUES (?,?,?,?,?,?,?)')
+        .run(therapyId, patientId, 'active', 1, 'ENC:synthetic', 'ENC:synthetic', 1);
+    const command = { protocol: 'therapy.status.change.v1' as const, commandId: randomUUID(), expectedVersion: 1,
+        archiveGeneration: generation, therapyId, patientId };
+    assert.deepEqual(readTherapyStatusReceipt(context.session, command), { outcome: 'unknown' });
+    assert.equal(agent.deposit(), agent.mandateRef);
+    const before = () => ({
+        therapy: database.prepare('SELECT status,version FROM therapies WHERE id=?').get(therapyId),
+        receipt: database.prepare('SELECT command_id FROM therapy_status_commands WHERE command_id=?').all(command.commandId),
+        audit: database.prepare('SELECT event_id FROM audit_events WHERE request_id=?').all(command.commandId),
+    });
+    const baseline = before();
+    const response = await lock();
+    assert.equal((await response.json()).state, 'server_invalidation_confirmed', 'completed manual retirement must be visible');
+    assert.notEqual(resolve(context.session.id, context.controlId).status, 'active');
+    for (const ref of [mandate.id, agent.mandateRef]) assert.ok(store.read(ref)?.revokedAt);
+    assert.throws(() => executeTherapyStatusCommand(context.session, { ...command, target: 'suspended' }),
+        error => error instanceof TherapyStatusCommandDenied && error.code === 'denied');
+    assert.throws(() => withAuthenticatedAgentTransaction(database, agent.request, 'visita.nota', () => {
+        assert.fail('revoked mandate reached the transaction callback');
+    }), /AGENT_CHANNEL_DENIED/);
+    assert.deepEqual(before(), baseline);
 });

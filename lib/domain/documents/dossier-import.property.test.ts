@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fc from 'fast-check';
-import { collectDossierTaxCodes, evaluateDossierGroupIdentity } from './dossier-import.ts';
+import {
+    classifyDossierSource,
+    collectDossierTaxCodes,
+    evaluateDossierGroupIdentity,
+} from './dossier-import.ts';
 
 const ODD_WEIGHTS: Record<string, number> = {
     '0': 1, '1': 0, '2': 5, '3': 7, '4': 9, '5': 13, '6': 15, '7': 17, '8': 19, '9': 21,
@@ -90,6 +94,43 @@ test('property: a patient label after a prescriber heading never attributes the 
             },
         ),
         { seed: SEED, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: labeled prescriber blocks exclude only the prescriber tax code and match the patient', () => {
+    fc.assert(
+        fc.property(
+            syntheticDistinctTaxCodePairArb,
+            syntheticWordArb,
+            ([cfA, cfB], doctorName) => {
+                const patients = [
+                    { id: 'synthetic-patient-a', taxCode: cfA },
+                    { id: 'synthetic-patient-b', taxCode: cfB },
+                ];
+                const text = `Paziente CF ${cfA}\n\nMedico prescrittore\nDott. ${doctorName}\nCF: ${cfB}`;
+                const taxCodes = collectDossierTaxCodes(text);
+                const result = evaluateDossierGroupIdentity([{ taxCodes }], patients, 'synthetic-patient-a');
+                assert.equal(result.status, 'matched');
+            },
+        ),
+        { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
+    );
+});
+
+test('property: TXT filenames and text/plain media types are rejected before dossier extraction', () => {
+    fc.assert(
+        fc.property(
+            fc.string({ minLength: 1, maxLength: 24 }).filter((s) => /^[a-zA-Z0-9_-]+$/u.test(s)),
+            fc.integer({ min: 1, max: 100_000 }),
+            (stem, size) => {
+                const head = new Uint8Array([0x54, 0x65, 0x73, 0x74]);
+                const byExt = classifyDossierSource({ name: `${stem}.txt`, size, declaredType: '', head });
+                assert.equal(byExt.extractable, false);
+                const byMime = classifyDossierSource({ name: `${stem}.dat`, size, declaredType: 'text/plain; charset=utf-8', head });
+                assert.equal(byMime.extractable, false);
+            },
+        ),
+        { seed: SEED + 3, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });
 
