@@ -164,6 +164,14 @@ test('WUL-961: the Web page clears and deletes only through the shown plan and a
     assert.equal(duplicate.status, 409);
     assert.equal((await duplicate.json()).code, 'AMBULATORY_COMMAND_UNKNOWN');
     assert.deepEqual(clinical(), after, 'a duplicate confirmation writes nothing');
+    assert.deepEqual(auditsFor(receipt.commandId), audits);
+
+    const nativeReceiptPath = '/api/auth/ambulatory-commands/receipt';
+    const nativeReceipt = await (load('../app/api/auth/ambulatory-commands/receipt/route.ts') as RoutePost)
+        .POST(routeRequest(nativeReceiptPath, {}, admin));
+    assert.equal(nativeReceipt.status, 401);
+    assert.equal((await nativeReceipt.json()).code, 'AMBULATORY_COMMAND_DENIED');
+    assert.deepEqual(clinical(), after);
 
     const deletion = await prepareRoute.POST(routeRequest('/api/ambulatories/commands/prepare',
         { operation: 'ambulatory.delete.v1', ambulatoryId: 'other-live', expectedVersion: 1 }, admin));
