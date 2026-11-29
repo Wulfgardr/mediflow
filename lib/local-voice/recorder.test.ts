@@ -109,7 +109,7 @@ test('pausa, uscita e rientro: la ripresa consegna al servizio tutti i blocchi n
     second.dispose();
 });
 
-test('una conferma di duplicato per un blocco mai mandato non vale come consegna', async () => {
+test('una conferma di duplicato per un blocco mai mandato non vale come consegna', async (t) => {
     const recorder = new LocalVoiceRecorder(SUBJECT);
     await recorder.refresh();
     await recorder.start('visit', []);
@@ -118,9 +118,19 @@ test('una conferma di duplicato per un blocco mai mandato non vale come consegna
     await settle(() => fake.state.blocks.length === 2, 'two blocks');
     const session = fake.state.session!.id;
     assert.equal((await bridge.audio(USER, session, SUBJECT, '2', new Uint8Array(new Int16Array(800).fill(399).buffer))).status, 202);
+    const sent: Array<[string | null, number]> = [];
+    const throughBridge = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://127.0.0.1');
+        if (url.pathname.endsWith('/audio') && init?.body instanceof Blob) {
+            sent.push([url.searchParams.get('seq'), new Int16Array(await init.body.arrayBuffer())[0]]);
+        }
+        return throughBridge(input, init);
+    });
     microphones.emit(2, 310);
     await settle(() => fake.state.blocks.length === 5, 'blocks sent after someone else advanced the sequence still arrive');
     assert.deepEqual(markers(), [300, 301, 399, 310, 311]);
+    assert.deepEqual(sent, [['2', 310], ['3', 310], ['4', 311]]);
     recorder.dispose();
 });
 

@@ -52,7 +52,12 @@ final class HomeBaseEntryFetchTests: XCTestCase {
             } catch HomeBaseClientError.httpStatus(let code, _) { XCTAssertEqual(code, status) }
             XCTAssertEqual(requests, 1)
         }
-        for record in [body(id: "different-entry"), body(patientId: "different-patient")] {
+        let exact = client { _ in (200, self.body()) }
+        let accepted = try await exact.fetchEntry(patientId: "synthetic-patient", entryId: "synthetic-old-entry", credentials: .init(clientId: "synthetic-client", clientToken: "synthetic-token"), sessionCookie: "mediflow_session=synthetic", ambulatoryId: "synthetic-ambulatory")
+        XCTAssertEqual(accepted.patientId, "synthetic-patient")
+        XCTAssertEqual(accepted.id, "synthetic-old-entry")
+        for record in [body(id: "different-entry"), body(patientId: "different-patient"),
+                       body(id: "different-entry", patientId: "different-patient")] {
             let source = client { _ in (200, record) }
             do {
                 _ = try await source.fetchEntry(patientId: "synthetic-patient", entryId: "synthetic-old-entry", credentials: .init(clientId: "synthetic-client", clientToken: "synthetic-token"), sessionCookie: "mediflow_session=synthetic", ambulatoryId: "synthetic-ambulatory")

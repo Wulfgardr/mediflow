@@ -4139,3 +4139,53 @@ test('LAN proxy controller moves listening address on network change and stays o
         rmSync(data, { recursive: true, force: true });
     }
 });
+
+test('home-base interface changes retire the listener before publishing its successor', async t => {
+    const { createLanProxyController } = await import('./launcher-lan-proxy.mjs');
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-proxy-handoff-'));
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+    const events = [];
+    let address = '192.0.2.11';
+    let mode = 'network-home-base';
+    const stopping = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const lan = createLanProxyController({
+        root: repoRoot, dataDir, resolveBindHost: async () => address,
+        readOverview: async () => ({ operatingMode: mode, pairedClientCount: 0, lastContactAt: null, hasPairedClients: false }),
+        start: async ({ bindHost, port }) => {
+            events.push('start ' + bindHost);
+            const exited = Promise.withResolvers();
+            return { port, bindHost, exited: exited.promise, stop: async () => {
+                if (bindHost === '192.0.2.11') {
+                    stopping.resolve();
+                    await release.promise;
+                }
+                events.push('stop ' + bindHost);
+                exited.resolve();
+            } };
+        },
+    });
+    await lan.follow('http://127.0.0.1:3000');
+    address = '192.0.2.12';
+    const changed = lan.refresh();
+    try {
+        await stopping.promise;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(events, ['start 192.0.2.11']);
+    } finally {
+        release.resolve();
+        await changed;
+    }
+    assert.deepEqual(events, ['start 192.0.2.11', 'stop 192.0.2.11', 'start 192.0.2.12']);
+    address = null;
+    await lan.refresh();
+    assert.deepEqual(events.slice(3), ['stop 192.0.2.12']);
+    assert.equal(lan.status().state, 'off');
+    address = '192.0.2.13';
+    await lan.refresh();
+    mode = 'local-only';
+    await lan.refresh();
+    assert.deepEqual(events.slice(4), ['start 192.0.2.13', 'stop 192.0.2.13']);
+    assert.equal(lan.status().port, null);
+    await lan.detach();
+});
