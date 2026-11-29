@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { expect, test } from './fixtures/isolated-runtime';
 import { documentRequests, fetchInterceptedRequest } from './fixtures/trusted-web-request';
-import { bootstrapUnlockedSession } from './utils';
+import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
 
 const pin = '2468';
 const executePath = '/api/ambulatories/commands/execute';
@@ -35,7 +35,7 @@ for (const operation of ['delete', 'clear'] as const) {
                     })();
                 } finally { db.close(); }
             }
-            await page.goto('/settings/ambulatories');
+            await openUnlockedDocument(page, '/settings/ambulatories', pin);
             const row = page.getByRole('treeitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
             await row.getByRole('button', { name: 'Azioni', exact: true }).click();
             await page.getByRole('menuitem', { name: operation === 'delete' ? 'Elimina sede' : 'Svuota ambiente di test' }).click();
