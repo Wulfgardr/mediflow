@@ -62,6 +62,7 @@ export function createHarness({ sharedWal = false, sourceOverrides = {} } = {}) 
         'lib/api-error-response.ts', 'lib/server-error-log.ts', 'lib/archive-generation.ts', 'lib/security/archive-write-request.ts',
         'lib/security/loopback-ingress.mjs', 'lib/checkup-json-body.ts', 'lib/bounded-request-body.ts', 'lib/checkup-write-operation.ts',
         'lib/clinical-status-transitions.ts', 'lib/prescription-domain.ts',
+        'lib/locked-field-write-admission.ts', 'lib/locked-field-guard.ts', 'lib/backup-encrypted-fields.json',
     ]);
     const auditDouble = {
         listChangedFields: (body, excluded) => Object.keys(body).filter(k => !excluded.includes(k)),
@@ -81,7 +82,9 @@ export function createHarness({ sharedWal = false, sourceOverrides = {} } = {}) 
     };
     function load(relative) {
         assert.ok(allowed.has(relative), `unexpected production import: ${relative}`);
-        if (relative === 'lib/security/loopback-ingress.mjs') return nativeRequire(path.join(ROOT, relative));
+        if (relative === 'lib/security/loopback-ingress.mjs' || relative === 'lib/backup-encrypted-fields.json') {
+            return nativeRequire(path.join(ROOT, relative));
+        }
         if (cache.has(relative)) return cache.get(relative).exports;
         const filename = path.join(ROOT, relative), loadedModule = { exports: {} }; cache.set(relative, loadedModule);
         const source = Object.hasOwn(sourceOverrides, relative)
@@ -91,7 +94,7 @@ export function createHarness({ sharedWal = false, sourceOverrides = {} } = {}) 
             if (Object.hasOwn(doubles, name)) return doubles[name];
             if (name.startsWith('node:') || name === 'zod' || name === 'drizzle-orm' || name === 'drizzle-orm/sqlite-core') return nativeRequire(name);
             const resolved = name.startsWith('@/') ? name.slice(2) : path.posix.normalize(path.posix.join(path.posix.dirname(relative), name));
-            const target = (resolved.endsWith('.ts') || resolved === 'lib/security/loopback-ingress.mjs') ? resolved : `${resolved}.ts`;
+            const target = (resolved.endsWith('.ts') || allowed.has(resolved)) ? resolved : `${resolved}.ts`;
             if (target === 'lib/db-server.ts') return { dbServer };
             if (target === 'lib/security/audit.ts') return auditDouble;
             if (target === 'lib/security/archive-session-generation.ts') return { archiveGenerationForSession: () => undefined, currentArchiveGeneration: () => undefined };
