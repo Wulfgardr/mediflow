@@ -271,7 +271,8 @@ test('M2: the substitution happens in the Web owner, so the IPC frame toward the
         for (const [field, role] of Object.entries(ROLES)) {
             assert.match(String(profile[field as keyof ProfileFields]), placeholder(role), field);
         }
-        assert.ok(profile.notes?.includes(profile.firstName));
+        assert.ok(profile.notes);
+        assert.ok(profile.notes.includes(profile.firstName));
         assert.ok(profile.notes.includes(profile.phone!));
         assert.match(profile.notes, /Caregiver/u);
         assert.deepEqual(JSON.parse(webFrames[1]).result.profile, { notes: profile.notes });
