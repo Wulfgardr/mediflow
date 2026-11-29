@@ -62,7 +62,24 @@ private struct MobileClinicalIsland: ViewModifier {
     }
 }
 
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func patientBarItem() -> some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 extension View {
+    func patientBar() -> some View {
+        navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlatformColors.groupedBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+
     func mobileClinicalIsland(glass: Bool = false) -> some View {
         modifier(MobileClinicalIsland(isGlass: glass))
     }

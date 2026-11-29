@@ -65,8 +65,16 @@ struct PairedPatientsWorkspaceView: View {
     #if os(iOS)
     @State private var preferredPatientColumn: NavigationSplitViewColumn = .sidebar
     @State private var localPatientDestinationID: String?
-    @State private var spreadPreviewID: String?
+    @State private var localPatientPreviewID: String?
     private let destinationBinding: Binding<String?>?
+    private let previewBinding: Binding<String?>?
+    private var spreadPreviewID: String? {
+        get { previewBinding?.wrappedValue ?? localPatientPreviewID }
+        nonmutating set {
+            if let previewBinding { previewBinding.wrappedValue = newValue }
+            else { localPatientPreviewID = newValue }
+        }
+    }
     private var patientDestinationID: String? {
         get { destinationBinding?.wrappedValue ?? localPatientDestinationID }
         nonmutating set {
@@ -85,12 +93,14 @@ struct PairedPatientsWorkspaceView: View {
     #endif
 
     init(model: PairedPatientsWorkspaceModel, capabilities: ClinicalWorkspaceCapabilitiesStore,
-         patientDestinationID: Binding<String?>? = nil, onShowProject: (() -> Void)? = nil) {
+         patientDestinationID: Binding<String?>? = nil, patientPreviewID: Binding<String?>? = nil,
+         onShowProject: (() -> Void)? = nil) {
         self.model = model
         self.capabilities = capabilities
         self.onShowProject = onShowProject
         #if os(iOS)
         self.destinationBinding = patientDestinationID
+        self.previewBinding = patientPreviewID
         #endif
     }
 
@@ -121,27 +131,23 @@ struct PairedPatientsWorkspaceView: View {
         #else
         .clinicalFieldShape()
         .background(mobileCanvasColor)
-        // The query stays owned by this view, so the field and the filtering read
-        // the same storage and recomposition does not swap it out.
-        .searchable(
-            text: $patientQuery,
-            placement: .toolbar,
-            prompt: "Cerca per nome o codice fiscale"
-        )
-        .modifier(MinimizedSearchToolbarBehavior())
         #endif
     }
 
     #if os(iOS)
     @ToolbarContentBuilder
-    private var mobileWorklistToolbar: some ToolbarContent {
+    private func mobileWorklistToolbar(isRegional: Bool) -> some ToolbarContent {
         if let onShowProject {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Progetto", systemImage: "ellipsis.circle", action: onShowProject)
                     .accessibilityIdentifier("clinical-workspace-project-menu-button")
             }
+            .patientBarItem()
         }
-        if horizontalSizeClass == .regular {
+        if isRegional {
+            ToolbarItem(placement: .topBarTrailing) { regionalWorklistMenu }
+                .patientBarItem()
+        } else if horizontalSizeClass == .regular {
             if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .primaryAction) { mobileWorklistControlGroup }
                     .sharedBackgroundVisibility(.hidden)
@@ -151,6 +157,26 @@ struct PairedPatientsWorkspaceView: View {
         } else {
             ToolbarItemGroup(placement: .primaryAction) { mobileWorklistControlItems }
         }
+    }
+
+    private var regionalWorklistMenu: some View {
+        Menu("Azioni elenco", systemImage: "ellipsis") {
+            Button("Nuovo paziente", systemImage: "person.badge.plus") { model.startCreatingPatient() }
+                .disabled(model.isWorking)
+            Picker("Ordina pazienti", selection: $patientSortMode) {
+                Text("Recenti").tag(PatientListSortMode.recent)
+                Text("Alfabetico").tag(PatientListSortMode.alpha)
+            }
+            if !model.availableAmbulatories.isEmpty {
+                Menu("Ambulatorio") { mobileAmbulatoryActions }
+            }
+            if dynamicTypeSize.isAccessibilitySize {
+                Button("Collegamento", systemImage: mobilePairedStatusPresentation.symbolName) {
+                    showsConnectionSetup = true
+                }
+            }
+        }
+        .accessibilityIdentifier("patient-regional-worklist-menu")
     }
 
     private var mobileWorklistControlGroup: some View {
@@ -211,11 +237,7 @@ struct PairedPatientsWorkspaceView: View {
         // identifier as before, because it is the same control.
         if !model.availableAmbulatories.isEmpty {
             Menu {
-                ForEach(model.availableAmbulatories) { ambulatory in
-                    Button(ambulatory.name) {
-                        model.selectAmbulatory(ambulatory.id)
-                    }
-                }
+                mobileAmbulatoryActions
             } label: {
                 Label(activeAmbulatoryScopeLabel, systemImage: "building.2").labelStyle(.iconOnly)
             }
@@ -223,6 +245,12 @@ struct PairedPatientsWorkspaceView: View {
             .accessibilityValue(activeAmbulatoryScopeLabel)
             .accessibilityIdentifier("ambulatory-scope-picker")
             .contentShape(.interaction, Rectangle().inset(by: -4))
+        }
+    }
+
+    private var mobileAmbulatoryActions: some View {
+        ForEach(model.availableAmbulatories) { ambulatory in
+            Button(ambulatory.name) { model.selectAmbulatory(ambulatory.id) }
         }
     }
 
@@ -355,6 +383,9 @@ struct PairedPatientsWorkspaceView: View {
 
     private var attachmentReadPatientID: String? {
         guard capabilities.hasCapability("network.replica.readonly-documents") else { return nil }
+        #if os(iOS)
+        if patientDestinationID == nil, let spreadPreviewID, model.selectedPatientID == spreadPreviewID { return nil }
+        #endif
         #if DEBUG
         if PairedPatientsWorkspaceModel.isUITestSeeded { return model.selectedPatient?.id }
         #endif
@@ -504,7 +535,9 @@ struct PairedPatientsWorkspaceView: View {
             }
         }
         .onAppear {
-            if patientDestinationID == nil { patientDestinationID = model.selectedPatientID }
+            if patientDestinationID == nil, model.selectedPatientID != spreadPreviewID {
+                patientDestinationID = model.selectedPatientID
+            }
             if patientDestinationID != nil { preferredPatientColumn = .detail }
             revealLinkedPatient()
         }
@@ -553,12 +586,18 @@ struct PairedPatientsWorkspaceView: View {
     private func spreadWorkspace(_ spread: MobilePatientSpread) -> some View {
         spread.regions {
             if patientDestinationID == nil {
-                NavigationStack { mobileWorklist(isWide: false, previewsPatient: true) }
+                NavigationStack {
+                    mobileWorklist(isWide: false, previewsPatient: true)
+                        .ignoresSafeArea(.container, edges: .trailing)
+                        .patientBar()
+                }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("patient-spread-worklist")
             } else {
                 NavigationStack {
                     mobilePatientDestination(isWide: false, separatesDiary: true)
+                        .ignoresSafeArea(.container, edges: .trailing)
+                        .patientBar()
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button("Pazienti", systemImage: "chevron.left") {
@@ -568,6 +607,7 @@ struct PairedPatientsWorkspaceView: View {
                                 }
                                 .accessibilityIdentifier("patient-back-to-worklist")
                             }
+                            .patientBarItem()
                         }
                 }
                 .accessibilityElement(children: .contain)
@@ -593,63 +633,117 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var spreadPatientPreview: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Anteprima")
-                    .inkVoice(26)
-                    .accessibilityHeading(.h1)
-                    .accessibilityIdentifier("patient-spread-preview-header")
-                if let preview = spreadPreviewPatient {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("\(preview.lastName) \(preview.firstName)").inkVoice(24)
-                        Text(PairedPatientsWorkspaceSupport.patientMetadata(
-                            birthDate: preview.birthDate, taxCode: preview.taxCode,
-                            identifierType: preview.identifierType, birthDatePrecision: preview.birthDatePrecision,
-                            birthYear: preview.birthYear))
-                            .font(.subheadline)
-                            .foregroundStyle(PlatformColors.secondaryInk)
-                        if let diagnosis = PatientWorklistDiagnosisSummary(rawDiagnoses: preview.diagnoses) {
-                            Text(diagnosis.displayText)
-                                .font(.subheadline)
-                                .foregroundStyle(PlatformColors.secondaryInk)
+        let preview = spreadPreviewPatient
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let preview {
+                        previewIdentity(preview)
+                        if let detail = model.selectedPatient, detail.id == preview.id {
+                            PatientClinicalOverview(model: model, detail: detail, showsMonitoring: false)
+                            previewLastEntry(for: preview.id)
+                        } else if model.isWorking, model.selectedPatientID == preview.id {
+                            ProgressView("Caricamento scheda")
+                        } else if let diagnosis = PatientWorklistDiagnosisSummary(rawDiagnoses: preview.diagnoses) {
+                            LabeledContent("Problemi", value: diagnosis.displayText)
                         }
-                        Button("Apri scheda", systemImage: "chevron.right") { openPatient(preview) }
-                            .buttonStyle(LumePrimaryButtonStyle())
-                            .disabled(!model.canChangePatientSelection)
+                    } else {
+                        Text("Seleziona un paziente dall’elenco.")
+                            .foregroundStyle(PlatformColors.secondaryInk)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .background(mobileCanvasColor)
+            .navigationTitle("Anteprima")
+            .patientBar()
+            .toolbar {
+                if let preview {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Apri scheda") { openPatient(preview) }
+                            .disabled(!model.canChangePatientSelection || model.isWorking)
                             .accessibilityIdentifier("patient-spread-open-chart")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .mobileClinicalIsland()
-                } else {
-                    Text("Nessun paziente da mostrare.")
-                        .foregroundStyle(PlatformColors.secondaryInk)
+                    .patientBarItem()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+        }
+        .task(id: preview?.id) {
+            guard let preview, model.selectedPatientID == nil, spreadPreviewID == nil else { return }
+            await selectSpreadPreview(preview)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("patient-spread-preview")
     }
 
-    private var spreadDiary: some View {
-        VStack(spacing: 0) {
-            if let detail = model.selectedPatient, detail.id == presentedPatientID {
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        patientDiary
-                            .padding(16)
-                            .id("patient-spread-diary-top")
-                    }
-                    .onChange(of: isCreatingEntry) { _ in
-                        scroll.scrollTo("patient-spread-diary-top", anchor: .top)
-                    }
-                }
-                mobilePatientThreshold(isWide: false, diaryIsVisible: true)
-            }
+    private func selectSpreadPreview(_ patient: HomeBasePatientSummary) async {
+        guard patientDestinationID == nil, model.canChangePatientSelection else { return }
+        spreadPreviewID = patient.id
+        guard model.selectedPatient?.id != patient.id,
+              model.canLoadPatientPreview else { return }
+        await model.loadPatient(patient)
+    }
+
+    private func previewIdentity(_ preview: HomeBasePatientSummary) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(preview.lastName) \(preview.firstName)")
+                .inkVoice(28)
+                .accessibilityHeading(.h1)
+            Text(PairedPatientsWorkspaceSupport.patientMetadata(
+                birthDate: preview.birthDate, taxCode: preview.taxCode,
+                identifierType: preview.identifierType, birthDatePrecision: preview.birthDatePrecision,
+                birthYear: preview.birthYear))
+                .font(.subheadline)
+                .foregroundStyle(PlatformColors.secondaryInk)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func previewLastEntry(for patientID: String) -> some View {
+        let entry = model.entries.filter { $0.patientId == patientID && $0.deletedAt == nil }
+            .max { $0.date < $1.date }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Ultima voce")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PlatformColors.secondaryInk)
+                .padding(.horizontal, 12)
+                .accessibilityHeading(.h2)
+            VStack(alignment: .leading, spacing: 6) {
+                if let entry {
+                    Text(ClinicalDatePresentation.timestamp.string(from: entry.date))
+                        .font(.caption)
+                        .foregroundStyle(PlatformColors.secondaryInk)
+                    Text(entry.lockedFields.contains(.title) ? "Titolo non leggibile" : entry.title)
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Text(model.selectedPatientEntriesRead ? "Nessuna voce di diario." : "Diario non ancora letto.")
+                        .foregroundStyle(PlatformColors.secondaryInk)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .lumeSurface(zone: .field, cornerRadius: LumeGeometry.controlRadius)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("patient-preview-last-entry")
+    }
+
+    private var spreadDiary: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let detail = model.selectedPatient, detail.id == presentedPatientID {
+                    patientDiary(usesRegionalControls: true)
+                    mobilePatientThreshold(isWide: true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .background(mobileCanvasColor)
+            .navigationTitle("Diario clinico")
+            .patientBar()
+            .toolbar(.visible, for: .navigationBar)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("patient-spread-diary")
     }
@@ -657,7 +751,21 @@ struct PairedPatientsWorkspaceView: View {
     private func mobileWorklist(isWide: Bool, previewsPatient: Bool = false) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                mobileWorklistStatus
+                mobileWorklistStatus(showsCompactSetup: previewsPatient)
+                if previewsPatient {
+                    Label {
+                        TextField("Cerca per nome o codice fiscale", text: $patientQuery)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.search)
+                            .accessibilityIdentifier("patient-regional-worklist-search")
+                    } icon: {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(PlatformColors.secondaryInk)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .lumeSurface(zone: .field, cornerRadius: LumeGeometry.controlRadius)
+                }
                 compactWorklist(isWide: isWide, previewsPatient: previewsPatient)
             }
             .padding(16)
@@ -665,8 +773,8 @@ struct PairedPatientsWorkspaceView: View {
         .safeAreaPadding(.bottom, 16)
         .background(mobileCanvasColor)
         .clipped()
-        .inkWorkspaceTitle(previewsPatient ? "" : "Pazienti")
-        .toolbar { mobileWorklistToolbar }
+        .inkWorkspaceTitle("Pazienti")
+        .toolbar { mobileWorklistToolbar(isRegional: previewsPatient) }
     }
 
     private func mobileWorkspace(containerWidth: CGFloat) -> some View {
@@ -699,6 +807,8 @@ struct PairedPatientsWorkspaceView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(isWide ? "patient-workspace-detail" : "patient-compact-detail-destination")
         }
+        .searchable(text: $patientQuery, placement: .toolbar, prompt: "Cerca per nome o codice fiscale")
+        .modifier(MinimizedSearchToolbarBehavior())
         .navigationSplitViewStyle(.balanced)
         .environment(\.horizontalSizeClass, isWide ? .regular : .compact)
         .background(PlatformColors.groupedBackground)
@@ -738,7 +848,7 @@ struct PairedPatientsWorkspaceView: View {
             patientViewMode: $patientViewMode,
             patientSortMode: $patientSortMode,
             onOpenPatient: { patient in
-                if previewsPatient { spreadPreviewID = patient.id }
+                if previewsPatient { Task { await selectSpreadPreview(patient) } }
                 else { openPatient(patient) }
             },
             onOpenVisitComposer: {
@@ -748,7 +858,8 @@ struct PairedPatientsWorkspaceView: View {
                 preferredPatientColumn = .detail
             },
             isTabletList: isWide,
-            previewedPatientID: previewsPatient ? spreadPreviewPatient?.id : nil
+            previewedPatientID: previewsPatient ? spreadPreviewPatient?.id : nil,
+            showsInlineHeading: !previewsPatient
         )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -789,7 +900,7 @@ struct PairedPatientsWorkspaceView: View {
                             emptyDetailState.accessibilityIdentifier("patient-detail-empty")
                         }
                     }
-                    .padding(20)
+                    .padding(separatesDiary ? 16 : 20)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .id("mobile-patient-chart-top")
                     .background {
@@ -836,7 +947,7 @@ struct PairedPatientsWorkspaceView: View {
             }
         }
         .background(mobileCanvasColor)
-        .navigationTitle(separatesDiary || model.activePatientSection == .overview ? "" : model.activePatientSection.title)
+        .navigationTitle(separatesDiary ? "Scheda" : (model.activePatientSection == .overview ? "" : model.activePatientSection.title))
         .toolbar {
             #if DEBUG
             if AppleFoundationDemoMode.isDemoDataset,
@@ -862,7 +973,7 @@ struct PairedPatientsWorkspaceView: View {
                 }
             }
             ToolbarItem(placement: .principal) {
-                if model.activePatientSection == .overview, patientChartHeaderHidden,
+                if !separatesDiary, model.activePatientSection == .overview, patientChartHeaderHidden,
                    let detail = model.selectedPatient, detail.id == presentedPatientID {
                     Text("\(detail.lastName) \(detail.firstName)")
                         .font(.headline).lineLimit(1).truncationMode(.tail)
@@ -875,7 +986,7 @@ struct PairedPatientsWorkspaceView: View {
 
         .toolbar {
             if isWide, !isCreatingEntry, let detail = model.selectedPatient, detail.id == presentedPatientID {
-                ToolbarItem(placement: .primaryAction) { newEntryAction }
+                ToolbarItem(placement: .primaryAction) { newEntryAction() }
             }
         }
 
@@ -888,30 +999,26 @@ struct PairedPatientsWorkspaceView: View {
                 if isWide {
                     if model.activePatientSection != .overview {
                         mobileWidePatientHeader(detail)
-                            .mobileClinicalIsland()
                     }
                     MobilePatientSectionNavigation(selection: mobilePatientSectionSelection, showsAllSections: true)
                         .padding(.horizontal, 12)
-                        .mobileClinicalIsland(glass: true)
                 } else if !separatesDiary && verticalSizeClass == .compact && model.activePatientSection != .overview {
                     compactHeightPatientNavigation(detail)
                         .padding(.horizontal, 8)
-                        .mobileClinicalIsland()
                 } else {
                     if model.activePatientSection != .overview && !(separatesDiary && model.activePatientSection == .diary) {
                         compactPatientHeader(detail)
-                            .mobileClinicalIsland()
                     }
                     patientSectionPicker
-                        .mobileClinicalIsland(glass: true)
                 }
             }
             .padding(.horizontal, 12)
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 
     @ViewBuilder
-    private func mobilePatientThreshold(isWide: Bool, diaryIsVisible: Bool = false) -> some View {
+    private func mobilePatientThreshold(isWide: Bool) -> some View {
         if let detail = model.selectedPatient, detail.id == presentedPatientID {
             if isCreatingEntry && (model.activePatientSection == .diary || model.activePatientSection == .overview) {
                 let layout = dynamicTypeSize.isAccessibilitySize
@@ -921,7 +1028,9 @@ struct PairedPatientsWorkspaceView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Registra nella scheda di \(detail.lastName) \(detail.firstName)")
                             .font(.subheadline.weight(.semibold))
-                        Text("Bozza non registrata").font(.caption)
+                        Label("Bozza non registrata", systemImage: "circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(PlatformColors.freshInk)
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Button("Registra") { Task { await model.createEntryForSelectedPatient() } }
@@ -930,32 +1039,23 @@ struct PairedPatientsWorkspaceView: View {
                         .accessibilityIdentifier("homebase-create-entry-button")
                 }
                 .padding(12)
-                .mobileClinicalIsland(glass: true)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(mobileCanvasColor)
+                .overlay(alignment: .top) { Divider() }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("diary-writing-threshold")
-            } else if !isWide || diaryIsVisible {
-                newEntryAction
-                    .frame(maxWidth: .infinity, alignment: diaryIsVisible ? .leading : .trailing)
+            } else if !isWide {
+                newEntryAction()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
         }
     }
 
-    private var newEntryAction: some View {
-        Button {
-            model.activePatientSection = .diary
-            isCreatingEntry = true
-        } label: {
-            Label(model.hasNewEntryDraft ? "Riprendi nuova voce" : "Nuova voce", systemImage: "square.and.pencil")
-                .labelStyle(.titleAndIcon)
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(LumePrimaryButtonStyle())
-        .disabled(model.isWorking)
-        .accessibilityIdentifier("homebase-open-new-entry-button")
+    private func newEntryAction() -> some View {
+        MobileNewDiaryEntryButton(model: model)
+            .buttonStyle(LumePrimaryButtonStyle())
     }
 
     private func compactHeightPatientNavigation(_ detail: HomeBasePatientDetail) -> some View {
@@ -1027,9 +1127,9 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     @ViewBuilder
-    private var mobileWorklistStatus: some View {
+    private func mobileWorklistStatus(showsCompactSetup: Bool) -> some View {
         if !dynamicTypeSize.isAccessibilitySize {
-            mobilePairedStatus
+            mobilePairedStatus(showsCompactSetup: showsCompactSetup)
             workspaceFeedbackLine()
         }
     }
@@ -1049,9 +1149,10 @@ struct PairedPatientsWorkspaceView: View {
         )
     }
 
-    private var mobilePairedStatus: some View {
+    private func mobilePairedStatus(showsCompactSetup: Bool) -> some View {
         MobilePairedStatusView(
-            presentation: mobilePairedStatusPresentation
+            presentation: mobilePairedStatusPresentation,
+            showsCompactSetup: showsCompactSetup
         ) {
             #if DEBUG
             if MobilePairedStatusUITestOverride.load() != nil { return }
@@ -1886,7 +1987,9 @@ struct PairedPatientsWorkspaceView: View {
             .chartCard()
     }
 
-    private var patientDiary: some View {
+    private var patientDiary: some View { patientDiary(usesRegionalControls: false) }
+
+    private func patientDiary(usesRegionalControls: Bool) -> some View {
         PairedPatientDiarySection(
             model: model, capabilities: capabilities,
             entryTypeFilter: $entryTypeFilter,
@@ -1895,7 +1998,8 @@ struct PairedPatientsWorkspaceView: View {
             isCreatingEntry: $model.isDiaryComposerOpen,
             entryDeletionCandidate: $entryDeletionCandidate,
             presentingScale: $presentingScale,
-            attachmentDetailCandidate: $attachmentDetailCandidate
+            attachmentDetailCandidate: $attachmentDetailCandidate,
+            usesRegionalControls: usesRegionalControls
         )
         .chartCard()
     }

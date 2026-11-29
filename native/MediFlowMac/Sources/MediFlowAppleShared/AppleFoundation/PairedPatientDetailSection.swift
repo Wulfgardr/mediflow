@@ -1032,8 +1032,6 @@ private extension PairedPatientDetailSection {
         return VStack(alignment: .leading, spacing: 0) {
             mobilePatientHeader
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .mobileClinicalIsland()
                 .padding(.bottom, 16)
             PatientClinicalOverview(model: model, detail: detail)
                 .padding(.bottom, 20)
@@ -1129,6 +1127,7 @@ private extension PairedPatientDetailSection {
                 primaryEditAction
                 patientActionsOverflowMenu
             }
+            .patientBarItem()
         }
     }
 

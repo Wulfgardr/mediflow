@@ -43,7 +43,9 @@ public enum ClinicalContentRendering {
         }
         // Imported HTML carries its own default font; replace only presentation
         // attributes so narrative follows the same local face as plain prose.
+        #if canImport(AppKit)
         _ = LumeTypography.voice(17)
+        #endif
         let styled = NSMutableAttributedString(attributedString: rendered)
         styled.enumerateAttribute(.font, in: NSRange(location: 0, length: styled.length)) { value, range, _ in
             #if canImport(AppKit)
@@ -58,7 +60,7 @@ public enum ClinicalContentRendering {
             styled.addAttributes([.font: font, .foregroundColor: color], range: range)
             #elseif canImport(UIKit)
             let original = value as? UIFont
-            let base = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: "Newsreader16pt-Regular", size: 17) ?? UIFont.systemFont(ofSize: 17))
+            let base = UIFont.preferredFont(forTextStyle: .body)
             let traits = original?.fontDescriptor.symbolicTraits ?? []
             let font = UIFont(descriptor: base.fontDescriptor.withSymbolicTraits(traits) ?? base.fontDescriptor, size: base.pointSize)
             let color = foregroundStyle == .secondary ? UIColor.secondaryLabel : UIColor.label
@@ -71,7 +73,7 @@ public enum ClinicalContentRendering {
             paragraph.lineSpacing = 0
             paragraph.lineHeightMultiple = 1.5
             #else
-            paragraph.lineSpacing = 5
+            paragraph.lineSpacing = 3
             #endif
             styled.addAttribute(.paragraphStyle, value: paragraph, range: range)
         }
