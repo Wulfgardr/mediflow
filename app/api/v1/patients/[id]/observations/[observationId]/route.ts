@@ -2,6 +2,7 @@ import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from '@/lib/db-server';
 import { observations } from '@/lib/schema';
@@ -31,7 +32,7 @@ export async function GET(
         const item = await dbServer
             .select()
             .from(observations)
-            .where(and(eq(observations.id, observationId), eq(observations.patientId, id)))
+            .where(and(eq(observations.id, observationId), eq(observations.patientId, id), ofActivePatient(observations.patientId)))
             .get();
 
         if (!item) {

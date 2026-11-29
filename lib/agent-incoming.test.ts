@@ -9,7 +9,7 @@ import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { db, type Patient } from './db';
-import { observeArchiveGeneration } from './security/client-auth-api';
+import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
 import { visitConfirmationPurpose } from './agent-visit-confirmation-contract';
@@ -52,13 +52,15 @@ let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
 
 db.setKey(masterKey);
-observeArchiveGeneration(generation);
+Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
 mock.method(db.patients, 'toArray', async () => [patient()]);
 mock.method(db.patients, 'get', async () => patientAvailableForApplication ? patient() : undefined);
 mock.method(db.exemptions, 'toArray', async () => []);
 mock.method(db.observations, 'query', () => ({ toArray: async () => [] }));
 mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://127.0.0.1');
+    if (url.pathname === '/api/auth/check') return Response.json({ status: 'ok', hasSession: true, archiveGeneration: generation },
+        { headers: { ETag: '"synthetic-incoming-session"' } });
     if (url.pathname === '/api/auth/profile') return Response.json({ doctorTaxCode: null });
     if (url.pathname === '/api/agent-mandates/confirmation' && confirmationRoute) return confirmationRoute(init);
     if (url.pathname !== inbox) return Response.json({}, { status: 404 });
@@ -72,8 +74,16 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     if (visit) return Response.json({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit) });
     return Response.json(readAgentCassetteIndex(database, actor, url.searchParams.get('after')));
 });
+assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
 const unsubscribe = subscribeAgentIncoming(() => { published.push(JSON.stringify(agentIncomingSnapshot())); });
-test.after(() => { unsubscribe(); db.setKey(null); mock.restoreAll(); database.close(); rmSync(directory, { recursive: true, force: true }); });
+test.after(() => {
+    unsubscribe();
+    db.setKey(null);
+    mock.restoreAll();
+    Reflect.deleteProperty(globalThis, 'document');
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+});
 
 type DepositedItem = { kind: Exclude<AgentItemKind, 'anchor'>; value: unknown; pdf?: Buffer };
 const syntheticPdf = (text: string) => Buffer.from('%PDF-1.4\n' + text + '\n%%EOF');
