@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { rowDigest, tableDigests } from './test-fixtures/restore-table-digests';
+import { recoverSqliteSwapArtifacts } from './sqlite-repair';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import { openVersionedSqliteDatabase, CURRENT_SQLITE_SCHEMA_VERSION } from './sqlite-schema-open';
@@ -22,7 +24,7 @@ import { encryptRecoveryBackup, decryptRecoveryBackup, parseRecoveryKit, type Re
 import { generateMasterKey, encryptData, decryptData } from './security/security';
 import { parseNetworkPairingState } from './network-pairing-model';
 import { authenticatePairedClientRequest } from './network-paired-client-auth';
-import { createUnlockWrapping, createRecoveryWrapping, hashAccessVerifier, openRecoveryWrapping } from './security/unlock-credential';
+import { createUnlockWrapping, createRecoveryWrapping, hashAccessVerifier, openRecoveryWrapping, openUnlockWrapping, deriveUnlockMaterial } from './security/unlock-credential';
 
 const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const actor = '11111111-1111-4111-8111-111111111111';
@@ -277,11 +279,11 @@ test(`initialized destination rejects ${mutation} without changing any bytes`, a
     } finally { f.cleanup(); }
 });
 
-function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[]): void {
+function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[], introducesOriginIndex = true): void {
     const originalIds = new Set(expected.map(row => row.event_id));
     for (const row of expected) assert.deepEqual(actual.find(candidate => candidate.event_id === row.event_id), { ...row, proposer_ref: null, mandate_ref: null, model_provider: null });
     const added = actual.filter(row => !originalIds.has(row.event_id));
-    assert.deepEqual(added.map(row => row.event_type).sort(), ['backup.provenance.unattested', 'territorial.packs.preserved']);
+    assert.deepEqual(added.map(row => row.event_type).sort(), introducesOriginIndex ? ['backup.provenance.unattested', 'territorial.packs.preserved'] : ['territorial.packs.preserved']);
 }
 
 for (const alteration of ['none', 'column', 'index', 'trigger', 'extra-table', 'wrong-version', 'v5-missing-ledger'] as const)
@@ -575,7 +577,7 @@ for (const version of [11, 12, 13, 14, 15, 16, 17]) test(`encrypted v${version} 
         try {
             assert.equal(restored.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION);
             for (const table of ['users', 'patients', 'entries', 'therapy_status_commands', 'ambulatory_destructive_commands']) assert.deepEqual(contents(restored)[table], expected[table]);
-            assertPredecessorAuditHistory(contents(restored).audit_events as Record<string, unknown>[], expected.audit_events as Record<string, unknown>[]);
+            assertPredecessorAuditHistory(contents(restored).audit_events as Record<string, unknown>[], expected.audit_events as Record<string, unknown>[], false);
         } finally { restored.close(); }
         assert.deepEqual(fs.readFileSync(file), bytes);
     } finally { f.cleanup(); }
@@ -634,6 +636,78 @@ test('encrypted recovery preserves diary versions and clinical links, including 
                     FROM observations o JOIN service_prescription_items i ON i.id = o.service_prescription_item_id
                     JOIN service_prescriptions p ON p.id = i.prescription_id WHERE o.id = 'synthetic-observation'
                 `).get(), { observation: observationPatient, item: patient, prescription: patient });
+            } finally { restored.close(); }
+        }
+    } finally { f.cleanup(); }
+});
+
+test('full recovery preserves table digests and both key wrappings across publication faults', async () => {
+    const f = await fixture();
+    try {
+        const when = 1700000000;
+        f.db.prepare("INSERT INTO ambulatories(id,name,type) VALUES ('synthetic-site','Sede sintetica','live')").run();
+        f.db.prepare("UPDATE patients SET created_at=?, updated_at=?, ambulatory_id='synthetic-site' WHERE id='synthetic-patient'").run(when, when + 1);
+        f.db.prepare("INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id,assigned_at) VALUES ('synthetic-patient','synthetic-site',?)").run(when + 2);
+        const before = contents(f.db);
+        const expected = Object.fromEntries(Object.entries(before).map(([name, rows]) => [name, rowDigest(rows)]));
+        const backup = await encryptRecoveryBackup(createRecoverySnapshot(f.db, actor), f.key);
+        fs.writeFileSync(path.join(f.root, 'synthetic.backup'), backup);
+        const originalGeneration = readSqliteArchiveGeneration(f.db);
+        for (const phase of ['success', 'prepared', 'retired', 'installed', 'validated', 'committed', 'cleanup']) {
+            const dir = path.join(f.root, phase);
+            fs.mkdirSync(dir, { mode: 0o700 });
+            const destination = path.join(dir, 'medical.db');
+            const blank = openVersionedSqliteDatabase(destination);
+            const empty = tableDigests(blank);
+            blank.close();
+            if (phase === 'success') {
+                const receipt = await f.restore({ artifact: backup, destination });
+                assert.notEqual(receipt.archiveGeneration, originalGeneration);
+            } else {
+                const crash = spawnSync(process.execPath, ['--import', './scripts/register-strip-types-loader.mjs', '-e', `
+                    const repair = require('./lib/sqlite-repair.ts');
+                    const replace = repair.replaceSqliteDatabase;
+                    repair.replaceSqliteDatabase = options => replace({ ...options, onPhaseForTest(at) {
+                        if (at === process.env.TEST_PHASE) process.exit(86);
+                    } });
+                    const { restoreRecoveryBackup } = require('./lib/recovery-backup-server.ts');
+                    const { file, kit, recoveryKey, destination } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+                    restoreRecoveryBackup({ artifact: require('node:fs').readFileSync(file), kit, recoveryKey, destination });
+                `], { env: { ...process.env, MEDIFLOW_DATA_DIR: dir, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', TEST_PHASE: phase },
+                    input: JSON.stringify({ file: path.join(f.root, 'synthetic.backup'), kit: f.kit, recoveryKey: f.recoveryKey, destination }),
+                    encoding: 'utf8', timeout: 45_000 });
+                assert.ifError(crash.error);
+                assert.equal(crash.status, 86, crash.stderr || phase);
+                const recovery = recoverSqliteSwapArtifacts(destination);
+                assert.equal(recovery.status, 'RECOVERED', phase);
+                if (recovery.status === 'RECOVERED') recovery.complete();
+            }
+            const restored = openVersionedSqliteDatabase(destination);
+            try {
+                if (!['success', 'committed', 'cleanup'].includes(phase)) {
+                    assert.deepEqual(tableDigests(restored), empty, phase);
+                    continue;
+                }
+                const rows = contents(restored);
+                const settings = rows.settings as { key: string }[];
+                const audit = rows.audit_events as { event_type: string }[];
+                assert.equal(settings.filter(row => row.key === 'territorial.packs').length, 1);
+                assert.equal(audit.filter(row => row.event_type === 'territorial.packs.preserved').length, 1);
+                rows.settings = settings.filter(row => row.key !== 'territorial.packs');
+                rows.audit_events = audit.filter(row => row.event_type !== 'territorial.packs.preserved');
+                assert.deepEqual(Object.fromEntries(Object.entries(rows).map(([name, data]) => [name, rowDigest(data)])), expected, phase);
+                assert.notEqual(readSqliteArchiveGeneration(restored), originalGeneration);
+                assert.deepEqual(restored.prepare('SELECT * FROM archive_session_generations').all(), []);
+                assert.deepEqual(restored.pragma('foreign_key_check'), []);
+                const account = restored.prepare('SELECT encrypted_master_key, salt, recovery_wrapped_master_key, recovery_salt FROM users WHERE id=?').get(actor) as Record<string, string>;
+                const unlock = await deriveUnlockMaterial('passphrase sintetica di recupero', Buffer.from(account.salt, 'base64'));
+                const regular = await openUnlockWrapping(account.encrypted_master_key, unlock.kek);
+                const recovery = await openRecoveryWrapping(account.recovery_wrapped_master_key, account.recovery_salt, f.recoveryKey);
+                const notes = restored.prepare("SELECT notes FROM patients WHERE id='synthetic-patient'").pluck().get() as string;
+                const [, iv, ciphertext] = notes.split(':');
+                for (const key of [regular, recovery.masterKey]) {
+                    assert.equal(await decryptData(ciphertext, iv, key), 'nota clinica sintetica recuperabile');
+                }
             } finally { restored.close(); }
         }
     } finally { f.cleanup(); }

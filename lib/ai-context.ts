@@ -23,12 +23,6 @@ import { clinicalRichTextToPlainText } from '@/lib/clinical-rich-text';
 import { scaleInterpretationVersionLabel } from '@/lib/scale-history';
 import { classifyObservationRange, formatReferenceRange } from '@/lib/observation-range';
 
-export interface PatientContext {
-    summary: string;
-    found: boolean;
-    patientName?: string;
-}
-
 export interface PatientInsightSourceRef {
     id: string;
     section: string;

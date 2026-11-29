@@ -50,10 +50,6 @@ export class PatientInsightUnchangedError extends Error {
     }
 }
 
-export type PatientSummaryRefreshResult =
-    | { status: 'updated'; modelInfo: SummaryModelInfo }
-    | { status: 'skipped'; reason: 'missing-patient-id' | 'disabled' | 'already-running' | 'unchanged' };
-
 const inflight = new Map<string, Promise<SummaryModelInfo | null>>();
 // Coalescing di burst (es. upload multiplo): se arriva una richiesta mentre una
 // generazione e in corso, si segna un rerun in coda che parte una sola volta al

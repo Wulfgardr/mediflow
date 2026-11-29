@@ -102,3 +102,39 @@ for (const mode of ['cancel', 'conflict', 'crash', 'committed-crash', 'success',
         } finally { fs.rmSync(owned(directory), { recursive: true, force: true }); }
     });
 }
+for (const assignedAt of [1_600_000_000, null] as const) {
+    test(`ambulatory assignment ${assignedAt === null ? 'without any date' : 'with its date'} is written as previewed after reopening the archive`, async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-g3-synthetic-'));
+        try {
+            owned(directory);
+            execFileSync(process.execPath, ['scripts/prepare-e2e-db.mjs'], { env: { ...process.env, MEDIFLOW_DATA_DIR: directory, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' }, stdio: 'pipe' });
+            const payload = createEmptyDataset();
+            payload.ambulatories = [{ id: 'sede-sintetica', name: 'Sede sintetica', type: 'live' }];
+            payload.patients = [{ id: 'assegnata', firstName: 'Persona', lastName: 'Assegnata sintetica', taxCode: 'SYN-ASSIGNED', ambulatoryId: 'sede-sintetica',
+                assignedAmbulatoryIds: ['sede-sintetica'], assignedAmbulatoryMemberships: [{ ambulatoryId: 'sede-sintetica', assignedAt }] }];
+            const artifact = JSON.parse(await serializeBackupArtifact(payload, new Date('2026-01-02T03:04:05.000Z')));
+            fs.writeFileSync(path.join(owned(directory), 'backup.json'), JSON.stringify(artifact));
+            const load = `import fs from 'node:fs'; import path from 'node:path';
+                import { parseBackupArtifact } from './lib/backup-artifact.ts';
+                const artifact = await parseBackupArtifact(JSON.parse(fs.readFileSync(path.join(process.env.MEDIFLOW_DATA_DIR, 'backup.json'), 'utf8')));`;
+            const previewed = child(directory, `${load}
+                import { readRestorePreview } from './lib/backup-restore-receipt.ts';
+                process.stdout.write(JSON.stringify(readRestorePreview(artifact)));`);
+            assert.equal(previewed.status, 0, previewed.stderr);
+            const { expectedSnapshot } = JSON.parse(previewed.stdout) as { expectedSnapshot: string };
+            await new Promise(resolve => setTimeout(resolve, 1100));
+            const restored = child(directory, `${load}
+                import { restoreBackupArtifact } from './lib/backup-restore-executor.ts';
+                restoreBackupArtifact(artifact, () => true, { id: '${id}', expectedSnapshot: '${expectedSnapshot}', expectedSourceChecksum: artifact.manifest.checksum });`);
+            assert.equal(restored.status, 0, restored.stderr);
+            const observed = new Database(path.join(owned(directory), 'medical.db'), { readonly: true });
+            try {
+                assert.equal(observed.pragma('integrity_check', { simple: true }), 'ok');
+                assert.deepEqual(observed.prepare('SELECT patient_id, ambulatory_id, assigned_at FROM patients_to_ambulatories ORDER BY patient_id, ambulatory_id').raw().all(),
+                    [['assegnata', 'sede-sintetica', assignedAt ?? Date.parse(artifact.manifest.createdAt) / 1000]]);
+                const receipt = observed.prepare('SELECT value FROM settings WHERE key=?').get('archive.restore.receipt.' + id) as { value: string } | undefined;
+                assert.equal(JSON.parse(receipt!.value).sourceChecksum, artifact.manifest.checksum);
+            } finally { observed.close(); }
+        } finally { fs.rmSync(owned(directory), { recursive: true, force: true }); }
+    });
+}

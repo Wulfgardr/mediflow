@@ -89,3 +89,56 @@ for (const history of ['settings', 'legacy', 'none']) test(`v6 ${history} histor
     assert.equal(after.prepare("SELECT count(*) FROM portable_import_origins WHERE kind='audit' AND origin='unattested'").pluck().get(), restored ? auditBefore.length : 0);
     assert.deepEqual(after.pragma('foreign_key_check'), []); after.close();
 });
+
+for (const history of ['restored', 'clean'] as const) test(`a ${history} archive keeps local origin for rows written after the index exists across a later schema upgrade`, async () => {
+    const { execFileSync } = await import('node:child_process');
+    const parent = process.env.MEDIFLOW_DATA_DIR || tmpdir(); mkdirSync(parent, { recursive: true });
+    const root = mkdtempSync(join(parent, 'v17-origin-')), file = join(root, 'medical.db');
+    const commandId = '33333333-3333-4333-8333-333333333333';
+    const run = (code: string) => {
+        const stdout = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './scripts/register-strip-types-loader.mjs', '--input-type=module', '-e', `
+            import { createRequire } from 'node:module';
+            const load=createRequire(process.cwd()+'/lib/portable-import-migration.test.ts');
+            const {openDbServer}=load('./db-server.ts');const db=openDbServer();
+            const {listAuditEvents,writeAuditEvent}=load('./security/audit.ts');
+            const {therapyCommandOrigin}=load('./backup-import-provenance.ts');
+            ${code}
+            db.close();`], { env: { ...process.env, MEDIFLOW_DATA_DIR: root, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' }, encoding: 'utf8' });
+        return JSON.parse(stdout.split('\n').find(line => line.startsWith('RESULT:'))!.slice(7));
+    };
+    const written = run(`
+        if (${history === 'restored'}) {
+            const {restoreBackupArtifact}=load('./backup-restore-executor.ts');
+            const {restoreSnapshot}=load('./backup-restore-receipt.ts');
+            const {createEmptyDataset,createBackupArtifact}=load('./backup-artifact.ts');
+            const artifact=await createBackupArtifact(createEmptyDataset());
+            if (!restoreBackupArtifact(artifact,()=>true,{id:${JSON.stringify(commandId)},expectedSnapshot:restoreSnapshot(db),expectedSourceChecksum:artifact.manifest.checksum}).receipt) throw new Error('missing receipt');
+        }
+        const eventId=await writeAuditEvent({eventType:'therapy.updated',actorType:'user',actorRef:'synthetic-origin-doctor',subjectType:'therapy',sourceSurface:'web',outcome:'success'});
+        const generation=db.prepare('SELECT generation FROM archive_generation').pluck().get();
+        db.prepare("INSERT INTO therapy_status_commands VALUES (?,'therapy.status.change.v1',?,'synthetic-origin-doctor','synthetic-patient','synthetic-therapy',1,NULL,'closed',NULL,1,NULL,NULL,NULL,NULL)").run(${JSON.stringify(commandId)},generation);
+        console.log('RESULT:'+JSON.stringify({eventId,command:therapyCommandOrigin(db,${JSON.stringify(commandId)})}));`);
+    assert.equal(written.command, 'local');
+    const legacy = new Database(file);
+    legacy.pragma('foreign_keys = OFF');
+    const ddl = legacy.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='agent_mandates'").pluck().get() as string;
+    legacy.exec('DROP TABLE agent_mandates');
+    legacy.exec(ddl.replace('created_at + 86400000', 'created_at + 43200000'));
+    legacy.pragma('user_version = 17');
+    const before = { audit: legacy.prepare('SELECT * FROM audit_events ORDER BY event_id').all(), origins: legacy.prepare('SELECT * FROM portable_import_origins ORDER BY kind, ref').all() };
+    assert.equal(legacy.prepare("SELECT count(*) FROM settings WHERE key GLOB 'archive.restore.receipt.*'").pluck().get(), history === 'restored' ? 1 : 0);
+    legacy.close();
+    const upgraded = run(`
+        const local=(await listAuditEvents({eventType:'therapy.updated'})).map(row=>row.eventId);
+        const unattested=(await listAuditEvents({eventType:'therapy.updated',origin:'unattested'})).map(row=>row.eventId);
+        console.log('RESULT:'+JSON.stringify({version:db.pragma('user_version',{simple:true}),local,unattested,command:therapyCommandOrigin(db,${JSON.stringify(commandId)})}));`);
+    assert.equal(upgraded.version, CURRENT_SQLITE_SCHEMA_VERSION);
+    assert.deepEqual(upgraded.local, [written.eventId]);
+    assert.deepEqual(upgraded.unattested, []);
+    assert.equal(upgraded.command, 'local');
+    assert.equal(readdirSync(root).filter(name => name.includes('.schema-original-v17-')).length, 1);
+    const after = new Database(file, { readonly: true });
+    assert.deepEqual(after.prepare('SELECT * FROM audit_events ORDER BY event_id').all(), before.audit);
+    assert.deepEqual(after.prepare('SELECT * FROM portable_import_origins ORDER BY kind, ref').all(), before.origins);
+    assert.deepEqual(after.pragma('foreign_key_check'), []); after.close();
+});
