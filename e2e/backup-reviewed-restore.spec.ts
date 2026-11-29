@@ -89,26 +89,38 @@ for (const scenario of ['riuscito', 'fallito', 'assente'] as const) {
         await submit.click();
         await lostResponse;
         const outcome = page.getByTestId('backup-outcome');
-        await expect(outcome).toBeVisible();
-        await expect(outcome).not.toContainText('Ripristino in corso...');
+        await expect(outcome).toContainText('Esito del ripristino non accertato.');
+        await expect(outcome).not.toContainText('Failed to fetch');
         await outcome.screenshot({ path: testInfo.outputPath(`risposta-persa-${scenario}.png`) });
         expect(sent).toBe(1);
         expect(restoreId).toMatch(/^[a-f0-9-]{36}$/);
+        await expect.poll(() => page.evaluate(id => Object.values(sessionStorage).includes(id!), restoreId)).toBe(true);
         expect(upstreamStatus).toBe({ riuscito: 200, fallito: 409, assente: null }[scenario]);
         if (scenario === 'fallito') expect(upstreamBody).toMatchObject({ code: 'restore_blocked', reason: 'snapshot' });
         if (scenario === 'riuscito') expect(upstreamBody).toMatchObject({ receipt: { id: restoreId } });
 
         const receiptPath = `${backupPath}/receipts/${restoreId}`;
-        const readback = await web.get(receiptPath);
-        expect(readback.status()).toBe(scenario === 'riuscito' ? 401 : 404);
-        if (scenario !== 'riuscito') expect(await readback.json()).toEqual({ error: 'Receipt not found' });
+        const readback = () => page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+        const firstRead = readback();
+        await outcome.getByRole('button', { name: 'Verifica', exact: true }).click();
+        expect((await firstRead).status()).toBe(scenario === 'riuscito' ? 401 : 404);
         if (scenario === 'riuscito') {
-            await page.reload();
+            await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeVisible();
+            const resumed = readback();
             await unlockIfNeeded(page, pin);
-            const recovered = await web.get(receiptPath);
-            expect(recovered.status(), await recovered.text()).toBe(200);
+            const recovered = await resumed;
+            expect(recovered.status()).toBe(200);
             expect(await recovered.json()).toMatchObject({ id: restoreId });
+            await expect(outcome).toContainText(`Ripristino completato (ricevuta ${restoreId}).`);
+            await outcome.screenshot({ path: testInfo.outputPath('ricevuta-dopo-sblocco.png') });
+        } else {
+            await expect(outcome).toContainText('Nessun ripristino registrato finora.');
+            await expect(outcome.getByRole('button', { name: 'Verifica', exact: true })).toBeEnabled();
+            await outcome.screenshot({ path: testInfo.outputPath(`ricevuta-assente-${scenario}.png`) });
+            await outcome.getByRole('button', { name: 'Chiudi', exact: true }).click();
+            await expect(outcome).toHaveCount(0);
         }
+        await expect.poll(() => page.evaluate(id => Object.values(sessionStorage).includes(id!), restoreId)).toBe(false);
         expect(sent).toBe(1);
     });
 }
