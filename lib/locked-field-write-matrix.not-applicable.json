@@ -289,6 +289,12 @@
         "POST v1/network/visit-draft",
         "POST visit-session/draft"
       ]
+    },
+    {
+      "reason": "Avvia o annulla l’installazione del modello vocale. Non scrive campi classificati.",
+      "methods": [
+        "POST local-voice/model"
+      ]
     }
   ],
   "testedElsewhere": {
