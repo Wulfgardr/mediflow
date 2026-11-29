@@ -412,3 +412,22 @@ test('the collection precondition admits every id the writers admit', async () =
     assert.equal(attachmentCollectionSchema.safeParse([row]).success, true);
     assert.equal(attachmentCollectionSchema.safeParse([{ ...row, id: '' }]).success, false);
 });
+
+test('stale paired collection preserves both patient graphs after a competing change', async () => {
+    for (const change of ['insert', 'remove membership']) {
+        resetDatabase();
+        const otherId = 'synthetic-other-attachment-patient';
+        dbServer.insert(patients).values({ id: otherId, firstName: 'Nome', lastName: 'Sintetico', taxCode: 'SYN-OTHER' }).run();
+        dbServer.insert(patientsToAmbulatories).values({ patientId: otherId, ambulatoryId: SCOPE_AMBULATORY }).run();
+        const context = makeContext();
+        const reviewed = validCreateBody({ expectedCollection: [] });
+        assert.equal((await createNetworkScopedAttachment({ ...context, patientId: otherId }, reviewed)).status, 201);
+        assert.equal((await createNetworkScopedAttachment(context, reviewed)).status, 201);
+        if (change === 'remove membership') dbServer.delete(patientsToAmbulatories).where(eq(patientsToAmbulatories.patientId, PATIENT_ID)).run();
+        const snapshot = () => ({ ...atomicSnapshot(), patients: dbServer.select().from(patients).all(),
+            links: dbServer.select().from(patientsToAmbulatories).all() });
+        const before = snapshot();
+        assert.equal((await createNetworkScopedAttachment(context, reviewed)).status, change === 'insert' ? 409 : 404);
+        assert.deepEqual(snapshot(), before);
+    }
+});
