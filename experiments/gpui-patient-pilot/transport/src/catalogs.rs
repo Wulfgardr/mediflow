@@ -115,28 +115,6 @@ fn bounded<T>(rows: Vec<T>, maximum: usize) -> Result<Vec<T>> {
     Ok(rows)
 }
 
-fn validate_code(code: &str) -> Result<()> {
-    if code.trim_matches(crate::js_whitespace).is_empty() || code.chars().any(char::is_control) {
-        return Err(RuntimeError::InvalidInput);
-    }
-    Ok(())
-}
-
-fn bulk_exemption_codes(codes: &[&str]) -> Result<String> {
-    if codes.is_empty() || codes.len() > 200 {
-        return Err(RuntimeError::InvalidInput);
-    }
-    for code in codes {
-        validate_code(code)?;
-        // Comma is the existing endpoint's list delimiter. Refuse an ambiguous
-        // individual code instead of silently asking for a different code set.
-        if code.contains(',') {
-            return Err(RuntimeError::InvalidInput);
-        }
-    }
-    Ok(codes.join(","))
-}
-
 impl RuntimeSession {
     /// The catalog is global reference data; the session still proves its
     /// current operator/device and exact admitted scope on every request.
@@ -280,25 +258,11 @@ mod tests {
     }
 
     #[test]
-    fn catalog_bounds_reject_truncation_and_ambiguous_bulk_codes() {
+    fn catalog_bounds_reject_truncation() {
         assert_eq!(validate_limit(0, 50), Err(RuntimeError::InvalidInput));
         assert_eq!(validate_limit(51, 50), Err(RuntimeError::InvalidInput));
         assert_eq!(validate_limit(50, 50), Ok(()));
         assert_eq!(bounded(vec![1, 2], 1), Err(RuntimeError::InvalidResponse));
-        assert_eq!(bulk_exemption_codes(&[]), Err(RuntimeError::InvalidInput));
-        assert_eq!(
-            bulk_exemption_codes(&["E01,E02"]),
-            Err(RuntimeError::InvalidInput)
-        );
-        assert_eq!(
-            bulk_exemption_codes(&["E01"; 201]),
-            Err(RuntimeError::InvalidInput)
-        );
-        assert_eq!(validate_code("\u{feff}"), Err(RuntimeError::InvalidInput));
-        assert_eq!(
-            bulk_exemption_codes(&["e01", "E02"]),
-            Ok("e01,E02".to_owned())
-        );
         assert!(serde_json::from_value::<CatalogCount>(json!({"count":-1})).is_err());
         assert!(serde_json::from_value::<CatalogCount>(json!({"count":"1"})).is_err());
     }
