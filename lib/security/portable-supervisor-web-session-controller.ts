@@ -54,7 +54,7 @@ type Sources = Readonly<{
         terminate(): boolean;
     }>;
     profileQueries?: Readonly<{
-        acquire(projection: ProfileProjection, expiresAt: number): Promise<PatientProfileQueryHostPort | null>;
+        acquire(projection: ProfileProjection, expiresAt: number, aliasTicket?: string): Promise<PatientProfileQueryHostPort | null>;
         publish(port: PatientProfileQueryHostPort | null): void;
     }>;
 }>;
@@ -144,7 +144,7 @@ function retirementError(error: unknown): unknown {
 
 /** One-shot Web process controller. Caller fields constrain, but never create, the owner capture. */
 export function createPortableSupervisorWebSessionControllerV1(sources: Sources): Readonly<{
-    activateCurrentSelection(input: unknown): Promise<PortableSupervisorWebSessionActivationV1>;
+    activateCurrentSelection(input: unknown, aliasTicket?: string): Promise<PortableSupervisorWebSessionActivationV1>;
     retire(reason: PortableSupervisorWebSessionRetirementReasonV1): Promise<boolean>;
 }> {
     let phase: Phase = 'idle';
@@ -247,7 +247,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
         } else terminalNoOwner();
         throw mapped;
     };
-    const runActivation = async (constraint: PortableSupervisorWebSessionActivationInputV1) => {
+    const runActivation = async (constraint: PortableSupervisorWebSessionActivationInputV1, aliasTicket?: string) => {
         try {
             const acquisition = sources.acquireCaptureOwner(observeTerminal);
             let lateOwnerRevoked = false;
@@ -273,7 +273,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
             const expiresAt = bridgeExpiry(activated, currentCapture.expiresAt);
             if (expiresAt === null) throw fail('host_unavailable');
             if (constraint.patientProfileQuery) {
-                const acquiredPort = await sources.profileQueries?.acquire(constraint.patientProfileQuery.projection, expiresAt);
+                const acquiredPort = await sources.profileQueries?.acquire(constraint.patientProfileQuery.projection, expiresAt, aliasTicket);
                 if (!acquiredPort) throw fail('host_unavailable');
                 if (phase !== 'activating' || owner !== acquired) { acquiredPort.dispose(); throw fail('session_terminal'); }
                 try {
@@ -292,7 +292,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
             return cleanupActivation(error);
         }
     };
-    const activateCurrentSelection = (value: unknown): Promise<PortableSupervisorWebSessionActivationV1> => {
+    const activateCurrentSelection = (value: unknown, aliasTicket?: string): Promise<PortableSupervisorWebSessionActivationV1> => {
         const constraint = input(value);
         if (!constraint) return Promise.reject(fail('input_invalid'));
         if (phase === 'activating' || phase === 'active') {
@@ -305,7 +305,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
         let accept!: (value: PortableSupervisorWebSessionActivationV1) => void;
         let deny!: (error: unknown) => void;
         activationPromise = new Promise((resolve, reject) => { accept = resolve; deny = reject; });
-        void Promise.prototype.then.call(runActivation(constraint), accept, deny);
+        void Promise.prototype.then.call(runActivation(constraint, aliasTicket), accept, deny);
         return activationPromise;
     };
     const retire = (reason: PortableSupervisorWebSessionRetirementReasonV1): Promise<boolean> => {
@@ -332,7 +332,7 @@ const productionController = createPortableSupervisorWebSessionControllerV1({
     disconnectBridge: disconnectPortableSupervisorWebIpcV1,
     checkupLifecycle: productionCheckupPort.controller,
     profileQueries: {
-        acquire: (projection, expiresAt) => acquirePatientProfileQueryHostPort(projection, expiresAt, headlessProfileRelease(process.env)),
+        acquire: (projection, expiresAt, aliasTicket) => acquirePatientProfileQueryHostPort(projection, expiresAt, headlessProfileRelease(process.env), aliasTicket),
         publish: port => { productionProfilePort = port; },
     },
 });

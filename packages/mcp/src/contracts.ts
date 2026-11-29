@@ -1,6 +1,6 @@
 /* @Codex */
 import { z } from 'zod';
-import { isProfileResult, PROFILE_QUERY_MAX_RESULT_BYTES } from '../../patient-profile-contracts/src/query.ts';
+import { isProfileResult, PATIENT_CHAT_ALIAS_PATTERN, PROFILE_QUERY_MAX_RESULT_BYTES } from '../../patient-profile-contracts/src/query.ts';
 
 export const TERMINOLOGY_OPERATION_ID = 'mediflow.terminology.search.v1' as const;
 export const OPEN_LOOPS_OPERATION_ID = 'mediflow.patient.open_loops.read.v1' as const;
@@ -295,7 +295,8 @@ export const patientProfileQueryArgumentsSchema = z.discriminatedUnion('kind', [
 ]);
 const profileResultBase = { schemaVersion: z.literal('mediflow.patient.profile-view.v1'),
   operationId: z.literal(PATIENT_PROFILE_QUERY_OPERATION_ID), contractVersion: z.literal(1),
-  handle: z.string().regex(/^pph_[0-9a-f]{64}$/u), currentness: z.object({ revision: safeInteger.min(1),
+  handle: z.string().regex(/^pph_[0-9a-f]{64}$/u), patientAlias: z.string().regex(PATIENT_CHAT_ALIAS_PATTERN).optional(),
+  currentness: z.object({ revision: safeInteger.min(1),
     selectionEpoch: safeInteger.min(1), observedAt: safeInteger, expiresAt: safeInteger.min(1) }).strict() };
 const nullableText = z.string().nullable();
 export const patientProfileQueryOutputSchema = z.discriminatedUnion('projection', [
