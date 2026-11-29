@@ -51,7 +51,6 @@ export type ProductSnapshot = Readonly<{
 }>;
 export type ProductLoginChallenge = Readonly<{ verificationUrl: string; userCode: string }>;
 export type ProductResponse = Readonly<{ snapshot: ProductSnapshot; login?: ProductLoginChallenge }>;
-export type ProductHttpError = Readonly<{ error: ProductCode; clinicalAdmission: 'held' }>;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value);
 export function parseProductRequest(operation: ProductOperation, raw: unknown): ProductRequest {
     if (operation !== 'status' && !(PRODUCT_MUTATIONS as readonly string[]).includes(operation)) throw new ProductError('invalid_request');
