@@ -56,41 +56,6 @@ targets:
         MARKETING_VERSION: 0.8.6
         CURRENT_PROJECT_VERSION: 86
         SUPPORTS_MACCATALYST: NO
-  MediFlowMacApp:
-    type: application
-    platform: macOS
-    deploymentTarget: "14.0"
-    sources:
-      - path: Sources/MediFlowMacApp
-      - path: Assets.xcassets
-        buildPhase: resources
-    dependencies:
-      - package: MediFlowMacPackage
-        product: MediFlowAppleShared
-    info:
-      path: Sources/MediFlowMacApp/Info.plist
-      properties:
-        CFBundleDisplayName: MediFlow
-        CFBundleShortVersionString: 0.8.6
-        CFBundleVersion: "86"
-        LSApplicationCategoryType: public.app-category.medical
-        # Local-network discovery for the home-base Bonjour service. Guarded by
-        # check-apple-network-entitlements.sh.
-        NSLocalNetworkUsageDescription: "MediFlow cerca il tuo home-base sulla rete locale per collegarsi in modo paired e cifrato."
-        NSBonjourServices:
-          - _mediflow-homebase._tcp
-        CFBundleURLTypes:
-          - CFBundleTypeRole: Viewer
-            CFBundleURLName: com.mediflow.navigation
-            CFBundleURLSchemes: [mediflow]
-    settings:
-      base:
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Same bundle id as iOS for a single universal-purchase app record.
-        PRODUCT_BUNDLE_IDENTIFIER: com.mediflow.mobile
-        PRODUCT_NAME: MediFlow
-        MARKETING_VERSION: 0.8.6
-        CURRENT_PROJECT_VERSION: 86
   MediFlowMobileAppUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -112,7 +77,3 @@ schemes:
     test:
       targets:
         - MediFlowMobileAppUITests
-  MediFlowMacApp:
-    build:
-      targets:
-        MediFlowMacApp: all

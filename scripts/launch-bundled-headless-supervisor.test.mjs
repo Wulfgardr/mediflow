@@ -393,13 +393,3 @@ for (const lane of ['source', 'app']) {
     await assert.rejects(f.stage()); assert.deepEqual(accesses, []);
   });
 }
-
-test('builder commits the Headless roster after inner signing and before outer sealing (source order only)', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'scripts/build-apple-macos-app.sh'), 'utf8');
-  const stage = source.indexOf('stage-headless-runtime.mjs" --stage');
-  const check = source.indexOf('stage-headless-runtime.mjs" --check');
-  const outer = source.indexOf('codesign "${SIGN_ARGS[@]}" "$APP"');
-  const inner = source.indexOf('codesign "${SIGN_ARGS[@]}" "$native_code"');
-  assert.ok(inner >= 0 && inner < stage && stage < outer && outer < check, 'Signing order changed');
-  assert.equal(source.slice(outer).includes('stage-headless-runtime.mjs" --stage'), false);
-});

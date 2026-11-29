@@ -53,7 +53,7 @@ final class HomeBaseRuntimeNodeResolutionTests: XCTestCase {
         XCTAssertEqual(HomeBaseRuntimeSupervisor.semanticVersion("20.1.0"), [20, 1, 0])
     }
 
-    func testSelectsMatchingABIInsteadOfNewestNode() throws {
+    func testCompatibleNodeResolvesMatchingABIOnlyOnMacOS() throws {
         let node24 = tempRoot.appendingPathComponent("node24")
         let node26 = tempRoot.appendingPathComponent("node26")
         try Data("#!/bin/sh\nprintf '24.18.0 137 darwin arm64'\n".utf8).write(to: node24)
@@ -70,9 +70,14 @@ final class HomeBaseRuntimeNodeResolutionTests: XCTestCase {
             in: [node26.path, node24.path], contract: contract, fileManager: .default
         )
 
+        #if os(macOS)
         XCTAssertEqual(result, node24.path)
+        #else
+        XCTAssertNil(result)
+        #endif
     }
 
+    #if os(macOS)
     func testRejectsMatchingABIDifferentArchitecture() throws {
         let x64Node = tempRoot.appendingPathComponent("node24-x64")
         try Data("#!/bin/sh\nprintf '24.18.0 137 darwin x64'\n".utf8).write(to: x64Node)
@@ -87,4 +92,5 @@ final class HomeBaseRuntimeNodeResolutionTests: XCTestCase {
             in: [x64Node.path], contract: contract, fileManager: .default
         ))
     }
+    #endif
 }
