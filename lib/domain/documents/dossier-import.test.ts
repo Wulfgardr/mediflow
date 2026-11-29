@@ -195,6 +195,14 @@ test('artifact: dossier key added to a valid v1 artifact; existing consumers kee
     assert.equal(readDossierRecord(JSON.stringify({ dossier: { schemaVersion: DOSSIER_SCHEMA_VERSION } })).status, 'invalid');
 });
 
+test('artifact: a property the dossier does not know survives every dossier write', () => {
+    const base = JSON.parse(writeDossierRecordIntoSnapshot(undefined, record(), { attachmentId: 'att-1', fileName: 'x.pdf', text: 'testo pieno' }));
+    const extended = JSON.stringify({ ...base, propertyTheDossierDoesNotKnow: { kept: true } });
+    const merged = JSON.parse(writeDossierRecordIntoSnapshot(extended, record({ importId: 'imp-2' }), { attachmentId: 'att-1', fileName: 'x.pdf', text: null }));
+    assert.deepEqual(merged.propertyTheDossierDoesNotKnow, { kept: true });
+    assert.equal(merged.dossier.importId, 'imp-2');
+});
+
 test('coverage: failed extraction, unverified text, pending decisions and uncertain writes are never complete', () => {
     assert.deepEqual(evaluateDossierCoverage(record(), true), { complete: true, gaps: [] });
     assert.ok(evaluateDossierCoverage(record({ extraction: { state: 'failed', detail: 'image_or_scan' } }), false).gaps.includes('extraction_failed'));
