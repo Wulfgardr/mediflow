@@ -60,7 +60,7 @@ struct MobilePairedStatusView: View {
         HStack(alignment: showsCompactSetup && presentation.phase == .notLoaded ? .center : .top, spacing: 12) {
             if showsCompactSetup && presentation.phase == .notLoaded {
                 statusSymbol.accessibilityHidden(true)
-                Text("Home-base da collegare")
+                Text(presentation.title)
                     .font(.subheadline)
                     .layoutPriority(1)
                 Spacer(minLength: 8)

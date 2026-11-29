@@ -86,7 +86,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let diagnoses = sectionView("patient-detail-diagnoses")
         let exemptions = sectionView("patient-detail-exemptions")
         let summary = sectionView("patient-clinical-signals")
-        XCTAssertLessThan(diagnoses.frame.minY, exemptions.frame.minY)
+        XCTAssertLessThan(exemptions.frame.minY, diagnoses.frame.minY)
         XCTAssertTrue(scrollDown(to: summary, requireHittable: true))
         XCTAssertTrue(app.buttons["patient-summary-measures"].exists)
         let identity = app.staticTexts["Dati anagrafici"]

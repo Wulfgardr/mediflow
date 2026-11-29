@@ -182,7 +182,7 @@ struct PairedDiaryComposerView: View {
             #if os(iOS)
             if showsNewEntryHeading {
                 Text("Nuova voce")
-                    .font(.headline)
+                    .mobileChartRole(.island)
                     .accessibilityAddTraits(.isHeader)
             }
             #else
@@ -194,13 +194,21 @@ struct PairedDiaryComposerView: View {
             TextField("Titolo (opzionale)", text: $model.newEntryTitle)
                 #if os(iOS)
                 .padding(10)
-                .lumeSurface(zone: .focal, cornerRadius: LumeGeometry.controlRadius)
+                .mobileChartRole(.value)
+                .background(MobileChartV2Palette(scheme: colorScheme).panel,
+                            in: RoundedRectangle(cornerRadius: MobileChartV2Radius.row))
                 #endif
                 .disabled(model.isWorking)
                 .focused($focusedTitle, equals: .newEntry)
                 .accessibilityLabel("Titolo (opzionale)")
                 .accessibilityIdentifier("homebase-new-entry-title-field")
             entryTypePicker(selection: $model.newEntryType, identifier: "homebase-new-entry-type-picker")
+                #if os(iOS)
+                .mobileChartRole(.action)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .background(MobileChartV2Palette(scheme: colorScheme).panel, in: Capsule())
+                #endif
                 .disabled(model.isWorking)
             Button {
                 if model.newEntryEditorDocument.isEffectivelyEmpty {
@@ -261,6 +269,15 @@ struct PairedDiaryComposerView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
+        #if os(iOS)
+        .mobileChartPanel()
+        .overlay {
+            RoundedRectangle(cornerRadius: MobileChartV2Radius.panel)
+                .strokeBorder(MobileChartV2Palette(scheme: colorScheme).draft,
+                    style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .allowsHitTesting(false)
+        }
+        #else
         .background(
             LumePalette.palette(for: colorScheme, isGuardia: isGuardia).writing,
             in: RoundedRectangle(cornerRadius: LumeGeometry.writingRadius, style: .continuous)
@@ -271,6 +288,7 @@ struct PairedDiaryComposerView: View {
                 .strokeBorder(contrast == .increased ? palette.strongRule : palette.draftRule, lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        #endif
         .onAppear { focusedTitle = .newEntry }
     }
 
