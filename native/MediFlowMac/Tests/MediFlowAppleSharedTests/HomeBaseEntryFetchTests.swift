@@ -47,6 +47,23 @@ final class HomeBaseEntryFetchTests: XCTestCase {
         }
     }
 
+    func testRegistrationDateAcrossMidnightWithoutAnAuthor() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        for (zone, expected) in [("UTC", "31 ottobre 2026 alle 23:30"), ("Europe/Rome", "01 novembre 2026 alle 00:30")] {
+            let timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body().utf8)) as? [String: Any])
+            wire["date"] = "2026-10-29T00:00:00Z"
+            for timestamp in ["2026-10-31T23:30:00Z", nil] {
+                wire["createdAt"] = timestamp
+                let entry = try decoder.decode(HomeBaseEntrySummary.self, from: JSONSerialization.data(withJSONObject: wire))
+                XCTAssertEqual(entry.date, ISO8601DateFormatter().date(from: "2026-10-29T00:00:00Z"))
+                let label = PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: entry.createdAt, timeZone: timeZone)
+                XCTAssertEqual(label, timestamp == nil ? "Registrata" : "Registrata il " + expected)
+            }
+        }
+    }
+
     func testProtocolFetchReadsExactOldEntryFreshWithPairedAndOperatorScope() async throws {
         let source: any HomeBasePatientsDataSource = client { request in
             XCTAssertEqual(request.httpMethod, "GET")

@@ -3,7 +3,7 @@ import { db } from './db';
 import { encryptData } from './security/security';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patientDiaryRegistration, PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, readPatientDiaryMetadata } from './patient-diary-metadata';
+import { patientDiaryMoment, patientDiaryRegistration, PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, readPatientDiaryMetadata } from './patient-diary-metadata';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 
 test('object and serialized JSON retain the same recorded metadata without mutation', () => {
@@ -82,4 +82,23 @@ test('registration keeps the wire author across Web decryption and a fresh read'
         }
     }
     assert.equal(fetcher.mock.callCount(), cases.length * 2);
+});
+
+test('clinical day and registration time remain distinct across midnight without an author', () => {
+    const original = process.env.TZ;
+    try {
+        for (const [zone, expected] of [['UTC', '31 ottobre 2026 alle 23:30'], ['Europe/Rome', '01 novembre 2026 alle 00:30']]) {
+            process.env.TZ = zone;
+            const date = '2026-10-29T00:00:00Z';
+            const clinical = patientDiaryMoment(date, { dossier: {} });
+            assert.equal(clinical.dateTime, '2026-10-29');
+            assert.equal(clinical.timed, false);
+            const entry = { date, createdAt: '2026-10-31T23:30:00Z', recordedBy: null };
+            assert.equal(patientDiaryRegistration(entry), 'Registrata il ' + expected);
+            assert.equal(patientDiaryRegistration({ ...entry, createdAt: null }), 'Registrata');
+        }
+    } finally {
+        if (original === undefined) delete process.env.TZ;
+        else process.env.TZ = original;
+    }
 });
