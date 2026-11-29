@@ -1298,6 +1298,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
+    var canLoadPatientPreview: Bool {
+        canChangePatientSelection && !isDiaryComposerOpen
+            && !hasMobileVisitBlockingComposer && pendingConflict == nil
+    }
+
     var navigationAvailability: ClinicalNavigationAvailability {
         guard connectionState == .pairedOnline, sessionCookie != nil,
               pairedCredentials != nil, masterKey != nil else { return .locked }
