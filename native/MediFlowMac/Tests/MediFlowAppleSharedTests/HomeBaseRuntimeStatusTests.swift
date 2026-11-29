@@ -69,14 +69,23 @@ final class HomeBaseRuntimeStatusTests: XCTestCase {
         XCTAssertTrue(snapshot.components.contains { $0.id == "local-token" && $0.state == .ready })
     }
 
-    func testSupervisorStopHandlesMissingPidAsNoActiveProxy() async throws {
+    func testSupervisorStopWithMissingPidUsesPlatformBehavior() async throws {
         let snapshot = HomeBaseRuntimeStatusLoader.load(dataDirectory: temporaryDirectory)
+        let expectedPID = temporaryDirectory.appendingPathComponent("local-api-tls-proxy.pid")
+        XCTAssertEqual(snapshot.proxyPidPath, expectedPID.path)
         let supervisor = await HomeBaseRuntimeSupervisor()
 
         await supervisor.stopProxy(snapshot: snapshot)
 
         let statusMessage = await supervisor.statusMessage
+        let errorMessage = await supervisor.errorMessage
+        #if os(macOS)
         XCTAssertEqual(statusMessage, "Nessun proxy TLS attivo registrato.")
+        XCTAssertNil(errorMessage)
+        #else
+        XCTAssertNil(statusMessage)
+        XCTAssertEqual(errorMessage, "La supervisione runtime e disponibile solo su macOS.")
+        #endif
     }
 
     func testLoadReportsMissingRuntimeStatusAsObservableGap() throws {
