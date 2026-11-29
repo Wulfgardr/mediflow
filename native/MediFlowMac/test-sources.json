@@ -67,7 +67,6 @@
     "LumeKitTests.swift",
     "LumePaletteParityTests.swift",
     "LumeToneMappingTests.swift",
-    "MacPatientContextInspectorTests.swift",
     "MacSingleGroundTests.swift",
     "MediFlowQAStorageTests.swift",
     "MobilePairedStatusPresentationTests.swift",

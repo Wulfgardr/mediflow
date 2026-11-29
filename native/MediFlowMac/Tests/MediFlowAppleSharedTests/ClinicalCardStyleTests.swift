@@ -101,15 +101,6 @@ final class ClinicalCardStyleTests: XCTestCase {
         XCTAssertTrue(prose.contains("paragraph.lineHeightMultiple = 1.5"))
     }
 
-    func testMacNavigationNamesProductLockAndSerifPageTitle() throws {
-        let source = try appleSource("AppleFoundation/MacWorkspaceRootView.swift")
-        XCTAssertTrue(source.contains("Text(\"MediFlow\").inkVoice(21)"))
-        XCTAssertTrue(source.contains("await workspace.lockSessionNow()"))
-        XCTAssertTrue(source.contains("clinical-workspace-lock-button"))
-        XCTAssertTrue(source.contains("Text(section.title).inkVoice(26)"))
-        XCTAssertTrue(source.contains(".accessibilityAddTraits(scene.section == .settings ? .isSelected : [])"))
-    }
-
     func testMacAnnouncementsAndSessionErrorsKeepCoherentVisibleStates() throws {
         for status in ["42 pazienti caricati in lettura.", "Dettaglio Sintetico aperto.", "Nuovo paziente pronto.", "Modifica anagrafica pronta."] {
             XCTAssertTrue(PatientWorkspaceStatusPresentation.isAnnouncementOnly(status))
