@@ -2,69 +2,60 @@
 
 <img src="./docs/design/punto-inchiostro/icona/punto-giorno.svg" width="100" alt="Icona di MediFlow">
 
-MediFlow è una cartella clinica gratuita e a codice aperto per l'ambulatorio e la medicina territoriale. Tiene l'archivio sul tuo computer e funziona anche senza intelligenza artificiale.
+MediFlow è una cartella clinica gratuita e a codice aperto per l'ambulatorio e la medicina territoriale. L'ho iniziata per il mio lavoro. Volevo aprire una scheda e ritrovare quello che avevo scritto la volta prima, insieme ai documenti ed ai controlli ancora da fare.
 
-[![Release](https://img.shields.io/github/v/release/Wulfgardr/mediflow?label=release)](https://github.com/Wulfgardr/mediflow/releases/latest) [![Licenza MIT](https://img.shields.io/badge/licenza-MIT-2ea043)](./LICENSE) [![CI](https://github.com/Wulfgardr/mediflow/actions/workflows/web-core.yml/badge.svg)](https://github.com/Wulfgardr/mediflow/actions/workflows/web-core.yml)
+Oggi puoi usare MediFlow dal browser sul computer che ospita l'archivio. Dalla scheda registri la visita nel diario e ritrovi terapie, misure, prescrizioni ed allegati. Puoi lavorare anche senza AI. Se la abiliti, ti aiuta a leggere i documenti e a preparare proposte da rivedere. Le decisioni cliniche restano tue.
+
+[Provalo](#provalo) · [Manuale](./docs/MANUALE.md) · [Mappa del codice](./docs/repository-topology.md)
 
 ## Stato della versione
 
-Qui descrivo MediFlow 0.9.1. Se vuoi installarlo, nella pagina dell’ultima versione pubblicata trovi il tag da usare, i file disponibili per il tuo sistema e i risultati del collaudo. [Ultima release](https://github.com/Wulfgardr/mediflow/releases/latest)
+La [0.9.0](https://github.com/Wulfgardr/mediflow/releases/tag/v0.9.0) è l'ultima versione pubblicata. Sto preparando la 0.9.1 per il browser, con un programma di avvio locale per Mac, Windows e Linux. Nel codice resta l'app per iPhone e iPad.
 
-Pubblicare il codice è un inizio. Per l’uso clinico, il professionista o l’organizzazione responsabile deve valutare l’installazione e i flussi. Il pulsante «pubblica» non fa quella valutazione.
+Per usare MediFlow in ambulatorio, il professionista o l'organizzazione responsabile deve valutare l'installazione e i flussi di lavoro. Le note di ogni versione indicano cosa è stato collaudato.
 
 ## Cosa fa
 
-Nella scheda trovi identità ed allergie, oltre al diario con autore e storico delle voci. Da lì segui terapie, controlli e prescrizioni, con i loro stati e le modifiche, e puoi importare una cartella di documenti, controllare la copertura e rivedere l’identità.
+<details>
+<summary>Scheda, documenti ed attività dell'ambulatorio</summary>
 
-Ho previsto agenda e moduli territoriali per organizzare l’attività. Il modulo Lombardia serve per SISS, portali e PRREG, mentre la dettatura usa whisper sul computer, con modello installabile dalle Impostazioni.
+Nella scheda trovi identità ed allergie. Il diario conserva l'autore e lo storico delle voci. Puoi seguire lo stato di terapie, controlli e prescrizioni, importare una cartella di documenti e rivedere identità e copertura dell'importazione.
 
-Per leggere la cartella puoi chiedere un quadro del paziente oppure una sintesi dei documenti. C’è anche l’import assistito: tutte e tre preparano proposte con fonti e ricevuta, con il tuo consenso. Puoi aprire funzioni MediFlow da Claude e Codex oppure scegliere ChatGPT, con consenso e controlli sui dati. Le copie complete comprendono documenti incorporati ed allegati. Se manca già un originale conservato fuori, la copia non lo recupera.
+Agenda e moduli territoriali aiutano ad organizzare l'attività. Il modulo Lombardia prevede il passaggio verso SISS, portali e PRREG. La dettatura usa whisper in locale. Il [manuale](./docs/MANUALE.md) spiega anche come [aggiornare AIFA](./docs/MANUALE.md#catalogo-farmaci-aifa) e [gestire le fonti personali della protesica](./docs/MANUALE.md#fonti-personali-della-protesica).
 
-### Perché esiste MediFlow
+</details>
 
-Nasce dal mio lavoro di medico di distretto. Inizialmente per me. Poi, se viene bene, per chiunque voglia uno strumento per gestire la propria attività clinica.
+<details>
+<summary>Funzioni AI e collegamenti alle chat</summary>
 
-## Cosa non fa
+Il quadro del paziente, la sintesi dei documenti e l'import assistito preparano proposte da rivedere. Per le prove su dati sintetici, il [registro della 0.9.1](./docs/quality/intelligence/registro-0.9.1.json) indica revisione, modello, misure e stato di qualifica. Nelle prove del 14 novembre 2026 solo l'import assistito è rientrato nei limiti di tempo e memoria.
 
-Il medico sei tu e restano tue le decisioni su diagnosi, prescrizione e triage. Le funzioni intelligenti preparano proposte e non scrivono da sole nella cartella.
+I collegamenti a Claude, Codex e ChatGPT hanno perimetri di accesso distinti. Consulta i [limiti noti](./docs/known-limitations.md) per capire quali percorsi sono stati provati e cosa richiede ancora una verifica.
 
-Nelle prove del 14 novembre 2026 su dati sintetici, solo l’import assistito è rientrato nei limiti di tempo e memoria. Per ciascuna funzione il registro riporta le misure, il modello e lo stato di qualifica. [Registro della 0.9.1](./docs/quality/intelligence/registro-0.9.1.json)
-
-Per il Web ho previsto Mac, Windows e Linux. Il MacBook Pro M5 Max con 48 GB è il computer scelto per collaudare il client GPUI della 0.9.1. Le note di ogni release indicano architettura, versione del sistema e prove svolte. [Versioni pubblicate](https://github.com/Wulfgardr/mediflow/releases)
+</details>
 
 ## Dove stanno i dati
 
 Ho scelto il computer che ospita MediFlow come sede dell’archivio. Prima della scrittura, i campi sensibili vengono cifrati lato client. MediFlow cifra alcuni campi, non il database.
 
-L’uso parte dal computer. Un invio al cloud è previsto solo per una funzione sviluppata e documentata esplicitamente. I dettagli sono in [sicurezza e dati](./SECURITY.md).
+Un invio a un servizio remoto richiede una funzione prevista e documentata, configurazione esplicita e controlli sui dati. Le copie complete comprendono documenti incorporati ed allegati. Per recuperare un originale conservato all'esterno, serve che la copia possa ancora leggerlo. [Sicurezza e dati](./SECURITY.md)
 
 ## Provalo
 
-I comandi seguenti avviano il Web dal tag `v0.9.1` e richiedono Git e Node.js 24.x. Il launcher usa la copia Git per verificare la revisione. Per installare la 0.9.0 trovi i suoi comandi nel README del tag. [Istruzioni per la 0.9.0](https://github.com/Wulfgardr/mediflow/blob/v0.9.0/README.md#provalo)
+Per provare la versione pubblicata, parti dalle [istruzioni della 0.9.0](https://github.com/Wulfgardr/mediflow/blob/v0.9.0/README.md#provalo). Prima di aggiornare un archivio esistente, prepara il backup completo cifrato, il kit e la chiave di recupero.
 
-```sh
-git clone --branch v0.9.1 --single-branch https://github.com/Wulfgardr/mediflow.git
-cd mediflow
-node --version
-npm ci
-npm run prepare:dependencies
-node scripts/mediflow.mjs --scegli
-```
-
-Prima di `npm ci`, controlla che `node --version` mostri la versione 24. Se usi nvm su Mac o Linux, dalla cartella del progetto puoi selezionarla con `nvm use`. Prima di aggiornare, prepara il backup completo cifrato, il kit e la chiave di recupero.
-
-Il manuale spiega come [aggiornare il catalogo farmaci AIFA](./docs/MANUALE.md#catalogo-farmaci-aifa) e [gestire le fonti personali della protesica](./docs/MANUALE.md#fonti-personali-della-protesica).
+Se vuoi sviluppare sul ramo principale, parti dalla [guida per contribuire](./CONTRIBUTING.md). Usa un archivio di prova con dati sintetici.
 
 ## Per chi sviluppa
 
-[Contribuire](./CONTRIBUTING.md) · [Architettura](./ARCHITECTURE.md) · [Documentazione](./docs/README.md)
+La [mappa del codice](./docs/repository-topology.md) parte dai compiti dell'applicazione. Da lì puoi risalire all'[architettura](./ARCHITECTURE.md), ai contratti ed alle decisioni. L'[indice della documentazione](./docs/README.md) raccoglie anche le guide per chi usa MediFlow.
 
 ## Sviluppo assistito
 
-Progetto MediFlow e ne seguo la direzione personalmente. Gran parte del codice la scrivono gli agenti Codex e Claude Code, su mie istruzioni. Intento, pianificazione, architettura, prove richieste e merge sono miei. Ho riconosciuto nei [crediti](./CREDITS.md) le fonti esterne.
+Progetto MediFlow e ne seguo la direzione. Gli agenti Codex e Claude Code scrivono gran parte del codice su mie istruzioni. Intento, architettura, prove richieste e condizioni del merge restano sotto la mia responsabilità.
 
-Ho pubblicato una [dashboard dei consumi](./docs/development-usage.md), ma copre solo una parte del lavoro. Contare token non dice quanto sia costato il lavoro o quanto sia riuscito.
+Nella [pagina sullo sviluppo assistito](./docs/development-usage.md) trovi i ruoli, i modelli usati e i consumi che sono riuscito ad attribuire al progetto. I [crediti](./CREDITS.md) raccolgono fonti e licenze.
 
 ## Licenza
 
-MediFlow è gratuito e distribuito con [licenza MIT](./LICENSE). Hardware, modelli e servizi di terzi possono costare, mentre le fonti utilizzate sono riconosciute in [CREDITS](./CREDITS.md).
+MediFlow è distribuito con [licenza MIT](./LICENSE). Hardware, modelli e servizi di terzi possono avere costi propri.

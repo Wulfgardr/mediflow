@@ -1,22 +1,10 @@
-# ARCHITECTURE: MediFlow
+# Architettura di MediFlow
 
-Ho progettato MediFlow così: il lavoro ordinario deve rimanere possibile
-sulla postazione locale, anche senza intelligenza artificiale. Per questo ho separato
-le responsabilità di dati, servizi applicativi e strumenti opzionali. Posso
-aggiungere una funzione senza trasferirle il controllo della cartella o rendere
-necessarie tutte le altre.
+Il browser chiede al server locale di leggere o modificare la cartella. Il server controlla la sessione ed i permessi, chiama il servizio dell'operazione e conserva i dati nell'archivio della postazione. Per le operazioni cliniche che richiedono audit, la traccia fa parte della scrittura.
 
-Qui descrivo i **confini stabili ad alto livello**. Questo documento deve
-cambiare raramente. I dettagli e le prove devono stare nei riferimenti pertinenti:
-[walkthrough](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/walkthrough.md) per i flussi web e nativi,
-[stato del sistema](./docs/STATE_OF_THE_SYSTEM.md) per implementazione e verifiche,
-[topologia dei dati](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/topologia-dati-flussi.md) per il percorso delle
-informazioni. Gli approfondimenti sono in [docs/ARCHITETTURA.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/ARCHITETTURA.md)
-e [docs/system_architecture.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/system_architecture.md). Le decisioni sono
-negli [ADR](./docs/adr/README.md), la mappa in [docs/README.md](./docs/README.md)
-e l’inventario in [docs/markdown-index.md](./docs/markdown-index.md).
+Il gestionale funziona anche senza modelli. I servizi AI producono materiale da rivedere. L'accesso alla cartella e l'autorizzazione a modificarla appartengono al runtime clinico.
 
----
+Per trovare un file usa la [mappa del codice](./docs/repository-topology.md). Le decisioni stanno negli [ADR](./docs/adr/README.md). La [politica di sicurezza](./SECURITY.md) spiega che cosa protegge il sistema e quali condizioni richiede.
 
 ## 🎯 Obiettivi
 
@@ -48,21 +36,14 @@ pairing, comprende lettura dei pazienti e scritture versionate di
 profilo/status, diario clinico, terapie, checkup e osservazioni.
 
 La cartella non dipende dai modelli. Quando sono configurati, Ollama può servire
-Patient Insight, Smart Import e Document Synthesis e ATHENA-R1-Qwen3-8B su MLX
-è riservata a Treatment Reasoning. Gli allegati iniziano invece da AnyDoc,
+Patient Insight, Smart Import e Document Synthesis. Treatment Reasoning resta nel catalogo come funzione indisponibile, secondo l’[ADR 0180](./docs/adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md). Gli allegati iniziano invece da AnyDoc,
 un passaggio deterministico locale: Apple Vision prosegue soltanto sulle
 pagine PDF supportate `needsOcr`. Il servizio ICD-11 WHO è un Application
 Service accessibile solo dal server, con sidecar locale opzionale nel percorso
 0.8.6. OpenMed è un sidecar locale per oscuramento dei dati identificativi (redaction) in shadow/benchmark, non
 esposto ai client.
 
-La web app sul Mac è la superficie primaria del perimetro distribuito come
-sorgente 0.8.6. Il lavoro sul bundle macOS Apple/home-base comprende il runtime
-web confezionato nell’app, ma rimane un seguito nativo separato, non un
-installer firmato o notarizzato incluso nella release. I client iPhone/iPad
-paired condividono `MediFlowAppleShared` e il contratto `home-base + /api/v1`,
-mai un accesso diretto al database del Mac. Le prove di `MediFlowCore` su
-macOS, Linux e Windows non equivalgono a tre app desktop complete.
+Il Web, aperto dal launcher locale, è la superficie standard per Mac, Windows e Linux. GPUI ed il target Swift per Mac sono in ritiro. I client iPhone e iPad condividono `MediFlowAppleShared` ed accedono all'host attraverso il contratto `home-base + /api/v1`. Solo l'host apre il database. L'[ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) registra la scelta.
 
 Il default resta **local-only sul singolo computer**. Attivando esplicitamente
 `network-home-base`, l’operatore può esporre `/api/v1/network/*` sulla LAN a
@@ -91,7 +72,6 @@ e rilegge tramite la live query dopo il successo. Non cambia la superficie
 | Next.js (UI + API) | `http://127.0.0.1:3000` | Solo locale. |
 | TLS proxy (trasporto native) | `https://127.0.0.1:3443` | Inoltra verso :3000. |
 | Ollama (AI generativa generale) | `http://127.0.0.1:11434` | Opzionale, non esegue OCR nel percorso allegati 0.8.5. |
-| ATHENA su MLX | processo locale bounded | Opzionale, solo Treatment Reasoning. Richiede runner e modello locali configurati. |
 | AnyDoc e OCR selettivo | processi figli locali con limiti | AnyDoc esegue il primo passaggio. Il riconoscimento delle sole pagine PDF `needsOcr` usa Apple Vision su Mac o Tesseract WASM sui profili previsti. Le protezioni del figlio dipendono dal [profilo di sistema](./SECURITY.md#processi-documentali). |
 | ICD-11 WHO | Loopback fisso, solo dal server | Sidecar locale opt-in. Il provisioning manuale non è attestato da questa architettura. |
 | OpenMed redaction (shadow) | `http://127.0.0.1:18080` | Opzionale, non accessibile dai client. |
@@ -333,16 +313,7 @@ flowchart TB
 
 ## 📚 Struttura repository (mappa mentale)
 
-| Path | Responsabilità |
-| --- | --- |
-| `app/` | Pagine Next.js e gestori delle route. |
-| `components/` | Componenti dell’interfaccia e logica client. |
-| `lib/` | Cifratura, accesso DB, Application Services, Fabric, AnyDoc, ICD e autenticazione/sessioni server. |
-| `drizzle/` | Migrazioni SQLite. |
-| `scripts/` | Avvio, TLS proxy e strumenti di supporto nativi. |
-| `native/` | App SwiftUI macOS/iPhone/iPad e core Swift condiviso fra i tre sistemi. |
-
----
+La [mappa del codice](./docs/repository-topology.md#da-dove-partire) indica dove iniziare per launcher, scheda, archivio, audit, documenti e client.
 
 ## 🔌 Contratti che devono restare stabili
 

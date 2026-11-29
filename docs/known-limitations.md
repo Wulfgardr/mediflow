@@ -9,7 +9,14 @@ read_when:
 
 Stato documento: `CANONICAL`
 
-Ultimo aggiornamento: 2026-10-16
+## Prima di usare una versione
+
+Per sapere cosa è disponibile e dove è stato provato, parti dalla [nota della release](https://github.com/Wulfgardr/mediflow/releases/latest). Le prove sulle funzioni AI della 0.9.1 sono raccolte per revisione nel [registro](./quality/intelligence/registro-0.9.1.json). L'app per iPhone e iPad resta nel codice. Per installazione e compatibilità fanno fede le note della versione.
+
+- [ChatGPT e plugin](#chatgpt-e-plugin-stato-delle-prove)
+- [Accessibilità su iPhone e iPad](#voiceover-su-iphone-e-ipad)
+- [Funzioni AI e revisione](#intelligence-fabric-e-apply-clinico)
+- [Lettura degli allegati](#estrazione-allegati-e-ocr)
 
 ## Stato ed evidenze
 
