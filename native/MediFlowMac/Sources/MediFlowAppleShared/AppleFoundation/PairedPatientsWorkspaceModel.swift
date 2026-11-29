@@ -3554,22 +3554,22 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     id: parentId,
                     patientId: patientId,
                     prescribedAt: self.newServicePrescribedAt,
-                    serviceName: serviceName,
+                    serviceName: try self.sealField(serviceName) ?? "",
                     status: self.newServiceStatus.rawValue,
                     category: self.newServiceCategory.rawValue,
                     priority: self.newServicePriority.rawValue,
                     codeSystem: self.newServiceCodeSystem.trimmedOrNil,
                     serviceCode: self.newServiceCode.trimmedOrNil,
-                    clinicalQuestion: self.newServiceClinicalQuestion.trimmedOrNil,
-                    provider: self.newServiceProvider.trimmedOrNil,
+                    clinicalQuestion: try self.sealField(self.newServiceClinicalQuestion.trimmedOrNil),
+                    provider: try self.sealField(self.newServiceProvider.trimmedOrNil),
                     scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
                     performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
                     reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                    outcomeNote: self.newServiceOutcomeNote.trimmedOrNil,
-                    requestReference: self.newServiceRequestReference.trimmedOrNil,
+                    outcomeNote: try self.sealField(self.newServiceOutcomeNote.trimmedOrNil),
+                    requestReference: try self.sealField(self.newServiceRequestReference.trimmedOrNil),
                     source: self.newServiceSource.rawValue,
-                    documentRefs: self.newServiceDocumentRefs.trimmedOrNil,
-                    notes: self.newServiceNotes.trimmedOrNil
+                    documentRefs: try self.sealField(self.newServiceDocumentRefs.trimmedOrNil),
+                    notes: try self.sealField(self.newServiceNotes.trimmedOrNil)
                 ),
                 credentials: credentials,
                 sessionCookie: sessionCookie,
@@ -3580,7 +3580,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 _ = try await self.makeClient().createServicePrescriptionItem(
                     payload: HomeBaseServicePrescriptionItemCreatePayload(
                         prescriptionId: prescriptionId,
-                        serviceName: draft.serviceName,
+                        serviceName: try self.sealField(draft.serviceName) ?? "",
                         ordinal: index + 1,
                         status: self.newServiceStatus.rawValue,
                         category: self.newServiceCategory.rawValue,
@@ -3593,7 +3593,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                         scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
                         performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
                         reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                        outcomeNote: self.newServiceOutcomeNote.trimmedOrNil
+                        outcomeNote: try self.sealField(self.newServiceOutcomeNote.trimmedOrNil)
                     ),
                     credentials: credentials,
                     sessionCookie: sessionCookie,
@@ -3706,19 +3706,19 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 payload: HomeBaseProstheticPrescriptionCreatePayload(
                     patientId: patientId,
                     prescribedAt: self.newProstheticPrescribedAt,
-                    description: description,
+                    description: try self.sealField(description) ?? "",
                     status: self.newProstheticStatus.rawValue,
                     category: self.newProstheticCategory.rawValue,
                     isoCode: self.newProstheticISOCode.trimmedOrNil,
-                    measures: self.newProstheticMeasures.trimmedOrNil,
-                    clinicalReason: self.newProstheticClinicalReason.trimmedOrNil,
-                    regionalPrescriptionId: self.newProstheticRegionalPrescriptionId.trimmedOrNil,
-                    supplier: self.newProstheticSupplier.trimmedOrNil,
+                    measures: try self.sealField(self.newProstheticMeasures.trimmedOrNil),
+                    clinicalReason: try self.sealField(self.newProstheticClinicalReason.trimmedOrNil),
+                    regionalPrescriptionId: try self.sealField(self.newProstheticRegionalPrescriptionId.trimmedOrNil),
+                    supplier: try self.sealField(self.newProstheticSupplier.trimmedOrNil),
                     collaudoAt: self.newProstheticHasCollaudoAt ? self.newProstheticCollaudoAt : nil,
-                    collaudoOutcome: self.newProstheticCollaudoOutcome.trimmedOrNil,
+                    collaudoOutcome: try self.sealField(self.newProstheticCollaudoOutcome.trimmedOrNil),
                     source: self.newProstheticSource.rawValue,
-                    documentRefs: self.newProstheticDocumentRefs.trimmedOrNil,
-                    notes: self.newProstheticNotes.trimmedOrNil
+                    documentRefs: try self.sealField(self.newProstheticDocumentRefs.trimmedOrNil),
+                    notes: try self.sealField(self.newProstheticNotes.trimmedOrNil)
                 ),
                 credentials: credentials,
                 sessionCookie: sessionCookie,
@@ -4802,13 +4802,16 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             .map { ClinicalFieldCrypto.decryptObservation($0, masterKey: context.masterKey) }
         guard isCurrent() else { throw CancellationError() }
         let services = ServicePrescriptionFiltering.sorted(try await client.fetchServicePrescriptions(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+            .map { ClinicalFieldCrypto.decryptServicePrescription($0, masterKey: context.masterKey) })
         guard isCurrent() else { throw CancellationError() }
         let serviceItems = ServicePrescriptionFiltering.sortedItems(try await client.fetchServicePrescriptionItems(
-            patientId: patientID, prescriptionId: nil, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
+            patientId: patientID, prescriptionId: nil, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+            .map { ClinicalFieldCrypto.decryptServicePrescriptionItem($0, masterKey: context.masterKey) })
         guard isCurrent() else { throw CancellationError() }
         let prosthetics = ProstheticPrescriptionFiltering.sorted(try await client.fetchProstheticPrescriptions(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+            .map { ClinicalFieldCrypto.decryptProstheticPrescription($0, masterKey: context.masterKey) })
         guard isCurrent() else { throw CancellationError() }
         return PatientWorkspacePayload(
             detail: detail, entries: entries, therapies: therapies, checkups: checkups,
@@ -4963,7 +4966,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let rows = try await makeClient().fetchServicePrescriptions(
             patientId: patientId, credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId)
         try validate()
-        return ServicePrescriptionFiltering.sorted(rows)
+        return ServicePrescriptionFiltering.sorted(rows.map { ClinicalFieldCrypto.decryptServicePrescription($0, masterKey: masterKey) })
     }
 
     private func fetchServicePrescriptionItems(patientId: String, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> [HomeBaseServicePrescriptionItemSummary] {
@@ -4974,7 +4977,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             patientId: patientId, prescriptionId: nil,
             credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId)
         try validate()
-        return ServicePrescriptionFiltering.sortedItems(rows)
+        return ServicePrescriptionFiltering.sortedItems(rows.map { ClinicalFieldCrypto.decryptServicePrescriptionItem($0, masterKey: masterKey) })
     }
 
     private func fetchProstheticPrescriptions(patientId: String, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> [HomeBaseProstheticPrescriptionSummary] {
@@ -4984,7 +4987,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let rows = try await makeClient().fetchProstheticPrescriptions(
             patientId: patientId, credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId)
         try validate()
-        return ProstheticPrescriptionFiltering.sorted(rows)
+        return ProstheticPrescriptionFiltering.sorted(rows.map { ClinicalFieldCrypto.decryptProstheticPrescription($0, masterKey: masterKey) })
     }
 
     func generatePatientReportPDF() {

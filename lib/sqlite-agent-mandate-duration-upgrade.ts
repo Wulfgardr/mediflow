@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { schemaSnapshot } from './sqlite-schema-shape';
+import { assertOnlyKnownInboundReferences, inboundReferrers } from './sqlite-inbound-reference-guard';
 
 const TABLE = 'agent_mandates';
 const STAGING = 'agent_mandates_duration_upgrade';
@@ -35,6 +36,7 @@ export function upgradeAgentMandateDurationConstraint(
         if (JSON.stringify(observed) !== JSON.stringify(schemaSnapshot(expected)[TABLE])) deny();
     } finally { expected.close(); }
 
+    assertOnlyKnownInboundReferences(connection, TABLE, inboundReferrers(canonicalConnection, TABLE));
     if (connection.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name)=?').get(STAGING)) deny();
     const header = /^CREATE TABLE (?:agent_mandates|"agent_mandates"|`agent_mandates`|\[agent_mandates\])\s*\(/;
     if (!header.test(ddl)) deny();
