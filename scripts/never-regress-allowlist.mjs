@@ -501,6 +501,16 @@ export const NEVER_REGRESS_ALLOWLIST = {
             reason: 'SwiftPM resolves the pinned swift-crypto package during explicit build setup; this is dependency resolution, not runtime patient-data egress.',
         },
         {
+            path: 'native/MediFlowMac/Tests/MediFlowAppleSharedTests/UnreadableFieldEditMatrixTests.swift',
+            pattern: 'http://loinc\\.org',
+            reason: 'LOINC appears as a terminology system identifier in the synthetic observation of the unreadable-field edit matrix and does not initiate network access.',
+        },
+        {
+            path: 'native/MediFlowMac/Tests/MediFlowAppleSharedTests/UnreadableFieldEditMatrixTests.swift',
+            pattern: 'http://unitsofmeasure\\.org',
+            reason: 'UCUM appears as a terminology system identifier in the synthetic observation of the unreadable-field edit matrix and does not initiate network access.',
+        },
+        {
             path: 'native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientsWorkspaceModel.swift',
             pattern: 'http://loinc\\.org',
             reason: 'LOINC appears as a terminology system identifier in UI test seed data and does not initiate network access.',
