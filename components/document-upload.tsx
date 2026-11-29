@@ -28,6 +28,7 @@ import { AttachmentCollectionChangedError, AttachmentCollectionView, AttachmentL
 import { requestAnyDocDecryptedLocalExtractionPreview, type AnyDocLocalExtractionPreview } from '@/lib/domain/documents/anydoc-local-extraction-client';
 import { createDocumentUploadQueue, readDocumentDataUrl, type DocumentUploadResult } from '@/lib/domain/documents/document-upload-queue';
 import { useLiveQueryState } from '@/lib/live-query';
+import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { sharedKillSwitchSignal } from '@/lib/ui-semantic-signal';
 import { cn } from '@/lib/utils';
@@ -178,10 +179,15 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
         };
     }, [uploadQueue]);
 
-    const { data: attachments, error: listError, loading: listLoading, refresh: refreshAttachments } = useLiveQueryState(
-        () => db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
-        [patientId], undefined, ['attachments'],
+    const folder = useRuntimeTwinFolder();
+    const activeFolder = folder === null || folder === 'documenti';
+    const [requested, setRequested] = useState(activeFolder);
+    if (activeFolder && !requested) setRequested(true);
+    const { data: attachments, error: listError, loading: readingList, refresh: refreshAttachments } = useLiveQueryState(
+        () => requested ? db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }) : undefined,
+        [patientId, requested], undefined, ['attachments'],
     );
+    const listLoading = readingList || (requested && attachments === undefined && !listError);
     const { data: killSwitch, error: settingError, loading: settingLoading, refresh: refreshSetting } = useLiveQueryState(
         () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
         [], undefined, ['settings'],

@@ -307,8 +307,8 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const protesicaCount = prostheticQuery.data?.length;
     const territorialPacks = useTerritorialPacks();
     const sissHandoffCount = useLiveQuery(
-        async () => db.sissHandoffs.query({ patientId: id }).count(),
-        [id],
+        () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
+        [id, territorialPacks.lombardy],
         undefined,
         ['siss_handoff_events'],
     );

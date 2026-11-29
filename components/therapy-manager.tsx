@@ -768,7 +768,7 @@ export function TherapyRegister({
         </section>
     );
     return embedded ? <CollapsibleSection id="terapie" title="Terapie farmacologiche" icon={Pill} count={count}
-        defaultOpen={isAdding} headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
+        defaultOpen={isAdding} headerAction={newButton} surfaceClassName={surfaceClassName}>
         <div className="space-y-4">{before}{content}{children}</div>
     </CollapsibleSection> : content;
 }
