@@ -558,7 +558,7 @@ export default function ObservationManager({
         </div>
     );
     return embedded ? <CollapsibleSection id="parametri" title="Parametri" icon={Activity} count={count} defaultOpen={formOpen}
-        headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
+        headerAction={newButton} surfaceClassName={surfaceClassName}>
         {content}
     </CollapsibleSection> : content;
 }

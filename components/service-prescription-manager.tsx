@@ -773,7 +773,7 @@ export function ServicePrescriptionRegister({
         </section>
     );
     return embedded ? <CollapsibleSection id="prestazioni" title="Prestazioni prescritte" count={count}
-        defaultOpen={isFormOpen} headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
+        defaultOpen={isFormOpen} headerAction={newButton} surfaceClassName={surfaceClassName}>
         {content}
     </CollapsibleSection> : content;
 }

@@ -385,7 +385,7 @@ export function ProstheticPrescriptionRegister({
         </section>
     );
     return embedded ? <CollapsibleSection id="protesica" title="Diario ausili e prescrizioni" count={count}
-        defaultOpen={isFormOpen} headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
+        defaultOpen={isFormOpen} headerAction={newButton} surfaceClassName={surfaceClassName}>
         {content}
     </CollapsibleSection> : content;
 }
