@@ -6,7 +6,7 @@ import path from 'node:path';
 
 export const LOCAL_VOICE_READY = 'MEDIFLOW_LOCAL_VOICE_READY';
 export const LOCAL_VOICE_MANIFEST_RELATIVE = 'scripts/local-voice-binary.json';
-export const LOCAL_VOICE_BINARY_RELATIVE = 'native/local-voice/target/release/mediflow-voice';
+export const LOCAL_VOICE_BINARY_RELATIVE = 'native/local-voice/bin/darwin-arm64/mediflow-voice';
 export const LOCAL_VOICE_MAX_BINARY_BYTES = 256 * 1024 * 1024;
 
 /** @param {string[]} executables the only programs the confined service may execute, as resolved paths */

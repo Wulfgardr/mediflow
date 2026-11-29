@@ -158,9 +158,9 @@ export function createLocalVoiceModelInstaller({ binary, expectedSha256, expecte
 }
 
 /** Web requests reach the launcher on the existing IPC channel: three commands, nothing else. */
-export async function answerLocalVoiceModelRequest(installer, frame) {
+export async function answerLocalVoiceModelRequest(installer, frame, absence = 'not-installed') {
   const reply = state => ({ type: LOCAL_VOICE_MODEL_RESULT, requestId: frame.requestId, ...state });
-  if (!installer) return reply({ phase: 'unavailable', received: 0, total: 0, reason: 'not-installed' });
+  if (!installer) return reply({ phase: 'unavailable', received: 0, total: 0, reason: absence });
   try {
     if (frame.command === 'start') return reply(await installer.start());
     if (frame.command === 'cancel') return reply(installer.cancel());
@@ -209,7 +209,7 @@ export async function runLocalVoiceModelInstallCli({ root, version, log, env = p
     expectedBytes: pinned.entry.bytes, models: env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, home: env.HOME ?? '', log });
   let plan;
   try { plan = await installer.plan(); }
-  catch { log('Il programma della voce non è installato o non corrisponde a questa versione.'); return 1; }
+  catch { log('Il programma della voce manca o non corrisponde: reinstalla MediFlow.'); return 1; }
   if (plan.status === 'ready') { log('Il modello della voce è già installato.'); return 0; }
   log(`Scarico il modello della voce: ${megabytes(plan.total)} da ${plan.source}. Ctrl+C annulla.`);
   const cancel = () => installer.cancel();
