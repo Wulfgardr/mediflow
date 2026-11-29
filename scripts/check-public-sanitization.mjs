@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const TEXT_EXTENSIONS = new Set([
-    '.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.md', '.txt',
+    '.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs', '.json', '.md', '.txt',
     '.rs', '.swift', '.py', '.yml', '.yaml', '.csv', '.html', '.css', '.sh',
 ]);
 

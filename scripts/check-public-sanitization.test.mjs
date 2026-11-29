@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { scanTextForPublicSanitization } from './check-public-sanitization.mjs';
 
@@ -42,4 +46,26 @@ test('allows generic synthetic healthcare text', () => {
         'Controllo su dati sintetici isolati, nessun dato reale.',
     ].join('\n');
     assert.deepEqual(scanTextForPublicSanitization(clean, 'clean.txt'), []);
+});
+
+test('repository guard rejects a tracked .mts fixture and accepts its clean replacement', () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mediflow-public-sanitization-')));
+    try {
+        const scripts = path.join(root, 'scripts');
+        mkdirSync(scripts);
+        const guard = path.join(scripts, 'check-public-sanitization.mjs');
+        copyFileSync(new URL('./check-public-sanitization.mjs', import.meta.url), guard);
+        execFileSync('git', ['init', '--quiet'], { cwd: root });
+        const fixture = path.join(root, 'fixture.mts');
+        writeFileSync(fixture, "export const evidence = '" + decode('UmVmZXJ0b0NpdHRhZGlubw==') + "';\n");
+        execFileSync('git', ['add', 'fixture.mts'], { cwd: root });
+        const run = () => spawnSync(process.execPath, [guard], { cwd: root, encoding: 'utf8' });
+        const rejected = run();
+        assert.equal(rejected.status, 1);
+        assert.match(rejected.stderr, /REAL_DOCUMENT_FINGERPRINT: fixture[.]mts:1/u);
+        writeFileSync(fixture, "export const evidence = 'synthetic';\n");
+        assert.equal(run().status, 0);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
