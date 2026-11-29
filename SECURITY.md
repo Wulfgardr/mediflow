@@ -83,14 +83,18 @@ Il solo `attachments.data` della creazione del paziente da documento usa `ENC2:<
 
 ### Decifratura fallita e conservazione del ciphertext
 
-Se un campo `ENC:` o `ENC2:` non può essere decifrato, perché la chiave manca o il dato è
-corrotto, la UI mostra `[LOCKED DATA]`. Il segnaposto serve soltanto a rendere
-visibile il problema e non deve mai essere persistito.
+Se un campo `ENC:` o `ENC2:` non può essere decifrato, il Web mostra
+«Contenuto cifrato non leggibile con la chiave di questa sessione.» e riconosce
+anche il segnaposto storico `[LOCKED DATA]`. Durante un salvataggio il client
+conserva il ciphertext disponibile; in una modifica parziale omette il campo
+se il valore originale manca.
 
-Il testo cifrato originale, o ciphertext, viene conservato e riscritto invariato
-a ogni salvataggio. In questo modo un accesso senza chiave non diventa una
-perdita di dati: nessun salvataggio successivo deve sovrascrivere il dato
-clinico cifrato con il segnaposto, né con una sua nuova cifratura.
+Prima di scrivere, i gestori server verificano i valori in ingresso dei campi
+classificati in `lib/backup-encrypted-fields.json`. I gestori che già esigono
+una busta cifrata rifiutano anche questi segnaposto. Gli altri rifiutano la
+corrispondenza esatta con uno dei due segnaposto dopo aver tolto gli spazi
+esterni. Il controllo non richiede la chiave al server. Ripristino da backup,
+migrazioni e duplicazione di una riga esistente conservano i valori storici.
 
 <a id="cancellazione-paziente-ed-erasure"></a>
 

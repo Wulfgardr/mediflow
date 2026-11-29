@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -411,6 +412,8 @@ export async function createHostServicePrescription(context: HostContext, rawBod
 }
 
 export function createHostServicePrescriptionInTransaction(tx: ServicePrescriptionWriteTx, context: HostContext, rawBody: Record<string, unknown>): MutationResponse {
+    const refused = rejectLockedFieldWrite('service_prescriptions', rawBody);
+    if (refused) return refused;
     const parsed = servicePrescriptionCreateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeServicePrescriptionCreate(parsed.data);
@@ -431,6 +434,8 @@ export function createHostServicePrescriptionInTransaction(tx: ServicePrescripti
 }
 
 export async function updateHostServicePrescription(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const refused = rejectLockedFieldWrite('service_prescriptions', rawBody);
+    if (refused) return refused;
     const parsed = servicePrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescription(context, parsed.data, 'host');
@@ -601,6 +606,8 @@ export async function createHostServicePrescriptionItem(context: HostContext, ra
 }
 
 export function createHostServicePrescriptionItemInTransaction(tx: ServicePrescriptionWriteTx, context: HostContext, rawBody: Record<string, unknown>): MutationResponse {
+    const refused = rejectLockedFieldWrite('service_prescription_items', rawBody);
+    if (refused) return refused;
     const parsed = servicePrescriptionItemCreateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return createServicePrescriptionItemInTransaction(tx, context, parsed.data, 'host', null);
@@ -668,6 +675,11 @@ function servicePrescriptionSetState(tx: ServicePrescriptionWriteTx, entries: Se
 export async function createHostServicePrescriptionSet(context: HostContext, rawBody: Record<string, unknown>): Promise<ServicePrescriptionSetResponse> {
     const entries = readServicePrescriptionSetEntries(rawBody);
     if (!entries) return badRequest('Payload non valido') as MutationRefusal;
+    for (const entry of entries) {
+        const refused = rejectLockedFieldWrite('service_prescriptions', entry.prescription)
+            ?? rejectLockedFieldWrite('service_prescription_items', entry.item);
+        if (refused) return refused;
+    }
     const receipt = entries.map(({ prescriptionId, itemId }) => ({ prescriptionId, itemId }));
     try {
         return dbServer.transaction((tx): ServicePrescriptionSetResponse => {
@@ -715,6 +727,8 @@ function createServicePrescriptionItemInTransaction(tx: ServicePrescriptionWrite
 }
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const refused = rejectLockedFieldWrite('service_prescription_items', rawBody);
+    if (refused) return refused;
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem(context, parsed.data, 'host');

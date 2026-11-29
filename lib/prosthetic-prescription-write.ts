@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { createProstheticsCatalog, ProstheticsCatalogError } from './reference-data/prosthetics-catalog-service';
 import type { ProstheticsCatalogSelection } from './reference-data/prosthetics-catalog-contract';
@@ -253,6 +254,8 @@ export async function listNetworkScopedProstheticPrescriptions(patientId: string
 }
 
 export async function createHostProstheticPrescription(context: HostContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const refused = rejectLockedFieldWrite('prosthetic_prescriptions', rawBody);
+    if (refused) return refused;
     const parsed = prostheticPrescriptionCreateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     const normalized = normalizeCreate(parsed.data);
@@ -280,6 +283,8 @@ export async function createHostProstheticPrescription(context: HostContext, raw
 }
 
 export async function updateHostProstheticPrescription(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    const refused = rejectLockedFieldWrite('prosthetic_prescriptions', rawBody);
+    if (refused) return refused;
     const parsed = prostheticPrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateProstheticPrescription(context, parsed.data, 'host');

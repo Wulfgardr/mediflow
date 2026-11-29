@@ -58,6 +58,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         const commit = await updatePatientProfile({
             patientId: id, expectedVersion,
+            surface: 'v1',
             audit: () => {
                 const auditContext = auditContextFromRequest(request, archiveActorSession);
                 return {
