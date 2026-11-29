@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -83,3 +83,49 @@ for (const phase of ['prepared', 'in-flight']) for (const foreign of ['invented'
         for (const outcome of [result.executed, result.receipt, result.replay]) assert.deepEqual(outcome, { outcome: 'applied' });
     });
 }
+
+test('document creation tuple survives reopen exactly once at every insert boundary', () => {
+    const steps = ['patient', 'site', 'source', 'attachmentAudit', 'receipt'];
+    const modes = ['tuple-commit', ...steps.flatMap(step => ['before', 'after'].map(time => `tuple-${time}-${step}`))];
+    for (const mode of modes) {
+        const data = mkdtempSync(path.join(tmpdir(), 'mediflow-document-tuple-'));
+        const scope = randomUUID();
+        function run(...args: string[]) {
+            const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+            const child = spawnSync(process.execPath, [file('../scripts/run-strip-types.mjs'), file('./patient-document-create-process.fixture.ts'), ...args], {
+                env: { ...process.env, MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' }, encoding: 'utf8', timeout: 30000,
+            });
+            assert.ifError(child.error);
+            assert.equal(child.status, 0, child.stderr + child.stdout);
+            return child.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+        }
+        try {
+            const applied = mode === 'tuple-commit';
+            const [command, finish] = run(mode, scope);
+            assert.deepEqual(finish, applied ? { outcome: 'applied', hits: 0 } : { outcome: 'interrupted', hits: 1 }, mode);
+            const [reopened] = run('receipt', scope, command.commandId);
+            assert.deepEqual(reopened.result, { outcome: applied ? 'applied' : 'unknown' }, mode);
+            assert.deepEqual(reopened.replay, applied ? { outcome: 'applied' } : undefined, 'replay must return the committed document receipt');
+            assert.deepEqual(reopened.before, reopened.after);
+            const db = new Database(path.join(data, 'medical.db'), { readonly: true, fileMustExist: true });
+            try {
+                for (const table of ['patients', 'patients_to_ambulatories', 'attachments']) {
+                    assert.deepEqual(db.prepare(`SELECT count(*) n FROM ${table}`).get(), { n: Number(applied) }, mode);
+                }
+                const events = db.prepare('SELECT event_type, event_id, subject_ref, redacted_metadata FROM audit_events WHERE request_id=? ORDER BY event_type').all(command.commandId) as
+                    Array<{ event_type: string; event_id: string; subject_ref: string; redacted_metadata: string }>;
+                assert.deepEqual(events.map(row => row.event_type), applied ? ['attachment.created', 'patient.create.issued', 'patient.created'] : ['patient.create.issued'], mode);
+                if (applied) {
+                    const terminal = events[2];
+                    assert.equal(terminal.event_id, command.commandId);
+                    assert.equal(events[0].subject_ref, command.sourceId);
+                    const tuple = JSON.parse(terminal.redacted_metadata).patientDocumentCreate;
+                    assert.deepEqual([tuple.commandId, tuple.ambulatoryId, tuple.patientId, tuple.sourceId], [command.commandId, scope, terminal.subject_ref, command.sourceId]);
+                    const links = db.prepare(`SELECT p.id FROM patients p JOIN patients_to_ambulatories s ON s.patient_id=p.id AND s.ambulatory_id=p.ambulatory_id
+                        JOIN attachments a ON a.patient_id=p.id WHERE p.id=? AND s.ambulatory_id=? AND a.id=?`).all(tuple.patientId, scope, command.sourceId);
+                    assert.deepEqual(links, [{ id: tuple.patientId }]);
+                }
+            } finally { db.close(); }
+        } finally { rmSync(data, { recursive: true, force: true }); }
+    }
+});
