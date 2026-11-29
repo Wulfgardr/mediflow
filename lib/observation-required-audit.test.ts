@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -204,8 +205,8 @@ function operations(surface: Surface): Operation[] {
 /* the fault is on the real audit table, after the real route reaches its mutation. */
 test('all eight observation writes roll back on audit FAIL and IGNORE', async () => {
     for (const surface of surfaces) for (const operation of operations(surface)) {
-        for (const fault of ['FAIL', 'IGNORE'] as const) {
-            sql.exec(`CREATE TRIGGER synthetic_observation_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
+        for (const [timing, fault] of auditInsertFaults) {
+            sql.exec(`CREATE TRIGGER synthetic_observation_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
             try {
                 const result = await capture(`${surface}-${operation}-audit-${fault}`, surface, operation);
                 assert.equal(result.status, 500, result.name);

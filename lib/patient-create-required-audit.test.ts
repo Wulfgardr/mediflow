@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* C05 real patient POST handlers on synthetic SQLite; auth/cookie seams only. */
@@ -192,12 +193,12 @@ test('identità compatibile: PUT web preserva il CF storico invariato e rifiuta 
 });
 
 for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
-    for (const fault of ['FAIL', 'IGNORE'] as const) {
-        test(`${surface} audit ${fault} rolls back patient, membership, and event`, async () => {
+    for (const [timing, fault] of auditInsertFaults) {
+        test(`${surface} audit ${timing} ${fault} rolls back patient, membership, and event`, async () => {
             reset();
-            newSession(`${surface}-${fault}`);
-            const id = `c05-create-${surface}-${fault}`;
-            sql.exec(`CREATE TRIGGER c05_create_audit_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
+            newSession(`${surface}-${timing}-${fault}`);
+            const id = `c05-create-${surface}-${timing}-${fault}`;
+            sql.exec(`CREATE TRIGGER c05_create_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
             const response = await create(surface, id);
             const snapshot = readBack(id);
             observations.push({ surface, fault, status: response.status, patient: Boolean(snapshot.patient),

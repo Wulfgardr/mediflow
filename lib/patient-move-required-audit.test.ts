@@ -1,3 +1,4 @@
+import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -70,11 +71,11 @@ test.after(() => {
     sql.close(); dbServer.$client.close(); hooks.deregister();
     rmSync(dataDir, { recursive: true, force: true });
 });
-for (const fault of ['FAIL', 'IGNORE'] as const) {
-    test(`move: second audit ${fault} rolls back primary, versions, memberships and first event`, async () => {
+for (const [timing, fault] of auditInsertFaults) {
+    test(`move: second audit ${timing} ${fault} rolls back primary, versions, memberships and first event`, async () => {
         reset();
         const before = snapshot();
-        sql.exec(`CREATE TRIGGER move_audit_fault BEFORE INSERT ON audit_events
+        sql.exec(`CREATE TRIGGER move_audit_fault ${timing} INSERT ON audit_events
             WHEN NEW.subject_ref = '${ids[1]}' BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic second audit fault'" : ''}); END`);
         const response = await request();
         assert.deepEqual(snapshot(), before, 'no partial effects after reopening');

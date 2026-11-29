@@ -162,16 +162,18 @@ function networkContext() {
 }
 
 for (const [name, route] of [['web', web], ['v1', v1]] as const) {
-    test(`${name}: required audit insert failure rolls patient and membership back`, async () => {
-        reset();
-        const before = events().length;
-        sql.exec(`CREATE TRIGGER c04_fail_audit BEFORE INSERT ON audit_events
-            BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END`);
-        const response = await put(route, { version: 3, firstName: 'Bea', ambulatoryId: 'c04-b' });
-        assert.equal(response.status, 500);
-        assert.deepEqual(patientState(), { firstName: 'Ada', version: 3, ambulatoryId: 'c04-a', memberships: ['c04-a'] });
-        assert.equal(events().length, before);
-    });
+    for (const timing of ['BEFORE', 'AFTER'] as const) {
+        test(`${name}: required audit insert failure ${timing} rolls patient and membership back`, async () => {
+            reset();
+            const before = events().length;
+            sql.exec(`CREATE TRIGGER c04_fail_audit ${timing} INSERT ON audit_events
+                BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END`);
+            const response = await put(route, { version: 3, firstName: 'Bea', ambulatoryId: 'c04-b' });
+            assert.equal(response.status, 500);
+            assert.deepEqual(patientState(), { firstName: 'Ada', version: 3, ambulatoryId: 'c04-a', memberships: ['c04-a'] });
+            assert.equal(events().length, before);
+        });
+    }
 }
 
 test('ignored required audit insert cannot return success or commit patient and membership', async () => {
