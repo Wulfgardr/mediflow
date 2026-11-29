@@ -83,17 +83,25 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
 
     @MainActor func testOldLogoutCompletionCannotReplaceNewLogin() async throws {
         let h = try LockReadHarness(test: self)
+        XCTAssertTrue(h.model.isFieldCryptoUnlocked)
+        XCTAssertNotNil(h.model.nativeOperatorConnection)
         let started = h.transport.hold(LockReadFixture.logout)
         let locking = Task { await h.model.lockSessionNow() }
         await fulfillment(of: [started], timeout: 5)
+        assertLocked(h.model)
+        XCTAssertFalse(h.model.isFieldCryptoUnlocked)
+        XCTAssertNil(h.model.nativeOperatorConnection)
         h.model.password = LockReadFixture.pin
         await h.model.login()
         let loginStatus = h.model.statusMessage
+        let newSession = try XCTUnwrap(h.model.nativeOperatorConnection)
         XCTAssertEqual(h.model.operatorIdentity?.userId, "new-operator-fixture")
         try h.transport.release(LockReadFixture.logout, status: 204)
         await locking.value
         XCTAssertEqual(h.model.operatorIdentity?.userId, "new-operator-fixture")
         XCTAssertEqual(h.model.statusMessage, loginStatus)
+        XCTAssertEqual(h.model.nativeOperatorConnection?.sessionGeneration, newSession.sessionGeneration)
+        XCTAssertEqual(h.model.nativeOperatorConnection?.sessionCookie, newSession.sessionCookie)
         await h.model.loadPatients()
         XCTAssertEqual(h.model.connectionState, .pairedOnline)
         XCTAssertNil(h.model.selectedPatient)

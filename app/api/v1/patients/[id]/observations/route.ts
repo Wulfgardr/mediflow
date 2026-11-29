@@ -2,6 +2,7 @@ import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { dbServer } from '@/lib/db-server';
 import { observations } from '@/lib/schema';
@@ -38,12 +39,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         const dateTo = parseDateParam(searchParams.get('dateTo'));
         const includeDeleted = parseIncludeDeleted(searchParams.get('includeDeleted'));
 
-        const filters = [eq(observations.patientId, id)];
+        const filters = [eq(observations.patientId, id), ofActivePatient(observations.patientId)];
         if (!includeDeleted) filters.push(isNull(observations.deletedAt));
         if (code) filters.push(eq(observations.code, code));
         if (dateFrom) filters.push(gte(observations.observedAt, dateFrom));
         if (dateTo) filters.push(lte(observations.observedAt, dateTo));
-        const whereClause = filters.length > 1 ? and(...filters) : filters[0];
+        const whereClause = and(...filters);
 
         const rows = limit
             ? await dbServer.select().from(observations).where(whereClause).orderBy(desc(observations.observedAt)).limit(limit)

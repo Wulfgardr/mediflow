@@ -12,21 +12,25 @@ const voiceDetail = { ready: 'Pronta.', missing: 'Manca il modello della voce.',
   untrusted: 'Non avviata: il programma della voce non corrisponde a questa versione.',
   unpinned: 'Non disponibile per questa architettura.' };
 
-/** @param {{ state: string, paired: boolean, port: number | null, reason: string | null }} lan */
 function lanDetail(lan, port) {
-  if (lan.state === 'on') return lan.paired ? 'Collegamento acceso.' : 'Acceso. Nessun dispositivo abbinato: «Collega un dispositivo» nelle Impostazioni.';
+  const count = lan.pairedClientCount;
+  const devices = count === 0 ? 'Nessun dispositivo abbinato.' : count === 1 ? '1 dispositivo abbinato.' : `${count} dispositivi abbinati.`;
+  const contact = lan.lastContactAt
+    ? ` Ultimo contatto: ${new Date(lan.lastContactAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}.`
+    : count > 0 ? ' Nessun contatto da questo avvio.' : '';
+  const activity = `${devices}${contact}`;
+  if (lan.state === 'on') {
+    const discovery = lan.reason === 'discovery-unavailable' ? ' Ricerca automatica non disponibile. Usa il QR.' : '';
+    return `Acceso. ${activity}${discovery}`;
+  }
   if (lan.state === 'off') return lan.reason === 'no-network'
-    ? 'Spento: nessuna rete disponibile.'
-    : 'Spento. Si accende con «Abilita home-base» nelle Impostazioni.';
-  if (lan.reason === 'port') return `Non acceso: la porta ${port} è occupata.`;
-  if (lan.reason === 'certificate') return 'Non acceso: serve openssl per creare il certificato.';
-  return 'Si è arrestato. Riapri MediFlow per riprovare.';
+    ? `Spento: nessuna rete disponibile. ${activity}`
+    : `Spento. ${activity} Si accende con «Abilita home-base» nelle Impostazioni.`;
+  if (lan.reason === 'port') return `Non acceso: la porta ${port} è occupata. ${activity}`;
+  if (lan.reason === 'certificate') return `Non acceso: serve openssl per creare il certificato. ${activity}`;
+  return `Si è arrestato. ${activity} Riapri MediFlow per riprovare.`;
 }
 
-/**
- * @param {{ voice?: string, lan?: { state: string, paired: boolean, port: number | null, reason: string | null }, lanPort?: number }} state
- * @returns {Array<{ id: string, title: string, detail: string, ready: boolean }>}
- */
 export function launcherServices(state) {
   const rows = [];
   if (state.voice && voiceDetail[state.voice]) rows.push({ id: 'voice', title: 'Registrazione della visita', detail: voiceDetail[state.voice], ready: state.voice === 'ready' });

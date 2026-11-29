@@ -1,9 +1,10 @@
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
+import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { attachments } from '@/lib/schema';
-import { asc, eq, desc, type SQL } from 'drizzle-orm';
+import { and, asc, eq, desc, type SQL } from 'drizzle-orm';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 import { buildAttachmentPath } from '@/lib/attachment-path';
 import { definePlaintextSortColumns, parseListParams } from '@/lib/list-query-params';
@@ -66,7 +67,7 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir, metadataOnly } = parsed.params;
 
     try {
-        const whereClause: SQL | undefined = patientId ? eq(attachments.patientId, patientId) : undefined;
+        const whereClause: SQL | undefined = patientId ? and(eq(attachments.patientId, patientId), ofActivePatient(attachments.patientId)) : ofActivePatient(attachments.patientId);
 
         const sortColumn = ATTACHMENT_SORT_COLUMNS[(orderBy ?? 'createdAt') as keyof typeof ATTACHMENT_SORT_COLUMNS];
         const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);

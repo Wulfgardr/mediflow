@@ -28,3 +28,34 @@ test('un backup scaricato si verifica senza ripristinarlo e un file alterato vie
   await expect(outcome).toContainText('Backup non valido');
   await expect(page.getByTestId('restore-confirmation-panel')).toHaveCount(0);
 });
+
+test('la conferma della destinazione precede il download portabile e può essere ritirata', async ({ page }, testInfo) => {
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  await page.goto('/settings/backup');
+  await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+  const consent = page.getByRole('checkbox', { name: /categorie leggibili in chiaro.*destinazione locale protetta/i });
+  const exportButton = page.getByRole('button', { name: 'Scarica Backup' });
+  let requests = 0;
+  let downloads = 0;
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/system/backup-restore') requests++;
+  });
+  page.on('download', () => downloads++);
+  await expect(consent).not.toBeChecked();
+  for (const [index, file] of ['prima.mediflow', 'seconda.mediflow'].entries()) {
+    await consent.check();
+    await consent.uncheck();
+    await expect(exportButton).toBeDisabled();
+    await exportButton.evaluate(button => (button as HTMLButtonElement).click());
+    expect([requests, downloads]).toEqual([index, index]);
+    await consent.check();
+    await expect(exportButton).toBeEnabled();
+    const pending = page.waitForEvent('download');
+    await exportButton.click();
+    const download = await pending;
+    await download.saveAs(testInfo.outputPath(file));
+    expect(await download.failure()).toBeNull();
+    expect([requests, downloads]).toEqual([index + 1, index + 1]);
+    await expect(exportButton).toBeEnabled();
+  }
+});
