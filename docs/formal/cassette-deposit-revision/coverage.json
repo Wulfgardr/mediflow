@@ -1,0 +1,11 @@
+{
+  "files": {
+    "docs/formal/cassette-deposit-revision/CassetteDepositRevision.tla": "fecfd1265fbd86a6c430213e7725a04f09871ed95ac0e63a5dda34b06cc77bcc",
+    "docs/formal/cassette-deposit-revision/MC.cfg": "08a264e4540bc11c2628c83224a45649e683730bbba232e7d22e995157834862",
+    "lib/agent-cassette-contract.ts": "c69e207eb24c93d19c02b3de3431db5896baf3e3f11d1a77de5d165a28f6f798",
+    "lib/agent-cassette-store.test.ts": "57f1f8c85e7fd39444e8c898b4a1b7d3a7ffdf01e7e2411313f58ca20745059c",
+    "lib/agent-cassette-store.ts": "dd0bdb00ff9133464e6396cc0c215a54736952ab17904f3f1952a99e37fb084e",
+    "lib/test-fixtures/agent-cassette.ts": "4a5618acf87d1a24e7c07ae2b51b1bea4156ee21bc02e86025808e4eda185455"
+  },
+  "filesSha256": "54ad8c04ccbb9f897aaf5a76fa393153f29132c76c48b2301d484266d56aae6f"
+}

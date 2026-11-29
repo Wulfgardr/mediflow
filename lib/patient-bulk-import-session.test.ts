@@ -396,3 +396,29 @@ test('an observer throwing at subscription cannot leak the receipt subscription 
     const session = h.session(); const detach = session.subscribe(() => { throw new Error('Synthetic initial observer'); });
     assert.equal(active, 1); detach(); assert.equal(active, 0); session.dispose(); assert.equal(active, 0); assert.equal(h.writes.length, 0);
 });
+
+test('absent import row can commit late after a controller reopens the receipt', async t => {
+    const h = harness();
+    const dispatched: PatientBulkCreate[] = [];
+    const ports: PatientBulkPorts = { ...h.ports, addPatient: async input => {
+        dispatched.push(input);
+        throw new Error('Synthetic lost response');
+    } };
+    const owner = new PatientBulkImportSession(ports, h.store);
+    await owner.prepare(file(csv([1, 2])));
+    await confirmed(owner);
+    owner.dispose();
+    const reopened = new PatientBulkImportSession(ports, h.store);
+    t.after(() => reopened.dispose());
+    await reopened.reconcile();
+    assert.deepEqual(outcomes(h), ['unknown', 'not-sent']);
+    await reopened.prepare(file(csv([1, 2])));
+    await confirmed(reopened);
+    assert.equal(dispatched.length, 1);
+    const row = dispatched[0]!;
+    h.records.set(row.id, { ...row, ambulatoryId: h.context().ambulatoryId });
+    await reopened.reconcile();
+    assert.deepEqual(outcomes(h), ['confirmed', 'not-sent']);
+    assert.deepEqual(h.store.read()?.rows[0].id, row.id);
+    assert.equal(dispatched.length, 1);
+});

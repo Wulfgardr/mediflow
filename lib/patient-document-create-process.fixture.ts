@@ -34,25 +34,47 @@ const api = createPatientDocumentCommandService(dbServer);
 if (mode === 'receipt') {
     const before = dbServer.$client.prepare('SELECT count(*) n FROM patients').get();
     const result = api.receipt(host, commandId);
-    if (result.outcome === 'applied') await api.execute(host, commandId, 'synthetic-confirmation');
+    let replay;
+    if (result.outcome === 'applied') replay = await api.execute(host, commandId, 'synthetic-confirmation');
     else {
         try { await api.execute(host, commandId, 'synthetic-confirmation'); throw new Error('Unexpected replay'); }
         catch (error) { if ((error as Error).message === 'Unexpected replay') throw error; }
     }
     const after = dbServer.$client.prepare('SELECT count(*) n FROM patients').get();
-    console.log(JSON.stringify({ result, before, after }));
+    console.log(JSON.stringify({ result, before, after, replay }));
 } else {
     const source = { sourceId: randomUUID(), name: 'ENC:bmFtZQ==:bmFtZQ==', path: 'ENC:cGF0aA==:cGF0aA==',
         data: 'ENC:c291cmNl:c291cmNl', type: 'application/pdf' as const, size: 512, identity: 'ambiguous' as const, quality: 'ready' as const, candidates: {} };
     const view = api.open(host, { session: host.session, ambulatoryId: host.ambulatoryId, readCurrent: () => source });
     api.preview(host, view.viewId, { firstName: { action: 'correct', value: 'Mario' }, lastName: { action: 'correct', value: 'Rossi' },
         taxCode: { action: 'correct', value: syntheticTaxCode(randomUUID()) }, duplicate: 'none' });
-    process.stdout.write(JSON.stringify({ commandId: view.commandId }) + '\n');
+    process.stdout.write(JSON.stringify({ commandId: view.commandId, sourceId: source.sourceId }) + '\n');
     if (mode === 'before-commit') {
         dbServer.$client.function('synthetic_crash', () => process.kill(process.pid, 'SIGKILL'));
         dbServer.$client.exec('CREATE TEMP TRIGGER synthetic_crash BEFORE INSERT ON attachments BEGIN SELECT synthetic_crash(); END;');
     }
-    await api.execute(host, view.commandId, 'synthetic-confirmation');
-    process.kill(process.pid, 'SIGKILL');
+    if (mode.startsWith('tuple-')) {
+        const [, timing, step] = mode.split('-');
+        const inserts: Record<string, [string, string]> = {
+            patient: ['patients', ''], site: ['patients_to_ambulatories', ''], source: ['attachments', ''],
+            attachmentAudit: ['audit_events', " WHEN NEW.event_type='attachment.created'"],
+            receipt: ['audit_events', " WHEN NEW.event_type='patient.created'"],
+        };
+        let hits = 0;
+        if (timing !== 'commit') {
+            if (!['before', 'after'].includes(timing) || !Object.hasOwn(inserts, step)) throw new Error('Unknown fault point');
+            const [table, condition] = inserts[step];
+            dbServer.$client.function('synthetic_fault_hit', () => ++hits);
+            dbServer.$client.exec(`CREATE TEMP TRIGGER tuple_fault ${timing} INSERT ON ${table}${condition}
+                BEGIN SELECT synthetic_fault_hit(); SELECT RAISE(ABORT, 'synthetic tuple fault'); END;`);
+        }
+        let outcome;
+        try { outcome = (await api.execute(host, view.commandId, 'synthetic-confirmation')).outcome; }
+        catch (error) { if (hits !== 1) throw error; outcome = 'interrupted'; }
+        console.log(JSON.stringify({ outcome, hits }));
+    } else {
+        await api.execute(host, view.commandId, 'synthetic-confirmation');
+        process.kill(process.pid, 'SIGKILL');
+    }
 }
 cleanup(); dbServer.$client.close();
