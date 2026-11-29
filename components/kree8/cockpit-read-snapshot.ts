@@ -2,14 +2,9 @@
 
 import { db } from '@/lib/db';
 import { captureClientAccountAuthority } from '@/lib/security/client-auth-api';
+import { clientAmbulatoryCookie } from '@/lib/workspace-patient-directory';
 
 export type CockpitSnapshot<T> = { rows: T[]; isCurrent: () => boolean; retainOnRefresh: boolean };
-
-function ambulatoryCookie(): string | null {
-  const values = document.cookie.split(';').map(value => value.trim()).filter(value => value.startsWith('ambulatory_id='));
-  if (values.length > 1) throw new Error('Ambulatory selection ambiguous.');
-  return values[0]?.length > 'ambulatory_id='.length ? values[0] : null;
-}
 
 export async function readCockpitRows<T>(
   read: (options: { signal: AbortSignal; rejectAuthUnavailable: true }) => Promise<T[]>,
@@ -17,11 +12,11 @@ export async function readCockpitRows<T>(
 ): Promise<CockpitSnapshot<T>> {
   const signal = db.getSessionReadSignal();
   const authorityCurrent = captureClientAccountAuthority();
-  const cookie = ambulatoryCookie();
+  const cookie = clientAmbulatoryCookie();
   const isCurrent = () => {
     try {
       return visibility.valid && !signal.aborted && db.getSessionReadSignal() === signal
-        && authorityCurrent() && ambulatoryCookie() === cookie;
+        && authorityCurrent() && clientAmbulatoryCookie() === cookie;
     } catch { return false; }
   };
   const rows = await read({ signal, rejectAuthUnavailable: true });

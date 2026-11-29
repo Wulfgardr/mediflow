@@ -7,6 +7,7 @@ import type { DbChangeScope } from './live-query-scope';
 const dbChangeBus = createDbChangeBus();
 
 export const notifyDbChange = dbChangeBus.notify;
+export const subscribeDbChange = dbChangeBus.subscribe;
 
 /* Full document navigation does not unmount React before pending
    fetches reject. Retire that document's reads at pagehide, including results,
