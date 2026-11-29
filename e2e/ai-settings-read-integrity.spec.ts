@@ -9,7 +9,7 @@ const forbiddenRuntimePath = (path: string) => /^\/api\/(?:ai|icd|who|ollama|mlx
 for (const view of ['funzioni', 'modelli']) test(`AI settings ${view}: one failed router read blocks saving`, async ({ page, baseURL }) => {
     if (process.env.MF085_SYNTHETIC_E2E !== '1' || !process.env.MEDIFLOW_DATA_DIR || !baseURL
         || new URL(baseURL).hostname !== '127.0.0.1' || new URL(baseURL).port === '3000') throw Error('Owned isolated synthetic runtime required');
-    const origin = new URL(baseURL).origin, blocked: string[] = [], writes: string[] = [], failedReads: string[] = [];
+    const origin = new URL(baseURL).origin, blocked: string[] = [], writes: string[] = [], failedReads: string[] = [], voiceReadPages: string[] = [];
     const mockedUiWrites: { key: string; value: boolean }[] = [];
     const uiDefaults: Record<string, boolean> = { uiReduceMotion: false, uiReduceTransparency: false };
     const mockUiPreference = async (route: Route) => {
@@ -70,6 +70,10 @@ for (const view of ['funzioni', 'modelli']) test(`AI settings ${view}: one faile
         if (path === '/api/plugin-local-ui/pairing') return route.fulfill({ json: { available: false, pending: [], active: [] } });
         if (path === '/api/device-pairing') return route.fulfill({ json: { clients: [] } });
         if (path === '/api/siss/session-status') return route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } });
+        if (path === '/api/local-voice/model') {
+            voiceReadPages.push(new URL(request.frame().url()).pathname);
+            return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
+        }
         if (forbiddenRuntimePath(path) || /(?:ai|ollama|mlx|model|provider|download)/iu.test(path)) { blocked.push(path); return route.abort(); }
         return route.continue();
     });
@@ -81,7 +85,7 @@ for (const view of ['funzioni', 'modelli']) test(`AI settings ${view}: one faile
     await expect.poll(() => failedReads.length).toBe(1);
     await expect(controls).toHaveAttribute('aria-busy', 'false');
     await test.info().attach('read-integrity-observation', { contentType: 'application/json', body: JSON.stringify({
-        view, baselineExpectedFailure: process.env.AI_SETTINGS_BASELINE === '1', failedReads, writes, mockedUiWrites, blocked,
+        view, baselineExpectedFailure: process.env.AI_SETTINGS_BASELINE === '1', failedReads, writes, mockedUiWrites, blocked, voiceReadPages,
         errorVisible: await error.isVisible(), controlsDisabled: await controls.evaluate(element => (element as HTMLFieldSetElement).disabled), saveDisabled: await save.isDisabled(),
         syntheticStoredRouter: settings.documentRouterControlFlow,
     }, null, 2) });
@@ -93,5 +97,7 @@ for (const view of ['funzioni', 'modelli']) test(`AI settings ${view}: one faile
     await page.screenshot({ path: test.info().outputPath(`${view}-save-disabled.png`), fullPage: true });
     expect(failedReads).toEqual(['documentRouterControlFlow']);
     expect(writes).toEqual([]); expect(blocked).toEqual([]);
+    expect(voiceReadPages.length).toBeGreaterThan(0);
+    expect(voiceReadPages.filter(page => page !== '/settings')).toEqual([]);
     expect(settings.documentRouterControlFlow).toBe('active');
 });

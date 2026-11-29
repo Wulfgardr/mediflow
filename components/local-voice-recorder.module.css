@@ -53,6 +53,10 @@
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .actions > p { flex-basis: 100%; margin: 0; font-size: 0.875rem; }
+.actions > progress { flex: 1 1 12rem; height: .5rem; appearance: none; border: 0; border-radius: var(--lume-radius-control); overflow: hidden; background: var(--lume-surface-chrome); }
+.actions > progress::-webkit-progress-bar { background: var(--lume-surface-chrome); }
+.actions > progress::-webkit-progress-value { background: var(--lume-accent); }
+.actions > progress::-moz-progress-bar { background: var(--lume-accent); }
 
 .notice { margin: 0; font-size: 0.875rem; line-height: 1.45; }
 .muted { margin: 0; color: var(--lume-ink-muted); font-size: 0.8125rem; }
