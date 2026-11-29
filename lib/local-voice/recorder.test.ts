@@ -158,7 +158,7 @@ test('chiuso mentre il microfono si riapre dopo la pausa: nessuna ripresa e micr
     assert.equal(fake.state.requests.filter((item) => item.path.endsWith('/commands')).length, 2);
 });
 
-test('due schede aperte: la scheda di un altro paziente non riceve né consegna il testo, e una risposta per un altro soggetto non si consegna', async () => {
+test('due schede aperte: la scheda di un altro paziente non riceve né consegna il testo, e una risposta per un altro soggetto non si consegna', async (t) => {
     const OTHER = 'paziente:44444444-4444-4444-8444-444444444444';
     const recorder = new LocalVoiceRecorder(SUBJECT);
     await recorder.refresh();
@@ -182,6 +182,13 @@ test('due schede aperte: la scheda di un altro paziente non riceve né consegna 
     fake.state.subjectOverride = null;
     assert.equal(late.getSnapshot().review, null);
     assert.equal(await late.take(), null);
+    const fetchThroughBridge = globalThis.fetch;
+    const unavailable = t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'DELETE' ? Promise.resolve(new Response(null, { status: 503 })) : fetchThroughBridge(input, init));
+    assert.equal(await recorder.take(), null);
+    assert.equal(fake.state.session?.state, 'review');
+    unavailable.mock.restore();
     assert.equal(await recorder.take(), 'Medico: Buongiorno.');
+    assert.equal(await recorder.take(), null);
     assert.equal(fake.state.session, null);
 });
