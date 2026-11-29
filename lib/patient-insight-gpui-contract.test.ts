@@ -17,7 +17,7 @@ import type { ProviderLifecycleRead } from './ai-providers/fabric/provider-lifec
 import { localProviderRegistry } from './ai-providers/registry.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const FIXTURES = path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/tests/fixtures/patient_insight');
+const FIXTURES = path.join(ROOT_DIR, 'lib/fixtures/local-host-wire/patient_insight');
 const read = (name: string) => JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'));
 const WRITE = process.env.MEDIFLOW_WRITE_FIXTURES !== undefined;
 const MODEL = 'synthetic-patient-insight:1';
@@ -202,11 +202,9 @@ test('una ricevuta di un host precedente, senza il numero dei tentativi, si legg
     }
 });
 
-test('la riga sopra la proposta ha lo stesso testo sul Web, in GPUI e nell\'app Apple', () => {
+test('la riga sopra la proposta ha lo stesso testo sul Web e nell\'app Apple', () => {
     assert.match(PATIENT_INSIGHT_REVIEW_NOTICE, /^Controlla ogni frase sulla fonte/u);
     assert.doesNotMatch(PATIENT_INSIGHT_REVIEW_NOTICE, /\u2014|\bAI\b/u);
-    const transport = fs.readFileSync(path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/src/local_host/patient_insight.rs'), 'utf8');
-    assert.ok(transport.includes(`pub const PATIENT_INSIGHT_REVIEW_NOTICE: &str = "${PATIENT_INSIGHT_REVIEW_NOTICE}";`), 'stesso testo nel trasporto GPUI');
     const apple = fs.readFileSync(path.join(ROOT_DIR, 'native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/NativeOrdinaryViews.swift'), 'utf8');
     assert.ok(apple.includes(`static let patientInsightReviewNotice = "${PATIENT_INSIGHT_REVIEW_NOTICE}"`), 'stesso testo nell\'app Apple');
 });
@@ -227,7 +225,7 @@ test('controprova: un corpo alterato è rifiutato dalla route', async (t) => {
     assert.equal((await stale.json()).preview.code, 'source_stale');
 });
 
-test('una proposta infedele alle fonti arriva al Web e a GPUI con la sua causa, dopo due tentativi', async (t) => {
+test('una proposta infedele alle fonti arriva al Web con la sua causa, dopo due tentativi', async (t) => {
     assert.notEqual(UNFAITHFUL_REPLY, MODEL_REPLY);
     const fixture = route(t, 'unfaithful');
     const value = await record('response-proposal-unfaithful', await fixture.send(read('request')));
@@ -245,9 +243,6 @@ test('una proposta infedele alle fonti arriva al Web e a GPUI con la sua causa, 
     assert.equal(message, 'Il modello ha dato per presa una decisione ancora aperta nella scheda, '
         + 'o per urgente qualcosa che la scheda non segnala come urgente.');
     assert.doesNotMatch(message, /Nessuna proposta|GPUI/u);
-    // GPUI mostra la stessa frase (`patient_insight_message`).
-    const transport = fs.readFileSync(path.join(ROOT_DIR, 'experiments/gpui-patient-pilot/transport/src/local_host/patient_insight.rs'), 'utf8');
-    assert.ok(transport.includes(`"${message}"`), 'stesso testo nel trasporto GPUI');
     // Lo scarto per citazioni resta distinto.
     const invalid = parsePatientInsightPreviewWireRoot(read('response-proposal-invalid').body);
     assert.ok(invalid && invalid.preview.status === 'failed');

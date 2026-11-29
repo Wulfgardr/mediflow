@@ -5,7 +5,6 @@ import vm from 'node:vm';
 
 const html = readFileSync(new URL('./native-access.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/u)![1];
-const adapter = readFileSync(new URL('../../experiments/gpui-patient-pilot/app/src/chat_access/adapter.rs', import.meta.url), 'utf8');
 
 async function frame(host: { meta: unknown }) {
     const elements = new Map<string, any>();
@@ -46,11 +45,6 @@ async function frame(host: { meta: unknown }) {
         tick: async () => { const due = polls; polls = []; for (const poll of due) poll(); await settle(); },
     };
 }
-
-test('the adapter admits the smart import command and its four states', () => {
-    for (const state of ['import-opened', 'import-unavailable', 'import-busy', 'import-closed']) assert.ok(adapter.includes(`"${state}"`), state);
-    assert.match(adapter, /"booking-receipt","smart-import","open-loops","evidence-queue","service-matching"\]/u);
-});
 
 test('smart import sends only its command and accepts finite status replies', async () => {
     const cases: [string, RegExp, boolean][] = [

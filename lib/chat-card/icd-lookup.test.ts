@@ -5,7 +5,6 @@ import vm from 'node:vm';
 
 const html = readFileSync(new URL('./native-access.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/u)![1];
-const adapter = readFileSync(new URL('../../experiments/gpui-patient-pilot/app/src/chat_access/adapter.rs', import.meta.url), 'utf8');
 
 async function frame(host: { meta: unknown }, command = 'icd-lookup') {
     const elements = new Map<string, any>();
@@ -46,11 +45,6 @@ async function frame(host: { meta: unknown }, command = 'icd-lookup') {
         tick: async () => { const due = polls; polls = []; for (const poll of due) poll(); await settle(); },
     };
 }
-
-test('the adapter admits the ICD lookup command and its four states', () => {
-    for (const state of ['icd-opened', 'icd-unavailable', 'icd-busy', 'icd-closed']) assert.ok(adapter.includes(`"${state}"`), state);
-    assert.ok(adapter.includes('"icd-lookup"'));
-});
 
 test('ICD lookup sends only its command and accepts finite status replies', async () => {
     const cases: [string, RegExp, boolean][] = [
@@ -137,7 +131,6 @@ test('follow-ups open from the Web chat using only the current native patient an
         assert.equal(view.elements.get('card').hidden, true);
         assert.equal(view.elements.get('consume').disabled, true);
         assert.equal(view.polling(), !terminal);
-        assert.ok(adapter.includes(`"${status}"`), status);
         if (status === 'loops-closed') assert.match(view.elements.get('status').textContent, /Follow-up consultati/u);
     }
 });
@@ -176,7 +169,6 @@ test('document evidence open from the Web chat using only the current native pat
         assert.equal(view.elements.get('card').hidden, true);
         assert.equal(view.elements.get('consume').disabled, true);
         assert.equal(view.polling(), !terminal);
-        assert.ok(adapter.includes(`"${status}"`), status);
         if (status === 'evidence-closed') assert.match(view.elements.get('status').textContent, /Evidenze consultate/u);
     }
 });
@@ -215,7 +207,6 @@ test('service matching open from the Web chat using only the current native pati
         assert.equal(view.elements.get('card').hidden, true);
         assert.equal(view.elements.get('consume').disabled, true);
         assert.equal(view.polling(), !terminal);
-        assert.ok(adapter.includes(`"${status}"`), status);
         if (status === 'matching-closed') assert.match(view.elements.get('status').textContent, /Operazione conclusa/u);
     }
 });
