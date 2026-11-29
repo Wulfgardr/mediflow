@@ -13,6 +13,7 @@ import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
 import { PreviewError } from '../components/document-viewer-policy';
 import { agentVisitPdfText, type AgentVisitPdf } from './agent-visit-pdf-text';
+import { readEncryptedList, UNREADABLE_LIST } from './encrypted-list';
 
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
 export type AgentVisitReview = { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
@@ -162,6 +163,15 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         proposalBlockers.push(...found);
     }
+    const unreadable = { diagnosis: Boolean(patient) && readEncryptedList(patient?.diagnoses) === null,
+        exemption: Boolean(patient) && readEncryptedList(patient?.exemptions) === null };
+    for (const item of visit.items) {
+        if ((item.kind !== 'diagnosis' && item.kind !== 'exemption') || !unreadable[item.kind]) continue;
+        if (row.appliedItemIds.includes(item.id) || discardedItemIds.includes(item.id)) continue;
+        const reason = UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'];
+        itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), reason]);
+        if (!proposalBlockers.includes(reason)) proposalBlockers.push(reason);
+    }
     const currentSummary = new Map<string, string>();
     const inRecordItemIds = patient ? visit.items.filter(item => !row.appliedItemIds.includes(item.id) && !discardedItemIds.includes(item.id)
         && agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
@@ -178,8 +188,9 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             if (item.kind === 'therapy') before = therapies.filter(stored => !stored.deletedAt && normalized(stored.drugName) === normalized(value.drugName ?? '')).map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
             if (item.kind === 'service') before = services.filter(stored => normalized(stored.serviceName) === normalized(value.serviceName ?? '')).map(stored => stored.serviceName + ' (' + status(stored.status) + ')');
             if (item.kind === 'observation') before = observations.filter(stored => !stored.deletedAt && stored.code === value.code).map(stored => stored.display + ': ' + stored.value + ' ' + stored.unitCode);
-            if (item.kind === 'diagnosis') before = (patient.diagnoses ?? []).filter(stored => stored.code === value.code && stored.system === value.system).map(stored => stored.code + ' ' + stored.description);
-            if (item.kind === 'exemption') before = (patient.exemptions ?? []).filter(code => code === value.code);
+            if ((item.kind === 'diagnosis' || item.kind === 'exemption') && unreadable[item.kind]) { currentSummary.set(item.id, 'Dato protetto'); continue; }
+            if (item.kind === 'diagnosis') before = (readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses) ?? []).filter(stored => stored.code === value.code && stored.system === value.system).map(stored => stored.code + ' ' + stored.description);
+            if (item.kind === 'exemption') before = (readEncryptedList<string>(patient.exemptions) ?? []).filter(code => code === value.code);
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
         }
     }
@@ -272,7 +283,8 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
 
 type ProposedProfile = { diagnoses: NonNullable<Patient['diagnoses']>; exemptions: string[] };
 function withProposedProfile(patient: Patient | null | undefined, items: ReviewItem[]): ProposedProfile {
-    const diagnoses = [...(patient?.diagnoses ?? [])], exemptions = [...(patient?.exemptions ?? [])];
+    const diagnoses = [...(readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient?.diagnoses) ?? [])];
+    const exemptions = [...(readEncryptedList<string>(patient?.exemptions) ?? [])];
     for (const item of items) {
         if (item.kind === 'diagnosis') {
             const value = values(item);
@@ -368,8 +380,10 @@ function correctedValues(item: ReviewItem, correction: Record<string, string>): 
 }
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions'>, item: ReviewItem): boolean {
     if (item.kind !== 'diagnosis' && item.kind !== 'exemption') return false;
+    const diagnoses = readEncryptedList(patient.diagnoses), exemptions = readEncryptedList(patient.exemptions);
+    if (!diagnoses || !exemptions) return false;
     const proposed = withProposedProfile(patient as Patient, [item]);
-    return proposed.diagnoses.length === (patient.diagnoses ?? []).length && proposed.exemptions.length === (patient.exemptions ?? []).length;
+    return proposed.diagnoses.length === diagnoses.length && proposed.exemptions.length === exemptions.length;
 }
 function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correction: Record<string, string>): Record<string, string> | null {
     const supplied: Record<string, string> = {};
