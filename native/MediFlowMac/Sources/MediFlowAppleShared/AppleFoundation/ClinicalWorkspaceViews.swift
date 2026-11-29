@@ -728,12 +728,7 @@ struct AgendaWorkspaceView: View {
     }
 
     var body: some View {
-        #if os(macOS)
         workspace
-            .focusedSceneValue(\.clinicalWorkspaceRefreshAction, refreshAction)
-        #else
-        workspace
-        #endif
     }
 
     private var workspace: some View {
@@ -758,12 +753,6 @@ struct AgendaWorkspaceView: View {
         guard canRefresh else { return }
         Task { await model.load() }
     }
-
-    #if os(macOS)
-    private var refreshAction: ClinicalWorkspaceRefreshAction {
-        ClinicalWorkspaceRefreshAction(isEnabled: canRefresh, perform: refresh)
-    }
-    #endif
 
     private var content: some View {
         List {
@@ -861,12 +850,7 @@ struct GlobalDiaryWorkspaceView: View {
     }
 
     var body: some View {
-        #if os(macOS)
         workspace
-            .focusedSceneValue(\.clinicalWorkspaceRefreshAction, refreshAction)
-        #else
-        workspace
-        #endif
     }
 
     private var workspace: some View {
@@ -888,12 +872,6 @@ struct GlobalDiaryWorkspaceView: View {
         guard canRefresh else { return }
         Task { await model.load() }
     }
-
-    #if os(macOS)
-    private var refreshAction: ClinicalWorkspaceRefreshAction {
-        ClinicalWorkspaceRefreshAction(isEnabled: canRefresh, perform: refresh)
-    }
-    #endif
 
     var sectionContent: ClinicalWorkspaceSectionContent {
         ClinicalWorkspaceSectionContent(
@@ -977,12 +955,7 @@ struct PopulationAnalyticsWorkspaceView: View {
     }
 
     var body: some View {
-        #if os(macOS)
         workspace
-            .focusedSceneValue(\.clinicalWorkspaceRefreshAction, refreshAction)
-        #else
-        workspace
-        #endif
     }
 
     private var workspace: some View {
@@ -1004,12 +977,6 @@ struct PopulationAnalyticsWorkspaceView: View {
         guard canRefresh else { return }
         Task { await model.load() }
     }
-
-    #if os(macOS)
-    private var refreshAction: ClinicalWorkspaceRefreshAction {
-        ClinicalWorkspaceRefreshAction(isEnabled: canRefresh, perform: refresh)
-    }
-    #endif
 
     private var content: some View {
         List {

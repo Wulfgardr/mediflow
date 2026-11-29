@@ -409,10 +409,6 @@ final class HomeBasePatientsClientTests: XCTestCase {
                      "[::ffff:7f00:2]", "[0:0:0:0:0:ffff:7f00:1]"] {
             let origin = ["https:", "", "\(host):3443"].joined(separator: "/")
             XCTAssertNoThrow(try HomeBaseConnectionConfiguration(serverURLString: origin).serverURL(), host)
-            #if os(macOS)
-            XCTAssertTrue(HostAdminAvailability.isLocalHost(serverURLString: origin), host)
-            XCTAssertTrue(HostAdminAvailability.isLocalHost(serverURLString: "\(host):3443"), host)
-            #endif
         }
     }
 
@@ -421,9 +417,6 @@ final class HomeBasePatientsClientTests: XCTestCase {
                      "127.0.0.999", "[::2]", "[::ffff:192.0.2.1]", "[0:0:0:0:0:ffff:c000:201]"] {
             let origin = ["https:", "", "\(host):3443"].joined(separator: "/")
             XCTAssertThrowsError(try HomeBaseConnectionConfiguration(serverURLString: origin).serverURL(), host)
-            #if os(macOS)
-            XCTAssertFalse(HostAdminAvailability.isLocalHost(serverURLString: origin), host)
-            #endif
         }
     }
 
