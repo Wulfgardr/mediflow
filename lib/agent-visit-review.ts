@@ -281,12 +281,14 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
         cassetteRevision: review.visit.cassette.revision, items: prepared });
 }
 
-type ProposedProfile = { diagnoses: NonNullable<Patient['diagnoses']>; exemptions: string[] };
+type StoredDiagnosis = NonNullable<Patient['diagnoses']>[number];
+type ProposedProfile = { diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null };
 function withProposedProfile(patient: Patient | null | undefined, items: ReviewItem[]): ProposedProfile {
-    const diagnoses = [...(readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient?.diagnoses) ?? [])];
-    const exemptions = [...(readEncryptedList<string>(patient?.exemptions) ?? [])];
+    const storedDiagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses);
+    const storedExemptions = readEncryptedList<string>(patient?.exemptions);
+    const diagnoses = storedDiagnoses && [...storedDiagnoses], exemptions = storedExemptions && [...storedExemptions];
     for (const item of items) {
-        if (item.kind === 'diagnosis') {
+        if (item.kind === 'diagnosis' && diagnoses) {
             const value = values(item);
             const code = value.code ?? '', system = value.system ?? '';
             if (!diagnoses.some(stored => code ? stored.code === code && stored.system === system
@@ -294,9 +296,19 @@ function withProposedProfile(patient: Patient | null | undefined, items: ReviewI
                 diagnoses.push({ code, system, description: value.description, date: new Date(value.date) });
             }
         }
-        if (item.kind === 'exemption') { const value = values(item); if (!exemptions.includes(value.code)) exemptions.push(value.code); }
+        if (item.kind === 'exemption' && exemptions) { const value = values(item); if (!exemptions.includes(value.code)) exemptions.push(value.code); }
     }
     return { diagnoses, exemptions };
+}
+
+async function sealProfileList<T>(list: T[] | null, field: keyof typeof UNREADABLE_LIST): Promise<string> {
+    if (!list) throw new Error(UNREADABLE_LIST[field]);
+    return db.sealLocalDraft(list);
+}
+
+export function agentItemListUnreadable(review: Pick<AgentVisitReview, 'patient'>, item: Pick<ReviewItem, 'kind'>): boolean {
+    if (!review.patient || (item.kind !== 'diagnosis' && item.kind !== 'exemption')) return false;
+    return readEncryptedList(item.kind === 'diagnosis' ? review.patient.diagnoses : review.patient.exemptions) === null;
 }
 
 function visitTextContent(item: ReviewItem): string {
@@ -346,8 +358,8 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             const lineItems = await Promise.all((value.items ?? '').split('\n').map(line => line.trim()).filter(Boolean).map(async serviceName => ({ serviceName: await db.sealLocalDraft(serviceName) })));
             return { ...base, values: { ...data, lineItems } };
         }
-        case 'diagnosis': return { ...base, values: { diagnoses: await db.sealLocalDraft(profile.diagnoses) } };
-        case 'exemption': return { ...base, values: { exemptions: await db.sealLocalDraft(profile.exemptions) } };
+        case 'diagnosis': return { ...base, values: { diagnoses: await sealProfileList(profile.diagnoses, 'diagnoses') } };
+        case 'exemption': return { ...base, values: { exemptions: await sealProfileList(profile.exemptions, 'exemptions') } };
         case 'observation': {
             const value = values(item);
             return { ...base, values: { codeSystem: 'LOINC', code: value.code, display: value.display, value: value.value,
@@ -383,7 +395,7 @@ export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'e
     const diagnoses = readEncryptedList(patient.diagnoses), exemptions = readEncryptedList(patient.exemptions);
     if (!diagnoses || !exemptions) return false;
     const proposed = withProposedProfile(patient as Patient, [item]);
-    return proposed.diagnoses.length === diagnoses.length && proposed.exemptions.length === exemptions.length;
+    return proposed.diagnoses?.length === diagnoses.length && proposed.exemptions?.length === exemptions.length;
 }
 function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correction: Record<string, string>): Record<string, string> | null {
     const supplied: Record<string, string> = {};
@@ -397,6 +409,7 @@ function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correcti
 export const AGENT_ITEM_IN_RECORD = 'Questa voce è già in scheda: scarta la proposta o modifica la voce dalla scheda.';
 
 function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, decision: 'keep' | 'correct', correction: Record<string, string>) {
+    if (agentItemListUnreadable(review, original)) return null;
     if (decision === 'keep' && review.itemBlockers.get(original.id)?.length) return null;
     const fields = agentItemCorrectable(original.kind) ? AGENT_CORRECTABLE_FIELDS[original.kind] : undefined;
     if (decision === 'correct' && !fields) return null;
