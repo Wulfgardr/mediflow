@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDossierPorts } from './document-dossier-ports';
+import { DossierListUnreadable, DossierVersionConflict } from './document-dossier-session';
+import { db } from './db';
+import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 
 /* Synthetic catalog shaped like app/api/exemptions: the plain list stops at the
  * first 100 codes in order, only `all=1` returns the whole catalog. */
@@ -38,4 +41,62 @@ test('the dossier reads the current account physician code and refuses failed pr
         status = 401;
         await assert.rejects(ports.physicianTaxCode!(new AbortController().signal));
     } finally { globalThis.fetch = original; }
+});
+
+function withPatientStore(stored: Record<string, unknown>, run: (writes: Array<Record<string, unknown>>) => Promise<void>) {
+    const writes: Array<Record<string, unknown>> = [];
+    const original = { get: db.patients.get, update: db.patients.update };
+    db.patients.get = (async () => structuredClone(stored)) as unknown as typeof db.patients.get;
+    db.patients.update = (async (_id: string, change: Record<string, unknown>) => { writes.push(structuredClone(change)); return 1; }) as unknown as typeof db.patients.update;
+    return run(writes).finally(() => { db.patients.get = original.get; db.patients.update = original.update; });
+}
+
+const catalogDiagnosis = {
+    code: 'BA00', description: 'Ipertensione sintetica', system: 'ICD-11', date: '2026-01-01T00:00:00.000Z',
+    canonicalUri: 'urn:mediflow:sintetico:BA00',
+    reference: { releaseId: '2025-01', language: 'it', catalogId: 'sintetico', datasetSha256: 'a'.repeat(64) },
+    propertyTheDossierDoesNotKnow: { kept: true },
+};
+
+test('appending from the dossier keeps every property of the entries already on the record', async () => {
+    const ports = createDossierPorts();
+    await withPatientStore({ id: 'p', version: 3, diagnoses: [catalogDiagnosis], exemptions: ['048', { code: 'X', extra: true }] }, async (writes) => {
+        await ports.appendPatientCode('p', 3, { diagnosis: { code: 'E11.9', description: 'Diabete sintetico', system: 'ICD-10', date: '2026-01-07' } });
+        await ports.appendPatientCode('p', 3, { exemption: '013' });
+        assert.equal(writes.length, 2);
+        const [diagnoses, exemptions] = [writes[0].diagnoses as unknown[], writes[1].exemptions as unknown[]];
+        assert.deepEqual(diagnoses[0], catalogDiagnosis);
+        assert.equal((diagnoses[1] as { code: string }).code, 'E11.9');
+        assert.deepEqual(exemptions, ['048', { code: 'X', extra: true }, '013']);
+        assert.deepEqual(writes.map((write) => write.version), [3, 3]);
+        assert.deepEqual(writes.map((write) => Object.keys(write).sort()), [['diagnoses', 'version'], ['exemptions', 'version']]);
+    });
+});
+
+test('a list the session cannot read, or that is not a list, is never written', async () => {
+    const ports = createDossierPorts();
+    for (const unreadable of [LOCKED_DATA_PLACEHOLDER, { code: 'BA00' }, 'testo']) {
+        await withPatientStore({ id: 'p', version: 1, diagnoses: unreadable, exemptions: unreadable }, async (writes) => {
+            await assert.rejects(ports.appendPatientCode('p', 1, { diagnosis: { code: 'E11.9', description: 'x', system: 'ICD-10', date: '2026-01-07' } }), DossierListUnreadable);
+            await assert.rejects(ports.appendPatientCode('p', 1, { exemption: '013' }), DossierListUnreadable);
+            assert.deepEqual(writes, []);
+        });
+    }
+});
+
+test('a changed record version is a conflict and nothing is written', async () => {
+    const ports = createDossierPorts();
+    await withPatientStore({ id: 'p', version: 5, diagnoses: [catalogDiagnosis] }, async (writes) => {
+        await assert.rejects(ports.appendPatientCode('p', 4, { exemption: '013' }), DossierVersionConflict);
+        assert.deepEqual(writes, []);
+    });
+});
+
+test('the read-only view says when a list is unreadable instead of showing it empty', async () => {
+    const ports = createDossierPorts();
+    await withPatientStore({ id: 'p', firstName: 'A', lastName: 'B', version: 1, diagnoses: LOCKED_DATA_PLACEHOLDER, exemptions: undefined }, async () => {
+        const view = await ports.getPatient('p', new AbortController().signal);
+        assert.equal(view?.diagnoses, null);
+        assert.deepEqual(view?.exemptions, []);
+    });
 });

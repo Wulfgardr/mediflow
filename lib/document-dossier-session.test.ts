@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 
 import {
-    DossierAbortedError, DossierCollectionChanged, DossierIdentityBlocked, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
+    DossierAbortedError, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, evaluateDraftGroupIdentity, loadPatientDossier,
     retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
@@ -42,11 +42,13 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
         async sha256(bytes) { return sha(bytes); },
         async listPatients() { return patients.map((patient) => structuredClone(patient)); },
         async getPatient(id) { const patient = patients.find((item) => item.id === id); return patient ? structuredClone(patient) : undefined; },
-        async updatePatientCodes(id, change) {
+        async appendPatientCode(id, version, code) {
             const patient = patients.find((item) => item.id === id)!;
-            if (patient.version !== change.version) throw new DossierVersionConflict();
-            if (change.diagnoses) patient.diagnoses = change.diagnoses;
-            if (change.exemptions) patient.exemptions = change.exemptions;
+            if (patient.version !== version) throw new DossierVersionConflict();
+            const field = 'diagnosis' in code ? 'diagnoses' : 'exemptions';
+            if (patient[field] === null) throw new DossierListUnreadable(field);
+            if ('diagnosis' in code) patient.diagnoses = [...patient.diagnoses!, code.diagnosis];
+            else patient.exemptions = [...patient.exemptions!, code.exemption];
             patient.version! += 1;
         },
         async listAttachments(patientId) {
@@ -88,7 +90,7 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
             const patient = patients.find((item) => item.id === patientId)!;
             const of = (table: string) => [...records.entries()].filter(([key, value]) => key.startsWith(`${table}:`) && value.patientId === patientId).map(([, value]) => value);
             return {
-                diagnoses: patient.diagnoses.map((item) => ({ ...item, date: item.date.slice(0, 10) })), exemptions: patient.exemptions,
+                diagnoses: (patient.diagnoses ?? []).map((item) => ({ ...item, date: item.date.slice(0, 10) })), exemptions: patient.exemptions ?? [],
                 therapies: of('therapies').map((item) => ({ id: item.id as string, drugName: item.drugName as string, dosage: item.dosage as string, status: item.status as string, startDate: String(item.startDate).slice(0, 10) })),
                 observations: of('observations').map((item) => ({ id: item.id as string, code: item.code as string, display: item.display as string, value: String(item.value), observedAt: String(item.observedAt).slice(0, 10) })),
                 entries: of('entries').map((item) => ({ id: item.id as string, dossierFactRef: (item.metadata as { dossier: { factRef: string } }).dossier.factRef })),
@@ -100,7 +102,7 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
         now: () => new Date('2026-11-03T10:00:00.000Z'),
         limits: { createRequestBytes: 25 * 1024 * 1024, updateRequestBytes: 4 * 1024 * 1024 },
     };
-    return { ports, attachments, records, knobs, controller, counts: () => ({ artifactUpdates, attachmentCreates, clinicalCreates }) };
+    return { ports, patients, attachments, records, knobs, controller, counts: () => ({ artifactUpdates, attachmentCreates, clinicalCreates }) };
 }
 
 function file(relativePath: string, content: Uint8Array | string): DossierInputFile & { replace(next: string): void } {
@@ -353,18 +355,38 @@ test('uncertain outcome is reread; a 409 on an id with different content is a co
     assert.equal((await loadPatientDossier(p2, 'pa', live.signal))!.documents[0].coverage.gaps.includes('apply_conflict'), true);
 });
 
+for (const [kind, field, detail] of [
+    ['exemption', 'exemptions', 'Le esenzioni di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.'],
+    ['diagnosis', 'diagnoses', 'Le diagnosi di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.'],
+] as const) test(`a ${field} list this session cannot read is never rewritten, and the reason is said`, async () => {
+    const text = kind === 'exemption' ? labText(CF_A) : letterText(CF_A);
+    const { files, ports, patients } = setup([['D/R/a.pdf', text]]);
+    const [group] = await buildDossierInventory(ports, files, kind === 'exemption' ? live : { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const attachmentId = (stored as { attachmentId: string }).attachmentId;
+    const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: record.facts.filter((fact) => fact.kind === kind) }));
+    const patient = patients.find((item) => item.id === 'pa')!;
+    patient[field] = null;
+    const version = patient.version;
+    const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
+    assert.ok(result.outcomes.length > 0);
+    assert.deepEqual(result.outcomes.map((item) => [item.outcome, (item as { detail?: string }).detail]), result.outcomes.map(() => ['failed', detail]));
+    assert.equal(patient.version, version);
+    assert.equal(patient[field], null);
+});
+
 test('patient version conflict (409) is not success and is not retried blindly', async () => {
     const { files, ports } = setup([['D/R/a.pdf', labText(CF_A)]]);
     const [group] = await buildDossierInventory(ports, files, live);
     const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
     const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: record.facts.filter((fact) => fact.kind === 'exemption') }));
-    const original = ports.updatePatientCodes;
-    ports.updatePatientCodes = async () => { throw new DossierVersionConflict(); };
+    const original = ports.appendPatientCode;
+    ports.appendPatientCode = async () => { throw new DossierVersionConflict(); };
     const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
     assert.deepEqual(result.outcomes.map((item) => item.outcome), ['conflict']);
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.exemptions, []);
-    ports.updatePatientCodes = original;
+    ports.appendPatientCode = original;
     const fresh = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
     const retry = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: fresh.attachment.currentness!, ...live });
     assert.deepEqual(retry.outcomes.map((item) => item.outcome), ['applied']);
@@ -791,7 +813,7 @@ test('accept verified and apply writes only what the source supports, with activ
     assert.match(String(entries[0].content), /testo completo resta nell’allegato/u);
     const view = (await loadPatientDossier(ports, 'pa', live.signal))!;
     assert.deepEqual(view.documents[0].coverage.gaps, ['facts_pending']);
-    assert.ok((await ports.getPatient('pa', live.signal))!.diagnoses.some((item) => item.description === 'Ipertensione arteriosa essenziale'));
+    assert.ok((await ports.getPatient('pa', live.signal))!.diagnoses!.some((item) => item.description === 'Ipertensione arteriosa essenziale'));
     const again = await acceptVerifiedAndApply(ports, { patientId: 'pa', includeSummaries: true, ...live });
     assert.equal(again.accepted, 0);
     assert.equal([...records.keys()].filter((key) => key.startsWith('therapies:')).length, 1);

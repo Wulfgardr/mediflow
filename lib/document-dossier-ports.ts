@@ -13,8 +13,8 @@ import { AttachmentCollectionChangedError, AttachmentCollectionView } from './at
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
 import { isLockedDataPlaceholder } from './locked-field-guard';
 import { checkWhoCode } from './icd-code-check-client';
-import { entryFactRef, DossierCollectionChanged, DossierVersionConflict, DossierWriteRejected,
-    type DossierAttachmentMeta, type DossierPatient, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
+import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
+    type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 
 const EXTRACTION_ENDPOINT = '/api/documents/dossier-extraction';
@@ -38,13 +38,20 @@ function tableFor(name: DossierRecordTable) {
     }
 }
 
+function readableList(value: unknown): unknown[] | null {
+    if (value === undefined || value === null) return [];
+    return Array.isArray(value) ? value : null;
+}
+
 function patientView(patient: Patient): DossierPatient {
+    const diagnoses = readableList(patient.diagnoses) as Patient['diagnoses'] | null;
+    const exemptions = readableList(patient.exemptions);
     return {
         id: patient.id, firstName: patient.firstName, lastName: patient.lastName, taxCode: patient.taxCode ?? '',
         ...(patient.birthDate ? { birthDate: day(patient.birthDate) } : {}), ...(typeof patient.version === 'number' ? { version: patient.version } : {}),
-        diagnoses: Array.isArray(patient.diagnoses) ? patient.diagnoses.map((item) => ({ code: item.code ?? '', description: item.description ?? '',
-            system: item.system ?? '', date: parseClinicalDate(item.date)?.toISOString() ?? '' })) : [],
-        exemptions: Array.isArray(patient.exemptions) ? patient.exemptions.filter((code): code is string => typeof code === 'string') : [],
+        diagnoses: diagnoses ? diagnoses.map((item) => ({ code: item.code ?? '', description: item.description ?? '',
+            system: item.system ?? '', date: parseClinicalDate(item.date)?.toISOString() ?? '' })) : null,
+        exemptions: exemptions ? exemptions.filter((code): code is string => typeof code === 'string') : null,
     };
 }
 
@@ -96,13 +103,18 @@ export function createDossierPorts(): DossierPorts {
             const patient = await db.patients.get(id, { signal });
             return patient && !patient.deletedAt ? patientView(patient) : undefined;
         },
-        async updatePatientCodes(id, change) {
+        async appendPatientCode(id, version, code: DossierPatientCode) {
+            const current = await db.patients.get(id);
+            if (!current || current.deletedAt) throw new DossierWriteRejected(404);
+            if (current.version !== version) throw new DossierVersionConflict();
+            const field = 'diagnosis' in code ? 'diagnoses' : 'exemptions';
+            const list = readableList(current[field]);
+            if (!list) throw new DossierListUnreadable(field);
+            const change = 'diagnosis' in code
+                ? { diagnoses: [...list, { ...code.diagnosis, date: parseClinicalDate(code.diagnosis.date) }] as Patient['diagnoses'] }
+                : { exemptions: [...list, code.exemption] as Patient['exemptions'] };
             try {
-                await db.patients.update(id, {
-                    version: change.version,
-                    ...(change.diagnoses ? { diagnoses: change.diagnoses.map((item) => ({ ...item, date: parseClinicalDate(item.date) })) } : {}),
-                    ...(change.exemptions ? { exemptions: change.exemptions } : {}),
-                });
+                await db.patients.update(id, { version, ...change });
             } catch (error) {
                 if (error instanceof ApiConflictError) throw new DossierVersionConflict();
                 throw new DossierWriteRejected(null);
@@ -177,8 +189,8 @@ export function createDossierPorts(): DossierPorts {
             const view = patient ? patientView(patient) : null;
             const own = <T extends { patientId?: string; deletedAt?: Date | null }>(rows: T[]) => rows.filter((row) => row.patientId === patientId && !row.deletedAt);
             return {
-                diagnoses: view?.diagnoses.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
-                exemptions: view?.exemptions ?? [],
+                diagnoses: view?.diagnoses?.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
+                exemptions: view?.exemptions ? [...view.exemptions] : [],
                 therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
                 observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt) })),
                 entries: own(entries).map((item) => ({ id: item.id, dossierFactRef: entryFactRef(item.metadata) })),
