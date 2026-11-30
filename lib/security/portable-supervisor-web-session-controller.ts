@@ -8,6 +8,7 @@ import {
     PortableSupervisorWebCaptureOwnerError,
     type PortableSupervisorWebCaptureOwnerV1,
     type PortableSupervisorWebCaptureTerminalReasonV1,
+    type PortableSupervisorWebCaptureTerminalObserverV1,
 } from './portable-supervisor-context-owner.ts';
 import {
     activatePortableSupervisorWebIpcV1,
@@ -43,9 +44,8 @@ export type PortableSupervisorWebSessionV1ErrorCode =
     'input_invalid' | 'selection_unavailable' | 'selection_conflict'
     | 'host_unavailable' | 'session_terminal';
 
-type TerminalObserver = (reason: PortableSupervisorWebCaptureTerminalReasonV1) => unknown;
 type Sources = Readonly<{
-    acquireCaptureOwner(observer: TerminalObserver): Promise<PortableSupervisorWebCaptureOwnerV1 | null>;
+    acquireCaptureOwner(observer: PortableSupervisorWebCaptureTerminalObserverV1): Promise<PortableSupervisorWebCaptureOwnerV1 | null>;
     activateBridge(readCapture: () => unknown, patientProfileQuery?: Readonly<{ projection: ProfileProjection }>): Promise<Readonly<{ expiresAt: number }>>;
     revokeBridge(reason: PortableSupervisorWebCaptureTerminalReasonV1): Promise<boolean>;
     disconnectBridge(): unknown;
@@ -150,9 +150,9 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
     let phase: Phase = 'idle';
     let owner: PortableSupervisorWebCaptureOwnerV1 | null = null;
     let profilePort: PatientProfileQueryHostPort | null = null;
-    const disposeProfile = (): void => {
+    const disposeProfile = (ending?: Parameters<PatientProfileQueryHostPort['dispose']>[0]): void => {
         const previous = profilePort; profilePort = null;
-        try { previous?.dispose(); } finally { sources.profileQueries?.publish(null); }
+        try { previous?.dispose(ending); } finally { sources.profileQueries?.publish(null); }
     };
     let activationPromise: Promise<PortableSupervisorWebSessionActivationV1> | null = null;
     let revocationPromise: Promise<boolean> | null = null;
@@ -170,10 +170,11 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
             if (types.isPromise(result)) void Promise.prototype.then.call(result, undefined, () => undefined);
         } catch { /* logical session is already terminal */ }
     };
-    const revokeRemote = (reason: PortableSupervisorWebCaptureTerminalReasonV1): Promise<boolean> => {
+    const revokeRemote = (reason: PortableSupervisorWebCaptureTerminalReasonV1,
+        ending?: Parameters<PatientProfileQueryHostPort['dispose']>[0]): Promise<boolean> => {
         if (revocationPromise) return revocationPromise;
         sources.checkupLifecycle.terminate();
-        disposeProfile();
+        disposeProfile(ending);
         phase = 'revoking';
         const pending = deferred();
         revocationPromise = pending.promise;
@@ -197,9 +198,9 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
         });
         return pending.promise;
     };
-    const observeTerminal = (reason: PortableSupervisorWebCaptureTerminalReasonV1): void => {
+    const observeTerminal: PortableSupervisorWebCaptureTerminalObserverV1 = (reason, ending): void => {
         sources.checkupLifecycle.terminate();
-        if (!acquisitionCut) revokeRemote(reason);
+        if (!acquisitionCut) revokeRemote(reason, ending);
     };
     const terminalNoOwner = (): void => {
         sources.checkupLifecycle.terminate();
@@ -337,7 +338,12 @@ const productionController = createPortableSupervisorWebSessionControllerV1({
     },
 });
 
-export const activatePortableSupervisorWebSessionV1 = productionController.activateCurrentSelection;
+export function activatePortableSupervisorWebSessionV1(input: unknown, aliasTicket?: string) {
+    if (process.env.MEDIFLOW_WEB_OWNER_GATE || !process.connected || typeof process.send !== 'function') {
+        return Promise.reject(fail('host_unavailable'));
+    }
+    return productionController.activateCurrentSelection(input, aliasTicket);
+}
 export const retirePortableSupervisorWebSessionV1 = (reason: PortableSupervisorWebSessionRetirementReasonV1) => {
     resetLocalUiNavigation();
     return productionController.retire(reason);
