@@ -4,7 +4,8 @@ import { NextResponse } from 'next/server';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 import { parseExpectedVersion } from '@/lib/patient-concurrency';
 import { readPatientJsonObject } from '@/lib/patient-json-object';
-import { readPatientProfile, updatePatientProfile } from '@/lib/patient-profile-service';
+import { readPatientProfile, updatePatientProfile, validateLocalPatientProfileUpdate } from '@/lib/patient-profile-service';
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { deletePatientOperation } from '@/lib/patient-delete-operation';
 import { auditContextFromSession, requestIdFromRequest } from '@/lib/security/audit';
 
@@ -42,6 +43,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const expectedVersion = parseExpectedVersion(body.version);
         if (expectedVersion === null) {
             return NextResponse.json({ error: 'Version is required' }, { status: 400 });
+        }
+
+        const refused = rejectLockedFieldWrite('patients', body);
+        if (refused) {
+            const validation = await validateLocalPatientProfileUpdate(id, body, expectedVersion);
+            if (validation?.status === 404) return NextResponse.json(validation.value, { status: 404 });
+            return NextResponse.json(refused.value, { status: refused.status });
         }
 
         const commit = await updatePatientProfile({

@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
 import { and, eq } from 'drizzle-orm';
@@ -48,6 +49,8 @@ export function createTherapyOperation(input: CreateInput): Result {
 export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    const refused = input.mode === 'web' ? rejectLockedFieldWrite('therapies', input.values) : null;
+    if (refused) return refused;
     const admitted = input.mode === 'network'
         ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
             && activeParentExists(tx, input.patientId)
@@ -77,6 +80,8 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
 export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdateInput): Result & { auditEventId?: string } {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    const refused = input.mode === 'web' ? rejectLockedFieldWrite('therapies', input.values) : null;
+    if (refused) return refused;
     const existing = input.mode === 'network'
         ? tx.select({ therapy: therapies }).from(therapies)
             .innerJoin(patientsToAmbulatories, eq(therapies.patientId, patientsToAmbulatories.patientId))

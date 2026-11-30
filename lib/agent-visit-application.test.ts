@@ -1,3 +1,6 @@
+import Database from 'better-sqlite3';
+import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
+import encryptedFields from './backup-encrypted-fields.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
@@ -116,6 +119,61 @@ for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', fal
         assert.deepEqual(snapshot(), after);
     });
 }
+
+test('compound agent review rejects literal locked fields before its first archive write', async t => {
+    const f = await visit();
+    const whole = f.whole();
+    const read = () => {
+        const independent = new Database(join(directory, 'medical.db'), { readonly: true });
+        try { return tables.map(table => independent.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()); }
+        finally { independent.close(); }
+    };
+    const changes = () => database.prepare('SELECT total_changes()').pluck().get();
+    const writers = [
+        ['therapy', encryptedFields.therapies.filter(field => field !== 'deletionReason')],
+        ['service', encryptedFields.service_prescriptions],
+        ['note', ['title', 'content', 'metadata']],
+        ['transcription', ['title', 'content', 'metadata']],
+        ['pdf', ['name', 'data']],
+        ['diagnosis', ['diagnoses']],
+        ['exemption', ['exemptions']],
+        ['observation', ['notes']],
+    ] as const;
+    for (const [kind, fields] of writers) for (const name of fields) {
+        for (const marker of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+            await t.test(kind + ' ' + name + (marker === LOCKED_DATA_PLACEHOLDER ? ' current' : ' legacy'), () => {
+                const before = read(), written = changes();
+                const input = { ...whole, items: whole.items.map(item =>
+                    item.kind === kind ? { ...item, values: { ...item.values, [name]: ' ' + marker + ' ' } } : item) };
+                assert.throws(() => applyAgentVisit(request, fixture.session, input), /AGENT_APPLICATION_DENIED/);
+                assert.deepEqual(read(), before);
+                assert.equal(changes(), written);
+                const item = input.items.find(item => item.kind === kind)!;
+                assert.throws(() => decideAgentVisitItem(request, fixture.session, {
+                    visitId: input.visitId, cassetteRevision: input.cassetteRevision, decision: 'keep',
+                    patientId: input.patientId, expectedVersion: input.expectedVersion, item,
+                }), /AGENT_APPLICATION_DENIED/);
+                assert.deepEqual(read(), before);
+                assert.equal(changes(), written);
+            });
+        }
+    }
+    for (const marker of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+        await t.test('sealed service line ' + (marker === LOCKED_DATA_PLACEHOLDER ? 'current' : 'legacy'), () => {
+            const before = read(), written = changes();
+            const items = whole.items.map(item => item.kind === 'service'
+                ? { ...item, values: { ...item.values, lineItems: [{ serviceName: marker }] } } : item);
+            const item = items.find(item => item.kind === 'service')!;
+            assert.throws(() => applyAgentVisit(request, fixture.session, { ...whole, items }), /AGENT_APPLICATION_DENIED/);
+            assert.throws(() => decideAgentVisitItem(request, fixture.session, {
+                visitId: whole.visitId, cassetteRevision: whole.cassetteRevision, decision: 'keep',
+                patientId: whole.patientId, expectedVersion: whole.expectedVersion, item,
+            }), /AGENT_APPLICATION_DENIED/);
+            assert.deepEqual(read(), before);
+            assert.equal(changes(), written);
+        });
+    }
+});
 
 test('one explicit review commits all structured proposals, service lines and proposer audit atomically', async () => {
     const f = await visit();
