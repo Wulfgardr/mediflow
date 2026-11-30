@@ -5,7 +5,7 @@ import { getEventListeners } from 'node:events';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
-import { agentItemDiscardAdmitted, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } from './agent-visit-review';
+import { agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
 import type { AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
@@ -184,6 +184,30 @@ for (const [kind, field, values, quote] of [
         assert.equal(review.currentSummary.get(item.id), 'Dato protetto');
         assert.equal(await prepareAgentApplication(review, signal), null);
     } finally { get.mock.restore(); f.close(); }
+});
+
+for (const [kind, field, values, quote, correction] of [
+    ['diagnosis', 'diagnoses', { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' }, 'Diagnosi sintetica E11.9 ICD-10 2026-11-17', { description: 'Diagnosi corretta dal medico' }],
+    ['exemption', 'exemptions', { code: '013' }, 'Esenzione 013', { code: '013' }],
+] as const) test(`no decision on a ${kind} proposal composes the unreadable ${field} list into a write`, async () => {
+    const f = await fixture(cfA, false, { kind, values, quote });
+    const unreadable = { ...patient(cfA), [field]: LOCKED_DATA_PLACEHOLDER } as unknown as Patient;
+    const get = mock.method(db.patients, 'get', async () => unreadable);
+    const seal = mock.method(db, 'sealLocalDraft');
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [unreadable], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+        const item = review.visit.items.find(candidate => candidate.kind === kind)!;
+        assert.equal(agentItemListUnreadable(review, item), true);
+        assert.equal(await prepareAgentItemDecision(review, item.id, 'correct', signal, correction), null);
+        assert.equal(await prepareAgentItemDecision(review, item.id, 'keep', signal), null);
+        assert.equal(await prepareAgentApplication(review, signal, undefined, { [item.id]: { decision: 'correct', correction } }), null);
+        const readable = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+        const sameItem = readable.visit.items.find(candidate => candidate.kind === kind)!;
+        assert.equal(agentItemListUnreadable(readable, sameItem), false);
+        await assert.rejects(prepareAgentItemDecision(readable, sameItem.id, kind === 'diagnosis' ? 'correct' : 'keep', signal, correction), new RegExp(UNREADABLE_LIST[field].slice(0, 30)));
+        assert.equal(seal.mock.calls.filter(call => Array.isArray(call.arguments[0])).length, 0);
+    } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
 });
 
 test('a patient revision changed after the displayed review cannot be silently adopted', async () => {
