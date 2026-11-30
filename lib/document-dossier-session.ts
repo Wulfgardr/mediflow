@@ -30,6 +30,7 @@ import {
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
+import { UNREADABLE_LIST } from './encrypted-list';
 
 // ---------------------------------------------------------------------------
 // Porte: la facade cifrata in produzione, un archivio sintetico nei test
@@ -877,11 +878,6 @@ async function writeIdempotent(
     if (!after) return { outcome: 'uncertain', detail: 'Scrittura confermata ma record non riletto.' };
     return spec.matches(after) ? { outcome: 'applied' } : { outcome: 'conflict', detail: 'Il record riletto non corrisponde a quanto inviato.' };
 }
-
-const UNREADABLE_LIST = {
-    diagnoses: 'Le diagnosi di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
-    exemptions: 'Le esenzioni di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
-} as const;
 
 async function applyPatientCode(
     ports: DossierPorts, patientId: string, fact: DossierFact, signal: AbortSignal, guard: Guard, authorize: () => Promise<boolean>,

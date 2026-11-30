@@ -26,10 +26,15 @@ import { requestTherapyStatusCommand } from '@/lib/therapy-status-command-client
 import { it } from 'date-fns/locale';
 import ICDAutocomplete from './icd-autocomplete';
 import DrugAutocomplete from './drug-autocomplete';
-import { AifaDrug } from '@/lib/db';
+import { AifaDrug, type Patient } from '@/lib/db';
+import { readEncryptedList } from '@/lib/encrypted-list';
+import { ProtectedValue } from '@/components/protected-value';
+
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
+
+type PatientDiagnosis = NonNullable<Patient['diagnoses']>[number];
 
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
@@ -342,27 +347,14 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                 therapyCreated = true;
                 if (!isCurrentDraft(context)) return;
 
-                if (selectedDiagnosis?.code &&
-                    selectedDiagnosis.code !== 'PREV' &&
-                    selectedDiagnosis.code !== 'NONE' &&
-                    patient && patient.id === context.patientId) {
-
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const exists = (patient as any).diagnoses?.some((d: any) => d.code === selectedDiagnosis.code);
-
-                    if (!exists) {
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        const currentDiagnoses = (patient as any).diagnoses || [];
-                        await db.patients.update(context.patientId, {
-                            diagnoses: [...currentDiagnoses, {
-                                code: selectedDiagnosis.code,
-                                description: selectedDiagnosis.title,
-                                system: 'ICD-11',
-                                date: new Date()
-                            }] as any,
-                            version: patient.version
-                        });
-                    }
+                const currentDiagnoses = readEncryptedList<PatientDiagnosis>(patient?.diagnoses);
+                if (selectedDiagnosis?.code && selectedDiagnosis.code !== 'PREV' && selectedDiagnosis.code !== 'NONE'
+                    && patient && patient.id === context.patientId && currentDiagnoses
+                    && !currentDiagnoses.some(diagnosis => diagnosis.code === selectedDiagnosis.code)) {
+                    await db.patients.update(context.patientId, {
+                        diagnoses: [...currentDiagnoses, { code: selectedDiagnosis.code, description: selectedDiagnosis.title, system: 'ICD-11', date: new Date() }],
+                        version: patient.version,
+                    });
                 }
             }
 
@@ -584,7 +576,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                                 {/* Quick Suggestions */}
                                 {patient && (
                                     <div role="group" aria-labelledby={`therapy-diagnosis-label-${patientId}`} className="flex flex-wrap gap-3 mb-2">
-                                        {patient.diagnoses?.map(d => (
+                                        {readEncryptedList<PatientDiagnosis>(patient.diagnoses)?.map(d => (
                                             <button
                                                 key={d.code}
                                                 type="button"
@@ -595,6 +587,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                                                 {d.description}
                                             </button>
                                         ))}
+                                        {readEncryptedList(patient.diagnoses) ? null : <ProtectedValue />}
                                         <button
                                             type="button"
                                             onClick={() => setSelectedDiagnosis({ code: 'PREV', title: 'Prevenzione' })}
