@@ -1215,7 +1215,7 @@ struct PairedPatientsWorkspaceView: View {
                     model.activePatientSection = .overview
                     isCreatingEntry = true
                 } label: {
-                    Label(model.hasNewEntryDraft ? "Riprendi nuova voce" : "Nuova voce", systemImage: "square.and.pencil")
+                    Label(model.hasNewEntryDraft ? "Riprendi la bozza" : "Nuova voce", systemImage: "square.and.pencil")
                 }
                 .buttonStyle(LumePrimaryButtonStyle())
                 .disabled(model.isWorking)
