@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import bcrypt from 'bcryptjs';
+import { readAgentCredential, readAgentRegistration } from '../../../../packages/agent-client/src/credentials.ts';
+import { syntheticWebClientRequest } from '@/lib/security/loopback-ingress-test-fixture';
+
+const directory = realpathSync(mkdtempSync(join(tmpdir(), 'mediflow-local-kit-route-')));
+process.env.MEDIFLOW_DATA_DIR = directory;
+process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
+const nextEnvironmentBaseline = 'next/dist/server/node-environment-baseline.js';
+await import(nextEnvironmentBaseline);
+const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external.js');
+const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-unit-async-storage.external.js');
+const { createRequestStoreForAPI } = await import('next/dist/server/async-storage/request-store.js');
+const { NextRequest } = await import('next/server.js');
+const { dbServer, openDbServer } = await import('@/lib/db-server');
+const { readSqliteArchiveGeneration } = await import('@/lib/archive-generation');
+const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('@/lib/security/web-auth-lifecycle-owner-test-fixture');
+const { GET, POST, PATCH } = await import('./route.ts');
+const { isTrustedWebMutationRequest } = await import('@/lib/security/request-transport');
+
+const database = openDbServer();
+const generation = readSqliteArchiveGeneration(database);
+const origin = 'http://127.0.0.1:49182';
+const route = '/api/agent-mandates/local-kit';
+const pin = ['2', '4', '6', '8'].join('');
+const actor = { id: 'synthetic-kit-actor', username: ['synthetic', 'kit', 'account'].join('-'), role: 'admin' };
+database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
+    .run(actor.id, actor.username, actor.role, await bcrypt.hash(pin, 4), 'synthetic-wrapped-master', 'synthetic-salt');
+test.after(() => {
+    dbServer.$client.close();
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function session(t: TestContext) {
+    const context = issueSyntheticWebSessionContext(actor, randomUUID());
+    t.after(() => retireSyntheticWebSession(context.session));
+    return context;
+}
+
+function request(method: 'GET' | 'POST' | 'PATCH', context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
+    const request = new NextRequest(syntheticWebClientRequest(origin + route, {
+        method,
+        headers: {
+            'Content-Type': 'application/json',
+            Origin: origin,
+            Host: new URL(origin).host,
+            'Sec-Fetch-Site': 'same-origin',
+            'x-mediflow-archive-generation': generation,
+            Cookie: `mediflow_session=${context.session.id}; mediflow_auth_control=${controlId}`,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    }));
+    assert.ok(isTrustedWebMutationRequest(request), 'the synthetic request must have the route’s same-origin mutation headers');
+    const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() },
+        undefined, undefined, undefined);
+    const handler = { GET, POST, PATCH }[method];
+    return workAsyncStorage.run({ route, page: route, isStaticGeneration: false } as never, () =>
+        workUnitAsyncStorage.run(store, () => handler(request)));
+}
+
+async function connectionInput() {
+    const kitPath = mkdtempSync(join(directory, 'kit-'));
+    const credentials = join(kitPath, '.agente');
+    const deposito = JSON.stringify({ origine: origin, credenziali: credentials, agente: null });
+    writeFileSync(join(kitPath, 'deposito.json'), deposito, { mode: 0o600 });
+    const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64');
+    const mandate = { id: randomUUID(), durationMs: 43_200_000, operations: ['visita.nota'], provider: 'openai',
+        allowsClinicalEgress: true, publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) };
+    return { credentials, deposito, body: { kitPath, mandate, pin } };
+}
+
+function registrationState() {
+    return {
+        mandates: database.prepare('SELECT id, revoked_at FROM agent_mandates ORDER BY id').all(),
+        clients: database.prepare('SELECT id, mandate_ref, revoked_at FROM agent_clients ORDER BY id').all(),
+        registrations: database.prepare('SELECT id, current_mandate_ref, revoked_at FROM agent_registrations ORDER BY id')
+            .all() as { id: string; current_mandate_ref: string | null; revoked_at: number | null }[],
+        grants: database.prepare('SELECT agent_ref, mandate_ref, unlock_ref FROM agent_unlock_grants ORDER BY mandate_ref')
+            .all() as { agent_ref: string; mandate_ref: string; unlock_ref: string }[],
+    };
+}
+
+test('POST denies a retired session and a mismatched control without changing the kit or the archive', async t => {
+    const context = session(t);
+    const other = session(t);
+    const retired = session(t);
+    retireSyntheticWebSession(retired.session);
+    const before = registrationState();
+    for (const [credential, control] of [[context, other.controlId], [retired, retired.controlId]] as const) {
+        const { deposito, body } = await connectionInput();
+        const response = await request('POST', credential, control, body);
+        assert.equal(response.status, 403);
+        assert.deepEqual(registrationState(), before);
+        assert.deepEqual(readdirSync(body.kitPath), ['deposito.json']);
+        assert.equal(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8'), deposito);
+    }
+});
+
+test('the real local kit route connects and renews the same registration', async t => {
+    const context = session(t);
+    const other = session(t);
+    const retired = session(t);
+    retireSyntheticWebSession(retired.session);
+    const { credentials, body } = await connectionInput();
+    assert.equal((await request('GET', context)).status, 200, 'the active fixture session must be admitted by the real route');
+    const response = await request('POST', context, context.controlId, body);
+    assert.equal(response.status, 201, 'the authenticated POST with a valid PIN must connect');
+    const { agentRef, mandateRef, expiresAt } = await response.json();
+    assert.equal(mandateRef, body.mandate.id);
+    assert.ok(typeof agentRef === 'string');
+
+    await t.test('POST connects with the host PIN and writes credentials usable by the agent client', () => {
+        const access = readAgentCredential(credentials, agentRef);
+        assert.ok(access, 'the agent client must find the credential written by POST');
+        assert.equal(access.mandateRef, mandateRef);
+        assert.equal(access.expiresAt, expiresAt);
+        assert.equal(access.origin, origin);
+        assert.ok(readAgentRegistration(credentials, agentRef));
+        assert.deepEqual(database.prepare('SELECT id, revoked_at FROM agent_mandates WHERE id=?').get(mandateRef),
+            { id: mandateRef, revoked_at: null });
+    });
+
+    await t.test('PATCH persists the current control’s renewal and denies foreign and retired controls without writes', async () => {
+        const before = registrationState();
+
+        for (const control of [other.controlId, retired.controlId]) {
+            assert.equal((await request('PATCH', context, control)).status, 403);
+            assert.deepEqual(registrationState(), before);
+        }
+
+        assert.equal((await request('PATCH', context)).status, 200);
+        const renewed = registrationState();
+        assert.equal(renewed.grants.length, before.grants.length + 1, 'PATCH must persist an unlock grant');
+        const grant = renewed.grants.find(row => row.agent_ref === agentRef && !before.grants.some(prior => prior.mandate_ref === row.mandate_ref));
+        assert.ok(grant, 'the persisted grant must belong to this kit');
+        assert.ok(grant.unlock_ref.length > 0);
+        assert.notEqual(grant.mandate_ref, body.mandate.id);
+        assert.equal(renewed.mandates.length, before.mandates.length + 1);
+        assert.deepEqual(renewed.registrations, before.registrations.map(row => row.id === agentRef
+            ? { id: agentRef, current_mandate_ref: grant.mandate_ref, revoked_at: null } : row));
+
+        assert.equal((await request('PATCH', retired)).status, 403);
+        assert.deepEqual(registrationState(), renewed);
+    });
+});
