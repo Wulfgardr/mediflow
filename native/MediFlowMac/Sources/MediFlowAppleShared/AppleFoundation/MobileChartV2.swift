@@ -96,9 +96,11 @@ private struct MobileChartV2Surface: ViewModifier {
         switch kind {
         case .panel:
             let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.panel)
-            content.background(palette.panel, in: shape)
-                .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
-                .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 10, y: 4)
+            content.background {
+                shape.fill(palette.panel)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 10, y: 4)
+            }
+            .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
         case .tray:
             let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.window)
             content.background(palette.tray, in: shape)
