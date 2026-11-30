@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import {
     requestIdFromRequest,
@@ -6,6 +7,7 @@ import { isSealedValue } from './network-patient-lifecycle';
 import { parseExpectedVersion } from './patient-concurrency';
 import { updatePatientProfile } from './patient-profile-service';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
+import { unsealedPatientProfileRefusal } from './unsealed-field';
 import type { StoredNetworkPairedClient } from './network-pairing-model';
 import type { ServerSession } from './security/server-session';
 
@@ -78,13 +80,13 @@ function validateNetworkPatientMutationBoundary(
         };
     }
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return refused;
+
     for (const field of NETWORK_UPDATE_SEALED_PATIENT_FIELDS) {
         const value = body[field];
         if (value !== undefined && value !== null && !isSealedValue(value)) {
-            return {
-                status: 400,
-                value: { error: 'Network update requires sealed sensitive fields' },
-            };
+            return unsealedPatientProfileRefusal(field, 'update');
         }
     }
 

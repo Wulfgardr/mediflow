@@ -22,6 +22,7 @@ import {
     rememberLockedCiphertext,
     takeLockedCiphertext,
 } from './locked-field-guard';
+import { LOCKED_FIELD_PLACEHOLDER_REJECTED, LOCKED_FIELD_WRITE_MESSAGE } from './locked-field-write-admission';
 import type { PatientVersionConflictPayload } from './patient-concurrency';
 import { isVersionConflictPayload, type VersionConflictPayload } from './version-concurrency';
 import { revivePatientStructuredFields } from './patient-structured-fields';
@@ -241,6 +242,15 @@ function retireOnFailure<R>(pending: Promise<R>, view: AttachmentCollectionView)
 
 function parseJsonOrNull(text: string): unknown {
     try { return JSON.parse(text); } catch { return null; }
+}
+
+class LockedFieldWriteRejection extends Error {}
+
+function lockedFieldWriteRejection(payload: unknown): LockedFieldWriteRejection | null {
+    const refusal = payload as { code?: unknown; error?: unknown } | null;
+    return refusal?.code === LOCKED_FIELD_PLACEHOLDER_REJECTED && typeof refusal.error === 'string'
+        ? new LockedFieldWriteRejection(refusal.error)
+        : null;
 }
 
 export type SissHandoffWritePrecondition = Readonly<{ id: string; patientId: string; version: number }>;
@@ -490,14 +500,21 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 if (payload?.code === PATIENT_IDENTIFIER_DUPLICATE.code) throw new PatientIdentifierConflictError();
             }
             // Fenced errors never echo server/driver bodies containing patient data.
-            if (fenced) throw new Error('Patient create was not confirmed.');
+            if (fenced) {
+                const payload = res.status === 400 && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
+                assertCurrent();
+                throw lockedFieldWriteRejection(payload) ?? new Error('Patient create was not confirmed.');
+            }
             const errorText = await res.text();
+            const payload = parseJsonOrNull(errorText);
             if (collection) {
-                if (res.status === 409 && isAttachmentCollectionChangedPayload(parseJsonOrNull(errorText))) throw new AttachmentCollectionChangedError();
+                if (res.status === 409 && isAttachmentCollectionChangedPayload(payload)) throw new AttachmentCollectionChangedError();
                 collection.invalidate();
             }
+            const rejected = lockedFieldWriteRejection(payload);
+            if (rejected) throw rejected;
             // A precondition refusal carries a message written for the user (e.g. PROSTHETICS_CATALOG_REQUIRED).
-            const refusal = res.status === 412 ? parseJsonOrNull(errorText) as { code?: unknown; error?: unknown } | null : null;
+            const refusal = res.status === 412 ? payload as { code?: unknown; error?: unknown } | null : null;
             if (refusal && typeof refusal.code === 'string' && /^[A-Z_]+$/u.test(refusal.code) && typeof refusal.error === 'string') {
                 throw new Error(refusal.error);
             }
@@ -550,7 +567,11 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (this.tableName === 'entries' && res.status === 409 && payload?.code === LEGACY_REVISION_REQUIRED) {
                 throw new Error(LEGACY_REVISION_MESSAGE);
             }
-            if (this.tableName === 'patients' && res.status === 409 && payload?.code === PATIENT_IDENTIFIER_DUPLICATE.code) throw new PatientIdentifierConflictError();
+            if (this.tableName === 'patients') {
+                if (res.status === 409 && payload?.code === PATIENT_IDENTIFIER_DUPLICATE.code) throw new PatientIdentifierConflictError();
+                const rejected = lockedFieldWriteRejection(payload);
+                if (rejected) throw rejected;
+            }
             if (this.tableName === 'therapies' && [400, 401, 403, 404, 409, 413, 422, 423].includes(res.status)) throw new ApiWriteRejectedError(res.status);
             if (this.tableName === 'siss_handoff_events') throw new Error(res.status === 409
                 ? 'Il passaggio SISS è cambiato. Ricarica il diario prima di riprovare.' : 'Modifica del passaggio SISS non riuscita.');
@@ -615,6 +636,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 if (res.status === 409 && isApiVersionConflictPayload(payload)) {
                     throw this.buildVersionConflictError(payload);
                 }
+                const rejected = lockedFieldWriteRejection(payload);
+                if (rejected) throw rejected;
                 throw new Error(`Failed to delete item: ${res.status} ${res.statusText}`);
             }
             collection?.recordDeleted(id);
@@ -623,7 +646,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 if (this.tableName === 'service_prescriptions' || this.tableName === 'service_prescription_items') notifyDbChange('observations');
             }
         } catch (error) {
-            if (fenced && !(error instanceof ApiConflictError)) {
+            if (fenced && !(error instanceof ApiConflictError || error instanceof LockedFieldWriteRejection)) {
                 throw new Error('Therapy delete was not confirmed.');
             }
             throw error;
@@ -857,7 +880,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     console.warn(`Dropping locked field ${this.tableName}.${field} from update: original ciphertext unavailable`);
                     delete copy[field];
                 } else {
-                    throw new Error(`Refusing to persist '${LOCKED_DATA_PLACEHOLDER}' for ${this.tableName}.${field}: the original encrypted value is unavailable`);
+                    throw new LockedFieldWriteRejection(LOCKED_FIELD_WRITE_MESSAGE);
                 }
                 continue;
             }

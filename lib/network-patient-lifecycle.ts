@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import { canIncrementVersion } from './version-concurrency';
@@ -18,6 +19,7 @@ import {
 import { requestIdFromRequest, writeAuditEventInTransaction } from './security/audit';
 import type { NetworkWriteContext } from './network-write-context';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
+import { unsealedPatientProfileRefusal } from './unsealed-field';
 
 export const NETWORK_PATIENT_LIFECYCLE_CAPABILITY = 'network.replica.write-patient-lifecycle';
 
@@ -138,14 +140,13 @@ export function validateNetworkPatientCreateBody(
         };
     }
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return { ok: false, ...refused };
+
     for (const field of NETWORK_CREATE_SENSITIVE_FIELDS) {
         const value = body[field];
         if (value !== undefined && value !== null && !isSealedValue(value)) {
-            return {
-                ok: false,
-                status: 400,
-                value: { error: 'Network create requires sealed sensitive fields' },
-            };
+            return { ok: false, ...unsealedPatientProfileRefusal(field, 'create') };
         }
     }
 
