@@ -535,7 +535,7 @@ struct MobileNewDiaryEntryButton: View {
     }
 
     private var actionTitle: String {
-        model.hasNewEntryDraft ? "Riprendi bozza" : "Nuova voce"
+        model.hasNewEntryDraft ? "Riprendi la bozza" : "Nuova voce"
     }
 }
 #endif
