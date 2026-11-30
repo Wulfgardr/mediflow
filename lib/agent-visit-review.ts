@@ -392,10 +392,10 @@ function correctedValues(item: ReviewItem, correction: Record<string, string>): 
 }
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions'>, item: ReviewItem): boolean {
     if (item.kind !== 'diagnosis' && item.kind !== 'exemption') return false;
-    const diagnoses = readEncryptedList(patient.diagnoses), exemptions = readEncryptedList(patient.exemptions);
-    if (!diagnoses || !exemptions) return false;
-    const proposed = withProposedProfile(patient as Patient, [item]);
-    return proposed.diagnoses?.length === diagnoses.length && proposed.exemptions?.length === exemptions.length;
+    const field = item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions';
+    const stored = readEncryptedList(patient[field]);
+    if (!stored) return false;
+    return withProposedProfile(patient as Patient, [item])[field]?.length === stored.length;
 }
 function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correction: Record<string, string>): Record<string, string> | null {
     const supplied: Record<string, string> = {};
