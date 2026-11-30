@@ -1,3 +1,5 @@
+import Database from 'better-sqlite3';
+import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -83,6 +85,21 @@ const confirmation = (view: Pick<ProfileReviewView, 'reference' | 'digest'>, can
 function commit(body: unknown, id = 'synthetic-patient-a') {
     return commitRoute.POST(request(body, `/api/patients/${id}/notes-commit`), { params: Promise.resolve({ id }) });
 }
+test('reviewed notes reject literal locked fields at prepare before any SQLite write', async () => {
+    await reset();
+    const read = () => {
+        const independent = new Database(join(dataDir, 'medical.db'), { readonly: true });
+        try { return ['patients', 'audit_events'].map(table => independent.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()); }
+        finally { independent.close(); }
+    };
+    const before = read(), changes = dbServer.$client.prepare('SELECT total_changes()').pluck().get();
+    for (const notes of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+        const response = await commit({ kind: 'prepare', expectedRevision: 4, expectedSelectionEpoch: epoch, notes });
+        assert.equal(response.status, 400, await response.text());
+        assert.deepEqual(read(), before);
+        assert.equal(dbServer.$client.prepare('SELECT total_changes()').pluck().get(), changes);
+    }
+});
 async function prepareCommit(notes: string | null = null): Promise<ProfileNotesCommitView> {
     const response = await commit({ kind: 'prepare', expectedRevision: 4, expectedSelectionEpoch: epoch, notes });
     assert.equal(response.status, 200, await response.clone().text());
