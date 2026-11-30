@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import 'server-only';
 
 import { ATTACHMENT_COLLECTION_CHANGED, ATTACHMENT_COLLECTION_CHANGED_ERROR, attachmentCollectionMatches } from './attachment-collection-currentness';
@@ -29,6 +30,8 @@ type AttachmentCreateResult = { status: 201 | 400 | 404 | 409 | 413; value: Reco
 export function createWebAttachmentInTransaction(
     tx: Tx, request: Request, session: ServerSession, body: AttachmentCreatePayload, agentProvenance?: AgentAuditProvenance,
 ): AttachmentCreateResult {
+    const refused = rejectLockedFieldWrite('attachments', body);
+    if (refused) return refused;
     if (typeof body.patientId !== 'string' || body.patientId.trim().length === 0) {
         return { status: 400, value: { error: 'patientId required' } };
     }

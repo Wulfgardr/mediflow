@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
@@ -57,6 +58,8 @@ export async function DELETE(
         if (!parsedBody.ok) {
             return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
         }
+        const refused = rejectLockedFieldWrite('entries', parsedBody.clientValues);
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         const prepared = prepareEntryUpdate(parsedBody.body, 'web', true);
         if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: prepared.status });
         const context = auditContextFromSession(session);

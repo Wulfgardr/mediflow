@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import { canIncrementVersion } from './version-concurrency';
@@ -215,6 +216,8 @@ export async function createNetworkScopedPatient(
     const boundaryError = validateNetworkPatientCreateBody(body, context.scopeAmbulatoryId);
     if (!boundaryError.ok) return boundaryError;
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return refused;
     const normalized = normalizePatientCreateInput(body, {
         id: randomUUID,
         ambulatoryId: context.scopeAmbulatoryId,

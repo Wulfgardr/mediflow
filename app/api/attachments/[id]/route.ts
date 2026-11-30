@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
@@ -96,6 +97,8 @@ export async function PUT(
         const parsedBody = parseApiBody(attachmentUpdateSchema, body);
         if (!parsedBody.ok) return parsedBody.response;
         const payload = parsedBody.data;
+        const refused = rejectLockedFieldWrite('attachments', payload);
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
 
         const updateData: {
             summarySnapshot?: string | null;
