@@ -48,19 +48,38 @@ test('Web creates, records testing, and removes a prosthetic prescription with o
     await pane.getByRole('button', { name: 'Usa voce nella bozza', exact: true }).click();
     await expect(pane.getByLabel('Descrizione ausilio')).toHaveValue('Ausilio sintetico di verifica');
     await pane.getByLabel('Motivazione clinico-funzionale', { exact: true }).fill('Motivazione sintetica riservata');
+    const prescriptionPost = (response: import('@playwright/test').Response) =>
+        new URL(response.url()).pathname === '/api/prosthetic-prescriptions' && response.request().method() === 'POST';
+    const refused = page.waitForResponse(prescriptionPost);
+    await page.route('**/api/prosthetic-prescriptions', async route => {
+        const request = route.request();
+        expect(request.method()).toBe('POST');
+        const body = request.postDataJSON();
+        expect(body.description).toMatch(/^ENC:/u);
+        await route.continue({ postData: JSON.stringify({ ...body, description: '[LOCKED DATA]' }) });
+    }, { times: 1 });
+    await pane.getByRole('button', { name: 'Salva voce', exact: true }).click();
+    const refusal = await refused;
+    const refusalMessage = 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.';
+    expect(refusal.status()).toBe(400);
+    expect(await refusal.json()).toMatchObject({ code: 'LOCKED_FIELD_PLACEHOLDER_REJECTED', error: refusalMessage });
+    await expect(pane.getByRole('alert')).toHaveText(refusalMessage);
+    await expect(pane.getByLabel('Descrizione ausilio')).toHaveValue('Ausilio sintetico di verifica');
+    expect(await http()).toHaveLength(0);
+
     const faultDb = new Database(join(dir, 'medical.db'), { fileMustExist: true });
     try {
         expect(faultDb.prepare('SELECT id FROM patients WHERE id=?').get(patientId)).toEqual({ id: patientId });
         faultDb.exec("CREATE TRIGGER synthetic_prosthetic_ui_audit BEFORE INSERT ON audit_events WHEN NEW.event_type='prosthetic.prescription.created' BEGIN SELECT RAISE(IGNORE); END");
         expect(faultDb.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name='synthetic_prosthetic_ui_audit'").get()).toEqual({ name: 'synthetic_prosthetic_ui_audit' });
-        const failed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/prosthetic-prescriptions' && r.request().method() === 'POST');
+        const failed = page.waitForResponse(prescriptionPost);
         await pane.getByRole('button', { name: 'Salva voce', exact: true }).click();
         expect((await failed).status()).toBe(500);
         await expect(pane.getByLabel('Descrizione ausilio')).toHaveValue('Ausilio sintetico di verifica');
         expect(faultDb.prepare('SELECT count(*) AS n FROM prosthetic_prescriptions WHERE patient_id=?').get(patientId)).toEqual({ n: 0 });
         expect(await http()).toHaveLength(0);
     } finally { faultDb.exec('DROP TRIGGER IF EXISTS synthetic_prosthetic_ui_audit'); faultDb.close(); }
-    const create = page.waitForResponse(r => new URL(r.url()).pathname === '/api/prosthetic-prescriptions' && r.request().method() === 'POST');
+    const create = page.waitForResponse(prescriptionPost);
     await pane.getByRole('button', { name: 'Salva voce', exact: true }).click();
     const created = await create; expect(created.status()).toBe(201);
     const { id } = await created.json() as { id: string };

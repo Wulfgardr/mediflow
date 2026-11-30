@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary observation create/update authority; no generic clinical CRUD or headless path. */
 import { and, eq } from 'drizzle-orm';
@@ -9,7 +10,7 @@ import { buildVersionConflictPayload } from './version-concurrency';
 
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type Mode = 'web' | 'v1' | 'network';
-type Result = { status: 200 | 201 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
+type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
 type CreateInput = {
     patientId: string; observationId: string; values: typeof observations.$inferInsert; changedFields: string[];
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
@@ -47,6 +48,8 @@ export function createObservationOperation(input: CreateInput): Result {
 export function createObservationOperationInTransaction(tx: Tx, input: CreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    const refused = input.mode === 'web' ? rejectLockedFieldWrite('observations', input.values) : null;
+    if (refused) return refused;
     const admitted = input.mode === 'network'
         ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
             && activeParentExists(tx, input.patientId)
@@ -80,6 +83,8 @@ export function updateObservationOperation(input: UpdateInput): Result {
 export function updateObservationOperationInTransaction(tx: Tx, input: UpdateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    const refused = input.mode === 'web' ? rejectLockedFieldWrite('observations', input.values) : null;
+    if (refused) return refused;
     const existing = input.mode === 'network'
         ? tx.select({ observation: observations }).from(observations)
             .innerJoin(patientsToAmbulatories, eq(observations.patientId, patientsToAmbulatories.patientId))

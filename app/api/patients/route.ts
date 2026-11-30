@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { logServerError } from '@/lib/server-error-log';
 import { hasPatientIdentifierConflict, PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE } from '@/lib/patient-identifier-conflict';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
@@ -121,6 +122,8 @@ export async function POST(request: Request) {
             }
         }
 
+        const refused = rejectLockedFieldWrite('patients', body);
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         const normalized = normalizePatientCreateInput(body, {
             id: uuidv4,
             ambulatoryId: ambulatoryId || null,
