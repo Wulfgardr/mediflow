@@ -22,7 +22,7 @@ Una ricevuta conta solo se è reale (`method: real`), del piano contrattuale, de
 
 C-7 si chiude solo con ricevute valide da entrambi gli host desktop richiesti dal contratto, Claude Desktop (`claude_desktop`) e Codex desktop (`codex_desktop`). Il budget C-L della funzione deve essere il p95 peggiore dei suoi gruppi, misurati e positivi, più il 20% arrotondato per eccesso: un budget che non deriva dalle misure non conta.
 
-Le superfici della cella (`surfaces`) si ricavano dalle stesse ricevute: chat da C-7, Web da I-4 per la sede ChatGPT, mentre `headless` resta `not_verified`. Il banco locale usa le API dell'host Web di produzione, non l'interfaccia, quindi non marca verificata né la superficie Web né quella headless. GPUI è fuori dal gate dall'emendamento del 25/11 e resta `not_verified` sul contratto corrente (sul contratto storico del 14/11 si ricavava da G-5).
+Le superfici della cella (`surfaces`) si ricavano dalle stesse ricevute: chat da C-7, Web da I-4 per la sede ChatGPT, mentre `headless` resta `not_verified`. Il banco locale usa le API dell'host Web di produzione, non l'interfaccia, quindi non marca verificata né la superficie Web né quella headless. Sul contratto corrente la cella non ha la superficie `gpui`: GPUI è uscito dal gate con l'emendamento del 25/11 e dal repository con l'ADR 0207. Solo sul contratto storico del 14/11 la superficie `gpui` si ricava ancora da G-5.
 
 ## Memoria
 

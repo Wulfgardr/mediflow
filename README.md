@@ -10,7 +10,7 @@ Oggi lo usi dal browser, sul computer che tiene l'archivio. Apri la scheda ed ha
 
 ## Stato della versione
 
-Oggi trovi la [0.9.0](https://github.com/Wulfgardr/mediflow/releases/tag/v0.9.0). Sto chiudendo la 0.9.1, che esce solo come versione Web (la apri dal launcher, su Mac, Windows o Linux). L'app per iPhone ed iPad resta nel repository.
+Oggi trovi la [0.9.0](https://github.com/Wulfgardr/mediflow/releases/tag/v0.9.0). Sto chiudendo la 0.9.1: è la versione Web, che apri dal launcher su Mac, Windows o Linux, con l'app per iPhone ed iPad nell'aspetto nuovo ([ADR 0207](./docs/adr/0207-solo-web-con-app-mobile.md)).
 
 Per usarlo in ambulatorio, installazione e flussi li deve valutare il professionista o l'organizzazione responsabile. Cosa è stato collaudato lo trovi nelle note di ogni versione.
 
