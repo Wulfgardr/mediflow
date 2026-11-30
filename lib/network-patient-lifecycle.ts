@@ -19,6 +19,7 @@ import {
 import { requestIdFromRequest, writeAuditEventInTransaction } from './security/audit';
 import type { NetworkWriteContext } from './network-write-context';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
+import { unsealedPatientProfileRefusal } from './unsealed-field';
 
 export const NETWORK_PATIENT_LIFECYCLE_CAPABILITY = 'network.replica.write-patient-lifecycle';
 
@@ -139,14 +140,13 @@ export function validateNetworkPatientCreateBody(
         };
     }
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return { ok: false, ...refused };
+
     for (const field of NETWORK_CREATE_SENSITIVE_FIELDS) {
         const value = body[field];
         if (value !== undefined && value !== null && !isSealedValue(value)) {
-            return {
-                ok: false,
-                status: 400,
-                value: { error: 'Network create requires sealed sensitive fields' },
-            };
+            return { ok: false, ...unsealedPatientProfileRefusal(field, 'create') };
         }
     }
 
@@ -216,8 +216,6 @@ export async function createNetworkScopedPatient(
     const boundaryError = validateNetworkPatientCreateBody(body, context.scopeAmbulatoryId);
     if (!boundaryError.ok) return boundaryError;
 
-    const refused = rejectLockedFieldWrite('patients', body);
-    if (refused) return refused;
     const normalized = normalizePatientCreateInput(body, {
         id: randomUUID,
         ambulatoryId: context.scopeAmbulatoryId,

@@ -7,6 +7,7 @@ import { isSealedValue } from './network-patient-lifecycle';
 import { parseExpectedVersion } from './patient-concurrency';
 import { updatePatientProfile } from './patient-profile-service';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
+import { unsealedPatientProfileRefusal } from './unsealed-field';
 import type { StoredNetworkPairedClient } from './network-pairing-model';
 import type { ServerSession } from './security/server-session';
 
@@ -79,13 +80,13 @@ function validateNetworkPatientMutationBoundary(
         };
     }
 
+    const refused = rejectLockedFieldWrite('patients', body);
+    if (refused) return refused;
+
     for (const field of NETWORK_UPDATE_SEALED_PATIENT_FIELDS) {
         const value = body[field];
         if (value !== undefined && value !== null && !isSealedValue(value)) {
-            return {
-                status: 400,
-                value: { error: 'Network update requires sealed sensitive fields' },
-            };
+            return unsealedPatientProfileRefusal(field, 'update');
         }
     }
 
@@ -103,8 +104,6 @@ export async function updateNetworkScopedPatient(
     const boundaryError = validateNetworkPatientMutationBoundary(body, context.scopeAmbulatoryId);
     if (boundaryError) return boundaryError;
 
-    const refused = rejectLockedFieldWrite('patients', body);
-    if (refused) return refused;
     const profile = Object.fromEntries(NETWORK_PATIENT_PROFILE_FIELDS
         .filter((field) => hasOwn(body, field)).map((field) => [field, body[field]]));
     const commit = await updatePatientProfile({
