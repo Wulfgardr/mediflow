@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, agentItemAwaitsDecision, agentItemCanWrite, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -13,6 +13,7 @@ import DocumentViewer from '@/components/document-viewer';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import css from './da-decidere.module.css';
+import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
 type Snapshot = ReturnType<typeof agentIncomingSnapshot>;
@@ -140,11 +141,13 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
         <Button variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
     const canWrite = agentItemCanWrite(review);
+    const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const cannotKeep = Boolean(review.itemBlockers.get(item.id)?.length) || review.inRecordItemIds.includes(item.id) || missing;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label}>
         <Button variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button variant="secondary" disabled={busy || !canWrite} onClick={onCorrect}>Correggi</Button> : null}
+        {agentItemCorrectable(item.kind) ? <Button variant="secondary" disabled={busy || !canWrite || unreadable} title={unreadable ? UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'] : undefined}
+            onClick={onCorrect}>Correggi</Button> : null}
         <Button variant={!canWrite || cannotKeep ? 'secondary' : 'primary'} disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
     </div>;
 }

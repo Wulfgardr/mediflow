@@ -60,14 +60,17 @@ struct MobilePairedStatusView: View {
         HStack(alignment: showsCompactSetup && presentation.phase == .notLoaded ? .center : .top, spacing: 12) {
             if showsCompactSetup && presentation.phase == .notLoaded {
                 statusSymbol.accessibilityHidden(true)
-                Text("Home-base da collegare")
+                Text(presentation.title)
                     .font(.subheadline)
                     .layoutPriority(1)
                 Spacer(minLength: 8)
-                Button("Configura", action: onPrimaryAction)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(PlatformColors.freshInk)
-                    .frame(minHeight: 44)
+                Button(action: onPrimaryAction) {
+                    Text("Configura")
+                        .foregroundStyle(PlatformColors.freshInk)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             } else if dynamicTypeSize.isAccessibilitySize {
                 // The outer element retains the complete status and detail for
                 // assistive technologies. Keeping only the state symbol and its

@@ -300,8 +300,10 @@ for (const cell of cells) {
                     assert.ok(result.status === 400 || result.status === 422, JSON.stringify(result));
                 }
 
-                const newPatientRefusal = cell.route.startsWith('v1/network/patients') && cell.table === 'patients'
-                    && cell.method !== 'DELETE' && field === 'deletionReason';
+                const newPatientRefusal = cell.table === 'patients' && !forbiddenDerived && (
+                    cell.route === 'v1/network/patients/[id]' && cell.method === 'PUT'
+                    || cell.route === 'v1/network/patients' && cell.method === 'POST'
+                );
                 if (!cell.legacyRefusal || newPatientRefusal) {
                     assert.equal(result.value.code, 'LOCKED_FIELD_PLACEHOLDER_REJECTED', JSON.stringify(result));
                     assert.equal(result.value.error, 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.');
@@ -311,6 +313,25 @@ for (const cell of cells) {
         }
     });
 }
+for (const { method, route, field, value, error } of [
+    { method: 'PUT', route: 'v1/network/patients/[id]', field: 'notes', value: 'Nota sintetica',
+        error: 'Aggiorna MediFlow su questo dispositivo per salvare le modifiche alla scheda.' },
+    { method: 'POST', route: 'v1/network/patients', field: 'address', value: 'Indirizzo sintetico',
+        error: 'Aggiorna MediFlow su questo dispositivo per creare la scheda.' },
+]) {
+    test(`paired patient ${method} requests a client upgrade for plaintext without writing`, async () => {
+        const caseId = 'matrix-paired-plaintext-' + method.toLowerCase();
+        seed(caseId);
+        const cell = cells.find(cell => cell.route === route && cell.method === method)!;
+        const id = ids(caseId);
+        const before = snapshot(), changes = countChanges();
+        const result = await call(cell, id, { ...cell.body(id), [field]: value });
+        assert.deepEqual(result, { status: 400, value: { code: 'ENCRYPTED_FIELD_REQUIRED', field, error } });
+        assert.deepEqual(snapshot(), before);
+        assert.equal(countChanges(), changes);
+    });
+}
+
 test('ordinary Web patient text may include the locked words inside a longer note', async () => {
     const caseId = 'matrix-phrase';
     seed(caseId);

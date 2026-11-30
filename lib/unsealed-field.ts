@@ -12,7 +12,16 @@ export function unsealedFieldRefusal(field: string) {
     return { status: 422 as const, value: { error: `Field ${field} must be sealed with ENC:`, code: 'ENCRYPTED_FIELD_REQUIRED' } };
 }
 
+function clientUpgradeRequired(field: string, error: string) {
+    return { error, field, code: 'ENCRYPTED_FIELD_REQUIRED' };
+}
+
 export function unsealedPrescriptionRefusal(field: string) {
-    return { status: 422 as const, value: { error: 'Aggiorna MediFlow su questo dispositivo per salvare la prescrizione. Quanto hai scritto resta nel modulo.',
-        field, code: 'ENCRYPTED_FIELD_REQUIRED' } };
+    return { status: 422 as const, value: clientUpgradeRequired(field,
+        'Aggiorna MediFlow su questo dispositivo per salvare la prescrizione. Quanto hai scritto resta nel modulo.') };
+}
+
+export function unsealedPatientProfileRefusal(field: string, operation: 'create' | 'update') {
+    const action = operation === 'create' ? 'creare la scheda' : 'salvare le modifiche alla scheda';
+    return { status: 400 as const, value: clientUpgradeRequired(field, `Aggiorna MediFlow su questo dispositivo per ${action}.`) };
 }

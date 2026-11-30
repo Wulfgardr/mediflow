@@ -120,7 +120,7 @@ test('paired patient lifecycle create, tombstone, and restore preserves sealed s
             },
         });
         assert.equal(plaintextCreate.response.status, 400);
-        assert.equal(plaintextCreate.json?.error, 'Network create requires sealed sensitive fields');
+        assert.equal(plaintextCreate.json?.error, 'Aggiorna MediFlow su questo dispositivo per creare la scheda.');
 
         const aiCreate = await request('POST', '/api/v1/network/patients', {
             headers: {
