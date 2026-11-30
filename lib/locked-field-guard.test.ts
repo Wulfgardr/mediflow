@@ -13,6 +13,9 @@ import {
 } from './locked-field-guard';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { db } from './db';
+import { rejectLockedFieldWrite } from './locked-field-write-admission';
+
+const refusedWriteMessage = 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.';
 
 type FetchCall = { url: string; method: string; body?: Record<string, unknown> };
 
@@ -77,6 +80,31 @@ describe('db locked-data round trip (WUL-323)', () => {
         db.setKey(null);
     });
 
+    it('does not send a literal locked field when adding a prescription', async () => {
+        db.setKey(await generateMasterKey());
+        const calls = installFetchMock(() => ({ id: 'synthetic-prescription' }));
+        await assert.rejects(db.prostheticPrescriptions.add({ description: LOCKED_DATA_PLACEHOLDER } as never), { message: refusedWriteMessage });
+        await assert.rejects(db.servicePrescriptions.add({ serviceName: LOCKED_DATA_PLACEHOLDER } as never), { message: refusedWriteMessage });
+        assert.equal(calls.length, 0);
+    });
+
+    it('passes through the specific refusal on add, delete and patient update', async () => {
+        const refusal = rejectLockedFieldWrite('patients', { archiveNote: LOCKED_DATA_PLACEHOLDER });
+        assert.ok(refusal);
+        globalThis.fetch = async () => Response.json(refusal.value, { status: refusal.status });
+        const error = { message: refusal.value.error };
+
+        await assert.rejects(db.prostheticPrescriptions.add({} as never), error);
+        await assert.rejects(db.prostheticPrescriptions.delete('synthetic', { version: 1 }), error);
+        await assert.rejects(db.patients.update('synthetic', { version: 1 }), error);
+        await assert.rejects(db.checkups.update('synthetic', { version: 1 }), { message: 'Failed to update item' });
+
+        globalThis.fetch = async () => Response.json({ code: 'UNRELATED_REFUSAL', error: 'Errore sintetico' }, { status: 400 });
+        await assert.rejects(db.prostheticPrescriptions.add({} as never), /Failed to add item: 400/u);
+        await assert.rejects(db.prostheticPrescriptions.delete('synthetic', { version: 1 }), /Failed to delete item: 400/u);
+        await assert.rejects(db.patients.update('synthetic', { version: 1 }), { message: 'Failed to update item' });
+    });
+
     it('preserves the original ciphertext when decrypt fails and restores it on save', async () => {
         const keyA = await generateMasterKey();
         const keyB = await generateMasterKey();
@@ -116,7 +144,7 @@ describe('db locked-data round trip (WUL-323)', () => {
 
         await assert.rejects(
             db.patients.put({ id: 'p2', notes: LOCKED_DATA_PLACEHOLDER } as never, { suppressNotify: true }),
-            /Refusing to persist/,
+            { message: refusedWriteMessage },
         );
     });
 

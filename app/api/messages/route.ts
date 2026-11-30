@@ -1,3 +1,4 @@
+import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
 
     try {
         const body = await request.json();
+        const refused = rejectLockedFieldWrite('messages', body);
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         const newId = body.id || uuidv4();
         const normalized = normalizeStoredMessagePayload(body as Record<string, unknown>);
 

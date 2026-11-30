@@ -1,3 +1,5 @@
+import Database from 'better-sqlite3';
+import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -68,6 +70,27 @@ async function preview() {
     f.api.preview(f.host, f.view.viewId, review);
     return f;
 }
+test('document creation admits only a sealed attachment source before writing', async () => {
+    const f = await fixture();
+    const read = () => {
+        const independent = new Database(join(data, 'medical.db'), { readonly: true });
+        try {
+            return ['patients', 'patients_to_ambulatories', 'attachments', 'audit_events'].map(
+                table => independent.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
+        } finally { independent.close(); }
+    };
+    const before = read();
+    const changes = dbServer.$client.prepare('SELECT total_changes()').pluck().get();
+    for (const key of ['name', 'path', 'data'] as const) {
+        for (const marker of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER]) {
+            const unsealed = { ...f.port, readCurrent: () => ({ ...f.source, [key]: marker }) };
+            assert.throws(() => f.api.open(f.host, unsealed), /Patient document create denied/);
+            assert.deepEqual(read(), before);
+            assert.equal(dbServer.$client.prepare('SELECT total_changes()').pluck().get(), changes);
+        }
+    }
+});
+
 test('real native PIN, reviewed identity, atomic source/currentness/audits; replay and restart have one effect', async () => {
     const f = await preview(), before = effects();
     assert.deepEqual(await f.api.execute(f.host, f.view.commandId, pin), { outcome: 'applied' });

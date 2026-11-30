@@ -1,0 +1,590 @@
+{
+  "routes": [
+    {
+      "reason": "Cassetta o autorizzazione agente. La scrittura nel fascicolo è coperta dal comando applicativo.",
+      "methods": [
+        "POST agent/v1/confirmation",
+        "POST agent/v1/pairings",
+        "POST agent/v1/visits",
+        "POST agent-mandates/pairings",
+        "DELETE agent-mandates/registrations",
+        "POST agent-mandates/unlock"
+      ]
+    },
+    {
+      "reason": "Estrazione, proiezione, proposta o trasporto. Non assegna valori del corpo ai campi classificati.",
+      "methods": [
+        "POST ai/document-router-audit",
+        "POST ai/document-synthesis/capture",
+        "POST ai/document-synthesis/ingest",
+        "POST ai/document-synthesis/preview",
+        "POST ai/local-provider/onboarding",
+        "POST ai/patient-insight/preview",
+        "POST ai/pull",
+        "POST ai/smart-import/ingest",
+        "POST ai/smart-import/preview",
+        "POST ai/smart-import/selection",
+        "POST ai/treatment-reasoning/ingest",
+        "POST ai/treatment-reasoning/preview",
+        "POST attachments/[id]/local-extraction",
+        "DELETE attachments/[id]/local-extraction",
+        "POST attachments/[id]/ocr-replay",
+        "POST context",
+        "POST documents/dossier-extraction",
+        "POST local-voice/[id]/audio",
+        "POST local-voice/[id]/commands",
+        "DELETE local-voice/[id]",
+        "POST local-voice",
+        "POST ocr/extract",
+        "POST pdf-extract",
+        "POST proxy/ollama/chat",
+        "POST proxy/ollama/generate",
+        "POST siss/context",
+        "POST siss/prescription",
+        "POST v1/fse/validate-document",
+        "POST v1/network/ai/authority-retirement",
+        "POST v1/network/ai/chatgpt/ordinary/cancel",
+        "POST v1/network/ai/chatgpt/ordinary/consent",
+        "POST v1/network/ai/chatgpt/ordinary/generate",
+        "POST v1/network/ai/chatgpt/ordinary/login/complete",
+        "POST v1/network/ai/chatgpt/ordinary/login/start",
+        "POST v1/network/ai/chatgpt/ordinary/models",
+        "POST v1/network/ai/chatgpt/ordinary/prepare",
+        "POST v1/network/ai/chatgpt/ordinary/project",
+        "DELETE v1/network/ai/chatgpt/ordinary/project",
+        "POST v1/network/ai/fabric/cancel",
+        "POST v1/network/ai/fabric/generate",
+        "POST v1/network/ai/fabric/prepare",
+        "POST v1/network/ai/fabric/project",
+        "DELETE v1/network/ai/fabric/project",
+        "POST v1/network/ai/functions/preview",
+        "POST v1/network/ai/functions",
+        "POST v1/network/fse/validate-document"
+      ]
+    },
+    {
+      "reason": "Amministrazione della sede o delle associazioni.",
+      "methods": [
+        "PUT ambulatories/[id]",
+        "POST ambulatories/commands/execute",
+        "POST ambulatories/commands/prepare",
+        "POST ambulatories",
+        "POST patients/assign",
+        "POST patients/move",
+        "POST patients/unassign",
+        "PUT v1/network/ambulatories/[id]",
+        "POST v1/network/ambulatories"
+      ]
+    },
+    {
+      "reason": "Rimuove la risorsa o cambia il solo stato di cancellazione senza ricevere campi classificati.",
+      "methods": [
+        "DELETE attachments/[id]",
+        "DELETE conversations/[id]",
+        "DELETE messages/[id]",
+        "DELETE prosthetic-prescriptions/[id]",
+        "DELETE service-prescription-items/[id]",
+        "DELETE service-prescriptions/[id]",
+        "DELETE siss-handoffs/[id]"
+      ]
+    },
+    {
+      "reason": "Credenziali, sessione, associazione o configurazione. Nessun valore clinico classificato in ingresso.",
+      "methods": [
+        "POST auth/ambulatory-bootstrap/begin",
+        "POST auth/ambulatory-bootstrap/retire",
+        "POST auth/ambulatory-bootstrap",
+        "POST auth/ambulatory-commands/begin",
+        "POST auth/ambulatory-commands/close",
+        "POST auth/ambulatory-commands/execute",
+        "POST auth/ambulatory-commands/preview",
+        "POST auth/ambulatory-commands/receipt",
+        "POST auth/ambulatory-commands/retire",
+        "POST auth/change-pin",
+        "POST auth/local-client/login",
+        "POST auth/local-client/logout",
+        "POST auth/lock",
+        "POST auth/login",
+        "POST auth/logout",
+        "POST auth/native/chat-access-confirmation",
+        "POST auth/native/login",
+        "POST auth/native/logout",
+        "POST auth/passphrase/change",
+        "POST auth/passphrase/recover",
+        "POST auth/passphrase",
+        "PUT auth/profile",
+        "POST auth/reset/previous",
+        "POST auth/reset",
+        "POST auth/rewrap-master-key",
+        "POST auth/setup",
+        "POST auth/tab-access",
+        "POST device-pairing",
+        "PUT onboarding/work-profile",
+        "POST plugin-local-ui/identity",
+        "POST plugin-local-ui/lease",
+        "POST plugin-local-ui/pairing",
+        "PUT settings/[key]",
+        "POST settings/ai/chatgpt/login/cancel",
+        "POST settings/ai/chatgpt/login/complete",
+        "POST settings/ai/chatgpt/login/start",
+        "POST settings/ai/chatgpt/logout",
+        "POST settings/ai/chatgpt/models",
+        "POST settings/ai/chatgpt/ordinary/[...operation]",
+        "POST settings/ai/chatgpt/rate-limits",
+        "POST settings/ai/chatgpt/read",
+        "POST settings/ai/chatgpt/synthesis/cancel",
+        "POST settings/ai/chatgpt/synthesis/consent",
+        "POST settings/ai/chatgpt/synthesis/generate",
+        "POST settings/ai/chatgpt/synthesis/login/cancel",
+        "POST settings/ai/chatgpt/synthesis/login/complete",
+        "POST settings/ai/chatgpt/synthesis/login/start",
+        "POST settings/ai/chatgpt/synthesis/logout",
+        "POST settings/ai/chatgpt/synthesis/models",
+        "POST settings/ai/chatgpt/synthesis/prepare",
+        "POST settings/ai/chatgpt/synthesis/read",
+        "PUT settings/ai/configuration",
+        "POST settings/ai/functions/preview",
+        "POST settings/ai/functions",
+        "POST settings",
+        "DELETE v1/network/pairing-clients/[clientId]",
+        "POST v1/network/pairing-intents/[intentId]/confirm",
+        "POST v1/network/pairing-intents",
+        "POST v1/network/pairing-offers/redeem"
+      ]
+    },
+    {
+      "reason": "Il comando accetta riferimento, data e titolo fisso, senza note o motivazioni.",
+      "methods": [
+        "POST auth/native/checkup-booking"
+      ]
+    },
+    {
+      "reason": "Cambia lo stato della terapia senza ricevere testo da conservare nei campi classificati.",
+      "methods": [
+        "POST auth/native/therapy-status",
+        "POST therapy-status-commands/[commandId]/execute"
+      ]
+    },
+    {
+      "reason": "Gestione o lettura del catalogo, fuori dalle tabelle cliniche classificate.",
+      "methods": [
+        "POST drugs/catalog-import",
+        "POST drugs",
+        "DELETE drugs",
+        "POST drugs/source",
+        "POST drugs/update",
+        "POST exemptions/import/commit",
+        "POST exemptions/import/preview",
+        "POST exemptions",
+        "DELETE exemptions",
+        "POST icd/catalog",
+        "POST prosthetics/catalog/commit",
+        "POST prosthetics/catalog/documents",
+        "POST prosthetics/catalog/preview",
+        "POST service-catalog",
+        "POST v1/drugs",
+        "POST v1/exemptions",
+        "DELETE v1/exemptions"
+      ]
+    },
+    {
+      "reason": "Consultazione, selezione o revisione senza commit dei campi clinici.",
+      "methods": [
+        "POST patient-profile/chat-aliases",
+        "POST patient-profile/review"
+      ]
+    },
+    {
+      "reason": "Manutenzione o comando di stato senza assegnazione di testo clinico classificato dal corpo.",
+      "methods": [
+        "POST patients/[id]/intelligent-host/activate",
+        "POST patients/[id]/intelligent-host/checkup-status/proposals/[proposalRef]",
+        "POST patients/[id]/intelligent-host/checkup-status",
+        "DELETE patients/[id]/intelligent-host/checkup-status",
+        "POST system/backup-restore/verify",
+        "POST system/backup-scheduler",
+        "POST system/cloud-provider-probe",
+        "POST system/intelligent-host/checkup-active-role",
+        "DELETE system/intelligent-host/checkup-active-role",
+        "POST system/native",
+        "POST system/recovery-backup",
+        "POST system/redaction",
+        "PUT system/retention",
+        "POST system/retention",
+        "PUT system/territorial-packs"
+      ]
+    },
+    {
+      "reason": "Consultazione e selezione senza commit dei campi clinici.",
+      "methods": [
+        "POST patients/[id]/profile-query",
+        "POST v1/network/patients/[id]/profile-query"
+      ]
+    },
+    {
+      "reason": "Ingresso ritirato, senza scritture.",
+      "methods": [
+        "POST patients/[id]/smart-import"
+      ]
+    },
+    {
+      "reason": "Duplica la riga grezza, compreso un eventuale segnaposto storico già memorizzato.",
+      "methods": [
+        "POST patients/duplicate"
+      ]
+    },
+    {
+      "reason": "Sostituisce il file SQLite conservando i valori storici.",
+      "methods": [
+        "POST system/backup-restore"
+      ]
+    },
+    {
+      "reason": "Corregge le associazioni alla sede senza assegnare campi classificati.",
+      "methods": [
+        "POST system/fix-orphans"
+      ]
+    },
+    {
+      "reason": "Migrazione di archivio. Conserva i testi originali.",
+      "methods": [
+        "POST system/migrate"
+      ]
+    },
+    {
+      "reason": "Migrazione dei collegamenti alla sede. Conserva i testi originali.",
+      "methods": [
+        "POST system/migrate-m2m"
+      ]
+    },
+    {
+      "reason": "Eliminazione fisica senza valore sostitutivo.",
+      "methods": [
+        "POST system/purge-patient"
+      ]
+    },
+    {
+      "reason": "Ripara l’archivio senza ricevere un valore da assegnare a un campo classificato.",
+      "methods": [
+        "POST system/repair-db"
+      ]
+    },
+    {
+      "reason": "Il ripristino della scheda azzera la motivazione precedente senza riceverne una.",
+      "methods": [
+        "POST system/restore-patient",
+        "POST v1/network/patients/[id]/restore"
+      ]
+    },
+    {
+      "reason": "Chiude la ricevuta senza assegnare campi clinici.",
+      "methods": [
+        "POST therapy-status-commands/[commandId]/close"
+      ]
+    },
+    {
+      "reason": "Prepara la bozza. Il diario si scrive con una rotta distinta.",
+      "methods": [
+        "POST v1/network/patients/[id]/scales/prepare",
+        "POST v1/network/visit-draft",
+        "POST visit-session/draft"
+      ]
+    },
+    {
+      "reason": "Avvia o annulla l’installazione del modello vocale. Non scrive campi classificati.",
+      "methods": [
+        "POST local-voice/model"
+      ]
+    }
+  ],
+  "testedElsewhere": {
+    "POST agent-mandates/confirmation": "agent-visit-application.test.ts",
+    "POST agent-mandates/incoming": "agent-visit-application.test.ts",
+    "POST agent-mandates/incoming/items": "agent-visit-application.test.ts",
+    "POST auth/native/patient-document": "patient-document-create-command.test.ts",
+    "POST patients/document-create": "patient-document-create-command.test.ts",
+    "POST patients/[id]/notes-commit": "patient-profile-review.test.ts"
+  },
+  "registeredWrites": {
+    "app/api/conversations/[id]/route.ts": {
+      "conversations": 1
+    },
+    "app/api/conversations/route.ts": {
+      "conversations": 1
+    },
+    "app/api/messages/route.ts": {
+      "messages": 1
+    },
+    "app/api/patients/duplicate/route.ts": {
+      "patients": 1
+    },
+    "app/api/patients/move/route.ts": {
+      "patients": 1
+    },
+    "app/api/patients/route.ts": {
+      "patients": 2
+    },
+    "app/api/siss-handoffs/[id]/route.ts": {
+      "siss_handoff_events": 1
+    },
+    "app/api/siss-handoffs/route.ts": {
+      "siss_handoff_events": 1
+    },
+    "app/api/system/fix-orphans/route.ts": {
+      "patients": 1
+    },
+    "app/api/system/migrate/route.ts": {
+      "patients": 1
+    },
+    "app/api/system/migrate-m2m/route.ts": {
+      "patients": 1
+    },
+    "app/api/system/restore-patient/route.ts": {
+      "patients": 1
+    },
+    "app/api/v1/patients/route.ts": {
+      "patients": 1
+    },
+    "lib/agent-visit-application.ts": {
+      "patients": 1
+    },
+    "lib/attachment-currentness-host.ts": {
+      "attachments": 2
+    },
+    "lib/attachment-web-create.ts": {
+      "attachments": 1
+    },
+    "lib/checkup-write-operation.ts": {
+      "checkups": 2
+    },
+    "lib/entry-write-operation.ts": {
+      "entries": 2,
+      "entry_revisions": 1
+    },
+    "lib/local-operation/specialist/outcome-service.ts": {
+      "service_prescription_items": 1,
+      "service_prescriptions": 1
+    },
+    "lib/network-attachment-write.ts": {
+      "attachments": 1
+    },
+    "lib/network-patient-lifecycle.ts": {
+      "patients": 3
+    },
+    "lib/observation-write-operation.ts": {
+      "observations": 2
+    },
+    "lib/patient-delete-operation.ts": {
+      "patients": 1
+    },
+    "lib/patient-document-create-command.ts": {
+      "attachments": 1,
+      "patients": 1
+    },
+    "lib/patient-membership-route.ts": {
+      "patients": 1
+    },
+    "lib/patient-update-operation.ts": {
+      "patients": 1
+    },
+    "lib/prosthetic-prescription-write.ts": {
+      "prosthetic_prescriptions": 3
+    },
+    "lib/security/headless-checkup-status-transition-storage.ts": {
+      "checkups": 1
+    },
+    "lib/service-prescription-write.ts": {
+      "service_prescription_items": 3,
+      "service_prescriptions": 3
+    },
+    "lib/sqlite-schema.ts": {
+      "attachments": 1,
+      "patients": 2,
+      "service_prescription_items": 1
+    },
+    "lib/test-container-clear.ts": {
+      "patients": 2
+    },
+    "lib/therapy-write-operation.ts": {
+      "therapies": 2
+    }
+  },
+  "unacceptedFieldInputs": [
+    {
+      "table": "patients",
+      "methods": [
+        "PUT patients/[id]"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "La motivazione del cestino entra dal DELETE."
+    },
+    {
+      "table": "patients",
+      "methods": [
+        "DELETE patients/[id]",
+        "DELETE v1/patients/[id]",
+        "DELETE v1/network/patients/[id]"
+      ],
+      "fields": [
+        "address",
+        "phone",
+        "caregiver",
+        "exemptions",
+        "diagnoses",
+        "allergies",
+        "statusReason",
+        "notes",
+        "aiSummary",
+        "documentInsights",
+        "archiveReason",
+        "archiveNote"
+      ],
+      "reason": "L’unico valore classificato che può essere scritto dal cestino è la motivazione."
+    },
+    {
+      "table": "entries",
+      "methods": [
+        "POST entries",
+        "POST v1/patients/[id]/entries",
+        "POST v1/network/patients/[id]/entries"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "Una nuova voce non accetta la motivazione del cestino."
+    },
+    {
+      "table": "entries",
+      "methods": [
+        "DELETE entries/[id]",
+        "DELETE v1/patients/[id]/entries/[entryId]"
+      ],
+      "fields": [
+        "title",
+        "content",
+        "metadata",
+        "attachments"
+      ],
+      "reason": "Il cestino riceve solo la motivazione fra i valori classificati."
+    },
+    {
+      "table": "therapies",
+      "methods": [
+        "POST therapies",
+        "POST v1/patients/[id]/therapies",
+        "POST v1/network/patients/[id]/therapies"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "Una nuova voce non accetta la motivazione del cestino."
+    },
+    {
+      "table": "therapies",
+      "methods": [
+        "PUT therapies/[id]",
+        "PUT v1/patients/[id]/therapies/[therapyId]",
+        "PUT v1/network/patients/[id]/therapies/[therapyId]"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "Il payload di aggiornamento provato non assegna la motivazione del cestino."
+    },
+    {
+      "table": "therapies",
+      "methods": [
+        "DELETE therapies/[id]",
+        "DELETE v1/patients/[id]/therapies/[therapyId]"
+      ],
+      "fields": [
+        "motivation"
+      ],
+      "reason": "Il cestino riceve solo la motivazione fra i valori classificati."
+    },
+    {
+      "table": "checkups",
+      "methods": [
+        "POST checkups",
+        "POST v1/patients/[id]/checkups",
+        "POST v1/network/patients/[id]/checkups"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "Una nuova voce non accetta la motivazione del cestino."
+    },
+    {
+      "table": "checkups",
+      "methods": [
+        "DELETE checkups/[id]",
+        "DELETE v1/patients/[id]/checkups/[checkupId]"
+      ],
+      "fields": [
+        "notes"
+      ],
+      "reason": "Il cestino riceve solo la motivazione fra i valori classificati."
+    },
+    {
+      "table": "observations",
+      "methods": [
+        "POST observations",
+        "POST v1/patients/[id]/observations",
+        "POST v1/network/patients/[id]/observations"
+      ],
+      "fields": [
+        "deletionReason"
+      ],
+      "reason": "Una nuova voce non accetta la motivazione del cestino."
+    },
+    {
+      "table": "observations",
+      "methods": [
+        "DELETE observations/[id]",
+        "DELETE v1/patients/[id]/observations/[observationId]"
+      ],
+      "fields": [
+        "notes"
+      ],
+      "reason": "Il cestino riceve solo la motivazione fra i valori classificati."
+    },
+    {
+      "table": "attachments",
+      "methods": [
+        "PUT attachments/[id]"
+      ],
+      "fields": [
+        "name",
+        "path",
+        "data"
+      ],
+      "reason": "La PUT dei metadati assegna soltanto gli snapshot classificati."
+    },
+    {
+      "table": "attachments",
+      "methods": [
+        "PUT attachments/[id]/content"
+      ],
+      "fields": [
+        "name",
+        "path",
+        "summarySnapshot",
+        "parseEvidenceArtifactSnapshot"
+      ],
+      "reason": "Il CAS del contenuto riceve la sola busta di sostituzione."
+    },
+    {
+      "table": "attachments",
+      "methods": [
+        "POST v1/network/patients/[id]/attachments"
+      ],
+      "fields": [
+        "summarySnapshot",
+        "parseEvidenceArtifactSnapshot"
+      ],
+      "reason": "La creazione abbinata accetta nome, percorso e contenuto sigillati, senza snapshot."
+    }
+  ]
+}

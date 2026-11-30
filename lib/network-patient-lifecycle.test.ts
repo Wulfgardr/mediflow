@@ -42,7 +42,9 @@ test('validateNetworkPatientCreateBody rejects plaintext sensitive create fields
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.status, 400);
-    assert.deepEqual(result.value, { error: 'Network create requires sealed sensitive fields' });
+    assert.deepEqual(result.value, {
+        code: 'ENCRYPTED_FIELD_REQUIRED', field: 'address', error: 'Aggiorna MediFlow su questo dispositivo per creare la scheda.',
+    });
 });
 
 test('validateNetworkPatientCreateBody rejects plaintext archive fields', () => {
@@ -60,7 +62,9 @@ test('validateNetworkPatientCreateBody rejects plaintext archive fields', () => 
         assert.equal(result.ok, false);
         if (result.ok) return;
         assert.equal(result.status, 400);
-        assert.deepEqual(result.value, { error: 'Network create requires sealed sensitive fields' });
+        assert.deepEqual(result.value, {
+            code: 'ENCRYPTED_FIELD_REQUIRED', field, error: 'Aggiorna MediFlow su questo dispositivo per creare la scheda.',
+        });
     }
 });
 
