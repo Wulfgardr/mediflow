@@ -27,7 +27,11 @@ Il [README](../README.md) presenta la cartella clinica e spiega come provare la 
 
 ## Pianificazione corrente
 
-La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione per il browser con launcher locale. L'app iPhone e iPad resta nel repository; il client Rust/GPUI e l'app per Mac sono ritirati ([ADR 0207](./adr/0207-solo-web-con-app-mobile.md)), e quello che segue su GPUI descrive decisioni e prove passate. Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
+La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione: è l'applicazione Web avviata dal launcher, con l'app per iPhone e iPad nell'aspetto Punto d'inchiostro ([ADR 0207](./adr/0207-solo-web-con-app-mobile.md)). Il client Rust/GPUI e l'app per Mac sono usciti dal repository: quello che segue su GPUI descrive decisioni e prove passate.
+
+Nella 0.9.1 il modello della voce si installa dal launcher e dal Web ([ADR 0208](./adr/0208-modello-della-voce-da-launcher-e-web.md)). La chat vede i pazienti a pseudonimi e i nomi si rileggono nella scheda Web sbloccata ([ADR 0194](./adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md)). App e computer dello studio si aggiornano insieme: un'app non aggiornata non riesce a salvare le prescrizioni su un computer aggiornato. Limite noto: la protezione di un campo che la sessione non ha decifrato sta nel client, non nel server.
+
+Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
 
 ## Stato dei documenti
 
@@ -123,8 +127,8 @@ installato, clinicamente qualificato o pubblicato.
 | Parity operativa MLX benchmark-visible | [docs/mlx-operational-parity.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/mlx-operational-parity.md) | `SECONDARY / HISTORICAL` | Conserva la baseline `WUL-165` per MLX generico. Il codice MLX e la precedente eccezione Treatment Reasoning sono rimossi dal prodotto con ADR 0180. |
 | Limitazioni note 0.8.5 | [docs/known-limitations.md](./known-limitations.md) | `CANONICAL` | Registra claim ceiling e residui: rete cloud live, host MCP esterni, microfono reale o validazione clinica. Distingue il fallback AnyDoc dal Fabric `ocr=unavailable` e le evidenze sorgente da quelle di pubblicazione. |
 | Indice completo Markdown repo | [docs/markdown-index.md](./markdown-index.md) | `CANONICAL` | Permette di trovare i `.md` tracciati per argomento e capire quando consultarli. Non certifica il runtime. |
-| Testing app macOS | [docs/native-testing.md](./native-testing.md) | `CANONICAL` | Strategia e workflow ufficiale test native (XCTest/Xcode). |
-| Contratto design Lume macOS | [docs/design/lume/06-macos-apple-contract.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/design/lume/06-macos-apple-contract.md) | `CANONICAL` | Contratto Lume per l'app macOS reale e la sua evoluzione in superficie nativa primaria: oggi la card clinica opaca è consegnata, mentre componenti interni e gate visuali restano parziali. La feature parity resta governata dai documenti dedicati. |
+| Testing app iPhone e iPad | [docs/native-testing.md](./native-testing.md) | `CANONICAL` | Strategia e workflow ufficiale dei test dell'app mobile e delle librerie Swift (XCTest/Xcode). |
+| Contratto design Lume macOS | [docs/design/lume/06-macos-apple-contract.md](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/design/lume/06-macos-apple-contract.md) | `LEGACY` | Storia dell'app per Mac, uscita con l'ADR 0207. Contratto Lume per l'app macOS reale e la sua evoluzione in superficie nativa primaria: oggi la card clinica opaca è consegnata, mentre componenti interni e gate visuali restano parziali. La feature parity resta governata dai documenti dedicati. |
 | Verify loop e smoke paired mobile home-base | [docs/mobile-home-base-smoke.md](./mobile-home-base-smoke.md) | `SECONDARY` | Runbook operativo: gate headless sintetici obbligatori sul boundary di rete e smoke iPhone/iPad opzionale contro `home-base` reale. |
 | App iPhone e iPad, test e TLS locale | [Test Swift e mobile](./native-testing.md), [smoke mobile](./mobile-home-base-smoke.md) |
 | Compliance/GDPR/FHIR | [docs/COMPLIANCE.md](./COMPLIANCE.md) | `CANONICAL` | Quadro documentale dei requisiti GDPR/FHIR e delle condizioni di scambio. |
@@ -234,15 +238,18 @@ esiti R/L per host, importazione documentale, Fabric, catalogo delle viste,
 budget di prestazione e pubblicazione. Resta Proposed. Qualifica sintetica,
 approvazione delle directory e ammissione clinica sono passaggi distinti.
 Il telecomando di ADR 0159 conserva il suo confine.
+Nella 0.9.1 la ricomposizione dei nomi avviene nella scheda Web sbloccata
+(emendamento D3 dell'ADR 0194).
 
 Il [contratto porte e lifecycle GPUI](./adr/0161-gpui-host-ports-lifecycle.md)
-prepara G-1a.1: discovery versionata, scope e cancellazione comune.
+preparava G-1a.1: discovery versionata, scope e cancellazione comune. Resta
+come storia del client GPUI, uscito con l'ADR 0207.
 
 Il recupero dell’autorità native dopo un nuovo login è circoscritto da
 [ADR 0164](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0164-native-inference-authority-retirement.md) e dal
 [contratto OpenAPI dedicato](openapi/native-authority-retirement-v1.json).
 
-Il [contratto clear/delete ambulatori](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/ambulatory-destructive-commands.md) distingue anteprima host, conferma nominata e recupero dei terminali. Il collegamento GPUI resta una tranche successiva.
+Il [contratto clear/delete ambulatori](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/ambulatory-destructive-commands.md) distingue anteprima host, conferma nominata e recupero dei terminali. Il client GPUI che doveva usarlo è uscito con l'ADR 0207.
 
 ## Punti di innesto territoriali, accettazione del 30 ottobre 2026
 

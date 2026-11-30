@@ -15,7 +15,7 @@ soltanto alcuni degli ingressi; qui sono censiti i `.md` tracciati, con una
 breve indicazione d’uso.
 
 La mappa precedente era aggiornata al 2026-09-08. Revisione editoriale:
-2026-10-17; aggiunta ADR 0160: 2026-10-22; contratto 0.9.1 e proposta CU: 2026-10-23.
+2026-10-17; aggiunta ADR 0160: 2026-10-22; contratto 0.9.1 e proposta CU: 2026-10-23; 0.9.1 solo Web con app mobile: 2026-11-30.
 I verbali di luglio e le proposte
 superate rimossi dall’albero
 restano consultabili nell’[indice del tag v0.9.0](https://github.com/Wulfgardr/mediflow/blob/v0.9.0/docs/markdown-index.md).
@@ -27,13 +27,15 @@ la data di questo indice non rinnova le prove cui rimandano.
 | File | Scopo | Quando consultarlo |
 | --- | --- | --- |
 | [ADR 0198](./adr/0198-document-child-platform-boundary.md) | Controlli dei processi che elaborano i documenti nel runtime Web. | Per verificare estrazione del testo e lettura dei PDF su ciascuna piattaforma. |
-| [Contratto 0.9.1](./releases/0.9.1-contract.md) | U0 approvato il 23 ottobre 2026: unità chiuse, target M5 Max/48 GB dal 9 novembre, tranche intelligente e GO/NO-GO. | Per accettare W/G/C/P/I/Q e seguire le decisioni ancora aperte; non attesta rilascio o ammissione clinica. |
+| [Contratto 0.9.1](./releases/0.9.1-contract.md) | U0 approvato il 23 ottobre 2026, con gli emendamenti successivi: unità chiuse, target M5 Max/48 GB dal 9 novembre, tranche intelligente e GO/NO-GO. La sezione G su GPUI resta come storia. | Per accettare W/C/P/I/Q e seguire le decisioni ancora aperte; non attesta rilascio o ammissione clinica. |
+| [ADR 0207](./adr/0207-solo-web-con-app-mobile.md) | La 0.9.1 è il Web avviato dal launcher con l'app per iPhone e iPad; GPUI e il target Mac escono dal repository. | Per sapere che cosa contiene la 0.9.1 e che cosa è uscito. |
+| [ADR 0208](./adr/0208-modello-della-voce-da-launcher-e-web.md) | Il modello della voce si installa dal launcher e dal Web; il programma della voce arriva con il checkout. | Per installare o verificare la registrazione della visita. |
 | [Analisi CU](./analysis/2026-10-23-computer-use-procedures.md) | Delta, alternative privacy, dipendenze e unità del filone computer use locale. | Per valutare la proposta aggiunta in coda alla 0.9.1 e le sole decisioni sostanziali. |
 | [Contratti CU](./analysis/2026-10-23-computer-use-procedure-contracts.md) | Specialistica, farmaceutica, protesica, esenzioni e introduttivo INPS. | Per implementare simulatori e adapter senza dedurre atti o campi non autorizzati. |
 | [Fonti CU](./analysis/2026-10-23-computer-use-sources.md) | Fonti privacy, client e procedure, con data/versione/stato e limiti. | Per distinguere normativa, consultazioni, conoscenza procedurale e prove runtime. |
 | [ADR 0162](./adr/0162-local-computer-use-executor.md) | Proposed: esecutore locale, capability, uscite, intervento medico e riconciliazione. | Prima di sviluppare CU; non attesta un runtime o una qualifica istituzionale. |
 | [ADR 0166](./adr/0166-athena-method-runner-boundary.md) | Proposed: builder ATHENA puro, runner separato e gate per future venue. | Prima di riusare il metodo tramite Fabric; nessuna nuova venue remota abilitata. |
-| [Censimento GPUI G-0](./analysis/2026-10-23-gpui-census.md) | Matrice di 66 funzioni, 36 route Web, 17 route Impostazioni e crosswalk CSV delle 205 righe della specifica; 40 unità PR proposte sotto G-1–9. | Per assegnare residui e prove, verificare writer e porte host, distinguere sorgente e pilota installato e chiudere i gate immediati. |
+| [Censimento GPUI G-0](./analysis/2026-10-23-gpui-census.md) | Matrice di 66 funzioni, 36 route Web, 17 route Impostazioni e crosswalk CSV delle 205 righe della specifica; 40 unità PR proposte sotto G-1–9. | Come storia del client GPUI, uscito con l'ADR 0207. |
 
 ## Ingresso progressivo e candidatura
 
@@ -43,9 +45,9 @@ versione o risalire alla provenienza di un’interfaccia.
 
 | File | Scopo | Quando consultarlo |
 | --- | --- | --- |
-| [experiments/gpui-patient-pilot/evidence/connected-review.md](https://github.com/Wulfgardr/mediflow/blob/ec4be829929f5c26e39a45676a9faf603931095e/experiments/gpui-patient-pilot/evidence/connected-review.md) | Review del trasporto, UI e delta host; regressioni, TLS e provenienza dell'issuer. | Per riesaminare protezioni, test osservati e limiti residui della connessione nativa. |
-| [experiments/gpui-patient-pilot/evidence/connected/release-v0.9.0-ui/README.md](https://github.com/Wulfgardr/mediflow/blob/ec4be829929f5c26e39a45676a9faf603931095e/experiments/gpui-patient-pilot/evidence/connected/release-v0.9.0-ui/README.md) | Schermate originali release, origine CI e equivalenza del tree Git. | Per confrontare geometrie e famiglia visuale senza attribuire al vecchio run prove della nuova UI. |
-| [adr/0145-rust-gpui-connected-client.md](./adr/0145-rust-gpui-connected-client.md) | Client Rust/GPUI paired v3, roster desktop, contratto visivo e confronto old/new. | Per riesaminare l'integrazione e distinguere shell, writer e qualifica mobile. |
+| [experiments/gpui-patient-pilot/evidence/connected-review.md](https://github.com/Wulfgardr/mediflow/blob/ec4be829929f5c26e39a45676a9faf603931095e/experiments/gpui-patient-pilot/evidence/connected-review.md) | Review del trasporto, UI e delta host; regressioni, TLS e provenienza dell'issuer. | Come storia del client GPUI, uscito con l'ADR 0207. |
+| [experiments/gpui-patient-pilot/evidence/connected/release-v0.9.0-ui/README.md](https://github.com/Wulfgardr/mediflow/blob/ec4be829929f5c26e39a45676a9faf603931095e/experiments/gpui-patient-pilot/evidence/connected/release-v0.9.0-ui/README.md) | Schermate originali release, origine CI e equivalenza del tree Git. | Come storia del client GPUI, uscito con l'ADR 0207. |
+| [adr/0145-rust-gpui-connected-client.md](./adr/0145-rust-gpui-connected-client.md) | Client Rust/GPUI paired v3, roster desktop, contratto visivo e confronto old/new. | Come storia del client GPUI, uscito con l'ADR 0207. |
 | [adr/0146-patient-profile-query-application-boundary.md](./adr/0146-patient-profile-query-application-boundary.md) | BT-01/S1: ammissione host, vista profilo scoped, handle revocabili e budget condiviso di 32 KiB. | Per verificare autorità Web/token locale/paired/FSE, grant headless esplicito, assenza di effetti della query e rollback. |
 | [adr/0147-canonical-patient-profile-update-dispatch.md](./adr/0147-canonical-patient-profile-update-dispatch.md) | BT-04: comando profilo host, dispatch unico legacy-node e deduplicazione volatile per esecuzione. | Per verificare il confine di aggiornamento, le precedenze HTTP e i limiti rispetto a idempotenza durevole, prova umana e writer Rust. |
 | [adr/0148-profile-notes-review-dry-run.md](./adr/0148-profile-notes-review-dry-run.md) | WUL-584: revisione umana delle note dal comando ENC, owner correnti, PIN fresco e consumo monouso senza writer. | Per verificare la composizione reale e i confini della prova Web di sviluppo rispetto alla futura operazione clinica. |
@@ -54,8 +56,8 @@ versione o risalire alla provenienza di un’interfaccia.
 | [adr/0151-profile-contract-package-topology.md](./adr/0151-profile-contract-package-topology.md) | BT-07: contratti del profilo in un pacchetto puro, owner Node e ruolo distinto dei client Swift/Rust. | Per verificare conformità, dipendenze e ritorno in-process senza trasformare dati. |
 | [adr/0152-profile-contract-platform-boundary.md](./adr/0152-profile-contract-platform-boundary.md) | BT-08: grafo dei contratti privo di dipendenze OS/framework, route delegate e typecheck senza DOM. | Per distinguere portabilità dei contratti dalla qualifica delle applicazioni installate. |
 | [adr/0153-paired-scale-preparation-and-diary-currentness.md](./adr/0153-paired-scale-preparation-and-diary-currentness.md) | WUL-771: catalogo/preparazione Scale in TypeScript e guard corrente del diario paired. | Per verificare capacità, selezione, bozza keyless e delega al writer esistente. |
-| [adr/0154-population-demographics-read-boundary.md](./adr/0154-population-demographics-read-boundary.md) | WUL-771: proposta di lettura demografica della popolazione paired con TS canonico e calendario client esplicito. | Prima di collegare Analisi GPUI, per riesaminare ammissione, membership, cifratura e adattatore date-fns. |
-| [adr/0155-account-profile-read-and-conditional-update.md](./adr/0155-account-profile-read-and-conditional-update.md) | WUL-771: lettura del profilo dell'account e PUT condizionale con versione derivata dal contenuto. | Prima di collegare il profilo nel client GPUI o modificare i consumer Web/Apple e la compatibilità della PUT condizionale. |
+| [adr/0154-population-demographics-read-boundary.md](./adr/0154-population-demographics-read-boundary.md) | WUL-771: proposta di lettura demografica della popolazione paired con TS canonico e calendario client esplicito. | Per riesaminare ammissione, membership, cifratura e adattatore date-fns. |
+| [adr/0155-account-profile-read-and-conditional-update.md](./adr/0155-account-profile-read-and-conditional-update.md) | WUL-771: lettura del profilo dell'account e PUT condizionale con versione derivata dal contenuto. | Prima di modificare i consumer Web/Apple e la compatibilità della PUT condizionale. |
 | [adr/0157-hl7-conformance-at-clinical-boundaries.md](./adr/0157-hl7-conformance-at-clinical-boundaries.md) | WUL-784: conformità HL7 ai confini clinici, profili e artefatti versionati. | Prima di implementare validazione HL7 o dichiarare conformità e accettazione FSE. |
 | [adr/0158-territorial-packs.md](./adr/0158-territorial-packs.md) | WUL-785: nucleo internazionale e pacchetti territoriali governati dall’host. | Prima di separare capacità Italia/Lombardia o modificare migrazione e conservazione dello storico. |
 | [adr/0160-mediflow-in-desktop-chat.md](./adr/0160-mediflow-in-desktop-chat.md) | WUL-788: secondo round Proposed; canali per host, importazione, Fabric, viste, budget e pubblicazione. | Prima di implementare broker, accesso, scritture o distribuzione; non attesta ammissione clinica. |
@@ -167,7 +169,8 @@ sono certificati di equivalenza delle app o ricevute di distribuzione.
 Le guide native riguardano sorgenti, toolchain, trasporto e verifiche della
 famiglia Apple. Il core condiviso e un test superato non implicano un’app
 completa pubblicata su ogni sistema; il nativo resta un seguito separato
-dalla release sorgente 0.8.6.
+dalla release sorgente 0.8.6. Nella 0.9.1 l'app per iPhone e iPad fa parte
+dell'uscita e il target Mac è uscito dal repository ([ADR 0207](./adr/0207-solo-web-con-app-mobile.md)).
 
 | File | Scopo | Quando consultarlo |
 | --- | --- | --- |
@@ -203,7 +206,7 @@ implementata perché è stata recuperata nell’inventario.
 | File | Scopo | Quando consultarlo |
 | --- | --- | --- |
 | [docs/capability-mapping/mediflow-0.8.5-crosswalk.md](./capability-mapping/mediflow-0.8.5-crosswalk.md) | Vista derivata del mapping WUL-522, con provenance congelata, copertura, conflitti residui e claim ceiling candidate-only. | Quando si verifica il mapping 0.8.5 senza trasformare inventari o gap in parity. |
-| [docs/ui-cli.md](./ui-cli.md) | Collaudo sintetico guidato da terminale. | Per riprodurre un percorso Web o GPUI. |
+| [docs/ui-cli.md](./ui-cli.md) | Collaudo sintetico guidato da terminale. | Per riprodurre un percorso Web. |
 | [docs/markdown-index.md](./markdown-index.md) | Indice completo markdown con sintesi. | Per navigazione completa e controllo copertura doc. |
 | [docs/design/punto-inchiostro/02-addendum-composizione.md](./design/punto-inchiostro/02-addendum-composizione.md) | Regole compositive D1–D16, stati di form, vuoto, proposta e overflow, sequenza delle unità Web. | Per applicare l'addendum alla specifica Punto d'inchiostro senza cambiare flussi clinici o capacità dei servizi. |
 
@@ -335,7 +338,7 @@ di ciascuna proposta e il limite di autorità dell’host.
 - `plugins/mediflow-local-ui/skills/local-ui/SKILL.md`
 
 
-[ADR 0165 — Canale di accesso della chat alla sessione GPUI](adr/0165-native-chat-access-channel.md): protocollo C4a senza contenuti clinici, proposta e prove richieste.
+[ADR 0165 — Canale di accesso della chat alla sessione GPUI](adr/0165-native-chat-access-channel.md): protocollo C4a senza contenuti clinici, proposta e prove richieste. Resta come storia del client GPUI, uscito con l'ADR 0207.
 
 - [ADR0169](adr/0169-gpui-ambulatory-destructive-commands.md): doppia autorità e snapshot per due comandi amministrativi nominati.
 
