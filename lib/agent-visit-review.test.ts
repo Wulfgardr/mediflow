@@ -210,6 +210,22 @@ for (const [kind, field, values, quote, correction] of [
     } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
 });
 
+for (const [kind, field, other, stored, values, quote] of [
+    ['diagnosis', 'diagnoses', 'exemptions', { code: 'E11.9', system: 'ICD-10', description: 'Diagnosi sintetica', date: new Date('2026-11-17') }, { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' }, 'Diagnosi sintetica E11.9 ICD-10 2026-11-17'],
+    ['exemption', 'exemptions', 'diagnoses', '013', { code: '013' }, 'Esenzione 013'],
+] as const) test(`a ${kind} already in the chart stays recognized when the ${other} list is unreadable`, async () => {
+    const f = await fixture(cfA, false, { kind, values, quote });
+    const current = { ...patient(cfA), [field]: [stored], [other]: LOCKED_DATA_PLACEHOLDER } as unknown as Patient;
+    const get = mock.method(db.patients, 'get', async () => current);
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [current], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+        const item = review.visit.items.find(candidate => candidate.kind === kind)!;
+        assert.equal(agentItemListUnreadable(review, item), false);
+        assert.ok(review.inRecordItemIds.includes(item.id));
+    } finally { get.mock.restore(); f.close(); }
+});
+
 test('a patient revision changed after the displayed review cannot be silently adopted', async () => {
     const f = await fixture();
     const original = db.patients.get;
