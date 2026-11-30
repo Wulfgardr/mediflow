@@ -15,6 +15,8 @@ import { decryptData, encryptData, generateMasterKey } from './security/security
 import { db } from './db';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 
+const refusedWriteMessage = 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.';
+
 type FetchCall = { url: string; method: string; body?: Record<string, unknown> };
 
 function installFetchMock(responder: (call: FetchCall) => unknown) {
@@ -81,8 +83,8 @@ describe('db locked-data round trip (WUL-323)', () => {
     it('does not send a literal locked field when adding a prescription', async () => {
         db.setKey(await generateMasterKey());
         const calls = installFetchMock(() => ({ id: 'synthetic-prescription' }));
-        await assert.rejects(db.prostheticPrescriptions.add({ description: LOCKED_DATA_PLACEHOLDER } as never), /Refusing to persist/u);
-        await assert.rejects(db.servicePrescriptions.add({ serviceName: LOCKED_DATA_PLACEHOLDER } as never), /Refusing to persist/u);
+        await assert.rejects(db.prostheticPrescriptions.add({ description: LOCKED_DATA_PLACEHOLDER } as never), { message: refusedWriteMessage });
+        await assert.rejects(db.servicePrescriptions.add({ serviceName: LOCKED_DATA_PLACEHOLDER } as never), { message: refusedWriteMessage });
         assert.equal(calls.length, 0);
     });
 
@@ -142,7 +144,7 @@ describe('db locked-data round trip (WUL-323)', () => {
 
         await assert.rejects(
             db.patients.put({ id: 'p2', notes: LOCKED_DATA_PLACEHOLDER } as never, { suppressNotify: true }),
-            /Refusing to persist/,
+            { message: refusedWriteMessage },
         );
     });
 
