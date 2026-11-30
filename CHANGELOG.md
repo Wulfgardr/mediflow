@@ -7,6 +7,11 @@ le versioni seguono [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.9.1]
 
+La 0.9.1 è il Web locale avviato dal launcher su macOS, Windows e Linux,
+con l'app per iPhone e iPad nell'aspetto nuovo. Il client GPUI e l'app per
+Mac non ci sono più
+([ADR 0207](./docs/adr/0207-solo-web-con-app-mobile.md)).
+
 Il [contratto della 0.9.1](./docs/releases/0.9.1-contract.md) descrive le
 funzioni distribuite e i sistemi su cui vengono provate. La [pagina delle
 release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti pubblicati.
@@ -26,6 +31,9 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   Edge scegli dove salvare il file `.mediflow-recovery`. La 0.9.1 può leggere
   anche i backup completi cifrati della 0.9.0.
   [Recuperare l’archivio su un computer nuovo](./docs/backup-restore-drill.md#backup-completo-dopo-la-perdita-del-computer)
+- Aggiorna insieme MediFlow sul computer dello studio e l'app su iPhone e
+  iPad. Un'app non aggiornata non salva le prescrizioni su un computer
+  aggiornato e chiede di aggiornarla; quanto scritto resta nel modulo.
 
 ### Avvio
 
@@ -41,11 +49,11 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   cartella utente del sistema, fuori dall'archivio clinico. I vecchi `Start_MediFlow.command`
   e `Start-MediFlow.ps1` non esistono più
   ([#529](https://github.com/Wulfgardr/mediflow/pull/529)).
-- Il pacchetto Mac si può preparare senza Xcode completo usando il client
-  Debug ARM64 prodotto dalla CI e sorgenti puliti della stessa revisione.
-  L'artefatto CI è un componente; firma locale, notarizzazione e distribuzione
-  pubblica restano passaggi distinti
-  ([#537](https://github.com/Wulfgardr/mediflow/pull/537)).
+- Con il client GPUI e l'app per Mac escono dal repository anche i loro
+  pacchetti, workflow e prove, compreso il pacchetto Mac preparabile senza
+  Xcode completo ([#537](https://github.com/Wulfgardr/mediflow/pull/537)).
+- Nel launcher la riga «iPhone e iPad» dice se il collegamento è acceso,
+  quanti dispositivi sono abbinati e quando c'è stato l'ultimo contatto.
 
 ### Accesso per agenti
 
@@ -73,6 +81,9 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   pseudonimizzato nei limiti del mandato. Le note, le trascrizioni e i PDF forniti dall’agente
   attendono il medico in **Da decidere**. Il medico esamina i contenuti prima
   che entrino nella cartella. [Profilo](https://github.com/Wulfgardr/mediflow/pull/1055) · [Revisione](https://github.com/Wulfgardr/mediflow/pull/1056)
+- La chat lavora con gli pseudonimi. I nomi si rileggono nella scheda Web
+  sbloccata che ha confermato l'accesso
+  ([ADR 0194](./docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md#ricomposizione-nella-scheda-web-sbloccata)).
 - Il mandato di un agente dura fino a 24 ore. Lo interrompono «Blocca»,
   la revoca in Impostazioni → Agenti o la scadenza. «Esci», il blocco per
   inattività, la chiusura del browser e il riavvio non lo interrompono: l’agente
@@ -153,10 +164,13 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   d'uso del portale per lo scarico in blocco e la registrazione presso ARIA
   richiesta dal canale ufficiale
   ([ADR 0205](./docs/adr/0205-documenti-dal-fascicolo.md)).
-- La registrazione della visita funziona solo su macOS. Il programma della
-  voce non è ancora compreso nell'installazione: il launcher avvia la voce
-  solo se trova il programma compilato, e il modello si installa ancora da
-  GPUI ([ADR 0204](./docs/adr/0204-servizio-locale-della-voce.md)).
+- La registrazione della visita funziona solo su macOS, sui Mac con
+  processore Apple ([ADR 0204](./docs/adr/0204-servizio-locale-della-voce.md)).
+  Il programma della voce arriva con l'installazione. Il modello si installa
+  dal launcher (pulsante sulla riga «Registrazione della visita» o
+  `--installa-voce`) e dal Web (registratore e Impostazioni › Voce locale),
+  con peso e provenienza dichiarati prima del download
+  ([ADR 0208](./docs/adr/0208-modello-della-voce-da-launcher-e-web.md)).
   Alla prima visita mancano i farmaci del paziente che orientano il
   riconoscimento, quindi i nomi dei farmaci sono meno affidabili.
 - In «Da decidere» i controlli sul farmaco corretto e sulla diagnosi già in
@@ -166,6 +180,8 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   ([ADR 0202](./docs/adr/0202-da-decidere-e-decisione-voce-per-voce.md)).
 - Eliminare una sede dal Web richiede ora il ruolo di amministratore, come
   già lo svuotamento.
+- Limite noto: la protezione di un campo che la sessione non riesce a
+  leggere sta nel Web e nell'app, non nel server.
 
 ### Profilo paziente
 
@@ -261,11 +277,13 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
 
 ### Client Apple
 
-Le modifiche qui elencate riguardano il sorgente dei client Swift e la
+Le modifiche qui elencate riguardano l'app per iPhone e iPad e la
 compatibilità con le app esistenti. Su Mac, Windows e Linux la 0.9.1 si usa
-nel browser, avviata dal launcher; i client Swift restano per iPhone e iPad
-([ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md)).
+nel browser, avviata dal launcher
+([ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md),
+[ADR 0207](./docs/adr/0207-solo-web-con-app-mobile.md)).
 
+- L'app per iPhone e iPad adotta l'aspetto Punto d'inchiostro, come il Web.
 - Accesso con passphrase v3 nei client abbinati, con derivazione locale e
   verifica della generazione dell'archivio. Il preflight corrente ammette
   gli account v3 solo negli archivi a utente unico; la qualifica delle app
@@ -278,8 +296,7 @@ nel browser, avviata dal launcher; i client Swift restano per iPhone e iPad
   ancora provate ([#541](https://github.com/Wulfgardr/mediflow/pull/541)).
 - Importazione delle anagrafiche da CSV con anteprima, controllo dei
   duplicati e conferma esplicita. La rilettura finale aggiorna l'elenco senza
-  ripetere gli invii; su Mac, sezioni e funzioni disponibili si aggiornano
-  dopo il collegamento ([#542](https://github.com/Wulfgardr/mediflow/pull/542),
+  ripetere gli invii ([#542](https://github.com/Wulfgardr/mediflow/pull/542),
   [#552](https://github.com/Wulfgardr/mediflow/pull/552)).
 - Nuovi allegati dal compositore del diario, conservando testo, allegati
   precedenti ed esiti confermati. Il salvataggio della voce resta esplicito
@@ -302,22 +319,46 @@ nel browser, avviata dal launcher; i client Swift restano per iPhone e iPad
 
 ### Interfaccia
 
-- Nella scheda Web e Mac, **Stabile**, **Cambiato** e **Contesto** raccolgono
+- Nella scheda Web, **Stabile**, **Cambiato** e **Contesto** raccolgono
   i problemi e le terapie, le variazioni dall’ultima visita e i dati da
   consultare. Ogni zona ha un fondo opaco. A larghezza ridotta, Cambiato
-  viene per primo. Una bozza si riapre con **Torna alla bozza**. [Scheda Web e Mac](https://github.com/Wulfgardr/mediflow/pull/1059)
+  viene per primo. Una bozza si riapre con **Torna alla bozza**. [Scheda Web](https://github.com/Wulfgardr/mediflow/pull/1059)
 - Da **Tutto il diario** il medico può rettificare una voce e rileggerne le
   versioni precedenti nello **Storico delle rettifiche**. Il backup comprende
   lo storico cifrato. [Rettifiche del diario](https://github.com/Wulfgardr/mediflow/pull/1064)
 - Azioni e colonne di Pazienti e Repertori si adattano allo spazio; i comandi
   mobile sono nel menu Altro. La revisione del ragionamento terapeutico usa
-  la composizione Punto d'inchiostro su Web e Mac, con fonti leggibili e
+  la composizione Punto d'inchiostro sul Web, con fonti leggibili e
   identificativi consultabili
   ([#535](https://github.com/Wulfgardr/mediflow/pull/535)).
 - Nelle pagine secondarie (Nuova scheda, Importa elenco, Dossier, Modifica
   dati, Scale, Scale del paziente e Analisi) il ritorno è il percorso in
   alto, come nella vista paziente, al posto del «Torna a…» sopra il titolo
   ([#1132](https://github.com/Wulfgardr/mediflow/pull/1132)).
+
+### Correzioni
+
+- Con la stessa terapia aperta in due schede, il riquadro di conferma dice
+  quando l'altra scheda ha avviato una richiesta più recente.
+- Il ripristino da un backup portabile corrisponde al piano confermato anche
+  per una scheda senza date.
+- Dopo un ripristino portabile, gli aggiornamenti successivi riconoscono come
+  locali le voci scritte su questo computer.
+- Le voci di una scheda nel Cestino non compaiono più negli elenchi del Web e
+  dell'app, Diario generale compreso.
+- Le prescrizioni protesiche e di prestazioni scritte da iPhone e iPad si
+  salvano e si rileggono come quelle scritte dal Web.
+- Nel diario dell'app un autore non leggibile non compare più: la voce resta
+  senza autore, come sul Web.
+- Salvare una scheda con un campo non leggibile lascia quel campo com'era.
+- Nell'app, modificare una voce con un campo non leggibile lascia quel campo
+  com'era; a schermo compare «Dato protetto».
+- Applicare un dato dal Dossier aggiunge la voce senza cambiare le altre
+  diagnosi della scheda o una lista non leggibile.
+- Una scheda con una lista non leggibile si apre e mostra la lista come non
+  leggibile. Lo stesso vale per la visita depositata da un agente.
+- Quando un campo non è leggibile, Web e app lo dicono in italiano al posto
+  di un messaggio tecnico in inglese.
 
 ### Sviluppo assistito
 
