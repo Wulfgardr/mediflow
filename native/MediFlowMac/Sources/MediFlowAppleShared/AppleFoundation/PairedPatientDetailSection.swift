@@ -12,6 +12,7 @@ struct PairedPatientDetailSection: View {
     var onOpenSummary: ((PatientChartSummaryCategory) -> Void)? = nil
     var summaryReturn: PatientChartSummaryReturn? = nil
     var allergies: [String] = []
+    var showsVisitChanges = false
     #if os(iOS)
     @Environment(\.patientChartScrollMemory) private var scrollMemory
     @AccessibilityFocusState(for: .voiceOver) private var focusedSummaryCategory: PatientChartSummaryCategory?
@@ -1025,33 +1026,17 @@ struct PairedPatientDetailSection: View {
 #if os(iOS)
 private extension PairedPatientDetailSection {
     var mobilePatientChart: some View {
-        let diagnosisRead = PatientStructuredFields.diagnoses(detail.diagnoses)
-        let diagnoses = diagnosisRead.values ?? []
-        let exemptionRead = PatientStructuredFields.exemptions(detail.exemptions)
-        let exemptions = exemptionRead.values ?? []
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             mobilePatientHeader
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 16)
+            if showsVisitChanges, model.selectedPatientEntriesRead {
+                MobilePatientChanges(patientID: detail.id, entries: model.entries,
+                    observations: model.observations, therapies: model.therapies, expandsFirstReading: false)
+                    .padding(.bottom, 16)
+            }
             PatientClinicalOverview(model: model, detail: detail)
                 .padding(.bottom, 20)
-            PatientChartGroup((model.isPatientFieldLocked(.exemptions) || exemptionRead.isUnreadable) ? "Esenzioni" : "Esenzioni · \(exemptions.count)", anchorID: "patient-detail-exemptions") {
-                if model.isPatientFieldLocked(.exemptions) {
-                    Label("Esenzioni protette. Sblocca la sessione per consultarle.", systemImage: "lock.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("patient-exemptions-locked")
-                } else if exemptionRead.isUnreadable {
-                    unreadableField("Esenzioni")
-                } else if exemptions.isEmpty {
-                    Text("Nessuna esenzione registrata.").font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("patient-exemptions-empty")
-                } else {
-                    Text(exemptions.joined(separator: ", "))
-                        .font(.system(.body, design: .monospaced))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .accessibilityIdentifier("patient-detail-exemptions")
             PatientChartGroup("Riepilogo della cartella") {
                 mobileChartCounts
             }
@@ -1132,23 +1117,45 @@ private extension PairedPatientDetailSection {
     }
 
     var mobilePatientHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let exemptions = PatientStructuredFields.exemptions(detail.exemptions)
+        return VStack(alignment: .leading, spacing: 8) {
             Text("\(detail.lastName) \(detail.firstName)")
-                .inkVoice(28)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .lineLimit(2)
+                .mobileChartRole(.patient)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("patient-detail-name")
             Text(PairedPatientsWorkspaceSupport.patientMetadata(
                 birthDate: detail.birthDate, taxCode: detail.taxCode, identifierType: detail.identifierType,
                 birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
-                .font(.subheadline)
+                .mobileChartRole(.value)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("patient-detail-metadata")
-            allergyHeader
+            VStack(alignment: .leading, spacing: 0) {
+                if model.isPatientFieldLocked(.exemptions) {
+                    Label("Esenzioni protette", systemImage: "lock.fill")
+                        .accessibilityIdentifier("patient-exemptions-locked")
+                } else if exemptions.isUnreadable {
+                    unreadableField("Esenzioni")
+                } else if let codes = exemptions.values, !codes.isEmpty {
+                    Text("Esenzioni \(codes.joined(separator: ", "))")
+                } else {
+                    Text("Nessuna esenzione registrata.")
+                        .accessibilityIdentifier("patient-exemptions-empty")
+                }
+            }
+            .mobileChartRole(.value)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("patient-detail-exemptions")
+            MobileChartV2PatientFlags(
+                allergies: allergies,
+                allergiesUnavailable: model.isPatientFieldLocked(.allergies)
+                    || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
+                isADI: detail.isAdi == true
+            )
             if detail.isArchived == true {
-                Text("Archiviato").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Archiviato").mobileChartRole(.label).foregroundStyle(.secondary)
             }
         }
         .background {

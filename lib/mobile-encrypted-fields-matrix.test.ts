@@ -174,3 +174,35 @@ test('every mobile write of a classified field is sealed and every classified fi
     if (process.env.MOBILE_ENCRYPTED_FIELDS_MATRIX_OUT) process.stdout.write(`${JSON.stringify(gaps, null, 2)}\n`);
     assert.deepEqual(gaps, []);
 });
+
+const EDIT_MODEL = 'native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientsWorkspaceModel.swift';
+const PAYLOAD_BUILDERS = new Set([EDIT_MODEL, 'native/MediFlowMac/Sources/MediFlowAppleShared/HomeBasePatientsClient.swift']);
+const EDIT_MATRIX = readFileSync(join(root, 'native/MediFlowMac/Tests/MediFlowAppleSharedTests/UnreadableFieldEditMatrixTests.swift'), 'utf8');
+const ROUTE_OF_TABLE: Record<string, string> = {
+    patients: '/patients/', entries: '/entries/', therapies: '/therapies/', checkups: '/checkups/', observations: '/observations/',
+    service_prescriptions: '/service-prescriptions/', service_prescription_items: '/service-prescriptions/',
+    prosthetic_prescriptions: '/prosthetic-prescriptions/', attachments: '/attachments/',
+};
+
+function editGaps(): string[] {
+    const gaps: string[] = [];
+    for (const { name, fields } of structs(/(Update|SoftDelete|Restore)Payload$/)) {
+        const table = tableOf(name);
+        if (!table || !fields.some(field => classified[table]?.includes(field))) continue;
+        const sites = sources.filter(({ text }) => new RegExp(`\\b${name}\\(`).test(text))
+            .filter(({ text }) => [...text.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].some(call => enclosingStruct(text, call.index!) !== name));
+        for (const site of sites.filter(({ path }) => !PAYLOAD_BUILDERS.has(path))) gaps.push(`${name} costruito fuori dal modello e dal client condivisi: ${site.path}`);
+        if (sites.length > 0 && !EDIT_MATRIX.includes(ROUTE_OF_TABLE[table]!)) gaps.push(`${name}: nessuna riga nella matrice dei campi illeggibili`);
+    }
+    if (structs(/^HomeBaseAttachment\w*(Update|Patch)Payload$/).length > 0) gaps.push('allegati: esiste un payload di modifica non coperto dalla matrice');
+    for (const { path, text } of sources.filter(({ path }) => PAYLOAD_BUILDERS.has(path))) {
+        for (const idiom of ['userInterfaceIdiom', 'horizontalSizeClass', 'verticalSizeClass', 'MobilePatientSpread']) {
+            if (text.includes(idiom)) gaps.push(`${path} distingue l'idioma: ${idiom}`);
+        }
+    }
+    return gaps.sort();
+}
+
+test('every edit payload with a classified field is built by the shared model and client, the same on iPhone, iPad and Duo, and has a row in the unreadable-field matrix', () => {
+    assert.deepEqual(editGaps(), []);
+});

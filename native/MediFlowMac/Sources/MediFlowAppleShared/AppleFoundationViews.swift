@@ -380,8 +380,8 @@ public struct AppleFoundationMobileRootView: View {
         } trailing: {
             spreadTabs([.diary, .settings])
         }
-        .background(PlatformColors.groupedBackground)
-        .overlay(alignment: .top) { Divider() }
+        .mobileChartGlass()
+        .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Schede")
         .accessibilityIdentifier("mobile-spread-tabs")
@@ -396,8 +396,9 @@ public struct AppleFoundationMobileRootView: View {
                     selectSection(isOther ? selectedOtherSection ?? .settings : item)
                 } label: {
                     Label(isOther ? "Altro" : item.title, systemImage: isOther ? "ellipsis" : item.symbolName)
-                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .mobileChartRole(.action)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? PlatformColors.selection : .clear, in: Capsule())
                         .foregroundStyle(isSelected ? PlatformColors.freshInk : PlatformColors.ink)
                         .contentShape(Rectangle())
                 }

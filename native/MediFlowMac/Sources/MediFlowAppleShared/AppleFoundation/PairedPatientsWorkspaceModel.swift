@@ -149,6 +149,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var newEntryVisitDraftTranscriptDigest: Data?
     @Published private(set) var editingEntryId: String?
     @Published private(set) var editingEntryVersion: Int?
+    @Published private(set) var editingEntryLockedFields: LockedClinicalFields = []
     // A conflict/reloaded version never silently rebases the local draft.
     @Published private(set) var editingEntryRequiresReconciliation = false
     @Published private(set) var editingEntryRemoteReview: HomeBaseEntrySummary?
@@ -258,6 +259,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published var editTherapyActivePrinciple = ""
     @Published var editTherapyDosage = ""
     @Published var editTherapyMotivation = ""
+    @Published private(set) var editingTherapyLockedFields: LockedClinicalFields = []
     @Published var editTherapyStatus: PairedTherapyStatus = .active {
         didSet {
             guard editTherapyStatus != oldValue else { return }
@@ -298,6 +300,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var editingCheckupVersion: Int?
     @Published var editCheckupTitle = ""
     @Published var editCheckupNotes = ""
+    @Published private(set) var editingCheckupLockedFields: LockedClinicalFields = []
     @Published var editCheckupStatus: PairedCheckupStatus = .pending
     /// Stato salvato del controllo in modifica: limita le scelte ai passaggi ammessi.
     @Published var editCheckupSavedStatus: PairedCheckupStatus?
@@ -322,6 +325,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published var editObservationValue = ""
     @Published var editObservationUnitCode = ""
     @Published var editObservationNotes = ""
+    @Published private(set) var editingObservationLockedFields: LockedClinicalFields = []
     @Published var editObservationObservedAt = Date()
     @Published private(set) var editObservationCodeTerminologyResults: [HomeBaseTerminologyItem] = []
     @Published private(set) var editObservationUnitTerminologyResults: [HomeBaseTerminologyItem] = []
@@ -1695,6 +1699,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryRemoteReview = nil
         editingEntryId = entry.id
         editingEntryVersion = entry.version
+        editingEntryLockedFields = entry.lockedFields
         editEntryTitle = entry.title
         editEntryType = PairedDiaryEntryType(rawValue: entry.type) ?? .note
         // Existing voices open through the transcoder's parse (D11): any
@@ -1717,6 +1722,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryRemoteReview = nil
         editingEntryId = nil
         editingEntryVersion = nil
+        editingEntryLockedFields = []
         editEntryTitle = ""
         editEntryType = .note
         editEntryEditorDocument = ClinicalRichTextEditorDocument()
@@ -2587,6 +2593,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// operator key is unavailable (refuse the write) or sealing fails, so plaintext
     /// is never persisted into an encrypted column. nil passes through (field
     /// absent/cleared). Called from inside the throwing runTask write closures.
+    private func sealEditedField(_ value: String?, _ field: LockedClinicalFields, lockedIn locked: LockedClinicalFields) throws -> String? {
+        locked.contains(field) ? nil : try sealField(value)
+    }
+
     private func sealField(_ value: String?) throws -> String? {
         guard let masterKey else { throw PairedCryptoError.keyUnavailable }
         switch CryptoService.seal(value, masterKey: masterKey) {
@@ -2758,6 +2768,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             return
         }
         let submitted = editedDiarySnapshot
+        let locked = editingEntryLockedFields
         let editorID = editingEntryDraftID
         let scope = ambulatoryId.trimmedOrNil
         let title = submitted.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2800,8 +2811,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     payload: HomeBaseEntryUpdatePayload(
                         version: version,
                         type: type,
-                        title: try self.sealField(title),
-                        content: content == nil ? nil : try self.sealField(content),
+                        title: try self.sealEditedField(title, .title, lockedIn: locked),
+                        content: content == nil ? nil : try self.sealEditedField(content, .content, lockedIn: locked),
                         attachmentReferences: attachmentReferences
                     ),
                     credentials: credentials,
@@ -3054,6 +3065,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyActivePrinciple = therapy.activePrinciple ?? ""
         editTherapyDosage = therapy.dosage
         editTherapyMotivation = therapy.motivation ?? ""
+        editingTherapyLockedFields = therapy.lockedFields
         editTherapySavedEndDate = therapy.endDate
         editTherapySavedStatus = PairedTherapyStatus(rawValue: therapy.status)
         editTherapyStatus = editTherapySavedStatus ?? .active
@@ -3074,6 +3086,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyActivePrinciple = ""
         editTherapyDosage = ""
         editTherapyMotivation = ""
+        editingTherapyLockedFields = []
         editTherapyStatus = .active
         editTherapySavedStatus = nil
         editTherapyStartDate = Date()
@@ -3099,6 +3112,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let activePrinciple = editTherapyActivePrinciple.trimmingCharacters(in: .whitespacesAndNewlines)
         let dosage = editTherapyDosage.trimmingCharacters(in: .whitespacesAndNewlines)
         let motivation = editTherapyMotivation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let locked = editingTherapyLockedFields
         let diagnosisCode = editTherapyDiagnosisCode.trimmedOrNil
         let diagnosisName = therapyDiagnosisName(forCode: diagnosisCode)
         await runTask {
@@ -3118,7 +3132,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     startDate: self.editTherapyStartDate,
                     endDate: self.editTherapyHasEndDate ? self.editTherapyEndDate : nil,
                     shouldEncodeEndDate: true,
-                    motivation: try self.sealField(motivation)
+                    motivation: try self.sealEditedField(motivation, .motivation, lockedIn: locked)
                 ),
                 credentials: credentials,
                 sessionCookie: sessionCookie,
@@ -3232,6 +3246,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingCheckupVersion = checkup.version
         editCheckupTitle = checkup.title
         editCheckupNotes = checkup.notes ?? ""
+        editingCheckupLockedFields = checkup.lockedFields
         editCheckupSavedStatus = PairedCheckupStatus(rawValue: checkup.status)
         editCheckupStatus = editCheckupSavedStatus ?? .pending
         editCheckupDate = checkup.date
@@ -3243,6 +3258,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingCheckupVersion = nil
         editCheckupTitle = ""
         editCheckupNotes = ""
+        editingCheckupLockedFields = []
         editCheckupStatus = .pending
         editCheckupSavedStatus = nil
         editCheckupDate = Date()
@@ -3260,6 +3276,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
         let title = editCheckupTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let notes = editCheckupNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let locked = editingCheckupLockedFields
         await runTask {
             let acknowledgement = try await self.makeClient().updateCheckup(
                 patientId: patientId,
@@ -3269,7 +3286,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     date: self.editCheckupDate,
                     title: title,
                     status: self.editCheckupStatus.rawValue,
-                    notes: try self.sealField(notes)
+                    notes: try self.sealEditedField(notes, .notes, lockedIn: locked)
                 ),
                 credentials: credentials,
                 sessionCookie: sessionCookie,
@@ -3390,6 +3407,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editObservationValue = observation.value
         editObservationUnitCode = observation.unitCode
         editObservationNotes = observation.notes ?? ""
+        editingObservationLockedFields = observation.lockedFields
         editObservationObservedAt = observation.observedAt
         statusMessage = "Modifica osservazione pronta."
     }
@@ -3402,6 +3420,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editObservationValue = ""
         editObservationUnitCode = ""
         editObservationNotes = ""
+        editingObservationLockedFields = []
         editObservationObservedAt = Date()
     }
 
@@ -3420,6 +3439,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let value = editObservationValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let unitCode = editObservationUnitCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let notes = editObservationNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let locked = editingObservationLockedFields
         await runTask {
             let acknowledgement = try await self.makeClient().updateObservation(
                 patientId: patientId,
@@ -3431,7 +3451,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     unitCode: unitCode,
                     value: value,
                     observedAt: self.editObservationObservedAt,
-                    notes: try self.sealField(notes)
+                    notes: try self.sealEditedField(notes, .notes, lockedIn: locked)
                 ),
                 credentials: credentials,
                 sessionCookie: sessionCookie,
@@ -5607,7 +5627,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             ClinicalRichTextEditorBlock(kind: .paragraph, span: ClinicalRichTextTextRun(text: request.text))
         ])
         activePatientSection = .diary
-        statusMessage = "Appunto importato nel diario. Apri Riprendi nuova voce e premi Registra dopo la revisione."
+        statusMessage = "Appunto importato nel diario. Rivedi la bozza prima di registrarla."
     }
 
     func reconcileMobileVisit(
@@ -5728,8 +5748,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             && sessionCookie != nil
             && pairedCredentials != nil
             && connectionState == .pairedOnline
-            && !editEntryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !editEntryEditorDocument.isEffectivelyEmpty
+            && (editingEntryLockedFields.contains(.title) || !editEntryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            && (editingEntryLockedFields.contains(.content) || !editEntryEditorDocument.isEffectivelyEmpty)
             && !isWorking
             && permitsCapability(NetworkCapabilityKey.writeClinicalDiary)
     }

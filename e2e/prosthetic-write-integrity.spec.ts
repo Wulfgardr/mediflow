@@ -42,6 +42,19 @@ test('Web creates, records testing, and removes a prosthetic prescription with o
     await openPatientSection(page, 'protesica');
     const pane = page.locator('#protesica');
     await pane.getByRole('button', { name: 'Nuova voce protesica', exact: true }).click();
+    const refusalMessage = 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.';
+    const attempts: string[] = [];
+    const recordCreate = (request: import('@playwright/test').Request) => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/prosthetic-prescriptions') attempts.push(request.method());
+    };
+    page.on('request', recordCreate);
+    await pane.getByLabel('Descrizione ausilio').fill('[LOCKED DATA]');
+    await pane.getByRole('button', { name: 'Salva voce', exact: true }).click();
+    await expect(pane.getByRole('alert')).toHaveText(refusalMessage);
+    await expect(pane.getByLabel('Descrizione ausilio')).toHaveValue('[LOCKED DATA]');
+    expect(attempts).toHaveLength(0);
+    page.off('request', recordCreate);
+
     await pane.getByText('Cerca un ausilio nel repertorio', { exact: true }).click();
     await pane.getByLabel('Codice, descrizione o codifica', { exact: true }).fill('DEMO-E2E');
     await pane.getByRole('button', { name: 'Cerca nel repertorio', exact: true }).click();
@@ -60,7 +73,6 @@ test('Web creates, records testing, and removes a prosthetic prescription with o
     }, { times: 1 });
     await pane.getByRole('button', { name: 'Salva voce', exact: true }).click();
     const refusal = await refused;
-    const refusalMessage = 'Un campo non è leggibile con la chiave di questa sessione: nessuna modifica.';
     expect(refusal.status()).toBe(400);
     expect(await refusal.json()).toMatchObject({ code: 'LOCKED_FIELD_PLACEHOLDER_REJECTED', error: refusalMessage });
     await expect(pane.getByRole('alert')).toHaveText(refusalMessage);

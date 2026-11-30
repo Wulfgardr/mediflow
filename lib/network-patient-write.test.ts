@@ -122,7 +122,9 @@ test('network update rejects plaintext sensitive fields', async () => {
         const body = { version: 3, [field]: 'valore in chiaro' };
         const result = await updateNetworkScopedPatient(makeContext(), body);
         assert.equal(result.status, 400);
-        assert.deepEqual(result.value, { error: 'Network update requires sealed sensitive fields' });
+        assert.deepEqual(result.value, {
+            code: 'ENCRYPTED_FIELD_REQUIRED', field, error: 'Aggiorna MediFlow su questo dispositivo per salvare le modifiche alla scheda.',
+        });
     }
     const row = dbServer.select().from(patients).all()[0];
     assert.equal(row.archiveReason, 'ENC:iv:previousreason');
@@ -144,7 +146,9 @@ test('network update rejects plaintext smuggled behind an ENC: prefix', async ()
     for (const value of spoofed) {
         const result = await updateNetworkScopedPatient(makeContext(), { version: 3, diagnoses: value });
         assert.equal(result.status, 400, `expected 400 for spoofed value ${value}`);
-        assert.deepEqual(result.value, { error: 'Network update requires sealed sensitive fields' });
+        assert.deepEqual(result.value, {
+            code: 'ENCRYPTED_FIELD_REQUIRED', field: 'diagnoses', error: 'Aggiorna MediFlow su questo dispositivo per salvare le modifiche alla scheda.',
+        });
     }
     const row = dbServer.select().from(patients).all()[0];
     assert.equal(row.version, 3);

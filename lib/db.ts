@@ -22,7 +22,7 @@ import {
     rememberLockedCiphertext,
     takeLockedCiphertext,
 } from './locked-field-guard';
-import { LOCKED_FIELD_PLACEHOLDER_REJECTED } from './locked-field-write-admission';
+import { LOCKED_FIELD_PLACEHOLDER_REJECTED, LOCKED_FIELD_WRITE_MESSAGE } from './locked-field-write-admission';
 import type { PatientVersionConflictPayload } from './patient-concurrency';
 import { isVersionConflictPayload, type VersionConflictPayload } from './version-concurrency';
 import { revivePatientStructuredFields } from './patient-structured-fields';
@@ -880,7 +880,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     console.warn(`Dropping locked field ${this.tableName}.${field} from update: original ciphertext unavailable`);
                     delete copy[field];
                 } else {
-                    throw new Error(`Refusing to persist '${LOCKED_DATA_PLACEHOLDER}' for ${this.tableName}.${field}: the original encrypted value is unavailable`);
+                    throw new LockedFieldWriteRejection(LOCKED_FIELD_WRITE_MESSAGE);
                 }
                 continue;
             }

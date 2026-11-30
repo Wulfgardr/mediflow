@@ -12,6 +12,7 @@ import { parseClinicalDate } from './clinical-date';
 import { AttachmentCollectionChangedError, AttachmentCollectionView } from './attachment-collection-client';
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
 import { isLockedDataPlaceholder } from './locked-field-guard';
+import { readEncryptedList } from './encrypted-list';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
     type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
@@ -38,14 +39,9 @@ function tableFor(name: DossierRecordTable) {
     }
 }
 
-function readableList(value: unknown): unknown[] | null {
-    if (value === undefined || value === null) return [];
-    return Array.isArray(value) ? value : null;
-}
-
 function patientView(patient: Patient): DossierPatient {
-    const diagnoses = readableList(patient.diagnoses) as Patient['diagnoses'] | null;
-    const exemptions = readableList(patient.exemptions);
+    const diagnoses = readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses);
+    const exemptions = readEncryptedList(patient.exemptions);
     return {
         id: patient.id, firstName: patient.firstName, lastName: patient.lastName, taxCode: patient.taxCode ?? '',
         ...(patient.birthDate ? { birthDate: day(patient.birthDate) } : {}), ...(typeof patient.version === 'number' ? { version: patient.version } : {}),
@@ -108,7 +104,7 @@ export function createDossierPorts(): DossierPorts {
             if (!current || current.deletedAt) throw new DossierWriteRejected(404);
             if (current.version !== version) throw new DossierVersionConflict();
             const field = 'diagnosis' in code ? 'diagnoses' : 'exemptions';
-            const list = readableList(current[field]);
+            const list = readEncryptedList(current[field]);
             if (!list) throw new DossierListUnreadable(field);
             const change = 'diagnosis' in code
                 ? { diagnoses: [...list, { ...code.diagnosis, date: parseClinicalDate(code.diagnosis.date) }] as Patient['diagnoses'] }
