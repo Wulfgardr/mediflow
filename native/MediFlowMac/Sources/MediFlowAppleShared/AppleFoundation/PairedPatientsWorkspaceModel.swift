@@ -5627,7 +5627,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             ClinicalRichTextEditorBlock(kind: .paragraph, span: ClinicalRichTextTextRun(text: request.text))
         ])
         activePatientSection = .diary
-        statusMessage = "Appunto importato nel diario. Apri Riprendi nuova voce e premi Registra dopo la revisione."
+        statusMessage = "Appunto importato nel diario. Rivedi la bozza prima di registrarla."
     }
 
     func reconcileMobileVisit(

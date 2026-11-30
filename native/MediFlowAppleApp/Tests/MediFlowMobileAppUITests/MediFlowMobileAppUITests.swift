@@ -2103,7 +2103,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openPatientSection(.diary)
         if !title.exists {
             XCTAssertTrue(revealDiaryControl(openEntry))
-            XCTAssertEqual(openEntry.label, "Riprendi nuova voce")
+            XCTAssertEqual(openEntry.label, "Riprendi la bozza")
             openEntry.tap()
         }
         XCTAssertEqual(title.value as? String, draftTitle)
@@ -2116,7 +2116,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openPatientSection(.diary)
         if !title.exists {
             XCTAssertTrue(revealDiaryControl(openEntry))
-            XCTAssertEqual(openEntry.label, "Riprendi nuova voce")
+            XCTAssertEqual(openEntry.label, "Riprendi la bozza")
             openEntry.tap()
         }
         XCTAssertTrue(revealDiaryControl(paragraph))
@@ -2152,7 +2152,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         openPatientSection(.diary)
         XCTAssertTrue(revealDiaryControl(openEntry))
-        XCTAssertEqual(openEntry.label, "Riprendi nuova voce")
+        XCTAssertEqual(openEntry.label, "Riprendi la bozza")
         XCTAssertFalse(title.exists, "Returning keeps the draft behind its resume action")
         XCTAssertFalse(transcript.exists)
         for id in ["entry-note", "entry-visit", "entry-phone"] {
@@ -2894,7 +2894,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertFalse(app.textFields["homebase-new-entry-title-field"].exists)
         openPatientSection(.diary)
         XCTAssertTrue(revealInteropControl(openEntry))
-        XCTAssertEqual(openEntry.label, "Riprendi nuova voce")
+        XCTAssertEqual(openEntry.label, "Riprendi la bozza")
         openEntry.tap()
         XCTAssertEqual(app.textFields["homebase-new-entry-title-field"].value as? String, input.writeTitle)
         XCTAssertTrue(revealInteropControl(app.textViews[blockID]))
