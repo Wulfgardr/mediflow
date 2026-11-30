@@ -11,6 +11,7 @@ import { localVoiceClient, localVoiceEndpoint, localVoiceRequest, signLocalVoice
 import {
   localVoiceBinary,
   localVoiceLaunch,
+  localVoiceModelsDirectory,
   localVoiceSandboxProfile,
   readRegularBinaryBytes,
   sha256Buffer,
@@ -22,7 +23,7 @@ import { MODEL_FILES, TURNS, listenThroughService, synthesizeVisit, wordErrorRat
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const binary = localVoiceBinary(root);
 const binarySha256 = existsSync(binary) ? sha256Buffer(readFileSync(binary)) : null;
-const installedModels = path.join(os.homedir(), 'Library/Application Support/MediFlow GPUI/modelli-voce');
+const installedModels = localVoiceModelsDirectory({ ...process.env, HOME: os.homedir() });
 const noBinary = process.platform !== 'darwin' ? 'richiede macOS' : existsSync(binary) ? false : `manca ${binary}: cargo build --release -p mediflow-voice`;
 const noModel = noBinary || (MODEL_FILES.every(name => existsSync(path.join(installedModels, name))) ? false : 'modello vocale non installato');
 

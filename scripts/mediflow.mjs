@@ -10,15 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { checkNode, knownMainUpdates, openUrl, probeRunningInstance, readProductIdentity, waitForRunningInstance } from './launcher-helpers.mjs';
 import { verifySourceRuntime } from './source-runtime.mjs';
 import { initializeWindowsSystemCommand, windowsTaskkillCommand, windowsProcessCreationTimeTicks } from './windows-system-command.mjs';
-import { macDerivedDataDirectory } from './build-input-metadata.mjs';
 import { createChoiceServer, launcherServices } from './mediflow-launcher-page.mjs';
 import { answerLocalVoiceModelRequest, createLocalVoiceModelInstaller, isLocalVoiceModelRequest, runLocalVoiceModelInstallCli } from './local-voice-model-install.mjs';
 import { containWindowsWeb } from './windows-runtime-job.mjs';
 import { createRuntimeLeases, acquireRuntimeLease, recordChildOwner, verifyChildOwner, runtimeProcessIdentity } from './runtime-leases.mjs';
 import { prepareLauncherState, localUiArchiveLock } from './launcher-state.mjs';
-import { launcherBuildEnvironment, launcherNativeEnvironment, launcherOllamaEnvironment, launcherRuntimeEnvironment, launcherSystemEnvironment } from './launcher-child-env.mjs';
+import { launcherBuildEnvironment, launcherOllamaEnvironment, launcherRuntimeEnvironment, launcherSystemEnvironment } from './launcher-child-env.mjs';
 import { verifyOwnedWeb } from './local-ui-web-identity.mjs';
-import { localVoiceBinary, pinnedLocalVoiceEntry, superviseLocalVoiceService, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
+import { localVoiceBinary, localVoiceModelsDirectory, pinnedLocalVoiceEntry, superviseLocalVoiceService, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
 import { LOCAL_VOICE_ENDPOINT_FRAME, LOCAL_VOICE_ENDPOINT_REQUEST } from './local-voice-web-endpoint.mjs';
 import { localVoiceClient } from '../lib/local-voice/client.mjs';
 import { LAN_PROXY_DEFAULT_PORT, createLanProxyController, readNetworkOverview } from './launcher-lan-proxy.mjs';
@@ -28,7 +27,7 @@ import { localUiNavigationDeadline } from './local-ui-navigation-deadline.mjs';
 import { isLocalUiIntent } from '../packages/mcp/src/local-ui-intents.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const CHOICES = ['web', 'mac', 'agenti', 'sviluppo'];
+const CHOICES = ['web', 'agenti', 'sviluppo'];
 const log = message => process.stderr.write(`${message}\n`);
 
 export function parseArguments(args) {
@@ -41,13 +40,13 @@ export function parseArguments(args) {
     else if (arg === 'install-desktop-entry') options.desktop = true;
     else if (arg === '--installa-voce') options.installVoice = true;
     else if (arg === '--scelta' && CHOICES.includes(args[index + 1])) options.choice = args[++index];
-    else throw new Error(`Argomento non valido: ${arg}. Usa --scegli, --scelta web|mac|agenti|sviluppo, --senza-browser o --installa-voce.`);
+    else throw new Error(`Argomento non valido: ${arg}. Usa --scegli, --scelta web|agenti|sviluppo, --senza-browser o --installa-voce.`);
   }
   return options;
 }
 
-export function selectChoice({ explicit, remembered, forceChoice, nativeAvailable, dirty }) {
-  const allowed = choice => CHOICES.includes(choice) && (choice !== 'mac' || nativeAvailable) && (choice !== 'sviluppo' || dirty);
+export function selectChoice({ explicit, remembered, forceChoice, dirty }) {
+  const allowed = choice => CHOICES.includes(choice) && (choice !== 'sviluppo' || dirty);
   if (explicit) {
     if (!allowed(explicit)) throw new Error('La scelta richiesta non è disponibile in questa cartella.');
     return explicit;
@@ -67,9 +66,8 @@ export function needsTextMenu(platform = process.platform, env = process.env, br
   return browserStatus !== 0 || (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY);
 }
 
-export async function textualChoice({ nativeAvailable, dirty, question, write = log }) {
+export async function textualChoice({ dirty, question, write = log }) {
   const entries = [['web', 'Nel browser'],
-    ...(nativeAvailable ? [['mac', 'App per Mac']] : []),
     ['agenti', 'Per un agente: collegamento locale per un client autorizzato'],
     ...(dirty ? [['sviluppo', 'Apri per sviluppo: modifiche non committate']] : []),
     ['stop', 'Arresta']];
@@ -92,14 +90,6 @@ export function atomicJson(file, value) {
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
-function nativeApplication(root) {
-  if (process.platform !== 'darwin') return null;
-  const app = path.join(macDerivedDataDirectory(root),
-    'Build/Products', process.env.MEDIFLOW_MAC_CONFIG || 'Debug', 'MediFlow.app');
-  const binary = path.join(app, 'Contents/MacOS/MediFlow');
-  return fs.existsSync(binary) ? binary : null;
 }
 
 function alive(pid) {
@@ -498,9 +488,9 @@ export async function main(args = process.argv.slice(2)) {
     return;
   }
   if (!ownership.claimed) throw new Error('Un avvio di questa cartella è già in corso. Controlla il terminale e riprova.');
-  const native = nativeApplication(ROOT);
   const dirty = identity.worktreeHash !== 'clean';
   const voiceBinary = localVoiceBinary(ROOT);
+  const voiceModels = localVoiceModelsDirectory();
   const voicePinned = pinnedLocalVoiceEntry(ROOT, { platform: process.platform, arch: process.arch, version: identity.version });
   const voiceCheck = verifyLocalVoiceBinary(voiceBinary, { root: ROOT, platform: process.platform, arch: process.arch, version: identity.version });
   const initialVoiceState = voiceCheck.ok ? 'stopped'
@@ -516,13 +506,13 @@ export async function main(args = process.argv.slice(2)) {
   }
   const voice = voiceCheck.ok && voicePinned.ok ? superviseLocalVoiceService({
     binary: voiceBinary, expectedSha256: voicePinned.entry.sha256, expectedBytes: voicePinned.entry.bytes,
-    models: process.env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, log,
+    models: voiceModels, log,
     publish: endpoint => {
       void refreshVoiceState(endpoint);
       sendVoiceEndpoint(endpoint);
     } }) : null;
   const voiceModel = voice ? createLocalVoiceModelInstaller({ binary: voiceBinary, expectedSha256: voicePinned.entry.sha256, expectedBytes: voicePinned.entry.bytes,
-    models: process.env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, log, onFinish: () => { void refreshVoiceState(voice.current()); } }) : null;
+    models: voiceModels, log, onFinish: () => { void refreshVoiceState(voice.current()); } }) : null;
   const sendVoiceEndpoint = endpoint => {
     if (voiceChild && voiceChild === child && voiceChild.connected) voiceChild.send({ type: LOCAL_VOICE_ENDPOINT_FRAME, url: endpoint?.url ?? null, secret: endpoint?.secret ?? null }, () => {});
   };
@@ -773,10 +763,7 @@ export async function main(args = process.argv.slice(2)) {
     const current = readProductIdentity(ROOT);
     if (current.sourceFingerprint !== identity.sourceFingerprint) throw new Error('I sorgenti sono cambiati. Riapri il lanciatore.');
     if (current.worktreeHash !== 'clean' && choice !== 'sviluppo') throw new Error('Questa cartella contiene modifiche non committate. Scegli Apri per sviluppo oppure usa una copia Git pulita.');
-    if (choice === 'mac') {
-      const bundleIdentity = readJson(path.join(path.dirname(native), '../Resources/WebRuntime/mediflow-build-identity.json'));
-      if (bundleIdentity?.sourceFingerprint !== current.sourceFingerprint) throw new Error('L’app per Mac non corrisponde a questa revisione. Ricostruiscila con la guida nativa oppure scegli Nel browser.');
-    } else if (choice !== 'sviluppo') {
+    if (choice !== 'sviluppo') {
       let verified;
       try { verified = verifySourceRuntime(ROOT); } catch { /* Missing or obsolete build requires preparation. */ }
       const decision = buildDecision(current, verified);
@@ -795,124 +782,115 @@ export async function main(args = process.argv.slice(2)) {
     if (closing) return;
     startOptionalOllama();
     update({ step: 'avvio', message: choice === 'agenti' ? 'Avvio dell’accesso per agenti. Collega un client al protocollo del terminale.' : 'Avvio di MediFlow.' });
-    let target = null;
-    if (choice === 'mac') {
-      const owned = run(native, [], false, { ...launcherNativeEnvironment(), MEDIFLOW_DATA_DIR: dataDir, MEDIFLOW_NODE_BINARY: process.execPath,
-        MEDIFLOW_APP_REVISION: current.revision, MEDIFLOW_APP_BRANCH: current.branch,
-        MEDIFLOW_APP_WORKTREE_HASH: current.worktreeHash, MEDIFLOW_APP_SOURCE_FINGERPRINT: current.sourceFingerprint,
-        MEDIFLOW_APP_FINGERPRINT: current.sourceFingerprint });
-      await new Promise((resolve, reject) => { owned.once('spawn', resolve); owned.once('error', reject); });
-    } else {
-      const port = Number(process.env.PORT || 3000);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT deve essere un numero tra 1 e 65535.');
-      if (choice !== 'agenti') await requireFreePort(port);
-      if (closing) return;
-      for (const pair of pairRequests.values()) pair.socket?.destroy();
-      pairRequests.clear();
-      instance = crypto.randomUUID();
-      webSecret = choice === 'web' ? crypto.randomBytes(32).toString('hex') : null;
-      if (choice === 'web') await ensureLocalVoice();
-      if (closing) return;
-      const env = { ...launcherRuntimeEnvironment(), MEDIFLOW_DATA_DIR: dataDir, HOSTNAME: '127.0.0.1', PORT: String(port),
-        ...(choice === 'web' ? { MEDIFLOW_PLUGIN_LOCAL_UI: '1', MEDIFLOW_RUNTIME_UI_LEASE: pluginChannel ? '1' : '0',
-          MEDIFLOW_LOCAL_UI_INSTANCE: instance, MEDIFLOW_WEB_OWNER_GATE: crypto.randomUUID() } : {}),
-        MEDIFLOW_APP_REVISION: current.revision, MEDIFLOW_APP_BRANCH: current.branch,
-        MEDIFLOW_APP_WORKTREE_HASH: current.worktreeHash, MEDIFLOW_APP_SOURCE_FINGERPRINT: current.sourceFingerprint,
-        MEDIFLOW_APP_FINGERPRINT: current.sourceFingerprint };
-      const owned = choice === 'sviluppo'
-        ? run(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], true, env)
-        : run(process.execPath, [path.join(ROOT, 'scripts/source-runtime.mjs'), choice === 'agenti' ? 'headless' : 'web'], true, env);
-      voiceChild = choice === 'web' ? owned : null;
-      if (choice === 'web') {
-        /** @type {RuntimeCustody} */
-        const runtime = process.platform === 'win32' ? { kind: 'windows-job', web: childOwner.token }
-          : { kind: 'posix-group', web: childOwner.token, pgid: owned.pid };
-        bindRuntimeOwnership([ownership, archiveOwnership], runtime);
-      }
-      if (choice === 'web' && process.platform === 'win32') {
-        webJobPending = containWindowsWeb(owned, childOwner).then(job => { webJob = job; });
-        try { await webJobPending; } finally { webJobPending = null; }
-        if (closing) return;
-        void webJob.closed.then(() => finishGeneration(true), error => finishGeneration(true, error));
-        bindRuntimeOwnership([ownership, archiveOwnership], { kind: 'windows-job', web: childOwner.token, guardian: webJob.owner });
-      }
-      if (choice === 'web') {
-        sendVoiceEndpoint(voice?.current() ?? null);
-        owned.send({ type: 'mediflow-web-owner-start', nonce: env.MEDIFLOW_WEB_OWNER_GATE, webIdentityKey: webSecret });
-      }
-      owned.on('message', frame => {
-        if (frame?.type === LOCAL_VOICE_ENDPOINT_REQUEST) { if (owned === voiceChild) sendVoiceEndpoint(voice?.current() ?? null); return; }
-        if (isLocalVoiceModelRequest(frame)) {
-          if (owned === child) void answerLocalVoiceModelRequest(voiceModel, frame, ['absent', 'untrusted'].includes(initialVoiceState) ? 'program' : 'not-installed').then(result => { if (owned.connected) owned.send(result, () => {}); });
-          return;
-        }
-        if (frame?.type === 'mediflow-ui-lease' && owned === child && leases) {
-          const accepted = leases.uiLease(frame.id, frame.expiresAt);
-          if (owned.connected) owned.send({ type: 'mediflow-ui-lease-result', requestId: frame.requestId, accepted }, () => {});
-          return;
-        }
-        if (!['mediflow-local-ui-pair-approved', 'mediflow-local-ui-pair-revoked'].includes(frame?.type)) return;
-        const pair = pairRequests.get(frame.nonce);
-        if (!pair || owned !== child) return;
-        if (frame.type.endsWith('revoked')) {
-          if (pair.socket) pair.socket.destroy();
-          else {
-            const denied = net.createConnection(pair.returnPath); denied.on('error', () => {});
-            denied.once('connect', () => denied.end(JSON.stringify({ type: 'paired', token: '', nonce: pair.nonce,
-              dataDir, sourceFingerprint: identity.sourceFingerprint, status: 'denied' }) + '\n'));
-          }
-          pairRequests.delete(frame.nonce); return;
-        }
-        if (pair.socket || pair.expiresAt <= Date.now() || pair.instance !== instance) return;
-        const socket = net.createConnection(pair.returnPath); pair.socket = socket;
-        socket.on('error', () => {});
-        socket.once('connect', () => writeFrame(socket, { type: 'paired', token: frame.proof, nonce: pair.nonce, host: pair.host,
-          dataDir, sourceFingerprint: identity.sourceFingerprint, status: 'accepted' }));
-        frames(socket, message => { void handleNavigation(message, result => writeFrame(socket, result), () => !socket.destroyed, pair); });
-        socket.once('close', () => {
-          pairRequests.delete(pair.nonce);
-          if (owned.connected) owned.send({ type: 'mediflow-local-ui-pair-revoke', nonce: pair.nonce }, () => {});
-        });
-      });
-      const headlessUrl = new Promise((resolve, reject) => {
-        if (choice !== 'agenti') { resolve(`http://127.0.0.1:${port}`); return; }
-        let buffer = '';
-        const timer = setTimeout(() => reject(new Error('L’accesso per agenti non ha comunicato l’indirizzo. Controlla i log.')), 120000);
-        owned.once('error', error => { clearTimeout(timer); reject(error); });
-        owned.once('exit', () => { clearTimeout(timer); reject(new Error('Accesso per agenti terminato prima dell’avvio.')); });
-        owned.stderr.on('data', chunk => {
-          buffer = (buffer + chunk).slice(-16384);
-          const match = buffer.match(/MEDIFLOW_HEADLESS_WEB_READY (\{[^\r\n]+\})/u);
-          if (match) {
-            try {
-              const url = new URL(JSON.parse(match[1]).url);
-              if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw new Error('Indirizzo non locale.');
-              clearTimeout(timer); resolve(url.origin);
-            } catch (error) { clearTimeout(timer); reject(error); }
-          }
-        });
-      });
-      owned.stderr.on('data', chunk => process.stderr.write(chunk));
-      target = await headlessUrl;
-      const startup = new AbortController();
-      const abortStartup = () => startup.abort();
-      const startupTimer = setTimeout(abortStartup, 120000);
-      owned.once('exit', abortStartup);
-      try {
-        const ready = await waitForRunningInstance(target, current.sourceFingerprint, { timeoutMs: 120000,
-          probe: async (url, expected) => {
-            if (closing || !owned.pid || owned.exitCode !== null || owned.signalCode !== null) throw new Error('Il processo MediFlow si è arrestato prima di essere pronto.');
-            return probeRunningInstance(url, expected);
-          } });
-        if (!ready.ok) throw new Error('MediFlow non risponde con l’identità attesa. Controlla il terminale.');
-        if (choice === 'web' && !await verifyOwnedWeb(target, webSecret, startup.signal)) throw new Error('L’identità Web non è verificata.');
-      } finally {
-        clearTimeout(startupTimer);
-        owned.off('exit', abortStartup);
-      }
-      if (owned.exitCode !== null || owned.signalCode !== null) throw new Error('Il processo MediFlow si è arrestato durante l’avvio.');
-      ipcStopChildren.add(owned);
+    const port = Number(process.env.PORT || 3000);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT deve essere un numero tra 1 e 65535.');
+    if (choice !== 'agenti') await requireFreePort(port);
+    if (closing) return;
+    for (const pair of pairRequests.values()) pair.socket?.destroy();
+    pairRequests.clear();
+    instance = crypto.randomUUID();
+    webSecret = choice === 'web' ? crypto.randomBytes(32).toString('hex') : null;
+    if (choice === 'web') await ensureLocalVoice();
+    if (closing) return;
+    const env = { ...launcherRuntimeEnvironment(), MEDIFLOW_DATA_DIR: dataDir, HOSTNAME: '127.0.0.1', PORT: String(port),
+      ...(choice === 'web' ? { MEDIFLOW_PLUGIN_LOCAL_UI: '1', MEDIFLOW_RUNTIME_UI_LEASE: pluginChannel ? '1' : '0',
+        MEDIFLOW_LOCAL_UI_INSTANCE: instance, MEDIFLOW_WEB_OWNER_GATE: crypto.randomUUID() } : {}),
+      MEDIFLOW_APP_REVISION: current.revision, MEDIFLOW_APP_BRANCH: current.branch,
+      MEDIFLOW_APP_WORKTREE_HASH: current.worktreeHash, MEDIFLOW_APP_SOURCE_FINGERPRINT: current.sourceFingerprint,
+      MEDIFLOW_APP_FINGERPRINT: current.sourceFingerprint };
+    const owned = choice === 'sviluppo'
+      ? run(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], true, env)
+      : run(process.execPath, [path.join(ROOT, 'scripts/source-runtime.mjs'), choice === 'agenti' ? 'headless' : 'web'], true, env);
+    voiceChild = choice === 'web' ? owned : null;
+    if (choice === 'web') {
+      /** @type {RuntimeCustody} */
+      const runtime = process.platform === 'win32' ? { kind: 'windows-job', web: childOwner.token }
+        : { kind: 'posix-group', web: childOwner.token, pgid: owned.pid };
+      bindRuntimeOwnership([ownership, archiveOwnership], runtime);
     }
+    if (choice === 'web' && process.platform === 'win32') {
+      webJobPending = containWindowsWeb(owned, childOwner).then(job => { webJob = job; });
+      try { await webJobPending; } finally { webJobPending = null; }
+      if (closing) return;
+      void webJob.closed.then(() => finishGeneration(true), error => finishGeneration(true, error));
+      bindRuntimeOwnership([ownership, archiveOwnership], { kind: 'windows-job', web: childOwner.token, guardian: webJob.owner });
+    }
+    if (choice === 'web') {
+      sendVoiceEndpoint(voice?.current() ?? null);
+      owned.send({ type: 'mediflow-web-owner-start', nonce: env.MEDIFLOW_WEB_OWNER_GATE, webIdentityKey: webSecret });
+    }
+    owned.on('message', frame => {
+      if (frame?.type === LOCAL_VOICE_ENDPOINT_REQUEST) { if (owned === voiceChild) sendVoiceEndpoint(voice?.current() ?? null); return; }
+      if (isLocalVoiceModelRequest(frame)) {
+        if (owned === child) void answerLocalVoiceModelRequest(voiceModel, frame, ['absent', 'untrusted'].includes(initialVoiceState) ? 'program' : 'not-installed').then(result => { if (owned.connected) owned.send(result, () => {}); });
+        return;
+      }
+      if (frame?.type === 'mediflow-ui-lease' && owned === child && leases) {
+        const accepted = leases.uiLease(frame.id, frame.expiresAt);
+        if (owned.connected) owned.send({ type: 'mediflow-ui-lease-result', requestId: frame.requestId, accepted }, () => {});
+        return;
+      }
+      if (!['mediflow-local-ui-pair-approved', 'mediflow-local-ui-pair-revoked'].includes(frame?.type)) return;
+      const pair = pairRequests.get(frame.nonce);
+      if (!pair || owned !== child) return;
+      if (frame.type.endsWith('revoked')) {
+        if (pair.socket) pair.socket.destroy();
+        else {
+          const denied = net.createConnection(pair.returnPath); denied.on('error', () => {});
+          denied.once('connect', () => denied.end(JSON.stringify({ type: 'paired', token: '', nonce: pair.nonce,
+            dataDir, sourceFingerprint: identity.sourceFingerprint, status: 'denied' }) + '\n'));
+        }
+        pairRequests.delete(frame.nonce); return;
+      }
+      if (pair.socket || pair.expiresAt <= Date.now() || pair.instance !== instance) return;
+      const socket = net.createConnection(pair.returnPath); pair.socket = socket;
+      socket.on('error', () => {});
+      socket.once('connect', () => writeFrame(socket, { type: 'paired', token: frame.proof, nonce: pair.nonce, host: pair.host,
+        dataDir, sourceFingerprint: identity.sourceFingerprint, status: 'accepted' }));
+      frames(socket, message => { void handleNavigation(message, result => writeFrame(socket, result), () => !socket.destroyed, pair); });
+      socket.once('close', () => {
+        pairRequests.delete(pair.nonce);
+        if (owned.connected) owned.send({ type: 'mediflow-local-ui-pair-revoke', nonce: pair.nonce }, () => {});
+      });
+    });
+    const headlessUrl = new Promise((resolve, reject) => {
+      if (choice !== 'agenti') { resolve(`http://127.0.0.1:${port}`); return; }
+      let buffer = '';
+      const timer = setTimeout(() => reject(new Error('L’accesso per agenti non ha comunicato l’indirizzo. Controlla i log.')), 120000);
+      owned.once('error', error => { clearTimeout(timer); reject(error); });
+      owned.once('exit', () => { clearTimeout(timer); reject(new Error('Accesso per agenti terminato prima dell’avvio.')); });
+      owned.stderr.on('data', chunk => {
+        buffer = (buffer + chunk).slice(-16384);
+        const match = buffer.match(/MEDIFLOW_HEADLESS_WEB_READY (\{[^\r\n]+\})/u);
+        if (match) {
+          try {
+            const url = new URL(JSON.parse(match[1]).url);
+            if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw new Error('Indirizzo non locale.');
+            clearTimeout(timer); resolve(url.origin);
+          } catch (error) { clearTimeout(timer); reject(error); }
+        }
+      });
+    });
+    owned.stderr.on('data', chunk => process.stderr.write(chunk));
+    const target = await headlessUrl;
+    const startup = new AbortController();
+    const abortStartup = () => startup.abort();
+    const startupTimer = setTimeout(abortStartup, 120000);
+    owned.once('exit', abortStartup);
+    try {
+      const ready = await waitForRunningInstance(target, current.sourceFingerprint, { timeoutMs: 120000,
+        probe: async (url, expected) => {
+          if (closing || !owned.pid || owned.exitCode !== null || owned.signalCode !== null) throw new Error('Il processo MediFlow si è arrestato prima di essere pronto.');
+          return probeRunningInstance(url, expected);
+        } });
+      if (!ready.ok) throw new Error('MediFlow non risponde con l’identità attesa. Controlla il terminale.');
+      if (choice === 'web' && !await verifyOwnedWeb(target, webSecret, startup.signal)) throw new Error('L’identità Web non è verificata.');
+    } finally {
+      clearTimeout(startupTimer);
+      owned.off('exit', abortStartup);
+    }
+    if (owned.exitCode !== null || owned.signalCode !== null) throw new Error('Il processo MediFlow si è arrestato durante l’avvio.');
+    ipcStopChildren.add(owned);
     if (closing) return;
     child.once('exit', () => finishGeneration());
     if (!options.reuseOnly && remember && choice !== 'sviluppo') atomicJson(preferencesFile, { schemaVersion: 1, choice });
@@ -921,11 +899,11 @@ export async function main(args = process.argv.slice(2)) {
       void lan.follow(target);
       lanPoll = setInterval(() => void lan.refresh(), 3000);
     }
-    update({ busy: false, ready: true, navigationReady: choice === 'web', url: target, step: 'pronto', message: choice === 'mac' ? 'App per Mac avviata. Lascia aperto il terminale.' : `Pronto: ${target}` });
+    update({ busy: false, ready: true, navigationReady: choice === 'web', url: target, step: 'pronto', message: `Pronto: ${target}` });
     if (options.noBrowser) log(`Per cambiare scelta o arrestare: ${chooser.url}`);
   };
   const choose = (choice, remember = false) => {
-    selectChoice({ explicit: choice, nativeAvailable: !!native, dirty });
+    selectChoice({ explicit: choice, dirty });
     if (state.ready && leases?.external) throw new Error('MediFlow è ancora utilizzato da un altro client.');
     if (!CHOICES.includes(choice) || state.busy || closing) throw new Error('Attendi il completamento dell’avvio prima di cambiare scelta.');
     void start(choice, remember).catch(async error => {
@@ -939,7 +917,7 @@ export async function main(args = process.argv.slice(2)) {
     });
   };
   const chooseTerminal = async () => {
-    const selected = await textualChoice({ nativeAvailable: !!native, dirty, question });
+    const selected = await textualChoice({ dirty, question });
     if (selected === 'stop') { await shutdown(); return; }
     const remember = selected !== 'sviluppo' && /^s(?:ì|i)?$/iu.test((await question('Ricordare questa scelta? [s/N]: ')).trim());
     terminal?.close(); terminal = null;
@@ -953,7 +931,7 @@ export async function main(args = process.argv.slice(2)) {
         if (preparing) throw Object.assign(new Error('Preparazione in corso. Attendi il completamento prima di arrestare MediFlow.'), { statusCode: 409 });
         if (!leases.requestStop()) return false;
         void shutdown();
-      }, nativeAvailable: !!native, development: dirty,
+      }, development: dirty,
       version: identity.version, folder: path.basename(ROOT), webPort: Number(process.env.PORT || 3000) });
     leases = await createRuntimeLeases({ directory: archiveOwnership?.directory ?? lockDirectory,
       identity: runtimeProcessIdentity, initialPlugin: pluginChannel, onIdle: shutdown,
@@ -979,7 +957,7 @@ export async function main(args = process.argv.slice(2)) {
     log(`MediFlow ${identity.version}\nCartella: ${ROOT}\nAvvio: ${chooser.url}\nCtrl+C per arrestare.`);
     const preference = readJson(preferencesFile);
     const selected = selectChoice({ explicit: options.choice, remembered: preference?.schemaVersion === 1 ? preference.choice : null,
-      forceChoice: options.choose, nativeAvailable: !!native, dirty });
+      forceChoice: options.choose, dirty });
     let text = needsTextMenu();
     if (!options.noBrowser && !text) text = needsTextMenu(process.platform, process.env, openUrl(options.choose ? `${chooser.url}?scegli=1` : chooser.url));
     useTerminal = text || options.noBrowser;

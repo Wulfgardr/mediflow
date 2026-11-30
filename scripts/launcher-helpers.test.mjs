@@ -561,8 +561,36 @@ import { once } from 'node:events';
 import net from 'node:net';
 import { atomicJson, buildDecision, claimLauncher, releaseLauncher, findExistingInstance, needsTextMenu, parseArguments, requireFreePort, selectChoice, stopOwnedChild, textualChoice } from './mediflow.mjs';
 import { createChoiceServer } from './mediflow-launcher-page.mjs';
+import { localVoiceModelsDirectory } from './local-voice-service.mjs';
 import { navigateOwnedLocalUiRuntime } from './local-ui-runtime.mjs';
 import { createServer as createHttpServer } from 'node:http';
+
+test('the startup page offers the Web and agent channel without a Mac app', async t => {
+    const chooser = await createChoiceServer({ root: repoRoot, state: () => ({}), choose() {}, install() {}, stop() {} });
+    t.after(() => chooser.close());
+    const response = await fetch(chooser.url);
+    assert.equal(response.status, 200);
+    const page = await response.text();
+    assert.deepEqual([...page.matchAll(/data-choice="([^"]+)"/gu)].map(match => match[1]), ['web', 'agenti']);
+    assert.doesNotMatch(page, /App per Mac|Xcode/u);
+    assert.throws(() => parseArguments(['--scelta', 'mac']));
+    assert.equal(selectChoice({ remembered: 'mac', dirty: false }), null);
+});
+
+test('voice models default to MediFlow and reuse the previous directory in place', t => {
+    const home = mkdtempSync(path.join(tmpdir(), 'mediflow-model-location-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const support = path.join(home, 'Library', 'Application Support');
+    const current = path.join(support, 'MediFlow', 'modelli-voce');
+    const previous = path.join(support, 'MediFlow GPUI', 'modelli-voce');
+    assert.equal(localVoiceModelsDirectory({ HOME: home }), current);
+    mkdirSync(previous, { recursive: true });
+    writeFileSync(path.join(previous, 'modello-sintetico'), 'synthetic');
+    assert.equal(localVoiceModelsDirectory({ HOME: home }), previous);
+    assert.equal(readFileSync(path.join(previous, 'modello-sintetico'), 'utf8'), 'synthetic');
+    assert.equal(existsSync(current), false);
+    assert.equal(localVoiceModelsDirectory({ HOME: home, MEDIFLOW_LOCAL_VOICE_MODELS: current }), current);
+});
 
 test('IPC navigation rejects a disconnected generation and an already cancelled request', async t => {
     const f = await ordinaryLauncherFixture(t, 'web');
@@ -603,13 +631,11 @@ test('ordinary launcher forwards only closed navigation intents without giving t
 const cleanIdentity = { checkoutPath: repoRoot, revision: 'abc123456789', worktreeHash: 'clean', sourceFingerprint: 'main@abc123456789:clean' };
 
 test('remembered choice respects explicit choice, choose flag, availability and dirty sources', () => {
-    const input = { remembered: 'web', nativeAvailable: false, dirty: false };
+    const input = { remembered: 'web', dirty: false };
     assert.equal(selectChoice(input), 'web');
     assert.equal(selectChoice({ ...input, forceChoice: true }), null);
     assert.equal(selectChoice({ ...input, explicit: 'agenti', forceChoice: true }), 'agenti');
     assert.equal(selectChoice({ ...input, dirty: true }), null);
-    assert.equal(selectChoice({ ...input, remembered: 'mac', nativeAvailable: true, dirty: true }), null);
-    assert.equal(selectChoice({ ...input, remembered: 'mac' }), null);
     assert.equal(selectChoice({ ...input, remembered: 'sviluppo', dirty: true }), null);
     assert.throws(() => selectChoice({ ...input, explicit: 'mac' }));
     assert.throws(() => parseArguments(['--scelta', 'untrusted']));
@@ -631,10 +657,10 @@ test('text fallback offers the same available actions and never silently enables
     assert.equal(needsTextMenu('linux', { WAYLAND_DISPLAY: 'wayland-0' }), false);
     assert.equal(needsTextMenu('darwin', {}, 1), true);
     const output = [], answers = ['invalid', '3'];
-    assert.equal(await textualChoice({ nativeAvailable: false, dirty: true,
+    assert.equal(await textualChoice({ dirty: true,
         question: async () => answers.shift(), write: line => output.push(line) }), 'sviluppo');
     assert.ok(output.some(line => line.includes('per sviluppo')));
-    assert.equal(await textualChoice({ nativeAvailable: false, dirty: false, question: async () => '', write: () => {} }), 'web');
+    assert.equal(await textualChoice({ dirty: false, question: async () => '', write: () => {} }), 'web');
 });
 
 test('preferences are atomically replaced with a readable choice', (t) => {
@@ -1926,7 +1952,6 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
         export const knownMainUpdates = () => 0;
         export const openUrl = url => { process.stderr.write('FIXTURE_OPEN ' + url + '\\n'); return 0; };
         export const readProductIdentity = () => (${JSON.stringify(identity)});`);
-    writeFileSync(path.join(source, 'scripts/build-input-metadata.mjs'), 'export const macDerivedDataDirectory = () => "/synthetic-no-native";');
     writeFileSync(path.join(source, 'scripts/source-runtime.mjs'), `
         import http from 'node:http';
         import fs from 'node:fs';
@@ -3898,7 +3923,7 @@ test('without the voice binary the Web gets no voice address, even one inherited
 
 test('launcher with the real voice binary and the installed model', { skip: voiceSkip || (process.env.MEDIFLOW_LOCAL_VOICE_REAL_BINARY ? false : 'MEDIFLOW_LOCAL_VOICE_REAL_BINARY non impostato'), timeout: 120_000 }, async t => {
     const binary = process.env.MEDIFLOW_LOCAL_VOICE_REAL_BINARY;
-    const models = process.env.MEDIFLOW_LOCAL_VOICE_MODELS || path.join(process.env.HOME, 'Library/Application Support/MediFlow GPUI/modelli-voce');
+    const models = localVoiceModelsDirectory();
     const f = await ordinaryLauncherFixture(t, 'web', [], true, true, { MEDIFLOW_LOCAL_VOICE_BINARY: binary, MEDIFLOW_LOCAL_VOICE_MODELS: models }, null, null, { manifest: voiceManifestForFile(binary) });
     await f.until(() => f.output().includes('Pronto:'), 60_000);
     const ready = await voiceSettles(f, ({ state }) => state.voice !== 'absent', 60_000);
