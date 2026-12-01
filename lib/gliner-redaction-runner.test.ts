@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -145,12 +146,27 @@ test('generated profile grants exactly one write exception, to the worker privat
     }
 });
 
-function privateDirectories() {
-    return readdirSync(realpathSync(os.tmpdir())).filter(name => /^mediflow-gliner-(?!protocol-|artifact-|escape-)/u.test(name)).sort();
+const childProcess = createRequire(import.meta.url)('node:child_process') as { spawn: (...args: unknown[]) => unknown };
+const spawnedPrivateDirectories: string[] = [];
+const originalSpawn = childProcess.spawn;
+childProcess.spawn = (...args: unknown[]) => {
+    const env = (args[2] as { env?: Record<string, string> } | undefined)?.env;
+    if (args[0] === '/usr/bin/sandbox-exec' && env?.TMPDIR) spawnedPrivateDirectories.push(env.TMPDIR);
+    return Reflect.apply(originalSpawn, childProcess, args);
+};
+syncBuiltinESMExports();
+
+function onlyNewPrivateDirectory(start: number) {
+    const started = spawnedPrivateDirectories.slice(start);
+    assert.equal(started.length, 1);
+    const [directory] = started;
+    assert.equal(path.dirname(directory), realpathSync(os.tmpdir()));
+    assert.match(path.basename(directory), /^mediflow-gliner-/u);
+    return directory;
 }
 
 test('Mac worker writes only into its private 0700 TMPDIR, removed when the runner closes', { skip: process.platform !== 'darwin' }, async () => {
-    const before = privateDirectories();
+    const start = spawnedPrivateDirectories.length;
     const home = path.join(os.homedir(), `mediflow-gliner-denied-${process.pid}.txt`);
     const owned = fixture(`import os, stat, tempfile
 private = os.environ['TMPDIR']
@@ -173,15 +189,16 @@ print(json.dumps({'id': request['id'], 'entities': {}}), flush=True)
 sys.stdin.readline()`);
     try {
         assert.deepEqual(await owned.runner.extract('Sintetico'), []);
-        assert.equal(privateDirectories().length, before.length + 1);
+        const directory = onlyNewPrivateDirectory(start);
+        assert.equal(statSync(directory).mode & 0o777, 0o700);
         await owned.runner.close();
-        assert.deepEqual(privateDirectories(), before);
+        assert.equal(existsSync(directory), false);
         assert.equal(existsSync(home), false);
     } finally { await owned.cleanup(); rmSync(home, { force: true }); }
 });
 
 test('Mac private directory is removed when the worker dies from a signal', { skip: process.platform !== 'darwin' }, async () => {
-    const before = privateDirectories();
+    const start = spawnedPrivateDirectories.length;
     const owned = fixture(`import os
 open(os.path.join(os.environ['TMPDIR'], 'partial'), 'w').write('x')
 print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
@@ -189,6 +206,6 @@ sys.stdin.readline()
 os.kill(os.getpid(), signal.SIGKILL)`);
     try {
         await assert.rejects(owned.runner.extract('Sintetico'), /local_redaction_unavailable/);
-        assert.deepEqual(privateDirectories(), before);
+        assert.equal(existsSync(onlyNewPrivateDirectory(start)), false);
     } finally { await owned.cleanup(); }
 });
