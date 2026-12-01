@@ -46,8 +46,9 @@ export function openDbServer(): Database.Database {
                 const checked = openVersionedSqliteDatabase(dbPath);
                 try { validateRecoveryAuditSchema(checked); }
                 finally { checked.close(); }
-                if (recovery.status === 'RECOVERED') recovery.complete();
-            }, { terminatedIntentOwner: swapOwner });
+                if (recovery.status === 'RECOVERED') recovery.commit();
+                return recovery;
+            }, { terminatedIntentOwner: swapOwner, afterIntentRelease: recovery => { if (recovery.status === 'RECOVERED') recovery.complete(); } });
         }
 
         // An explicitly selected archive must not adopt an unrelated database from cwd.
@@ -107,6 +108,10 @@ export function openDbServer(): Database.Database {
         openFailure = error;
         openState = 'failed';
         if (sqlite?.open) sqlite.close();
+        if (admission) {
+            try { admission.closeSync(); admission = undefined; }
+            catch (release) { logServerError('[MediFlow] SQLite lease release after a failed open', release); }
+        }
         throw error;
     }
 }
