@@ -302,3 +302,96 @@ test('exact C excerpts: inherited sparse FDs, FD4 handoff and fail-closed faults
         }
     } finally { rmSync(root, { recursive: true, force: false }); }
 });
+
+const readinessHarness = String.raw`
+#define _DARWIN_C_SOURCE 1
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <servers/bootstrap.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+static volatile sig_atomic_t interrupted = 0;
+static pid_t holder_pid = -1;
+static int admin_absent(void) { return 0; }
+static int spawn_with_late_writer(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
+    const posix_spawnattr_t *attributes, char *const args[], char *const env[]) {
+    int spawned = posix_spawn(pid, path, actions, attributes, args, env);
+    for (int fd = 4; fd < 64 && !spawned && holder_pid < 0; ++fd) {
+        struct stat st; int flags = fcntl(fd, F_GETFL);
+        if (flags < 0 || (flags & O_ACCMODE) != O_WRONLY || fstat(fd, &st) || !S_ISFIFO(st.st_mode)) continue;
+        holder_pid = fork();
+        if (holder_pid == 0) {
+            for (int other = 3; other < 64; ++other) if (other != fd) (void)close(other);
+            (void)usleep(400000); _exit(0);
+        }
+        if (holder_pid < 0) return EAGAIN;
+    }
+    return spawned;
+}
+` + excerpt('static uint64_t milliseconds(', 'static int write_all(') + writeAll
+    + excerpt('static bool path_join(', '/* Never open/decode/log') + excerpt('static const char *const probe_services[]', 'static bool directory_denied(')
+    + String.raw`
+#define posix_spawn spawn_with_late_writer
+` + excerpt('static int event(', 'int main(') + String.raw`
+#undef posix_spawn
+int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "--child")) return write_all(4, "R", 1) ? 78 : 0;
+    if (argc != 3 || strcmp(argv[1], "--supervise")) return 90;
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return 91;
+    int reader = fcntl(pair[0], F_DUPFD_CLOEXEC, 20), writer = fcntl(pair[1], F_DUPFD, 21);
+    if (reader < 0 || writer < 0 || close(pair[0]) || close(pair[1]) || dup2(writer, 3) != 3 || close(writer)) return 92;
+    int result = supervise("version", argv[2], "0123456789abcdef0123456789abcdef");
+    if (holder_pid <= 0) return 93;
+    (void)fcntl(reader, F_SETFL, O_NONBLOCK);
+    char frames[512]; ssize_t count = read(reader, frames, sizeof(frames) - 1);
+    if (count < 0) count = 0;
+    frames[count] = 0;
+    (void)waitpid(holder_pid, NULL, 0);
+    printf("RESULT %d\n%s", result, frames);
+    return 0;
+}
+`;
+test('exact supervise excerpt: a fast child reaped while its readiness pipe still has a writer is started, not refused', {
+    skip: process.platform !== 'darwin', timeout: 120_000,
+}, () => {
+    assert.notEqual(process.getuid?.(), 0, 'nonprivileged Mac only; never sudo');
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mfmac-readiness-')));
+    chmodSync(root, 0o700); mkdirSync(join(root, 'tmp'), { mode: 0o700 }); mkdirSync(join(root, 'runtime'), { mode: 0o700 });
+    const env = { NODE_ENV: 'test', HOME: root, TMPDIR: join(root, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' };
+    const command = (binary, args) => {
+        const result = spawnSync(binary, args, { cwd: root, env, shell: false, timeout: 30_000, maxBuffer: 32_768, encoding: 'utf8' });
+        assert.ifError(result.error); assert.equal(result.signal, null);
+        return result;
+    };
+    try {
+        const c = join(root, 'readiness-harness.c'), binary = join(root, 'runtime', 'mac-owner');
+        writeFileSync(c, readinessHarness, { mode: 0o400, flag: 'wx' });
+        const compiler = realpathSync(command('/usr/bin/xcrun', ['--find', 'clang']).stdout.trim());
+        const sdk = realpathSync(command('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-path']).stdout.trim());
+        const compiled = command(compiler, ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
+            '-isysroot', sdk, '-mmacosx-version-min=13.0', c, '-o', binary]);
+        assert.equal(compiled.status, 0, compiled.stderr);
+        for (let i = 0; i < 5; i++) {
+            const observed = command(binary, ['--supervise', root]);
+            assert.equal(observed.status, 0, observed.stderr);
+            const nonce = '0123456789abcdef0123456789abcdef';
+            assert.match(observed.stdout, new RegExp(`^RESULT 0\\nMFM1 ${nonce} 1 START [1-9][0-9]* 0\\nMFM1 ${nonce} 2 STOP 0 0\\n$`, 'u'));
+        }
+    } finally { rmSync(root, { recursive: true, force: false }); }
+});

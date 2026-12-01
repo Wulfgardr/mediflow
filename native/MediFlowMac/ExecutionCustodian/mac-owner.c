@@ -360,8 +360,13 @@ static int supervise(const char *mode, const char *root, const char *nonce) {
             /* Fast --version/generator processes may exit before the poll turn. */
             if (!started) {
                 char ch; ssize_t n;
-                while ((n = read(ready[0], &ch, 1)) > 0) {
-                    if (ch == 'R' && !staged) staged = true; else failed = true;
+                for (;;) {
+                    while ((n = read(ready[0], &ch, 1)) > 0) {
+                        if (ch == 'R' && !staged) staged = true; else failed = true;
+                    }
+                    if (n == 0 || failed || interrupted || (errno != EAGAIN && errno != EINTR) || milliseconds() - start > 5000) break;
+                    struct pollfd drain = { ready[0], POLLIN, 0 };
+                    (void)poll(&drain, 1, 20);
                 }
                 if (n == 0 && staged && !failed) {
                     started = true;
