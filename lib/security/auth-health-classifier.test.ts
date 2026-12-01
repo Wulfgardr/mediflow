@@ -73,3 +73,17 @@ test('schema admission requests explicit recovery without exposing archive detai
     assert.match(result.nextAction ?? '', /Conserva l’archivio originale/);
     assert.doesNotMatch(JSON.stringify(result), /private archive path|schema reason/);
 });
+
+test('an unfinished archive maintenance keeps its files and asks for a restart', () => {
+    for (const error of [
+        Object.assign(new Error('SQLITE_MAINTENANCE_HOLD: startup_not_drained'), { code: 'SQLITE_MAINTENANCE_HOLD' }),
+        new Error('SQLITE_SWAP_RECOVERY_REQUIRED: database recovery is on HOLD; preserve the data directory and all swap artifacts.'),
+    ]) {
+        const result = classifyAuthHealthError(error);
+        assert.equal(result.code, 'AUTH_CHECK_FAILED');
+        assert.equal(result.dbState, 'unavailable');
+        assert.match(result.message, /manutenzione dell’archivio non risulta conclusa/u);
+        assert.match(result.nextAction ?? '', /non spostare né cancellare file/u);
+        assert.doesNotMatch(result.nextAction ?? '', /backup/u);
+    }
+});
