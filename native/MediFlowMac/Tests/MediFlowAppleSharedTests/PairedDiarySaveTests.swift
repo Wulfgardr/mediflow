@@ -7,6 +7,66 @@ import XCTest
 /* Actual model/client/sealing, substituted transport; no host or UI. */
 final class PairedDiarySaveTests: XCTestCase {
     @MainActor
+    func testTitleEditPreservesRemoteAndScaleType() async throws {
+        var writes: [String: [String: Any]] = [:]
+        for kind in ["note", "remote", "scale"] {
+            let (model, transport) = try harness()
+            let entry = DiaryFixture.entry(type: kind)
+            transport.entries = [entry]
+            model.startEditingEntry(entry)
+            model.editEntryTitle = "Solo titolo corretto"
+            XCTAssertTrue(model.canUpdateEditingEntry, kind)
+            await model.updateEditingEntry()
+            XCTAssertNil(model.errorMessage)
+            let write = try XCTUnwrap(transport.writes.first)
+            XCTAssertEqual(transport.writes.count, 1)
+            XCTAssertEqual(write.request.httpMethod, "PUT")
+            let body = try json(write)
+            writes[kind] = body
+            XCTAssertEqual(try decrypted(write, "title"), "Solo titolo corretto")
+            XCTAssertEqual(body["version"] as? Int, 1)
+            XCTAssertNil(body["content"])
+            XCTAssertNil(body["metadata"])
+            XCTAssertEqual(body["type"] as? String ?? kind, kind)
+        }
+        if let output = ProcessInfo.processInfo.environment["MEDIFLOW_DIARY_EDIT_TRACE"] {
+            try JSONSerialization.data(withJSONObject: writes).write(to: URL(fileURLWithPath: output))
+        }
+    }
+
+    @MainActor
+    func testEditingSupportedDiaryTypeStillSendsExplicitChange() async throws {
+        let (model, transport) = try harness()
+        let entry = DiaryFixture.entry(type: "note")
+        transport.entries = [entry]
+        model.startEditingEntry(entry)
+        model.editEntryType = .visit
+        await model.updateEditingEntry()
+        let write = try XCTUnwrap(transport.writes.first)
+        XCTAssertEqual(try json(write)["type"] as? String, "visit")
+    }
+
+    @MainActor
+    func testReconciledEditPreservesTypeThatTheEditorCannotChange() async throws {
+        let (model, transport) = try harness()
+        model.startEditingEntry(DiaryFixture.entry(type: "note"))
+        model.editEntryTitle = "Titolo sintetico corretto"
+        transport.entries = [DiaryFixture.entry(version: 2, type: "remote")]
+        transport.writeStatus = 409
+        await model.updateEditingEntry()
+        await model.reloadAfterConflict()
+        XCTAssertTrue(model.canConfirmEditingEntryReconciliation)
+        model.confirmEditingEntryReconciliation()
+        transport.writeStatus = nil
+        await model.updateEditingEntry()
+        XCTAssertEqual(transport.writes.count, 2)
+        let retry = try XCTUnwrap(transport.writes.last)
+        XCTAssertEqual(try json(retry)["version"] as? Int, 2)
+        XCTAssertNil(try json(retry)["type"])
+        XCTAssertEqual(try decrypted(retry, "title"), "Titolo sintetico corretto")
+    }
+
+    @MainActor
     func testCreateAcknowledgementDoesNotEraseChangesAfterTheSubmittedSnapshot() async throws {
         let (model, transport) = try harness()
         model.newEntryTitle = "Titolo inviato"

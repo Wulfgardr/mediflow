@@ -66,7 +66,9 @@ struct PairedDiaryComposerView: View {
                     .accessibilityLabel("Titolo")
                     .accessibilityIdentifier("homebase-edit-entry-title-field")
             }
-            entryTypePicker(selection: $model.editEntryType, identifier: "homebase-edit-entry-type-picker")
+            if let selection = Binding<PairedDiaryEntryType>($model.editEntryType) {
+                entryTypePicker(selection: selection, identifier: "homebase-edit-entry-type-picker")
+            }
             if model.editingEntryLockedFields.contains(.content) {
                 ProtectedFormField(label: "Testo", identifier: "homebase-edit-entry-content-field")
             } else {

@@ -258,3 +258,44 @@ test('a reviewed synthetic submission uses the ordinary AES diary writer, reread
         assert.equal(denied.status, 500); assert.deepEqual(snapshot(), committed);
     } finally { dbServer.$client.exec('DROP TRIGGER synthetic_scale_audit_fault'); }
 });
+
+test('paired title-only edits preserve the stored diary classification and content', async () => {
+    await reset(false, [PATIENT_READ, 'network.replica.write-clinical-diary', 'network.replica.readonly-clinical-diary']);
+    const tracePath = process.env.MEDIFLOW_DIARY_EDIT_TRACE;
+    const writes: Record<string, unknown> | null = tracePath ? JSON.parse(readFileSync(tracePath, 'utf8')) : null;
+    const key = await generateMasterKey();
+    async function seal(value: unknown) {
+        const { iv, data } = await encryptData(value, key);
+        return `ENC:${iv}:${data}`;
+    }
+    const entriesPath = `/api/v1/network/patients/${PATIENT}/entries`;
+    for (const type of ['note', 'remote', 'scale']) {
+        const scale = type === 'scale' ? prepareScaleSubmission(vectors.scaleId, vectors.valid[0].answers) : null;
+        const id = `synthetic-diary-edit-${type}`;
+        const [title, content, metadata] = await Promise.all([
+            scale?.title ?? 'Titolo sintetico', scale?.content ?? '<p>Corpo sintetico</p>',
+            scale?.metadata ?? { synthetic: true },
+        ].map(seal));
+        const created = await entryRoute.POST(request(entriesPath, {
+            id, type, title, content, metadata, date: '2026-10-19T10:00:00.000Z',
+        }), { params: Promise.resolve({ id: PATIENT }) });
+        assert.equal(created.status, 201, await created.clone().text());
+        const path = `${entriesPath}/${id}`;
+        const params = { params: Promise.resolve({ id: PATIENT, entryId: id }) };
+        const patch = writes ? writes[type] : { version: 1, title: await seal('Solo titolo corretto') };
+        assert.ok(patch, type);
+        const originalRequest = request(path, patch);
+        const write = new Request(originalRequest, { method: 'PUT' });
+        const saved = await entryDetail.PUT(write, params);
+        assert.equal(saved.status, 200, await saved.clone().text());
+        const reread = await entryDetail.GET(request(path), params);
+        assert.equal(reread.status, 200);
+        const row = await reread.json();
+        assert.equal(row.version, 2);
+        assert.equal(row.title, (patch as { title: string }).title);
+        assert.equal(row.content, content);
+        assert.equal(row.metadata, metadata);
+    }
+    const actual = dbServer.$client.prepare('SELECT id, type FROM entries ORDER BY id').all();
+    assert.deepEqual(actual, ['note', 'remote', 'scale'].map(type => ({ id: `synthetic-diary-edit-${type}`, type })));
+});
