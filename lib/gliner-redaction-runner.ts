@@ -2,7 +2,9 @@ import 'server-only';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, realpathSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { pythonExecutablesForSandbox, seatbeltProfile } from '../scripts/seatbelt-profile.mjs';
 import { parseRedactionRuntimeIdentity } from './ai-redaction-evidence';
 import { REDACTION_WORKER_SHA256, type RedactionRuntimeIdentity } from './redaction-runtime-identity';
@@ -38,10 +40,11 @@ export function decodeGlinerEntities(text: string, input: unknown): readonly Neu
     return Object.freeze(spans);
 }
 
-/** Confines the local GLiNER worker to offline, read-only execution of its own Python interpreter. */
-export function glinerSandboxProfile(pythonExecutable: string): string {
+export function glinerSandboxProfile(pythonExecutable: string, privateDirectory: string): string {
+    if (typeof privateDirectory !== 'string' || !path.isAbsolute(privateDirectory) || /[\x00-\x1f\x7f"\\]/u.test(privateDirectory)
+        || path.dirname(privateDirectory) === privateDirectory) throw failure();
     return seatbeltProfile({
-        rules: '(deny network*) (deny file-write*) (allow file-write* (literal "/dev/null")) (deny process-fork)',
+        rules: `(deny network*) (deny file-write*) (allow file-write* (literal "/dev/null")) (allow file-write* (subpath "${privateDirectory}")) (deny process-fork)`,
         programs: pythonExecutablesForSandbox(pythonExecutable),
     });
 }
@@ -61,6 +64,7 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
     let exit: Promise<void> = Promise.resolve();
     let closing: Promise<void> | undefined;
     let installed: string | undefined;
+    let privateDirectory: string | undefined;
     function installedFingerprint(): string {
         const values = [pythonExecutable, workerPath, ...Object.keys({
             'model.safetensors': 0, 'config.json': 0, 'encoder_config/config.json': 0,
@@ -86,6 +90,7 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
         closing = (async () => {
             const kill = setTimeout(() => processToClose?.kill('SIGKILL'), 500);
             try { await exit; } finally { clearTimeout(kill); child = undefined; }
+            if (privateDirectory !== undefined) await rm(privateDirectory, { recursive: true, force: true }).catch(() => undefined);
         })();
         return closing;
     }
@@ -109,8 +114,9 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
         finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
     }
     function startWorker() {
-        const spawned = spawn('/usr/bin/sandbox-exec', ['-p', glinerSandboxProfile(pythonExecutable), pythonExecutable, '-I', '-B', workerPath, modelDirectory], {
-            env: { NODE_ENV: 'production', PATH: '/usr/bin:/bin', PYTHONUNBUFFERED: '1', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', HF_HUB_DISABLE_TELEMETRY: '1', TOKENIZERS_PARALLELISM: 'false' },
+        privateDirectory = mkdtempSync(path.join(realpathSync(tmpdir()), 'mediflow-gliner-'));
+        const spawned = spawn('/usr/bin/sandbox-exec', ['-p', glinerSandboxProfile(pythonExecutable, privateDirectory), pythonExecutable, '-I', '-B', workerPath, modelDirectory], {
+            env: { TMPDIR: privateDirectory, NODE_ENV: 'production', PATH: '/usr/bin:/bin', PYTHONUNBUFFERED: '1', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', HF_HUB_DISABLE_TELEMETRY: '1', TOKENIZERS_PARALLELISM: 'false' },
             stdio: ['pipe', 'pipe', 'pipe'],
         });
         child = spawned;
