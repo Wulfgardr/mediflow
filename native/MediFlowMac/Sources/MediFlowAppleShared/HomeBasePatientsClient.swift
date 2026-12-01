@@ -1210,9 +1210,10 @@ public actor HomeBasePatientsClient {
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> HomeBaseCreatedResource {
-        let url = try configuration.apiBaseURL()
+        let collection = try configuration.apiBaseURL()
             .appendingPathComponent("network")
             .appendingPathComponent("service-prescriptions")
+        let url = payload.items == nil ? collection : collection.appendingPathComponent("complete")
         let (data, _) = try await send(
             to: url,
             method: "POST",

@@ -863,7 +863,8 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         ambulatoryId: String?
     ) async throws -> HomeBaseCreatedResource {
         lastServiceCreatePayload = payload
-        return HomeBaseCreatedResource(id: "service", version: 1)
+        lastServiceItemCreatePayload = payload.items?.first
+        return HomeBaseCreatedResource(id: payload.id ?? "service", version: 1)
     }
 
     func updateServicePrescription(

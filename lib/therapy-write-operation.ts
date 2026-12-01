@@ -4,8 +4,8 @@ import type { NetworkPatientCommitGuard } from './network-patient-commit-authori
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
-import { writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
-import { patients, patientsToAmbulatories, therapies } from './schema';
+import { parseRedactedMetadata, writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
+import { auditEvents, patients, patientsToAmbulatories, therapies } from './schema';
 import { buildVersionConflictPayload } from './version-concurrency';
 import { planTherapyStatusChange } from './clinical-status-transitions';
 import { parseTherapyStatus } from './status-normalization';
@@ -41,6 +41,31 @@ function activeParentExists(tx: Tx, patientId: string): boolean {
         .where(and(eq(patients.id, patientId), activePatients())).get());
 }
 
+const GENERATED_END_DATE = 'therapy-create:generated-end-date';
+
+function matchesTherapyCreate(tx: Tx, input: CreateInput, existing: typeof therapies.$inferSelect): boolean {
+    if (existing.patientId !== input.patientId || existing.version !== 1 || existing.deletedAt != null) return false;
+    const { createdAt, updatedAt, ...requested } = input.values;
+    const generatedEndDate = requested.endDate == null && requested.status === 'completed';
+    const values: Record<string, unknown> = existing;
+    const sameFields = Object.entries(requested).every(([key, value]) => {
+        if (key === 'endDate' && generatedEndDate) return true;
+        if (value instanceof Date) return (values[key] as Date | null)?.getTime() === Math.floor(value.getTime() / 1000) * 1000;
+        return (values[key] ?? null) === (value ?? null);
+    });
+    if (!sameFields) return false;
+    const pairedFlag = input.audit.flags.find(flag => flag.startsWith('paired-client:'));
+    if (!pairedFlag || !input.audit.archiveGeneration) return false;
+    const receipt = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
+        eq(auditEvents.actorRef, input.audit.actorRef), eq(auditEvents.sourceSurface, 'native'),
+        eq(auditEvents.eventType, 'therapy.created'), eq(auditEvents.outcome, 'success'),
+        eq(auditEvents.subjectType, 'therapy'), eq(auditEvents.subjectRef, input.therapyId),
+    )).get();
+    const metadata = parseRedactedMetadata(receipt?.metadata ?? null);
+    return metadata?.resourceVersion === 1 && metadata.flags?.includes(pairedFlag) === true
+        && metadata.flags.includes(GENERATED_END_DATE) === generatedEndDate;
+}
+
 /* IMMEDIATE serializes the admission, duplicate check, row insert and required audit. */
 export function createTherapyOperation(input: CreateInput): Result {
     return dbServer.transaction((tx) => createTherapyOperationInTransaction(tx, input), { behavior: 'immediate' });
@@ -57,8 +82,13 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
         : activeParentExists(tx, input.patientId);
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
-    const duplicate = tx.select({ id: therapies.id }).from(therapies).where(eq(therapies.id, input.therapyId)).get();
-    if (duplicate) return { status: 409, value: { error: 'Conflict' } };
+    const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
+    if (duplicate) {
+        if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
+            return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };
+        }
+        return { status: 409, value: { error: 'Conflict' } };
+    }
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
     const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate);
@@ -71,7 +101,9 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
         subjectType: 'therapy', subjectRef: input.therapyId,
         sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
         redactedMetadata: { changedFields: values === input.values || input.changedFields.includes('endDate')
-            ? input.changedFields : [...input.changedFields, 'endDate'], resourceVersion: 1, flags: input.audit.flags },
+            ? input.changedFields : [...input.changedFields, 'endDate'], resourceVersion: 1,
+            flags: input.mode === 'network' && values !== input.values
+                ? [...input.audit.flags, GENERATED_END_DATE] : input.audit.flags },
     });
     return { status: 201, value: { id: input.therapyId, version: 1 } };
 }
