@@ -18,6 +18,7 @@ import type {
     ServerSessionSelectionCommitBindingV1,
     ServerSessionSelectionDependentRegistrationV1,
     ServerSessionSelectionLifecycleControllerV1,
+    ServerSessionSelectionDisposal,
     ServerSessionSelectionScopeV1,
 } from './server-session-projection-owner.ts';
 import { serverSessionProjectionOwnerProductionOwner } from './server-session-projection-owner-production-internal';
@@ -33,7 +34,8 @@ export type PortableSupervisorWebCaptureTerminalReasonV1 =
 export type PortableSupervisorWebCaptureRevokeReasonV1 =
     'logout' | 'application_lock' | 'reselection' | 'explicit';
 type Scheduler = (delayMs: number, operation: () => void) => unknown;
-type TerminalObserver = (reason: PortableSupervisorWebCaptureTerminalReasonV1) => unknown;
+export type PortableSupervisorWebCaptureTerminalObserverV1 = (reason: PortableSupervisorWebCaptureTerminalReasonV1,
+    ending?: ServerSessionSelectionDisposal) => unknown;
 type Sources = Readonly<{
     acquireAuthenticatedContext(): Promise<AuthenticatedWebSessionProjectionOwnerContext | null>;
     selectionLifecycle: ServerSessionSelectionLifecycleControllerV1;
@@ -50,7 +52,7 @@ type RecordState = {
     binding: ServerSessionSelectionBindingSnapshotV1;
     expected: Readonly<Record<string, unknown>>;
     capture: PortableSupervisorWebCaptureV1;
-    observeTerminal: TerminalObserver;
+    observeTerminal: PortableSupervisorWebCaptureTerminalObserverV1;
     cancel: (() => void) | null;
 };
 
@@ -130,7 +132,7 @@ function canonicalAuthenticatedContext(value: unknown): AuthenticatedWebSessionP
 
 /** Web-only capture owner; the trusted Supervisor mints all downstream authority. */
 export function createPortableSupervisorWebCaptureOwnerProcessV1(sources: Sources): Readonly<{
-    acquire(observeTerminal: TerminalObserver): Promise<PortableSupervisorWebCaptureOwnerV1 | null>;
+    acquire(observeTerminal: PortableSupervisorWebCaptureTerminalObserverV1): Promise<PortableSupervisorWebCaptureOwnerV1 | null>;
 }> {
     let lastProcessNow = -1, spent = false;
     let ownerSlot: symbol | RecordState | null = null;
@@ -147,14 +149,14 @@ export function createPortableSupervisorWebCaptureOwnerProcessV1(sources: Source
         if (discardPromise(digest) || typeof digest !== 'string' || !DIGEST.test(digest)) return unavailable();
         return `${domain}.${digest.slice(7)}`;
     };
-    const notify = (state: RecordState, reason: PortableSupervisorWebCaptureTerminalReasonV1): void => {
+    const notify = (state: RecordState, reason: PortableSupervisorWebCaptureTerminalReasonV1, ending?: ServerSessionSelectionDisposal): void => {
         if (!state.published) return;
         let result: unknown;
-        try { result = state.observeTerminal(reason); } catch { return; }
+        try { result = state.observeTerminal(reason, ending); } catch { return; }
         discardPromise(result);
     };
     const terminal = (state: RecordState, detached: boolean,
-        reason: PortableSupervisorWebCaptureTerminalReasonV1): boolean => {
+        reason: PortableSupervisorWebCaptureTerminalReasonV1, ending?: ServerSessionSelectionDisposal): boolean => {
         if (!state.active) return false;
         state.active = false;
         if (ownerSlot === state) ownerSlot = null;
@@ -164,7 +166,7 @@ export function createPortableSupervisorWebCaptureOwnerProcessV1(sources: Source
             try { sources.selectionLifecycle.unregisterDependent(state.scope, state.registration); }
             catch { /* logical authority remains terminal */ }
         }
-        notify(state, reason);
+        notify(state, reason, ending);
         return true;
     };
     const invalidate = (state: RecordState, reason: PortableSupervisorWebCaptureTerminalReasonV1): never => {
@@ -200,7 +202,7 @@ export function createPortableSupervisorWebCaptureOwnerProcessV1(sources: Source
         if (after > state.capture.expiresAt - 2) return invalidate(state, 'expiry');
         return state.capture;
     };
-    const acquire = async (observeTerminal: TerminalObserver): Promise<PortableSupervisorWebCaptureOwnerV1 | null> => {
+    const acquire = async (observeTerminal: PortableSupervisorWebCaptureTerminalObserverV1): Promise<PortableSupervisorWebCaptureOwnerV1 | null> => {
         if (spent || ownerSlot !== null || typeof observeTerminal !== 'function'
             || types.isProxy(observeTerminal) || types.isAsyncFunction(observeTerminal)) return null;
         const acquisition = Symbol('portable-supervisor-web-capture-acquisition');
@@ -216,8 +218,8 @@ export function createPortableSupervisorWebCaptureOwnerProcessV1(sources: Source
         try {
             const attached = sources.selectionLifecycle.withCurrentSelection(authenticated, (candidate) => {
                 scope = candidate;
-                registration = sources.selectionLifecycle.registerDependent(candidate, () => {
-                    if (state) terminal(state, true, 'reselection'); else drained = true;
+                registration = sources.selectionLifecycle.registerDependent(candidate, ending => {
+                    if (state) terminal(state, true, 'reselection', ending); else drained = true;
                 });
             });
             if (!attached || !scope || !registration || drained) return null;

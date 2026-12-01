@@ -649,10 +649,10 @@ export async function acquireScopedPatientProfileHostPort(projection: ProfilePro
                     });
                 }
             },
-            dispose(): boolean {
+            dispose(ending): boolean {
                 if (!active) return false; active = false;
                 retirePseudonyms(() => false);
-                aliases?.close();
+                if (ending !== 'web_session_retired') aliases?.close();
                 for (const [handle, reference] of state.handles) if (reference.lane === context.lane) state.handles.delete(handle);
                 return true;
             },

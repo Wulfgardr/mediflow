@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, readFi
 import { tmpdir, homedir, userInfo } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localVoiceModelsDirectory } from './local-voice-service.mjs';
 
 export const reservedPorts = [3000, 3443, 11434, 11435];
 export function validateEnvironment(env) {
@@ -41,9 +42,8 @@ export async function runProof(proof, env, output) {
 const node = process.execPath;
 const mac = () => process.platform !== 'darwin' ? 'richiede macOS' : !existsSync('/Applications/Xcode-beta.app') ? 'manca Xcode-beta' : undefined;
 const ts = (id, files, unavailable = mac) => ({ id, command: [node, 'scripts/run-strip-types.mjs', '--test', ...files], unavailable: () => !existsSync('node_modules/typescript') ? 'mancano dipendenze npm' : unavailable() });
-// Modello vocale installato da Impostazioni, Voce locale, nella HOME vera: il runner isola HOME.
 const voiceModel = (home = userInfo().homedir) => ['ggml-large-v3-turbo-q5_0.bin', 'ggml-silero-v6.2.0.bin']
-  .map(name => path.join(home, 'Library/Application Support/MediFlow GPUI/modelli-voce', name));
+  .map(name => path.join(localVoiceModelsDirectory({ ...process.env, HOME: home }), name));
 export function listeningUnavailable(home = userInfo().homedir, platform = process.platform) {
   if (platform !== 'darwin') return 'richiede macOS';
   if (!existsSync(path.join(home, '.cargo/bin/cargo'))) return 'manca cargo in ~/.cargo/bin';
