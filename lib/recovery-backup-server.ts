@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import { copySqliteDatabaseSync, createVerifiedSqliteSnapshotSync, hasSqliteSwapArtifacts, replaceSqliteDatabase } from './sqlite-repair';
 import { CURRENT_SQLITE_SCHEMA_VERSION, openVersionedSqliteDatabase } from './sqlite-schema-open';
 import { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } from './archive-generation';
-import { runWithSqliteMaintenance } from './sqlite-maintenance-admission.mjs';
+import { hasOnlyRetiredMaintenanceEvidence, runWithSqliteMaintenance } from './sqlite-maintenance-admission.mjs';
 import { assertRecoveryDatabaseBytes, MAX_RECOVERY_DATABASE_BYTES, type RecoveryKit } from './recovery-backup';
 import { MAX_STREAMED_RECOVERY_DATABASE_BYTES, readRecoveryBackup, RECOVERY_BLOCK_BYTES } from './recovery-backup-stream';
 import { hashAccessVerifier, openRecoveryWrapping } from './security/unlock-credential';
@@ -159,7 +159,8 @@ function assertEmptyDestination(file: string): void {
     if (!fs.existsSync(file)) {
         // Admission validates its own sidecar; it is not evidence that clinical data existed.
         if (fs.readdirSync(path.dirname(file)).some(name => name.startsWith(path.basename(file))
-            && name !== path.basename(file) + '.maintenance-admission')) fail();
+            && name !== path.basename(file) + '.maintenance-admission'
+            && !(name === path.basename(file) + '.maintenance-retired' && hasOnlyRetiredMaintenanceEvidence(file)))) fail();
         return;
     }
     if (!fs.lstatSync(file).isFile() || fs.lstatSync(file).isSymbolicLink() || hasSqliteSwapArtifacts(file)) fail();
@@ -206,9 +207,7 @@ export async function restoreRecoveryBackup(options: {
         validateCandidate(source, true).close();
         assertEmptyDestination(destination);
         let archiveGeneration = '';
-        await runWithSqliteMaintenance(destination, { timeoutMs: 1000 }, async () => {
-            // Recheck after exclusion; a competing setup must not be overwritten.
-            assertEmptyDestination(destination);
+        await runWithSqliteMaintenance(destination, { timeoutMs: 1000, preflight: () => assertEmptyDestination(destination) }, async () => {
             if (!fs.existsSync(destination)) {
                 // Initialize only an isolated empty database, then publish it exclusively under admission.
                 // The existing opener deliberately refuses missing files beside protocol artifacts.

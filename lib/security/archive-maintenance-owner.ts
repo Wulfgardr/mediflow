@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { openAdmittedSqlite, runWithSqliteMaintenance, runWithSqliteMaintenanceSync } from '../sqlite-maintenance-admission.mjs';
 import { openVersionedSqliteDatabase } from '../sqlite-schema-open';
-import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, replaceSqliteDatabase } from '../sqlite-repair';
+import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, replaceSqliteDatabase, terminatedSqliteSwapOwner } from '../sqlite-repair';
 import { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } from '../archive-generation';
 
 const REQUEST = 'mediflow:archive-maintenance:repair-legacy';
@@ -39,13 +39,18 @@ export async function runArchiveMaintenanceWebOwner(root: string): Promise<void>
     const lifetime = new Promise<void>(resolve => { settle = resolve; });
 
     const start = () => {
-        if (hasSqliteSwapArtifacts(target)) runWithSqliteMaintenanceSync(target, () => {
-            const recovery = recoverSqliteSwapArtifacts(target);
-            if (recovery.status === 'HOLD') throw new Error('archive_recovery_required');
-            const checked = openVersionedSqliteDatabase(target);
-            checked.close();
-            if (recovery.status === 'RECOVERED') recovery.complete();
-        });
+        if (hasSqliteSwapArtifacts(target)) {
+            const swapOwner = terminatedSqliteSwapOwner(target);
+            if (swapOwner === undefined) throw new Error('archive_recovery_required');
+            runWithSqliteMaintenanceSync(target, () => {
+                const recovery = recoverSqliteSwapArtifacts(target);
+                if (recovery.status === 'HOLD') throw new Error('archive_recovery_required');
+                const checked = openVersionedSqliteDatabase(target);
+                checked.close();
+                if (recovery.status === 'RECOVERED') recovery.commit();
+                return recovery;
+            }, { terminatedIntentOwner: swapOwner, afterIntentRelease: recovery => { if (recovery.status === 'RECOVERED') recovery.complete(); } });
+        }
         // Schema admission runs in the owner, where platform durability helpers are allowed.
         const db = openVersionedSqliteDatabase(target, file => {
             participant = openAdmittedSqlite(file, { role: 'managed-web-owner', sqliteOptions: { fileMustExist: true } });

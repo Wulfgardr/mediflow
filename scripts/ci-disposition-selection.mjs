@@ -9,7 +9,10 @@ import { collectConditionalLocalSelections } from './conditional-local-groups.mj
 import { collectSwiftInventorySelection } from './swift-test-selection.mjs';
 import { localTestCommands } from './local-test-selection.mjs';
 
-const custodian = 'native/MediFlowMac/ExecutionCustodian/custodian.test.ts';
+const appleCustodianSuites = [
+  ['test:apple-custodian', 'native/MediFlowMac/ExecutionCustodian/custodian.test.ts'],
+  ['test:apple-custodian-readiness', 'native/MediFlowMac/ExecutionCustodian/descriptor-close.test.mjs'],
+];
 const hooks = [
   ['headless-browser', 'test:inventory-browser', 'e2e', 'e2e-shard'],
   ['fixture-generators', 'test:fixture-generators', 'web-core', 'web-core'],
@@ -94,13 +97,15 @@ export function collectCiDispositionSelections(root) {
   } catch (error) { out['apple:installability-v0'] = { files: [], mode: 'conditional', errors: [error.message] }; }
   const swift = collectSwiftInventorySelection(root);
   out['ci:apple-native-entrypoint'] = { ...swift, files: swift.errors.length ? [] : ['scripts/native-test.sh'], mode: 'conditional' };
-  try {
-    const recipe = localTestCommands(root).find(command => command.id === custodian);
-    if (!recipe || recipe.files.length !== 1 || recipe.files[0] !== custodian) throw new Error('Custodian recipe changed');
-    const binding = collectNpmScriptBinding(root, { script: 'test:apple-custodian', workflow: '.github/workflows/apple-native.yml', job: 'native-build-test' },
-      `node scripts/local-test-selection.mjs ${custodian}`);
-    if (binding.jobIf !== "${{ needs.changes.outputs.apple == 'true' }}" || binding.stepIf !== null || binding.runsOn !== 'macos-15') throw new Error('Apple qualification condition changed');
-    out['npm:test:apple-custodian'] = { files: recipe.files, mode: 'conditional', conditional: true, errors: [], binding };
-  } catch (error) { out['npm:test:apple-custodian'] = { files: [], mode: 'conditional', errors: [error.message] }; }
+  for (const [script, file] of appleCustodianSuites) {
+    try {
+      const recipe = localTestCommands(root).find(command => command.id === file);
+      if (!recipe || recipe.files.length !== 1 || recipe.files[0] !== file) throw new Error('Custodian recipe changed');
+      const binding = collectNpmScriptBinding(root, { script, workflow: '.github/workflows/apple-native.yml', job: 'native-build-test' },
+        `node scripts/local-test-selection.mjs ${file}`);
+      if (binding.jobIf !== "${{ needs.changes.outputs.apple == 'true' }}" || binding.stepIf !== null || binding.runsOn !== 'macos-15') throw new Error('Apple qualification condition changed');
+      out[`npm:${script}`] = { files: recipe.files, mode: 'conditional', conditional: true, errors: [], binding };
+    } catch (error) { out[`npm:${script}`] = { files: [], mode: 'conditional', errors: [error.message] }; }
+  }
   return out;
 }

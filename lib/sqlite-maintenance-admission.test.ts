@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
-import { openAdmittedSqlite, runWithSqliteMaintenance, SqliteMaintenanceHoldError } from './sqlite-maintenance-admission.mjs';
+import { openAdmittedSqlite, runWithSqliteMaintenance, runWithSqliteMaintenanceSync, SqliteMaintenanceHoldError } from './sqlite-maintenance-admission.mjs';
 
 const root = process.cwd();
 const store = (target: string) => target + '.maintenance-admission';
@@ -106,7 +106,7 @@ test('a durable gate left by a terminated closer admits the next opener without 
         const bytes = fs.readFileSync(f.target);
         const next = openAdmittedSqlite(f.target);
         await next.close();
-        const retired = path.join(directory, `gate-retired-${JSON.parse(owner).id}`);
+        const retired = path.join(f.target + '.maintenance-retired', `gate-${JSON.parse(owner).id}`);
         assert.equal(fs.readFileSync(path.join(retired, 'owner.json'), 'utf8'), owner);
         assert.equal(fs.existsSync(path.join(directory, 'gate')), false);
         assert.deepEqual(fs.readdirSync(path.join(directory, 'leases')).map(name => [name, fs.readFileSync(path.join(directory, 'leases', name), 'utf8')]), leasesBefore);
@@ -127,7 +127,7 @@ test('a second live process cannot retire the gate of a paused closer', async ()
         assert.doesNotThrow(() => process.kill(w.worker.pid!, 0));
         assert.throws(() => openAdmittedSqlite(f.target), /admission_busy/);
         assert.equal(fs.readFileSync(path.join(store(f.target), 'gate', 'owner.json'), 'utf8'), owner);
-        assert.deepEqual(fs.readdirSync(store(f.target)).filter(name => name.startsWith('gate-retired-')), []);
+        assert.equal(fs.existsSync(f.target + '.maintenance-retired'), false);
         fs.writeFileSync(path.join(f.dir, 'release-close'), 'release');
         assert.equal(await w.terminal, 0);
         const next = openAdmittedSqlite(f.target); await next.close();
@@ -949,4 +949,40 @@ test('physical replacement drains both participants and rejects the old generati
         assert.doesNotThrow(() => write(generation), 'the replacement admits its current generation');
         assert.deepEqual(fresh.database.prepare('SELECT value FROM synthetic_values ORDER BY id').pluck().all(), ['replacement', 'current']);
     } finally { await fresh.close(); }
+});
+
+test('the startup cut waits for a briefly held final gate instead of keeping its intent', async () => {
+    const f = fixture();
+    let holder: ChildProcess | undefined;
+    try {
+        const target = path.join(fs.realpathSync(f.dir), 'medical.db');
+        const gate = path.join(store(target), 'gate');
+        const result = runWithSqliteMaintenanceSync(target, () => {
+            holder = spawn(process.execPath, ['--input-type=module', '-e', `
+                import fs from 'node:fs';
+                import path from 'node:path';
+                import { randomUUID } from 'node:crypto';
+                const target = ${JSON.stringify(target)};
+                const staging = path.join(target + '.maintenance-admission', 'gate-staging');
+                fs.mkdirSync(staging);
+                fs.writeFileSync(path.join(staging, 'owner.json'), JSON.stringify({ version: 1, id: randomUUID(), target, pid: process.pid }));
+                fs.renameSync(staging, path.join(target + '.maintenance-admission', 'gate'));
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+                fs.rmSync(path.join(target + '.maintenance-admission', 'gate'), { recursive: true });
+            `], { stdio: 'ignore' });
+            const waiter = new Int32Array(new SharedArrayBuffer(4));
+            const deadline = performance.now() + 20_000;
+            while (!fs.existsSync(path.join(gate, 'owner.json'))) {
+                assert.ok(performance.now() < deadline, 'the holder never took the gate');
+                Atomics.wait(waiter, 0, 0, 5);
+            }
+            return 'completed';
+        });
+        assert.equal(result, 'completed');
+        assert.equal(fs.existsSync(path.join(store(target), 'intent.json')), false);
+        const next = openAdmittedSqlite(target); next.closeSync();
+    } finally {
+        if (holder && holder.exitCode === null && holder.signalCode === null) await new Promise(resolve => holder!.once('close', resolve));
+        f.cleanup();
+    }
 });

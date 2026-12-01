@@ -237,9 +237,8 @@ test('wrong parent, stale and replay preconditions cannot mutate data or audit',
     assert.deepEqual(atomicSnapshot(), recreated);
 });
 
-test('matching client snapshot preserves tombstoned-parent admission and OCR transition', async () => {
-    reset(); const sql = new Database(dbPath);
-    try { sql.prepare('UPDATE patients SET deleted_at = 1 WHERE id = ?').run(PATIENT); } finally { sql.close(); }
+test('matching client snapshot admits an OCR transition for an active patient', async () => {
+    reset();
     assert.equal((await invoke('PUT', { ocrQueueState: 'processing', summarySnapshot: '' })).status, 200);
     const row = snapshot() as Record<string, unknown>;
     assert.equal(row.ocr_queue_state, 'processing'); assert.equal(row.summary_snapshot, null);

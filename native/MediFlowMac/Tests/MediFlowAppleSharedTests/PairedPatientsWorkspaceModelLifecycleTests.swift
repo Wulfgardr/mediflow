@@ -906,6 +906,183 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testTherapyDraftClearsBeforeAnotherPatientOpens() async throws {
+        let a = summary(id: "synthetic-a", archived: false, version: 1)
+        let b = summary(id: "synthetic-b", archived: false, version: 1)
+        let gate = LifecycleLoadGate(["patient:3"])
+        let source = LifecycleMockDataSource(details: [
+            a.id: detail(id: a.id, archived: false, version: 1),
+            b.id: detail(id: b.id, archived: false, version: 1)
+        ], loadGate: gate)
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(masterKey: masterKey)
+        await model.loadPatient(a)
+        XCTAssertEqual(model.selectedPatient?.id, a.id)
+        model.newTherapyDrugName = "Farmaco sintetico A"
+        model.newTherapyDosage = "Posologia sintetica A"
+        await model.loadPatient(a)
+        XCTAssertTrue(model.canCreateTherapy)
+        XCTAssertEqual(model.newTherapyDrugName, "Farmaco sintetico A")
+        await model.createTherapyForSelectedPatient()
+
+        model.newTherapyDrugName = "Bozza sintetica di A"
+        model.newTherapyDosage = "Posologia della bozza di A"
+        model.newTherapyAIC = "TEST-AIC"
+        model.newTherapyMotivation = "Motivo sintetico"
+        model.newTherapyHasEndDate = true
+        XCTAssertTrue(model.canCreateTherapy)
+        let switchPatient = Task { await model.loadPatient(b) }
+        await gate.wait(for: "patient:3")
+        XCTAssertNil(model.selectedPatient)
+        XCTAssertTrue(model.newTherapyDrugName.isEmpty)
+        XCTAssertTrue(model.newTherapyDosage.isEmpty)
+        XCTAssertTrue(model.newTherapyAIC.isEmpty)
+        XCTAssertTrue(model.newTherapyMotivation.isEmpty)
+        XCTAssertFalse(model.newTherapyHasEndDate)
+        await gate.release("patient:3")
+        await switchPatient.value
+        XCTAssertEqual(model.selectedPatient?.id, b.id)
+        XCTAssertFalse(model.canCreateTherapy)
+        await model.createTherapyForSelectedPatient()
+
+        model.newTherapyDrugName = "Farmaco sintetico B"
+        model.newTherapyDosage = "Posologia sintetica B"
+        await model.createTherapyForSelectedPatient()
+        let submitted = await source.therapyCreates
+        XCTAssertEqual(submitted.map(\.patientId), [a.id, b.id])
+        XCTAssertEqual(submitted.map(\.payload.drugName), ["Farmaco sintetico A", "Farmaco sintetico B"])
+        if let output = ProcessInfo.processInfo.environment["MEDIFLOW_THERAPY_SWITCH_TRACE"] {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(submitted).write(to: URL(fileURLWithPath: output))
+        }
+    }
+
+    @MainActor
+    func testCheckupDraftClearsOnPatientChange() async {
+        await assertClinicalFormClearsOnPatientChange(
+            fields: [\.newCheckupTitle, \.newCheckupNotes], canSubmit: \.canCreateCheckup)
+    }
+
+    @MainActor
+    func testObservationDraftClearsOnPatientChange() async {
+        await assertClinicalFormClearsOnPatientChange(
+            fields: [\.newObservationDisplay, \.newObservationCode, \.newObservationValue,
+                     \.newObservationUnitCode, \.newObservationNotes], canSubmit: \.canCreateObservation)
+    }
+
+    @MainActor
+    func testServicePrescriptionDraftClearsOnPatientChange() async {
+        await assertClinicalFormClearsOnPatientChange(
+            fields: [\.newServiceName, \.newServiceNotes, \.newServiceItemsText],
+            canSubmit: \.canCreateServicePrescription)
+    }
+
+    @MainActor
+    func testProstheticPrescriptionDraftClearsOnPatientChange() async {
+        await assertClinicalFormClearsOnPatientChange(
+            fields: [\.newProstheticDescription, \.newProstheticMeasures, \.newProstheticClinicalReason],
+            canSubmit: \.canCreateProstheticPrescription)
+    }
+
+    @MainActor
+    private func assertClinicalFormClearsOnPatientChange(
+        fields: [ReferenceWritableKeyPath<PairedPatientsWorkspaceModel, String>],
+        canSubmit: KeyPath<PairedPatientsWorkspaceModel, Bool>,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let a = summary(id: "synthetic-a", archived: false, version: 1)
+        let b = summary(id: "synthetic-b", archived: false, version: 1)
+        let source = LifecycleMockDataSource(details: [
+            a.id: detail(id: a.id, archived: false, version: 1),
+            b.id: detail(id: b.id, archived: false, version: 1)
+        ])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(masterKey: masterKey)
+        await model.loadPatient(a)
+        XCTAssertEqual(model.selectedPatient?.id, a.id, file: file, line: line)
+        for field in fields { model[keyPath: field] = "Bozza sintetica A" }
+        await model.loadPatient(a)
+        XCTAssertTrue(fields.allSatisfy { model[keyPath: $0] == "Bozza sintetica A" }, file: file, line: line)
+        XCTAssertTrue(model[keyPath: canSubmit], file: file, line: line)
+        await model.loadPatient(b)
+        XCTAssertEqual(model.selectedPatient?.id, b.id, file: file, line: line)
+        XCTAssertTrue(fields.allSatisfy { model[keyPath: $0].isEmpty }, file: file, line: line)
+        XCTAssertFalse(model[keyPath: canSubmit], file: file, line: line)
+    }
+
+    @MainActor
+    func testDiaryDraftClearsOnPatientChange() async {
+        let a = summary(id: "synthetic-a", archived: false, version: 1)
+        let b = summary(id: "synthetic-b", archived: false, version: 1)
+        let source = LifecycleMockDataSource(details: [
+            a.id: detail(id: a.id, archived: false, version: 1),
+            b.id: detail(id: b.id, archived: false, version: 1)
+        ])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(masterKey: masterKey)
+        await model.loadPatient(a)
+        XCTAssertEqual(model.selectedPatient?.id, a.id)
+        model.newEntryTitle = "Bozza sintetica A"
+        model.newEntryEditorDocument = ClinicalRichTextEditorDocument.load(html: "<p>Testo sintetico A</p>")
+        XCTAssertTrue(model.hasNewEntryDraft)
+        await model.loadPatient(b)
+        XCTAssertEqual(model.selectedPatient?.id, b.id)
+        XCTAssertFalse(model.hasNewEntryDraft)
+    }
+
+    @MainActor
+    func testScopeChangeClearsPatientPresentationBeforeAndAfter401() async throws {
+        try await assertScopeChangeClearsPatientPresentation(denial: 401)
+    }
+
+    @MainActor
+    func testScopeChangeClearsPatientPresentationBeforeAndAfter403() async throws {
+        try await assertScopeChangeClearsPatientPresentation(denial: 403)
+    }
+
+    @MainActor
+    private func assertScopeChangeClearsPatientPresentation(
+        denial: Int, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let row = summary(id: "synthetic-a", archived: false, version: 1)
+        let chart = detail(id: row.id, archived: false, version: 1)
+        let oldScope = "synthetic-scope-a"
+        let newScope = "synthetic-scope-b"
+        let gate = LifecycleLoadGate(["denied-scope-patients"])
+        let source = LifecycleMockDataSource(summaries: [row], details: [row.id: chart], loadGate: gate)
+        await source.denyPatientsList(scope: newScope, with: denial)
+        let model = makeModel(source: source)
+        model.ambulatoryId = oldScope
+        model.configurePairedOnlineForTests(masterKey: masterKey)
+        await model.loadPatients()
+        await model.loadPatient(row)
+        XCTAssertEqual(model.patients.map(\.id), [row.id], file: file, line: line)
+        XCTAssertEqual(model.selectedPatient?.id, row.id, file: file, line: line)
+
+        model.selectAmbulatory(newScope)
+        XCTAssertEqual(model.ambulatoryId, newScope, file: file, line: line)
+        XCTAssertTrue(model.patients.isEmpty, "Prima della richiesta", file: file, line: line)
+        XCTAssertNil(model.selectedPatient, file: file, line: line)
+        XCTAssertNil(model.selectedPatientID, file: file, line: line)
+
+        await gate.wait(for: "denied-scope-patients")
+        XCTAssertTrue(model.patients.isEmpty, "Durante la richiesta", file: file, line: line)
+        XCTAssertNil(model.selectedPatient, file: file, line: line)
+        await gate.release("denied-scope-patients")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while model.isWorking && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        XCTAssertFalse(model.isWorking, file: file, line: line)
+        XCTAssertNotNil(model.errorMessage, file: file, line: line)
+        XCTAssertTrue(model.patients.isEmpty, "Dopo il diniego", file: file, line: line)
+        XCTAssertNil(model.selectedPatient, file: file, line: line)
+        XCTAssertNil(model.selectedPatientID, file: file, line: line)
+    }
+
     func testOlderPatientLoadCannotReplaceNewerSelection() async {
         let gate = LifecycleLoadGate(["patient:1"])
         let source = LifecycleMockDataSource(details: ["a": detail(id: "a", archived: false, version: 1), "b": detail(id: "b", archived: false, version: 1)], loadGate: gate)
@@ -1906,6 +2083,18 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
     private let updateError: HomeBaseClientError?
     private let createError: HomeBaseClientError?
     private let createListError: HomeBaseClientError?
+    struct TherapyCreateCall: Encodable {
+        let patientId: String
+        let payload: HomeBaseTherapyCreatePayload
+    }
+
+    private(set) var therapyCreates: [TherapyCreateCall] = []
+    private var patientListDenial: (scope: String, status: Int)?
+
+    func denyPatientsList(scope: String, with status: Int) {
+        patientListDenial = (scope, status)
+    }
+
     private(set) var lastUpdate: UpdateCall?
     private(set) var lastCreate: HomeBasePatientCreatePayload?
     private(set) var lastSoftDelete: DeleteCall?
@@ -2043,6 +2232,10 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         ambulatoryId: String?,
         includeDiagnoses: Bool
     ) async throws -> [HomeBasePatientSummary] {
+        if let denial = patientListDenial, ambulatoryId == denial.scope {
+            await loadGate?.pause("denied-scope-patients")
+            throw HomeBaseClientError.httpStatus(denial.status, "Synthetic denied scope")
+        }
         includeDiagnosesRequests.append(includeDiagnoses)
         await loadGate?.pause("create-list")
         if let createListError { throw createListError }
@@ -2353,7 +2546,8 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> HomeBaseCreatedResource {
-        HomeBaseCreatedResource(id: "therapy", version: 1)
+        therapyCreates.append(TherapyCreateCall(patientId: patientId, payload: payload))
+        return HomeBaseCreatedResource(id: "therapy", version: 1)
     }
 
     func updateTherapy(

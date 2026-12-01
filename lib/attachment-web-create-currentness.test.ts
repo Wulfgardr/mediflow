@@ -29,6 +29,8 @@ try {
 const { createWebAttachment } = await import('./attachment-web-create.ts');
 const route = await import('../app/api/attachments/route.ts');
 const detailRoute = await import('../app/api/attachments/[id]/route.ts');
+const contentRoute = await import('../app/api/attachments/[id]/content/route.ts');
+const restorePatientRoute = await import('../app/api/system/restore-patient/route.ts');
 const { dbServer } = await import('./db-server.ts');
 const requireCurrent = createRequire(import.meta.url);
 const serverAuth = requireCurrent('./security/server-auth') as { requireSession: () => Promise<unknown> };
@@ -447,6 +449,46 @@ async function removeWithView(id: string, expectedCollection: unknown): Promise<
                 revision: row?.document_revision, freshnessEpoch: row?.document_freshness_epoch }, expectedCollection }),
         }), { params: Promise.resolve({ id }) });
     } finally { serverAuth.requireSession = original; }
+}
+
+for (const operation of ['delete', 'metadata', 'content'] as const) {
+    test(`WEB-03: ${operation} preserves the original and audit when the patient is in the trash`, async (t) => {
+        reset();
+        const id = 'attachment.synthetic.trash';
+        const data = 'ENC:aQ==:ZGF0YQ==';
+        assert.equal((await invoke(request(payload({ id, data, expectedCollection: [] })))).status, 201);
+        const expectedCollection = collectionView();
+        const expected = expectedCollection[0]?.currentness;
+        const params = { params: Promise.resolve({ id }) };
+        t.mock.method(serverAuth, 'requireSession', async () => session);
+        const path = `http://localhost/api/attachments/${id}`;
+        const sql = new Database(dbPath);
+        try {
+            sql.prepare('UPDATE patients SET deleted_at = unixepoch() WHERE id = ?').run(patientId);
+            assert.equal((await detailRoute.GET(new Request(path), params)).status, 404);
+            const readAttachment = () => sql.prepare('SELECT * FROM attachments WHERE id = ?').get(id);
+            const beforeRow = readAttachment();
+            const before = snapshot();
+            const send = (method: string, url: string, body: unknown) => syntheticArchiveRequest(archiveGeneration, url, {
+                method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+            });
+            const response = operation === 'delete'
+                ? await detailRoute.DELETE(send('DELETE', path, { patientId, expected, expectedCollection }), params)
+                : operation === 'metadata'
+                    ? await detailRoute.PUT(send('PUT', path, { patientId, expected, summarySnapshot: 'Synthetic summary' }), params)
+                    : await contentRoute.PUT(send('PUT', `${path}/content`, { expected, replacement: 'ENC:ag==:bmV3' }), params);
+            const after = snapshot();
+            const afterRow = readAttachment();
+            const restore = await restorePatientRoute.POST(send('POST', 'http://localhost/api/system/restore-patient', { patientId }));
+            assert.equal(restore.status, 200);
+            const restored = await detailRoute.GET(new Request(path), params);
+            assert.deepEqual({ status: response.status, after, afterRow, restored: restored.status, data: (await restored.json()).data }, {
+                status: 404, after: before, afterRow: beforeRow, restored: 200, data,
+            });
+        } finally {
+            sql.close();
+        }
+    });
 }
 
 test('two windows: B uploads, A deletes with the old list and nothing changes', async () => {

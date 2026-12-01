@@ -5,6 +5,16 @@ import AppKit
 #endif
 
 struct PairedPatientsWorkspaceView: View {
+    struct SearchPresentation {
+        var patientQuery = ""
+        var icdQuery = ""
+        var isPresented = false
+    }
+
+    @Binding private var search: SearchPresentation
+    #if os(iOS)
+    private var allowsPatientSearch: Bool { model.connectionState != .sessionExpired }
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -37,7 +47,6 @@ struct PairedPatientsWorkspaceView: View {
     @State private var confirmsDeletingObservation = false
     @State private var observationDeletionCandidateId: String?
     @State private var patientLifecycleSheet: PatientLifecycleSheet?
-    @State private var patientQuery = ""
     @State private var patientViewMode: PatientListViewMode = .active
     @State private var patientSortMode: PatientListSortMode = .recent
     @State private var therapyStatusFilter: TherapyStatusFilter = .all
@@ -51,7 +60,6 @@ struct PairedPatientsWorkspaceView: View {
     }
     @State private var confirmsFHIRExport = false
     @State private var presentingScale: ClinicalScaleDraft?
-    @State private var icdQuery = ""
     // S6 (Wave 5): documents archive, upload, FSE single-record validation.
     @State private var attachmentDetailCandidate: HomeBaseAttachmentSummary?
     @State private var isPickingAttachmentFile = false
@@ -93,9 +101,10 @@ struct PairedPatientsWorkspaceView: View {
     #endif
 
     init(model: PairedPatientsWorkspaceModel, capabilities: ClinicalWorkspaceCapabilitiesStore,
-         patientDestinationID: Binding<String?>? = nil, patientPreviewID: Binding<String?>? = nil,
+         search: Binding<SearchPresentation>, patientDestinationID: Binding<String?>? = nil, patientPreviewID: Binding<String?>? = nil,
          onShowProject: (() -> Void)? = nil) {
         self.model = model
+        self._search = search
         self.capabilities = capabilities
         self.onShowProject = onShowProject
         #if os(iOS)
@@ -123,7 +132,7 @@ struct PairedPatientsWorkspaceView: View {
         // 26 it also collapses to a toolbar button until used, which gives the
         // worklist back the vertical space the hand-drawn field occupied.
         .searchable(
-            text: $patientQuery,
+            text: $search.patientQuery,
             placement: .toolbar,
             prompt: "Cerca per nome o codice fiscale"
         )
@@ -327,10 +336,27 @@ struct PairedPatientsWorkspaceView: View {
             resetChartReturn()
             #endif
         }
-        #if os(iOS)
         .onReceive(model.clinicalSessionInvalidationEvents) { _ in
+            presentingScale = nil
+            entryDeletionCandidate = nil
+            patientLifecycleSheet = nil
+            attachmentDetailCandidate = nil
+            isPickingAttachmentFile = false
+            pickedPhotoItem = nil
+            attachmentPickerError = nil
+            confirmsDeletingTherapy = false
+            therapyDeletionCandidateId = nil
+            confirmsDeletingCheckup = false
+            checkupDeletionCandidateId = nil
+            confirmsDeletingObservation = false
+            observationDeletionCandidateId = nil
+            confirmsReplacingEntryTemplate = false
+            confirmsFHIRExport = false
+            #if os(iOS)
             resetChartReturn(endingSession: true)
+            #endif
         }
+        #if os(iOS)
         .onChange(of: preferredPatientColumn) { column in
             if column == .sidebar { resetChartReturn() }
         }
@@ -633,7 +659,7 @@ struct PairedPatientsWorkspaceView: View {
     private var spreadPreviewPatient: HomeBasePatientSummary? {
         guard patientViewMode != .trash else { return nil }
         let candidates = PatientsFiltering.apply(
-            patients: model.patients, query: patientQuery, viewMode: patientViewMode, sortMode: patientSortMode
+            patients: model.patients, query: search.patientQuery, viewMode: patientViewMode, sortMode: patientSortMode
         )
         return candidates.first(where: { $0.id == spreadPreviewID }) ?? candidates.first
     }
@@ -769,9 +795,9 @@ struct PairedPatientsWorkspaceView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 mobileWorklistStatus(showsCompactSetup: true)
-                if previewsPatient {
+                if previewsPatient && allowsPatientSearch {
                     Label {
-                        TextField("Cerca per nome o codice fiscale", text: $patientQuery)
+                        TextField("Cerca per nome o codice fiscale", text: $search.patientQuery)
                             .textFieldStyle(.plain)
                             .submitLabel(.search)
                             .accessibilityIdentifier("patient-regional-worklist-search")
@@ -826,8 +852,7 @@ struct PairedPatientsWorkspaceView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(isWide ? "patient-workspace-detail" : "patient-compact-detail-destination")
         }
-        .searchable(text: $patientQuery, placement: .toolbar, prompt: "Cerca per nome o codice fiscale")
-        .modifier(MinimizedSearchToolbarBehavior())
+        .modifier(MobilePatientSearch(search: $search, isAvailable: allowsPatientSearch))
         .navigationSplitViewStyle(.balanced)
         .environment(\.horizontalSizeClass, isWide ? .regular : .compact)
         .background(PlatformColors.groupedBackground)
@@ -863,7 +888,7 @@ struct PairedPatientsWorkspaceView: View {
     private func compactWorklist(isWide: Bool, previewsPatient: Bool) -> some View {
         PairedPatientsWorklistView(
             model: model,
-            patientQuery: $patientQuery,
+            patientQuery: $search.patientQuery,
             patientViewMode: $patientViewMode,
             patientSortMode: $patientSortMode,
             onOpenPatient: { patient in
@@ -1627,7 +1652,7 @@ struct PairedPatientsWorkspaceView: View {
     private var patientsListContent: some View {
         PairedPatientsWorklistView(
             model: model,
-            patientQuery: $patientQuery,
+            patientQuery: $search.patientQuery,
             patientViewMode: $patientViewMode,
             patientSortMode: $patientSortMode
         )
@@ -2003,7 +2028,7 @@ struct PairedPatientsWorkspaceView: View {
                 model: model,
                 detail: detail,
                 patientLifecycleSheet: $patientLifecycleSheet,
-                icdQuery: $icdQuery,
+                icdQuery: $search.icdQuery,
                 confirmsFHIRExport: $confirmsFHIRExport,
                 onOpenSummary: { category in openPatientSummary(category, patientID: detail.id) },
                 summaryReturn: summaryReturn,
@@ -2235,6 +2260,25 @@ private struct MacPatientSectionNavigation: View {
         case .scales: "Scale"
         case .clinical: "Controlli"
         default: section.title
+        }
+    }
+}
+#endif
+
+#if os(iOS)
+private struct MobilePatientSearch: ViewModifier {
+    @Binding var search: PairedPatientsWorkspaceView.SearchPresentation
+    let isAvailable: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isAvailable {
+            content
+                .searchable(text: $search.patientQuery, isPresented: $search.isPresented, placement: .toolbar,
+                            prompt: "Cerca per nome o codice fiscale")
+                .modifier(MinimizedSearchToolbarBehavior())
+        } else {
+            content
         }
     }
 }

@@ -843,6 +843,38 @@ test('accept verified and apply writes only what the source supports, with activ
     assert.equal((await loadPatientDossier(cautious.ports, 'pa', live.signal))!.documents[0].record.residualReview.state, 'pending');
 });
 
+test('rechecks prepared doses saved as verified before the upgrade', async () => {
+    const body = 'In terapia Farmaco Sintetico 5 mg al mattino.';
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
+    for (const decision of ['pending', 'accepted'] as const) {
+        const { ports, records, files } = setup([['lettera-sintetica.pdf', text]]);
+        const dosage = decision === 'pending' ? '5 g al mattino' : '5 mg alla sera';
+        const prepared = preparedFor([{ text, cf: CF_A, facts: [{
+            kind: 'therapy', quote: body, values: { drugName: 'Farmaco Sintetico', dosage, status: 'active' },
+        }] }]);
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+        const source = group.sources[0];
+        source.facts = source.facts.map(fact => fact.origin === 'prepared' && fact.kind === 'therapy'
+            ? { ...fact, decision, ...(decision === 'accepted' ? { decidedBy: 'accept_verified' as const } : {}),
+                values: { ...fact.values, preparedCheck: 'verified' } }
+            : fact);
+        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.equal(stored.status, 'stored');
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const [document] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+        const therapy = document.record.facts.find(fact => fact.origin === 'prepared' && fact.kind === 'therapy')!;
+        assert.equal(therapy.decision, 'pending');
+        assert.ok([...records.keys()].every(key => !key.startsWith('therapies:')));
+        assert.equal(therapy.values.preparedCheck, 'value_missing');
+        await saveDossierReview(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: document.attachment.currentness!, ...live,
+            change: record => ({ ...record, facts: record.facts.map(fact => fact.factId === therapy.factId
+                ? decideByPhysician({ ...fact, values: { ...fact.values, dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const written = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value.dosage);
+        assert.deepEqual(written, ['5 mg al mattino']);
+    }
+});
+
 test('applying a selected source leaves other pending documents of the same patient untouched', async () => {
     const first = letterText(CF_A);
     const earlier = `${letterText(CF_A, 'Bisoprololo 2,5 mg')}\nControllo precedente.`;

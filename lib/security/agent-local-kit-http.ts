@@ -12,7 +12,6 @@ import {
     LocalKitPathError,
     readDepositoJson,
     removeLocalKitCredentials,
-    resolveKitCredentialsDirectory,
     validateKitCredentialsDirectory,
     validateLocalKitDirectory,
     writeLocalKitCredentials,
@@ -36,6 +35,16 @@ function resolveLoopbackOrigin(deposito: Record<string, unknown>, request: Reque
     } catch {
     }
     throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
+}
+
+export function disconnectLocalKit(
+    store: ReturnType<typeof createAgentLocalKitStore>, actorRef: string, generation: string, expectedAgentRef?: string,
+): boolean {
+    const connection = store.disconnect(actorRef, generation, expectedAgentRef);
+    if (!connection) return true;
+    if (!removeLocalKitCredentials(connection.kitPath, connection.agentRef)) return false;
+    store.finishDisconnect(connection.agentRef, generation);
+    return true;
 }
 
 export function createAgentLocalKitHttp(sources: Sources) {
@@ -81,6 +90,7 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 const validated = validateLocalKitDirectory(body.kitPath);
                 readDepositoJson(validated);
                 const current = sources.store().status(access.session.userId);
+                if (current.cleanupPending) return denied(409, 'LOCAL_KIT_CLEANUP_PENDING');
                 if (current.connected && current.kitPath !== validated) return denied(409, 'LOCAL_KIT_CONNECTED');
                 return reply(sources.store().saveKitPath(validated, access.session.userId, access.generation));
             } catch (error) {
@@ -99,10 +109,11 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 if (!validMandateInput(body.mandate) || typeof body.pin !== 'string' || !/^[0-9]{4,8}$/u.test(body.pin)) {
                     return denied(400, 'INVALID_INPUT');
                 }
-                if (body.kitPath !== undefined && typeof body.kitPath !== 'string') return denied(400, 'INVALID_INPUT');
+                const newKitPath = body.kitPath;
+                if (newKitPath !== undefined && typeof newKitPath !== 'string') return denied(400, 'INVALID_INPUT');
 
                 const store = sources.store();
-                const requestedKitPath = typeof body.kitPath === 'string' ? body.kitPath : store.readKitPath();
+                const requestedKitPath = newKitPath ?? store.readKitPath();
                 const physicalKitDir = validateLocalKitDirectory(requestedKitPath);
                 const deposito = readDepositoJson(physicalKitDir);
                 validateKitCredentialsDirectory(requestedKitPath, deposito);
@@ -124,13 +135,12 @@ export function createAgentLocalKitHttp(sources: Sources) {
                     return denied(403);
                 }
 
-                if (typeof body.kitPath === 'string') {
-                    const current = store.status(access.session.userId);
-                    if (current.connected && current.kitPath !== physicalKitDir) return denied(409, 'LOCAL_KIT_CONNECTED');
+                const current = store.status(access.session.userId);
+                if (current.cleanupPending) return denied(409, 'LOCAL_KIT_CLEANUP_PENDING');
+                if (newKitPath !== undefined && current.connected && current.kitPath !== physicalKitDir) {
+                    return denied(409, 'LOCAL_KIT_CONNECTED');
                 }
-                resolveKitCredentialsDirectory(physicalKitDir, deposito);
-                if (typeof body.kitPath === 'string') store.saveKitPath(physicalKitDir, access.session.userId, access.generation);
-                const connection = store.connect(body.mandate, access.session.userId, access.generation);
+                const connection = store.connect(body.mandate, access.session.userId, access.generation, newKitPath === undefined ? undefined : physicalKitDir);
                 try {
                     writeLocalKitCredentials(
                         physicalKitDir,
@@ -148,7 +158,7 @@ export function createAgentLocalKitHttp(sources: Sources) {
                         },
                     );
                 } catch (writeError) {
-                    store.disconnect(access.session.userId, access.generation);
+                    store.disconnect(access.session.userId, access.generation, connection.agentRef);
                     throw writeError;
                 }
 
@@ -168,13 +178,8 @@ export function createAgentLocalKitHttp(sources: Sources) {
             try {
                 const access = await admitted(request, true);
                 if (!access) return denied(403);
-                const store = sources.store();
-                const kitPath = store.readKitPath();
-                const { agentRef } = store.disconnect(access.session.userId, access.generation);
-                if (agentRef) {
-                    removeLocalKitCredentials(kitPath, agentRef);
-                }
-                return reply({ status: 'disconnected' });
+                const complete = disconnectLocalKit(sources.store(), access.session.userId, access.generation);
+                return reply(complete ? { status: 'disconnected' } : { status: 'disconnected', cleanupPending: true });
             } catch (error) {
                 return denied(error instanceof AgentMandateDenied ? 403 : 503);
             }

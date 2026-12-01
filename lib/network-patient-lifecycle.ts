@@ -1,5 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
-import { hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
+import { findPatientIdentifierConflict, hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import { canIncrementVersion } from './version-concurrency';
 import { randomUUID } from 'node:crypto';
@@ -344,6 +344,9 @@ export async function restoreNetworkScopedPatient(
         if (existing.patient.version !== expectedVersion || !canIncrementVersion(existing.patient.version)) return {
             status: 409, value: buildPatientVersionConflictPayload(expectedVersion, context.patientId, existing.patient),
         };
+
+        const conflict = findPatientIdentifierConflict(tx, [existing.patient], { visibleAmbulatoryId: context.scopeAmbulatoryId });
+        if (conflict) return { status: 409, value: conflict };
 
         const updateResult = tx
             .update(patients)
