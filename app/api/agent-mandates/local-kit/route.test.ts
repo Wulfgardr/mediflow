@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ const { NextRequest } = await import('next/server.js');
 const { dbServer, openDbServer } = await import('@/lib/db-server');
 const { readSqliteArchiveGeneration } = await import('@/lib/archive-generation');
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('@/lib/security/web-auth-lifecycle-owner-test-fixture');
-const { GET, POST, PATCH } = await import('./route.ts');
+const { GET, POST, PATCH, PUT } = await import('./route.ts');
 const { isTrustedWebMutationRequest } = await import('@/lib/security/request-transport');
 
 const database = openDbServer();
@@ -28,6 +28,7 @@ const generation = readSqliteArchiveGeneration(database);
 const origin = 'http://127.0.0.1:49182';
 const route = '/api/agent-mandates/local-kit';
 const pin = ['2', '4', '6', '8'].join('');
+const wrongPin = ['8', '6', '4', '2'].join('');
 const actor = { id: 'synthetic-kit-actor', username: ['synthetic', 'kit', 'account'].join('-'), role: 'admin' };
 database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
     .run(actor.id, actor.username, actor.role, await bcrypt.hash(pin, 4), 'synthetic-wrapped-master', 'synthetic-salt');
@@ -42,7 +43,7 @@ function session(t: TestContext) {
     return context;
 }
 
-function request(method: 'GET' | 'POST' | 'PATCH', context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
+function request(method: 'GET' | 'POST' | 'PATCH' | 'PUT', context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
     const request = new NextRequest(syntheticWebClientRequest(origin + route, {
         method,
         headers: {
@@ -58,7 +59,7 @@ function request(method: 'GET' | 'POST' | 'PATCH', context: ReturnType<typeof se
     assert.ok(isTrustedWebMutationRequest(request), 'the synthetic request must have the route’s same-origin mutation headers');
     const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() },
         undefined, undefined, undefined);
-    const handler = { GET, POST, PATCH }[method];
+    const handler = { GET, POST, PATCH, PUT }[method];
     return workAsyncStorage.run({ route, page: route, isStaticGeneration: false } as never, () =>
         workUnitAsyncStorage.run(store, () => handler(request)));
 }
@@ -102,6 +103,56 @@ test('POST denies a retired session and a mismatched control without changing th
     }
 });
 
+test('POST preserves the path and unreadable deposit errors even with a wrong PIN', async t => {
+    const context = session(t);
+    const { body } = await connectionInput();
+    const before = registrationState();
+    const attempts = database.prepare('SELECT failed_login_attempts FROM users WHERE id = ?').pluck();
+    const previousAttempts = attempts.get(actor.id);
+    const failPost = async (kitPath: string) => {
+        const response = await request('POST', context, context.controlId, { ...body, kitPath, pin: wrongPin });
+        assert.equal(response.status, 400);
+        assert.equal((await response.json()).code, 'LOCAL_KIT_PATH_INVALID');
+    };
+
+    await failPost(join(body.kitPath, 'missing'));
+    const depositPath = join(body.kitPath, 'deposito.json');
+    const invalidCredentialsPath = JSON.stringify({ origine: origin, credenziali: join(directory, 'elsewhere'), agente: null });
+    writeFileSync(depositPath, invalidCredentialsPath);
+    await failPost(body.kitPath);
+    assert.deepEqual(readdirSync(body.kitPath), ['deposito.json']);
+    assert.equal(readFileSync(depositPath, 'utf8'), invalidCredentialsPath);
+
+    const unreadableDeposit = '{';
+    writeFileSync(depositPath, unreadableDeposit);
+    await failPost(body.kitPath);
+    assert.deepEqual(readdirSync(body.kitPath), ['deposito.json']);
+    assert.equal(readFileSync(depositPath, 'utf8'), unreadableDeposit);
+    assert.deepEqual(registrationState(), before);
+    assert.equal(attempts.get(actor.id), previousAttempts);
+});
+
+test('PUT checks session control before saving and never prepares the credentials directory', async t => {
+    const context = session(t);
+    const other = session(t);
+    const { body, deposito } = await connectionInput();
+    const { kitPath } = body;
+    const before = registrationState();
+    const currentKit = async () => (await (await request('GET', context)).json()).kitPath;
+    const previousKit = await currentKit();
+    assert.equal((await request('PUT', context, other.controlId, { kitPath })).status, 403);
+    assert.equal(await currentKit(), previousKit);
+    assert.deepEqual(readdirSync(kitPath), ['deposito.json']);
+
+    const saved = await request('PUT', context, context.controlId, { kitPath });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).kitPath, kitPath);
+    assert.equal(await currentKit(), kitPath);
+    assert.deepEqual(readdirSync(kitPath), ['deposito.json']);
+    assert.equal(readFileSync(join(kitPath, 'deposito.json'), 'utf8'), deposito);
+    assert.deepEqual(registrationState(), before);
+});
+
 test('the real local kit route rejects a wrong PIN, then connects and renews the same registration', async t => {
     const context = session(t);
     const other = session(t);
@@ -114,16 +165,12 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
     const failedLoginEvents = database.prepare("SELECT count(*) FROM audit_events WHERE event_type = 'auth.login.failed'").pluck();
     const previousFailures = Number(failedLoginEvents.get());
     const lockout = database.prepare('SELECT failed_login_attempts, locked_until FROM users WHERE id = ?');
-    const wrongPin = ['8', '6', '4', '2'].join('');
     const rejected = await request('POST', context, context.controlId, { ...body, pin: wrongPin });
     t.diagnostic(`Wrong PIN returned HTTP ${rejected.status}`);
     assert.equal(rejected.status, 403, 'an admitted POST with a wrong PIN must be denied');
     assert.equal((await rejected.json()).code, 'AGENT_LOCAL_KIT_DENIED');
     assert.deepEqual(registrationState(), before);
-    const files = readdirSync(body.kitPath, { recursive: true, withFileTypes: true })
-        .filter(entry => !entry.isDirectory())
-        .map(entry => join(entry.parentPath, entry.name));
-    assert.deepEqual(files, [join(body.kitPath, 'deposito.json')]);
+    const kitEntriesAfterWrongPin = readdirSync(body.kitPath);
     assert.equal(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8'), deposito);
     assert.deepEqual(lockout.get(actor.id), { failed_login_attempts: 1, locked_until: null });
     assert.equal(failedLoginEvents.get(), previousFailures + 1);
@@ -149,13 +196,20 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
 
     await t.test('PATCH persists the current control’s renewal and denies foreign and retired controls without writes', async () => {
         const before = registrationState();
+        const kitSnapshot = () => readdirSync(body.kitPath, { recursive: true, withFileTypes: true }).map(entry => {
+            const path = join(entry.parentPath, entry.name);
+            return entry.isDirectory() ? path : path + ':' + createHash('sha256').update(readFileSync(path)).digest('hex');
+        }).sort();
+        const kitBeforeRenewal = kitSnapshot();
 
         for (const control of [other.controlId, retired.controlId]) {
             assert.equal((await request('PATCH', context, control)).status, 403);
             assert.deepEqual(registrationState(), before);
+            assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
         }
 
         assert.equal((await request('PATCH', context)).status, 200);
+        assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
         const renewed = registrationState();
         assert.equal(renewed.grants.length, before.grants.length + 1, 'PATCH must persist an unlock grant');
         const grant = renewed.grants.find(row => row.agent_ref === agentRef && !before.grants.some(prior => prior.mandate_ref === row.mandate_ref));
@@ -168,5 +222,10 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
 
         assert.equal((await request('PATCH', retired)).status, 403);
         assert.deepEqual(registrationState(), renewed);
+        assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
+    });
+
+    await t.test('a wrong PIN must leave no new directory in the kit', () => {
+        assert.deepEqual(kitEntriesAfterWrongPin, ['deposito.json']);
     });
 });
