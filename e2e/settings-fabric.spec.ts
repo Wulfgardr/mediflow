@@ -79,6 +79,13 @@ test('Fabric settings renders the read-only venue and capability registry', asyn
   });
 });
 
+test('/settings/ai porta alla pagina Fabric', async ({ page }) => {
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  await openUnlockedDocument(page, '/settings/ai');
+  await expect(page).toHaveURL(/\/settings\/ai\/fabric$/);
+  await expect(page.getByTestId('settings-ai-fabric-section')).toBeVisible();
+});
+
 test('Models settings scopes Ollama roles and no longer mentions ATHENA', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await openUnlockedDocument(page, '/settings/ai/modelli');

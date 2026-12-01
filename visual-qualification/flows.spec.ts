@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { bootstrapUnlockedSession, openPatientSection } from '../e2e/utils';
+import { documentRequests } from '../e2e/fixtures/trusted-web-request';
 import { isValidItalianTaxCodeChecksum } from '../lib/domain/documents/document-identity-resolution';
 
 const directory = process.env.VISUAL_091_OUTPUT!;
@@ -70,7 +71,7 @@ test('01-assetti-territoriali', async ({ page }, info) => {
       await apply.click(); await page.getByRole('dialog').getByRole('button', { name: 'Cambia assetto', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Assetto attivo:' })).toBeVisible();
     }
-    expect(await (await page.request.get('/api/system/territorial-packs')).json()).toMatchObject({ preset });
+    expect(await (await documentRequests(page).get('/api/system/territorial-packs')).json()).toMatchObject({ preset });
     await capture(page, info, `${preset.replaceAll('+', '-')}-applicato`);
     await page.goto(`/patients/${id}/modules`);
     if (preset.endsWith('lom')) {
@@ -194,7 +195,7 @@ test('04-C6-PDF-nuova-scheda', async ({ page }, info) => {
     await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible();
     await capture(page, info, 'scheda-creata', create.getByRole('heading', { name: 'Scheda creata', exact: true }));
     const id = await group.getByLabel('Scheda di destinazione').inputValue(); expect(id).not.toBe('');
-    expect(await (await page.request.get(`/api/attachments?patientId=${id}&metadata=true`)).json()).toHaveLength(1);
+    expect(await (await documentRequests(page).get(`/api/attachments?patientId=${id}&metadata=true`)).json()).toHaveLength(1);
     await page.goto(`/patients/${id}/modules`);
     await expect(page.getByText(`${surname} Anna`, { exact: true }).first()).toBeVisible();
     await capture(page, info, 'scheda-finale');
@@ -217,7 +218,7 @@ test('05-tastiera-conservazione', async ({ page }, info) => {
   await tabTo(page, confirm, 'conferma-finestre', true);
   await capture(page, info, 'conferma'); await page.keyboard.press('Enter');
   await expect(page.getByText('Finestre salvate', { exact: true })).toBeVisible();
-  expect((await (await page.request.get('/api/system/retention')).json()).windows.ambulatory_record).toEqual({ kind: 'years', years: 12 });
+  expect((await (await documentRequests(page).get('/api/system/retention')).json()).windows.ambulatory_record).toEqual({ kind: 'years', years: 12 });
   await capture(page, info, 'finestre-salvate');
 });
 test('06-tastiera-import', async ({ page }, info) => catalog(page, info, true));
