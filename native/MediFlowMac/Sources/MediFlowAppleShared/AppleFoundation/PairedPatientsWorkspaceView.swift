@@ -336,10 +336,27 @@ struct PairedPatientsWorkspaceView: View {
             resetChartReturn()
             #endif
         }
-        #if os(iOS)
         .onReceive(model.clinicalSessionInvalidationEvents) { _ in
+            presentingScale = nil
+            entryDeletionCandidate = nil
+            patientLifecycleSheet = nil
+            attachmentDetailCandidate = nil
+            isPickingAttachmentFile = false
+            pickedPhotoItem = nil
+            attachmentPickerError = nil
+            confirmsDeletingTherapy = false
+            therapyDeletionCandidateId = nil
+            confirmsDeletingCheckup = false
+            checkupDeletionCandidateId = nil
+            confirmsDeletingObservation = false
+            observationDeletionCandidateId = nil
+            confirmsReplacingEntryTemplate = false
+            confirmsFHIRExport = false
+            #if os(iOS)
             resetChartReturn(endingSession: true)
+            #endif
         }
+        #if os(iOS)
         .onChange(of: preferredPatientColumn) { column in
             if column == .sidebar { resetChartReturn() }
         }

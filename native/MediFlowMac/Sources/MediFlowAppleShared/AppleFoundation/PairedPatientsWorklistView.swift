@@ -254,6 +254,9 @@ struct PairedPatientsWorklistView: View {
                     }
                 } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
             }
+            .onReceive(model.clinicalSessionInvalidationEvents) { _ in
+                showingCSVImport = false
+            }
             .sheet(isPresented: $showingCSVImport) {
                 if let csv = model.patientCSVImport {
                     PairedPatientCSVImportSheet(model: csv, startNew: { model.resetPatientCSVImport() })

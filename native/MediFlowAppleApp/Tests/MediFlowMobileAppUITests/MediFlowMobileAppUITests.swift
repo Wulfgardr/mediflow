@@ -2480,6 +2480,72 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["ADL (Indice di Katz)"].exists)
     }
 
+    func testAPP008ExpiredScaleErasesVisibleDraftBeforeAnotherLogin() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT"] = "app008-scale-401"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SCALE_401"] = "1"
+        launch(section: "modules")
+        let patient = app.buttons["patient-cell-visit-synthetic-patient"]
+        waitForUIReady(patient, in: app)
+        patient.tap()
+        XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 20))
+        openPatientSection(.diary)
+        tapInteropButton("new-scale-button")
+        tapInteropButton("new-scale-option-adl")
+        let title = app.staticTexts["scale-context-title"]
+        let score = app.staticTexts["scale-score"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Sintetico"))
+        for question in ["bath", "dress", "toilet", "transfer", "cont", "feed"] {
+            tapInteropButton("scale-question-\(question)")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Dipendente")).element.tap()
+        }
+        XCTAssertEqual(score.label, "0/6")
+        tapInteropButton("submit-scale-button")
+        let error = app.staticTexts["scale-submission-error"]
+        _ = error.waitForExistence(timeout: 5)
+        let retainedName = title.exists
+        let retainedScore = score.exists
+        let firstAnswer = app.buttons["scale-question-bath"]
+        let retainedAnswers = retainedName && revealInteropControl(firstAnswer) && firstAnswer.value as? String == "Dipendente"
+        print("APP-008 after submit: error=\(error.exists ? error.label : "none") title=\(retainedName) score=\(retainedScore) answers=\(retainedAnswers)")
+        attachScreenshot(named: "APP-008-after-401")
+        continueAfterFailure = true
+        XCTAssertFalse(retainedName, "The patient name remains on the sheet after session expiry")
+        XCTAssertFalse(retainedScore, "The draft score remains on the sheet after session expiry")
+        XCTAssertFalse(retainedAnswers, "The answer controls remain on the sheet after session expiry")
+        continueAfterFailure = false
+
+        let cancel = app.buttons["cancel-scale-button"]
+        if cancel.exists { cancel.tap() }
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(openSection("Impostazioni"))
+        let connection = app.buttons["settings-mediflow-connection-button"]
+        if !connection.exists { selectInteropSettingsArea("Collegamento") }
+        waitForUIReady(connection, in: app)
+        connection.tap()
+        fillInteropField("homebase-password-field", value: "405060", secure: true)
+        tapInteropButton("homebase-login-button")
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "pazienti caricati in lettura."),
+            object: app.staticTexts["homebase-status-message"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 30), .completed)
+        app.buttons["homebase-configuration-close-button"].tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        dismissObservedPasswordSavePromptIfPresent()
+        waitForUIReady(patient, in: app)
+        patient.tap()
+        XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 20))
+        XCTAssertFalse(title.exists)
+        openPatientSection(.diary)
+        tapInteropButton("new-scale-button")
+        tapInteropButton("new-scale-option-adl")
+        XCTAssertTrue(app.staticTexts["scale-incomplete"].waitForExistence(timeout: 10))
+        XCTAssertFalse(score.exists)
+        print("APP-008 same process after another login: a fresh scale is incomplete")
+    }
+
     func testScaleFormSubmitsAndAppearsInDiary() {
         launch(seedPatients: true, section: "modules")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
