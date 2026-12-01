@@ -82,6 +82,14 @@ export function classifyAuthHealthError(error: unknown): AuthHealthClassificatio
         };
     }
 
+    if (code === 'SQLITE_MAINTENANCE_HOLD' || message.startsWith('SQLITE_SWAP_RECOVERY_REQUIRED')) {
+        return {
+            code: 'AUTH_CHECK_FAILED', category: 'unknown', dbState: 'unavailable',
+            message: 'Una manutenzione dell’archivio non risulta conclusa. MediFlow non apre l’archivio finché non sa quale copia riaprire.',
+            nextAction: 'Chiudi MediFlow e riaprilo. Se il messaggio resta, non spostare né cancellare file nella cartella dei dati e chiedi assistenza mostrando questa schermata.',
+        };
+    }
+
     const isNativeAbi =
         code === 'ERR_DLOPEN_FAILED' ||
         NATIVE_ABI_PATTERNS.some((re) => re.test(message));

@@ -239,18 +239,23 @@ function recordPortableImport(plan: AuditRestorePlan, checksum: string, imported
         actorType: actorRef ? 'user' : 'system', actorRef: actorRef ?? 'portable-restore',
         sourceSurface: 'web', requestId: eventId, redactedMetadata: null,
     };
-    dbServer.insert(auditEvents).values({ ...base, eventId, eventType: 'backup.portable.imported',
-        subjectType: 'backup', subjectRef: checksum }).run();
+    insertImportEvent({ ...base, eventId, eventType: 'backup.portable.imported', subjectType: 'backup', subjectRef: checksum });
     for (const commandId of importedCommands) {
         recordPortableImportOrigin(openDbServer(), 'therapy_command', commandId, eventId);
-        dbServer.insert(auditEvents).values({ ...base, eventId: randomUUID(), eventType: 'backup.therapy-command.imported',
-            subjectType: 'therapy_command', subjectRef: commandId }).run();
+        insertImportEvent({ ...base, eventId: randomUUID(), eventType: 'backup.therapy-command.imported',
+            subjectType: 'therapy_command', subjectRef: commandId });
     }
     for (const { row, reused } of plan) {
         if (reused) continue;
         recordPortableImportOrigin(openDbServer(), 'audit', row.eventId, eventId);
-        dbServer.insert(auditEvents).values({ ...base, eventId: randomUUID(), eventType: 'backup.audit.imported',
-            subjectType: 'audit_event', subjectRef: row.eventId }).run();
+        insertImportEvent({ ...base, eventId: randomUUID(), eventType: 'backup.audit.imported',
+            subjectType: 'audit_event', subjectRef: row.eventId });
+    }
+}
+
+function insertImportEvent(values: typeof auditEvents.$inferInsert): void {
+    if (dbServer.insert(auditEvents).values(values).run().changes !== 1) {
+        throw new BackupRestoreBlockedError('audit', 'import event insertion did not persist.');
     }
 }
 
