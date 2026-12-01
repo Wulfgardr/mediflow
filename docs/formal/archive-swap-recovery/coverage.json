@@ -9,7 +9,7 @@
     "lib/sqlite-maintenance-admission.mjs": "73d69a5b4818145989c00f2a249cc8ce7c34583fadc021b4506f58f8594d0a1b",
     "lib/sqlite-repair.ts": "806de92020749ebba68cbf087353b570572cbb3ac5b874691199d75771a6b647",
     "lib/sqlite-swap-recovery.test.ts": "4d2ec5ab6a67d1ade48489dcd10c775547ebaf80a6700790f503604bdded5b04",
-    "lib/sqlite-swap-startup.test.ts": "e0a4292a269ff453e178d1edc03d153a412840281cbbf6ad78446ea7c6370485"
+    "lib/sqlite-swap-startup.test.ts": "c6911a7460f62846d978614c1c0a44d36cfabde9305d1aff1b102f2b9bf6b00a"
   },
-  "filesSha256": "83690610d5bd2480b07dea9ddebd1e59e9fc6a9b7cdf64b2a01c32591642b533"
+  "filesSha256": "50b498dd5060301651867c775d5b36d112c4a98077de1f61e22af1d5f0bcae30"
 }

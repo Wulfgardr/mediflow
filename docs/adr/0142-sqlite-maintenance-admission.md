@@ -124,6 +124,13 @@ rifiuta con `medical.db.maintenance-retired` accanto a un archivio assente:
 nella candidata come nella 0.9.0, rifiuta anche `medical.db.reset-journal`
 lasciata da un reset dell'account; non riguarda questa decisione.
 
+Una directory `gate` senza `owner.json` completo nasce sia da un rilascio
+interrotto fra la rimozione del record e quella della directory, sia da
+un'acquisizione interrotta prima del record durevole; sul disco i due stati
+sono identici e il secondo è anche quello di un acquirente vivo. Non si
+ritira: l'apertura resta ferma e il medico legge che una manutenzione non è
+conclusa. Un tecnico la rimuove a MediFlow chiuso.
+
 Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
 Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
 un residuo di swap o una scrittura incompleta del protocollo resta HOLD. Il
