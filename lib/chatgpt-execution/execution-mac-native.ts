@@ -9,7 +9,7 @@ import { macDigest, readPinnedMacFile } from './execution-mac-config';
 import { MacOwnerSequence, parseMacOwnerFrame } from './execution-mac-state';
 
 // Updated only with the complete reviewed native source, never from caller JSON.
-export const MAC_NATIVE_SOURCE = Object.freeze({ bytes: 24627, sha256: 'fe57d4589aded9f5439873d43361def44fbaa42908ba648831c8d48c29a7adb1' });
+export const MAC_NATIVE_SOURCE = Object.freeze({ bytes: 24934, sha256: 'f0b4c112f48963ba4dfa96c28eec0bb8ea4b4485fb07328f0e31bc84cbf17249' });
 export class MacNativeBuildError extends ExecutionError {
     constructor(readonly drainUnconfirmed: boolean) { super('unqualified_boundary'); }
 }
