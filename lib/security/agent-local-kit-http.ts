@@ -13,6 +13,7 @@ import {
     readDepositoJson,
     removeLocalKitCredentials,
     resolveKitCredentialsDirectory,
+    validateKitCredentialsDirectory,
     validateLocalKitDirectory,
     writeLocalKitCredentials,
 } from './agent-local-kit-files';
@@ -104,7 +105,7 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 const requestedKitPath = typeof body.kitPath === 'string' ? body.kitPath : store.readKitPath();
                 const physicalKitDir = validateLocalKitDirectory(requestedKitPath);
                 const deposito = readDepositoJson(physicalKitDir);
-                resolveKitCredentialsDirectory(requestedKitPath, deposito);
+                validateKitCredentialsDirectory(requestedKitPath, deposito);
                 const origin = resolveLoopbackOrigin(deposito, request);
 
                 const publicKey = await crypto.subtle.importKey(
@@ -126,8 +127,9 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 if (typeof body.kitPath === 'string') {
                     const current = store.status(access.session.userId);
                     if (current.connected && current.kitPath !== physicalKitDir) return denied(409, 'LOCAL_KIT_CONNECTED');
-                    store.saveKitPath(physicalKitDir, access.session.userId, access.generation);
                 }
+                resolveKitCredentialsDirectory(physicalKitDir, deposito);
+                if (typeof body.kitPath === 'string') store.saveKitPath(physicalKitDir, access.session.userId, access.generation);
                 const connection = store.connect(body.mandate, access.session.userId, access.generation);
                 try {
                     writeLocalKitCredentials(
