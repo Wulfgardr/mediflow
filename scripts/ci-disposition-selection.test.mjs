@@ -79,6 +79,8 @@ test('shared group selections have actual ordinary or Apple conditional CI consu
   assert.deepEqual(selections['ci:apple-native-entrypoint'].files, ['scripts/native-test.sh']);
   assert.equal(selections['ci:apple-native-entrypoint'].mode, 'conditional');
   assert.equal(selections['npm:test:apple-custodian'].mode, 'conditional');
+  assert.deepEqual(selections['npm:test:apple-custodian-readiness'].files, ['native/MediFlowMac/ExecutionCustodian/descriptor-close.test.mjs']);
+  assert.equal(selections['npm:test:apple-custodian-readiness'].mode, 'conditional');
   assert.deepEqual(selections['apple:installability-v0'].files, ['scripts/installability-v0-macos.test.mjs']);
   assert.equal(selections['apple:installability-v0'].mode, 'conditional');
 });
