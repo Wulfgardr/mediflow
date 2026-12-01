@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -21,7 +21,6 @@ test('rejects unknown labels, invalid offsets, malformed confidence and excessiv
     }
 });
 
-// These stdlib-only workers exercise transport and lifecycle, not model quality.
 function fixture(body: string) {
     const root = mkdtempSync(path.join(os.tmpdir(), 'mediflow-gliner-protocol-'));
     const workerPath = path.join(root, 'worker.py');
@@ -100,7 +99,7 @@ test('canonical worker rejects a changed model before loading or inference', { s
 test('Mac runner denies file writes and launching other programs under its Seatbelt profile', { skip: process.platform !== 'darwin' }, async () => {
     const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mediflow-gliner-escape-')));
     const marker = path.join(scratch, 'written.txt');
-    const profile = glinerSandboxProfile('/usr/bin/python3');
+    const profile = glinerSandboxProfile('/usr/bin/python3', scratch);
     assert.match(profile, /\(deny process-exec\)/u);
     assert.match(profile, /\(deny lsopen\)/u);
     assert.match(profile, /\(deny appleevent-send\)/u);
@@ -128,4 +127,68 @@ print(json.dumps({'id': request['id'], 'entities': {}}), flush=True)`);
         await owned.cleanup();
         rmSync(scratch, { recursive: true, force: true });
     }
+});
+
+test('generated profile grants exactly one write exception, to the worker private directory', () => {
+    const privateDirectory = path.join(realpathSync(os.tmpdir()), 'mediflow-gliner-synthetic');
+    const profile = glinerSandboxProfile('/opt/synthetic/bin/python3', privateDirectory);
+    const writeRules = [...profile.matchAll(/\((allow|deny) file-write\*([^)]*\))?\)/gu)].map(match => match[0]);
+    assert.deepEqual(writeRules, ['(deny file-write*)', '(allow file-write* (literal "/dev/null"))', `(allow file-write* (subpath ${JSON.stringify(privateDirectory)}))`]);
+    assert.ok(profile.indexOf('(deny file-write*)') < profile.indexOf('(allow file-write* (subpath'));
+    for (const forbidden of [os.homedir(), process.env.MEDIFLOW_DATA_DIR, '/private/var/folders', '/tmp'].filter(Boolean)) {
+        assert.ok(!profile.includes(`(subpath ${JSON.stringify(forbidden)})`), forbidden);
+    }
+    assert.match(profile, /\(deny network\*\)/u);
+    assert.match(profile, /\(deny process-fork\)/u);
+    for (const invalid of ['relative/dir', '/', '/tmp/a"b', '/tmp/a\\b', '/tmp/a\nb']) {
+        assert.throws(() => glinerSandboxProfile('/opt/synthetic/bin/python3', invalid), /local_redaction_unavailable/);
+    }
+});
+
+function privateDirectories() {
+    return readdirSync(realpathSync(os.tmpdir())).filter(name => /^mediflow-gliner-(?!protocol-|artifact-|escape-)/u.test(name)).sort();
+}
+
+test('Mac worker writes only into its private 0700 TMPDIR, removed when the runner closes', { skip: process.platform !== 'darwin' }, async () => {
+    const before = privateDirectories();
+    const home = path.join(os.homedir(), `mediflow-gliner-denied-${process.pid}.txt`);
+    const owned = fixture(`import os, stat, tempfile
+private = os.environ['TMPDIR']
+mode = stat.S_IMODE(os.stat(private).st_mode)
+with tempfile.NamedTemporaryFile(dir=None) as handle:
+ handle.write(b'x')
+ inside = os.path.dirname(handle.name) == os.path.realpath(private)
+denied = 0
+for target in [${JSON.stringify(home)}, os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'written.txt'), os.path.join(os.path.dirname(private), 'outside.txt')]:
+ try:
+  open(target, 'w').write('x')
+ except PermissionError:
+  denied += 1
+if inside and mode == 0o700 and denied == 3 and tempfile.gettempdir() == os.path.realpath(private):
+ print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+else:
+ print(json.dumps({'error':'not_confined', 'mode': mode, 'denied': denied}), flush=True)
+request = json.loads(sys.stdin.readline())
+print(json.dumps({'id': request['id'], 'entities': {}}), flush=True)
+sys.stdin.readline()`);
+    try {
+        assert.deepEqual(await owned.runner.extract('Sintetico'), []);
+        assert.equal(privateDirectories().length, before.length + 1);
+        await owned.runner.close();
+        assert.deepEqual(privateDirectories(), before);
+        assert.equal(existsSync(home), false);
+    } finally { await owned.cleanup(); rmSync(home, { force: true }); }
+});
+
+test('Mac private directory is removed when the worker dies from a signal', { skip: process.platform !== 'darwin' }, async () => {
+    const before = privateDirectories();
+    const owned = fixture(`import os
+open(os.path.join(os.environ['TMPDIR'], 'partial'), 'w').write('x')
+print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+sys.stdin.readline()
+os.kill(os.getpid(), signal.SIGKILL)`);
+    try {
+        await assert.rejects(owned.runner.extract('Sintetico'), /local_redaction_unavailable/);
+        assert.deepEqual(privateDirectories(), before);
+    } finally { await owned.cleanup(); }
 });
