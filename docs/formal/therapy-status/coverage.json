@@ -54,7 +54,7 @@
     "lib/sqlite-schema.ts": "0ea88855197db7454bce5f1170d17d31fbe6b6e20755d6d9b2e8dc14e33fcec5",
     "lib/sqlite-schema-open.ts": "7714f454a6a0d6c152e43694780dfbd4e831b93a838019297449ea23dd78cc38",
     "lib/backup-restore-executor.ts": "a259c2c1908ea671826a0b7295648c211c507d24317da3f69f8e894269c753a8",
-    "lib/security/archive-maintenance-owner.ts": "eea7278166916e1c3c86a13c7d4a70edc38ac3737b1520e78718caabcba8d8c7",
+    "lib/security/archive-maintenance-owner.ts": "37b3bfdf933d684e95300bd3a4abc686353ae9e171861b5a14af74f280bad1d9",
     "lib/clinical-status-transitions.ts": "787915f339911dd4846d29d1fe3232be373242287390989d6a97d7a5dcea460f",
     "lib/status-normalization.ts": "fa2bbdeef55384ed1bf4a851f09a5d899d56e6331cde018f68f3d8a74d3a4e51",
     "docs/domain/clinical-status-transitions.json": "70233eaac55960b999f25768bb9f8897dcce27197ed99c1a692a2d98a0582f04",
@@ -157,5 +157,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "b8455d98d5704cde5099dce10b730ac5fb7ce0c22aeacdc0325f1d935979ea62"
+  "filesSha256": "5f30d312b253553ebd6ad37f135f064529045d6b16fd2e85d94bbb0291b20d95"
 }

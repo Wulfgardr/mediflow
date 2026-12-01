@@ -522,6 +522,75 @@ test('a recovery whose final gate stays busy keeps its journal and the next star
     assert.equal(fs.existsSync(f.target + '.maintenance-admission/intent.json'), false);
 });
 
+const pausedCleanup = `
+    import fs from 'node:fs';
+    const unlinkSync = fs.unlinkSync;
+    let paused = false;
+    fs.unlinkSync = function (file, ...args) {
+        if (!paused && String(file).includes('.swap-recovery')) {
+            paused = true;
+            fs.writeFileSync(process.env.PAUSE_MARKER, 'cleanup');
+            const waiter = new Int32Array(new SharedArrayBuffer(4));
+            while (!fs.existsSync(process.env.PAUSE_RELEASE)) Atomics.wait(waiter, 0, 0, 20);
+        }
+        return unlinkSync.call(this, file, ...args);
+    };
+    const { openDbServer } = await import('./lib/db-server.ts');
+    openDbServer();
+`;
+
+const pausedBeforeCommit = `
+    import fs from 'node:fs';
+    const readFileSync = fs.readFileSync;
+    let reads = 0;
+    fs.readFileSync = function (file, ...args) {
+        const result = readFileSync.call(this, file, ...args);
+        if (String(file).endsWith('committed.json') && ++reads === 2) {
+            fs.writeFileSync(process.env.PAUSE_MARKER, 'before-commit');
+            const waiter = new Int32Array(new SharedArrayBuffer(4));
+            while (!fs.existsSync(process.env.PAUSE_RELEASE)) Atomics.wait(waiter, 0, 0, 20);
+        }
+        return result;
+    };
+    const { openDbServer } = await import('./lib/db-server.ts');
+    openDbServer();
+`;
+
+test('a second startup during the first one\'s journal cleanup cannot leave an intent that no journal explains', async t => {
+    const f = fixture(t);
+    interrupt(f, 'retired');
+    const [firstMarker, firstRelease, secondMarker, secondRelease] = ['first-paused', 'first-release', 'second-paused', 'second-release'].map(name => path.join(f.base, name));
+    const env = { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' };
+    const first = spawn(process.execPath, ['scripts/run-strip-types.mjs', '--input-type=module', '-e', pausedCleanup], {
+        cwd: repo, stdio: 'ignore', env: { ...env, PAUSE_MARKER: firstMarker, PAUSE_RELEASE: firstRelease } });
+    const firstClosed = new Promise<void>(resolve => first.once('close', () => resolve()));
+    let secondClosed: Promise<void> | undefined;
+    try {
+        waitFor(firstMarker);
+        const second = spawn(process.execPath, ['scripts/run-strip-types.mjs', '--input-type=module', '-e', pausedBeforeCommit], {
+            cwd: repo, stdio: 'ignore', env: { ...env, PAUSE_MARKER: secondMarker, PAUSE_RELEASE: secondRelease } });
+        let secondExited = false;
+        secondClosed = new Promise<void>(resolve => second.once('close', () => { secondExited = true; resolve(); }));
+        const deadline = Date.now() + 60_000;
+        while (!fs.existsSync(secondMarker) && !secondExited) {
+            assert.ok(Date.now() < deadline, 'the second startup neither paused nor exited');
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        fs.writeFileSync(firstRelease, 'release');
+        await firstClosed;
+    } finally {
+        fs.writeFileSync(firstRelease, 'release');
+        fs.writeFileSync(secondRelease, 'release');
+        await firstClosed;
+        await secondClosed;
+    }
+    const third = run(f, web);
+    assert.equal(third.status, 0, `the archive must reopen after both startups: ${third.stdout}`);
+    assert.deepEqual(outcome(third), { value: 'Archive A', integrity: 'ok' });
+    assert.equal(fs.existsSync(f.target + '.swap-recovery'), false);
+    assert.equal(fs.existsSync(f.target + '.maintenance-admission/intent.json'), false);
+});
+
 const flaws = ['missing-journal', 'intent-of-another-owner', 'corrupt-original', 'lease', 'malformed-intent', 'retired-name-taken', 'completed-swap'] as const;
 for (const flaw of flaws) {
     for (const startup of ['openDbServer', 'Web launcher'] as const) {

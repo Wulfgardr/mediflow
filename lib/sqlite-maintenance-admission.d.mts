@@ -22,4 +22,4 @@ export function runWithSqliteMaintenance<T>(file: string, options: { timeoutMs?:
 export function hasOnlyRetiredMaintenanceEvidence(file: string): boolean;
 
 export function runWithSqliteMaintenanceSync<T>(file: string, operation: () => T,
-  options?: { terminatedIntentOwner?: number }): T;
+  options?: { terminatedIntentOwner?: number; afterIntentRelease?: (result: T) => void }): T;

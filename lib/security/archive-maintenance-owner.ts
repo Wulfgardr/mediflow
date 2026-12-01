@@ -42,15 +42,14 @@ export async function runArchiveMaintenanceWebOwner(root: string): Promise<void>
         if (hasSqliteSwapArtifacts(target)) {
             const swapOwner = terminatedSqliteSwapOwner(target);
             if (swapOwner === undefined) throw new Error('archive_recovery_required');
-            const recovered = runWithSqliteMaintenanceSync(target, () => {
+            runWithSqliteMaintenanceSync(target, () => {
                 const recovery = recoverSqliteSwapArtifacts(target);
                 if (recovery.status === 'HOLD') throw new Error('archive_recovery_required');
                 const checked = openVersionedSqliteDatabase(target);
                 checked.close();
                 if (recovery.status === 'RECOVERED') recovery.commit();
                 return recovery;
-            }, { terminatedIntentOwner: swapOwner });
-            if (recovered.status === 'RECOVERED') recovered.complete();
+            }, { terminatedIntentOwner: swapOwner, afterIntentRelease: recovery => { if (recovery.status === 'RECOVERED') recovery.complete(); } });
         }
         // Schema admission runs in the owner, where platform durability helpers are allowed.
         const db = openVersionedSqliteDatabase(target, file => {
