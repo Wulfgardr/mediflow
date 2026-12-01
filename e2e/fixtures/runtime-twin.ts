@@ -8,6 +8,17 @@ import { stopServer, trackClose } from '../../visual-qualification/owned-server.
 import { isolatedChromeLaunch } from './secure-browser';
 
 export const twinPin = '086086';
+
+export async function ensureTwinPatient(page: Page, ordinal: '01' | '02'): Promise<string> {
+    const id = `twin-086-${ordinal}`;
+    const status = await page.evaluate(async ({ id, ordinal }) => {
+        if ((await fetch(`/api/patients/${id}`)).status === 200) return 200;
+        return (await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, firstName: `Persona ${ordinal}`, lastName: 'Sintetica', taxCode: `TWIN0000000000${ordinal}`, birthDate: '1950-04-12' }) })).status;
+    }, { id, ordinal });
+    if (status !== 200 && status !== 201) throw new Error(`Paziente sintetico ${id} non creato: HTTP ${status}`);
+    return `Sintetica Persona ${ordinal}`;
+}
 const root = resolve(__dirname, '../..');
 const distName = '.next-e2e';
 

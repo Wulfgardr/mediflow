@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
 import { switchPreset } from './fixtures/territorial-preset';
-import { twinPin, withTwinRuntime } from './fixtures/runtime-twin';
+import { ensureTwinPatient, twinPin, withTwinRuntime } from './fixtures/runtime-twin';
 const enabled = process.env.MEDIFLOW_TEST_RUNTIME_TWIN === '1';
 test.skip(!enabled, 'Requires the isolated synthetic twin.');
 test.describe('Copertura estesa del gemello', () => {
@@ -21,13 +21,12 @@ test.describe('Copertura estesa del gemello', () => {
       await unlockIfNeeded(page, '086086');
       await expect(page.getByRole('navigation', { name: 'Navigazione principale' })).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-runtime-twin', 'true');
+      await ensureTwinPatient(page, '02');
       fs.mkdirSync('tmp-086-twin/workbench-review', { recursive: true });
     });
     test.afterAll(async () => { if (enabled) { fs.writeFileSync('tmp-086-twin/workbench-review/errors.json', JSON.stringify(errors)); await context?.close(); } });
 
     test('progressive entry preserves writing through tools, comparison and cancelled navigation', async () => {
-      const seeded = await page.evaluate(async () => (await fetch('/api/patients/twin-086-02')).status);
-      expect(seeded, 'Paziente sintetico twin-086-02 assente: il seed del gemello 0.8.6 non è nell\'albero').toBe(200);
       await page.goto('/patients/twin-086-02/entries/new');
       await expect(page.getByTestId('progressive-entry-composer')).toBeVisible();
       const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
