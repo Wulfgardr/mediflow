@@ -26,6 +26,8 @@ test.describe('Copertura estesa del gemello', () => {
     test.afterAll(async () => { if (enabled) { fs.writeFileSync('tmp-086-twin/workbench-review/errors.json', JSON.stringify(errors)); await context?.close(); } });
 
     test('progressive entry preserves writing through tools, comparison and cancelled navigation', async () => {
+      const seeded = await page.evaluate(async () => (await fetch('/api/patients/twin-086-02')).status);
+      expect(seeded, 'Paziente sintetico twin-086-02 assente: il seed del gemello 0.8.6 non è nell\'albero').toBe(200);
       await page.goto('/patients/twin-086-02/entries/new');
       await expect(page.getByTestId('progressive-entry-composer')).toBeVisible();
       const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
@@ -178,7 +180,8 @@ test.describe('Qualifica Q-8', () => {
           await assertNoHorizontalOverflow(page, [{ label: 'compositore', selector: 'document' }]);
           await open(page, '/settings');
           await expect(page.getByTestId('settings-overview-section')).toBeVisible();
-          await expect(page.getByText('Home-base disattivato.', { exact: true })).toBeVisible();
+          await expect(page.getByTestId('settings-network-mode-value')).toHaveText('Modalità operativa Locale');
+          await expect(page.getByTestId('settings-network-mode-action')).toHaveText('Abilita home-base');
           const privacy = page.getByTestId('privacy-mode-header-toggle');
           await expect(privacy).toBeVisible();
           const privacyBox = await privacy.boundingBox();

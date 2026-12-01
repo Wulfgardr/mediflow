@@ -23,6 +23,10 @@ test.describe('Copertura estesa del gemello', () => {
     let page: Page;
     const evidence: Array<{ route: string; controls: number }> = [];
     const faults: string[] = [];
+    const requirePatient = async () => {
+        const status = await page.evaluate(async id => (await fetch(`/api/patients/${id}`)).status, patient);
+        expect(status, `Paziente sintetico ${patient} assente: il seed del gemello 0.8.6 non è nell'albero`).toBe(200);
+    };
 
     test.beforeAll(async ({ browser, baseURL }) => {
         if (!enabled) return;
@@ -48,6 +52,7 @@ test.describe('Copertura estesa del gemello', () => {
     for (const route of routes) {
         test(`full web route ${route}`, async () => {
             const before = faults.length;
+            if (route.includes(patient)) await requirePatient();
             const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
             expect(response?.status()).toBe(200);
             await expect(page.getByTestId('runtime-twin-toolbar')).toBeVisible();
@@ -67,6 +72,7 @@ test.describe('Copertura estesa del gemello', () => {
     }
 
     test('all cockpit areas and patient contexts remain reachable', async () => {
+        await requirePatient();
         for (const area of ['turno', 'incarico', 'diario', 'repertori', 'governance', 'scheda', 'revisione', 'handoff']) {
             const response = await page.goto(`/?area=${area}&paziente=${patient}`);
             expect(response?.status()).toBe(200);
@@ -77,6 +83,7 @@ test.describe('Copertura estesa del gemello', () => {
     });
 
     test('real diary save returns to the folder and survives reload', async () => {
+        await requirePatient();
         await page.goto(`/patients/${patient}/entries/new`);
         const text = `Verifica interattiva sintetica 0.8.6 (${Date.now()}). Nessun dato reale.`;
         await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(text);
@@ -113,6 +120,7 @@ test.describe('Copertura estesa del gemello', () => {
 
     test('settings search, mobile navigation, focus and both palettes', async () => {
         test.setTimeout(90_000);
+        await requirePatient();
         for (const theme of ['light', 'dark']) {
             for (const width of [1440, 390]) {
                 await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
