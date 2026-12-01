@@ -106,7 +106,7 @@ test('a durable gate left by a terminated closer admits the next opener without 
         const bytes = fs.readFileSync(f.target);
         const next = openAdmittedSqlite(f.target);
         await next.close();
-        const retired = path.join(directory, `gate-retired-${JSON.parse(owner).id}`);
+        const retired = path.join(f.target + '.maintenance-retired', `gate-${JSON.parse(owner).id}`);
         assert.equal(fs.readFileSync(path.join(retired, 'owner.json'), 'utf8'), owner);
         assert.equal(fs.existsSync(path.join(directory, 'gate')), false);
         assert.deepEqual(fs.readdirSync(path.join(directory, 'leases')).map(name => [name, fs.readFileSync(path.join(directory, 'leases', name), 'utf8')]), leasesBefore);
@@ -127,7 +127,7 @@ test('a second live process cannot retire the gate of a paused closer', async ()
         assert.doesNotThrow(() => process.kill(w.worker.pid!, 0));
         assert.throws(() => openAdmittedSqlite(f.target), /admission_busy/);
         assert.equal(fs.readFileSync(path.join(store(f.target), 'gate', 'owner.json'), 'utf8'), owner);
-        assert.deepEqual(fs.readdirSync(store(f.target)).filter(name => name.startsWith('gate-retired-')), []);
+        assert.equal(fs.existsSync(f.target + '.maintenance-retired'), false);
         fs.writeFileSync(path.join(f.dir, 'release-close'), 'release');
         assert.equal(await w.terminal, 0);
         const next = openAdmittedSqlite(f.target); await next.close();

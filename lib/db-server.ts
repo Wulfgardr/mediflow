@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { resolveDataPath } from '@/lib/data-dir';
-import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, SqliteSwapRecoveryRequiredError } from '@/lib/sqlite-repair';
+import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, SqliteSwapRecoveryRequiredError, terminatedSqliteSwapOwner } from '@/lib/sqlite-repair';
 import { initSqlitePragmas } from '@/lib/sqlite-pragmas';
 import { openVersionedSqliteDatabase } from '@/lib/sqlite-schema-open';
 import { openAdmittedSqlite, runWithSqliteMaintenanceSync } from './sqlite-maintenance-admission.mjs';
@@ -38,6 +38,8 @@ export function openDbServer(): Database.Database {
         // Recovery decides before legacy adoption, SQLite open or schema bootstrap.
         // Build-time imports have no authority even to inspect persistent artifacts.
         if (!isNextProductionBuild && hasSqliteSwapArtifacts(dbPath)) {
+            const swapOwner = terminatedSqliteSwapOwner(dbPath);
+            if (swapOwner === undefined) throw new SqliteSwapRecoveryRequiredError();
             runWithSqliteMaintenanceSync(dbPath, () => {
                 const recovery = recoverSqliteSwapArtifacts(dbPath);
                 if (recovery.status === 'HOLD') throw new SqliteSwapRecoveryRequiredError();
@@ -45,7 +47,7 @@ export function openDbServer(): Database.Database {
                 try { validateRecoveryAuditSchema(checked); }
                 finally { checked.close(); }
                 if (recovery.status === 'RECOVERED') recovery.complete();
-            });
+            }, { terminatedIntentOwner: swapOwner });
         }
 
         // An explicitly selected archive must not adopt an unrelated database from cwd.
