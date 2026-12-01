@@ -215,6 +215,44 @@ import XCTest
         XCTAssertTrue(afterLock.isEmpty, "No request may start after lock for the old chart")
     }
 
+    func testMobileVisitOnline401RevokesTheSharedSession() async throws {
+        let h = try LockReadHarness(test: self)
+        let path = "/api/auth/profile"
+        let reader = try h.model.mobileVisitReader()
+        let started = h.transport.hold(path)
+        let reading = Task { try await reader.acquire(patientID: "p1", forImport: false) }
+        await fulfillment(of: [started], timeout: 5)
+        try h.transport.release(path, status: 401)
+        do {
+            _ = try await reading.value
+            XCTFail("The acquisition must fail when the profile returns 401")
+        } catch HomeBaseClientError.httpStatus(401, _) {
+            assertRevoked(h.model)
+        }
+    }
+
+    func testMobileVisitOnlineLate401DoesNotRevokeFreshLogin() async throws {
+        let h = try LockReadHarness(test: self)
+        let path = "/api/auth/profile"
+        let reader = try h.model.mobileVisitReader()
+        let started = h.transport.hold(path)
+        let reading = Task { try await reader.acquire(patientID: "p1", forImport: false) }
+        await fulfillment(of: [started], timeout: 5)
+        await h.model.lockSessionNow()
+        h.model.password = LockReadFixture.pin
+        await h.model.login()
+        await h.model.loadPatients()
+        let current = try XCTUnwrap(h.model.clinicalWorkspaceConnection?.identity)
+        try h.transport.release(path, status: 401)
+        do {
+            _ = try await reading.value
+            XCTFail("The obsolete acquisition must fail")
+        } catch HomeBaseClientError.httpStatus(401, _) {
+            XCTAssertEqual(h.model.clinicalWorkspaceConnection?.identity, current)
+            XCTAssertFalse(h.model.patients.isEmpty)
+        }
+    }
+
     private func seedDrafts(_ model: PairedPatientsWorkspaceModel) {
         model.newEntryTitle = "Bozza sintetica"
         model.newEntryEditorDocument = ClinicalRichTextEditorDocument.load(html: "<p>Testo sintetico</p>")

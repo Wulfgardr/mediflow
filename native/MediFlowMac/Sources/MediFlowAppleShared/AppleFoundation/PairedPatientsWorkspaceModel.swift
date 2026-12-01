@@ -5553,7 +5553,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             credentials: connection.credentials, sessionCookie: connection.sessionCookie, operatorID: operatorID,
             scopeID: scope, masterKey: key, isCurrent: { [weak self] in
                 self?.nativeOperatorConnection?.identity == identity && self?.operatorIdentity?.userId == operatorID
-            }, clientFactory: mobileVisitClientFactory)
+            }, clientFactory: mobileVisitClientFactory, readFailed: { [weak self] error in
+                guard let current = self?.nativeOperatorConnection, current.identity == identity else { return }
+                _ = current.handleReadFailure(error)
+            })
     }
 
     func cancelMobileVisitAuthentication() { clearOperatorSessionPresentation() }
