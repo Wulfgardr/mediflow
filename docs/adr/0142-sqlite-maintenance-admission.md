@@ -124,13 +124,17 @@ quando valgono insieme queste condizioni, verificate sotto il gate:
   terminato, originale verificato prima del commit oppure commit valido e
   archivio corrente integro dopo;
 - l'intent è un record di manutenzione completo e il suo PID coincide con
-  quello del journal;
-- quel PID non risponde (`ESRCH`), oppure è il PID del processo che si avvia e
-  l'intent non è stato pubblicato da questo processo;
+  quello del journal, la cui terminazione è già verificata al punto
+  precedente: un intent nuovo non può nascere finché `intent.json` esiste,
+  quindi il modulo non ripete la verifica del PID;
 - non resta alcun lease.
 
-Il ritiro rinomina l'intent in `intent-retired-<id>.json`, lo conserva come
-evidenza e pubblica nello stesso passaggio sotto gate l'intent del processo
+Il ritiro sposta l'intent in `medical.db.maintenance-retired/intent-<id>.json`,
+accanto all'archivio e fuori dalla directory di ammissione. Lì resta come
+evidenza senza aggiungere nomi che la 0.9.0 e le versioni precedenti a questa
+regola non conoscono: tornare a una di queste versioni dopo un recupero apre
+l'archivio invece di fermarsi su `unknown_artifact`. Nello stesso passaggio
+sotto gate si pubblica nello stesso passaggio sotto gate l'intent del processo
 che recupera; un secondo avvio concorrente trova quindi un intent vivo e resta
 fermo. Proprietario vivo, PID riusato da un altro processo vivo, errore di
 permesso, journal assente o discorde, intent di un altro proprietario, lease

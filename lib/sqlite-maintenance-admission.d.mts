@@ -19,5 +19,6 @@ export function openAdmittedSqlite(file: string, options?: {
 export function runWithSqliteMaintenance<T>(file: string, options: { timeoutMs?: number; drain?: () => Promise<void> } | undefined,
   operation: () => T | Promise<T>): Promise<T>;
 
+/** terminatedIntentOwner: PID of a swap journal owner the caller has already verified as terminated. */
 export function runWithSqliteMaintenanceSync<T>(file: string, operation: () => T,
   options?: { terminatedIntentOwner?: number }): T;

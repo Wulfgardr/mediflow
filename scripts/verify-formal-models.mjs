@@ -360,8 +360,8 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
     checkRuntimePair(outputDir, dataDir, {
         name: 'archive-swap-intent', file: 'lib/sqlite-swap-startup.test.ts',
         title: 'openDbServer keeps every artifact on hold with intent-of-another-owner',
-        source: 'lib/sqlite-maintenance-admission.mjs', anchor: 'if (record.pid !== owner || ownIntents.has(record.id))',
-        replacement: 'if (ownIntents.has(record.id))',
+        source: 'lib/sqlite-maintenance-admission.mjs', anchor: "if (record.pid !== owner) hold('startup_not_drained');",
+        replacement: '',
         assertion: 'intent-of-another-owner must stay on hold',
     });
     checkModel(jar, outputDir, 'manual-web-lock', 'ManualWebLock', [
