@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
@@ -7,7 +7,7 @@ import { expect, test } from './fixtures/isolated-runtime';
 
 const kitEndpoint = '/api/agent-mandates/local-kit';
 
-test('il medico rinnova e scollega il kit dalle impostazioni Agenti', async ({ page, isolatedRuntime }) => {
+test('il medico rinnova, scollega e riprende la pulizia del kit nelle impostazioni Agenti', async ({ page, isolatedRuntime }) => {
     test.setTimeout(180_000);
     const kitDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'mediflow-agent-kit-')));
     const credentialDir = path.join(kitDir, '.agente');
@@ -34,8 +34,11 @@ test('il medico rinnova e scollega il kit dalle impostazioni Agenti', async ({ p
             response.url() === isolatedRuntime.url + kitEndpoint && response.request().method() === method
         ));
         await createSyntheticAgentMandate(page);
+        await expect(page.getByRole('button', { name: 'Collega', exact: true })).toBeVisible();
         await page.getByText('Cartella del kit', { exact: true }).click();
-        await page.getByLabel('Percorso cartella del kit', { exact: true }).fill(kitDir);
+        const kitPathField = page.getByLabel('Percorso cartella del kit', { exact: true });
+        await kitPathField.fill(kitDir);
+        await expect(kitPathField).toHaveValue(kitDir);
         const saving = responseFor('PUT');
         await page.getByRole('button', { name: 'Salva percorso', exact: true }).click();
         expect((await saving).status()).toBe(200);
@@ -62,11 +65,24 @@ test('il medico rinnova e scollega il kit dalle impostazioni Agenti', async ({ p
             expect.soft((await renewing).status(), 'Rinnova ora').toBe(200);
             await expect.soft(page.getByText(/^Collegato · attivo/u)).toBeVisible();
 
+            const manifestPath = path.join(kitDir, 'deposito.json');
+            const manifest = readFileSync(manifestPath);
+            writeFileSync(manifestPath, '{');
             const disconnecting = responseFor('DELETE');
             await page.getByRole('button', { name: 'Scollega', exact: true }).click();
             await page.getByRole('dialog').getByRole('button', { name: 'Scollega', exact: true }).click();
-            expect.soft((await disconnecting).status(), 'Scollega').toBe(200);
-            await expect.soft(page.getByRole('button', { name: 'Collega', exact: true })).toBeVisible();
+            const disconnection = await disconnecting;
+            expect(disconnection.status(), 'Scollega').toBe(200);
+            const retryCleanup = page.getByRole('button', { name: 'Riprova pulizia', exact: true });
+            await expect(retryCleanup).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Collega', exact: true })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Salva percorso', exact: true })).toBeDisabled();
+
+            writeFileSync(manifestPath, manifest);
+            const retrying = responseFor('DELETE');
+            await retryCleanup.click();
+            expect((await retrying).status()).toBe(200);
+            await expect(page.getByRole('button', { name: 'Collega', exact: true })).toBeVisible();
             const client = database.prepare('SELECT revoked_at AS revokedAt FROM agent_clients WHERE id=?').get(agentRef) as { revokedAt: number | null };
             expect.soft(client.revokedAt).not.toBeNull();
             expect.soft(readdirSync(credentialDir)).toEqual([]);
