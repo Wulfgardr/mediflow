@@ -70,7 +70,7 @@ export default function SettingsDangerZonePage() {
         if (discarding) return;
         const { confirmed: proceed } = await confirm({
             title: 'Eliminare la copia dell’archivio precedente?',
-            message: 'La copia contiene gli account e le chiavi di prima del ripristino. Dopo l’eliminazione non si può più tornare indietro.',
+            message: 'La copia contiene gli account e le chiavi di prima del ripristino. Dopo l’eliminazione le note e gli allegati scritti prima del ripristino non saranno più leggibili.',
             confirmLabel: 'Elimina la copia',
             tone: 'danger',
         });
@@ -88,7 +88,7 @@ export default function SettingsDangerZonePage() {
         if (!confirmed || isResetting || resetOutcome) return;
         const { confirmed: proceed } = await confirm({
             title: 'Ripristinare la configurazione iniziale?',
-            message: 'Gli account saranno eliminati e sarà necessaria una nuova configurazione iniziale.',
+            message: 'Gli account saranno eliminati e sarà necessaria una nuova configurazione iniziale. Note e allegati scritti finora restano nell’archivio ma non si potranno leggere con la nuova configurazione: si recuperano solo finché conservi la copia dell’archivio precedente.',
             confirmLabel: 'Ripristina configurazione',
             tone: 'danger',
         });
@@ -121,7 +121,7 @@ export default function SettingsDangerZonePage() {
                     <h3 id="danger-reset-title">Ripristina configurazione iniziale</h3>
                     <span className={surface.pillCritical} aria-hidden="true"><AlertTriangle size={14} /></span>
                 </div>
-                <p>Elimina gli account e richiede una nuova configurazione iniziale. Una copia dell’archivio precedente resta conservata finché non ne confermi l’eliminazione.</p>
+                <p>Elimina gli account e richiede una nuova configurazione iniziale. Note e allegati scritti finora restano nell’archivio ma non si potranno leggere con la nuova configurazione: si recuperano solo finché conservi la copia dell’archivio precedente, che resta finché non ne confermi l’eliminazione.</p>
                 <label className={styles.fieldLabel}><span>Scrivi <strong>{RESET_CONFIRM_KEYWORD}</strong> per abilitare il reset.</span>
                     <input type="text" value={confirmText} onChange={e => setConfirmText(e.target.value)} placeholder="Digita qui la parola richiesta"
                         autoComplete="off" spellCheck={false} data-testid="danger-zone-confirm-input" className={SETTINGS_INPUT_CLASS} readOnly={isResetting} />
