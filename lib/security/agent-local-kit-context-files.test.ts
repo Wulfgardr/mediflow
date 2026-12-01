@@ -105,8 +105,8 @@ test('rejects symlink context directory and clears contexts explicitly', async (
 
         fs.unlinkSync(path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME));
         writeLocalKitPatientContext(kitDir, env);
-        assert.equal(clearLocalKitPatientContexts(kitDir), 1);
-        assert.equal(clearLocalKitPatientContexts(kitDir), 0);
+        assert.deepEqual(clearLocalKitPatientContexts(kitDir), { removed: 1, failed: 0 });
+        assert.deepEqual(clearLocalKitPatientContexts(kitDir), { removed: 0, failed: 0 });
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
