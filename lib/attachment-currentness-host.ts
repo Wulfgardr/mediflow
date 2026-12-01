@@ -209,7 +209,7 @@ export function transitionAttachmentContentCurrentness(idValue: unknown, expecte
     try {
         return runDbServerImmediateTransaction(() => {
             const row = dbServerGet<{ id: unknown; patientId: unknown; sourceRef: unknown; revision: unknown; freshnessEpoch: unknown }>(sql`
-                SELECT id, patient_id AS patientId, document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id = ${id}`);
+                SELECT id, patient_id AS patientId, document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id = ${id} AND ${ofActivePatient(attachments.patientId)}`);
             if (!row) fail('attachment_missing');
             const storedValue = stored(row, id);
             if (storedValue.sourceRef !== expected.sourceRef || storedValue.revision !== expected.revision || storedValue.freshnessEpoch !== expected.freshnessEpoch) fail('currentness_conflict');
@@ -229,7 +229,7 @@ export function transitionAttachmentMetadataCurrentness(idValue: unknown, mutati
     try {
         return runDbServerImmediateTransaction(() => {
             const row = dbServerGet(sql`SELECT id, patient_id AS patientId, document_source_ref AS sourceRef, document_revision AS revision,
-                document_freshness_epoch AS freshnessEpoch, ocr_queue_state AS ocrQueueState FROM attachments WHERE id = ${id}`);
+                document_freshness_epoch AS freshnessEpoch, ocr_queue_state AS ocrQueueState FROM attachments WHERE id = ${id} AND ${ofActivePatient(attachments.patientId)}`);
             if (!row) fail('attachment_missing');
             const storedValue = metadataStored(row, id);
             if (storedValue.revision >= MAX || storedValue.freshnessEpoch >= MAX) fail('currentness_overflow');

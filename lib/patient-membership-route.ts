@@ -13,6 +13,7 @@ import { auditContextFromSession, requestIdFromRequest, withAuditContextMetadata
 // WUL-306 (ADR 0066): bulk reads treat soft-deleted patients as missing
 import { activePatients } from '@/lib/patient-lifecycle';
 import { buildPatientVersionConflictPayload } from '@/lib/patient-concurrency';
+import { findPatientIdentifierConflict } from '@/lib/patient-identifier-conflict';
 
 const MEMBERSHIP_JSON_MAX_BYTES = 262_144;
 
@@ -49,7 +50,8 @@ export async function changePatientMemberships(request: Request, operation: Memb
                 .where(eq(ambulatories.id, ambulatoryId)).get();
             if (!target) return { status: 404, value: { error: operation === 'assign' ? 'Target ambulatory not found' : 'Ambulatory not found' } };
 
-            const existingPatients = tx.select({ id: patients.id, version: patients.version, updatedAt: patients.updatedAt, isArchived: patients.isArchived }).from(patients)
+            const existingPatients = tx.select({ id: patients.id, version: patients.version, updatedAt: patients.updatedAt,
+                isArchived: patients.isArchived, identifierType: patients.identifierType, taxCode: patients.taxCode, ambulatoryId: patients.ambulatoryId }).from(patients)
                 .where(and(inArray(patients.id, patientIds), activePatients())).all();
             const existingIds = new Set(existingPatients.map((item) => item.id));
             const missingPatientIds = patientIds.filter((id) => !existingIds.has(id));
@@ -60,6 +62,13 @@ export async function changePatientMemberships(request: Request, operation: Memb
                 if (patient.version !== expectedVersion) return {
                     status: 409, value: buildPatientVersionConflictPayload(expectedVersion, patient.id, patient),
                 };
+            }
+
+            if (operation === 'assign') {
+                const conflict = findPatientIdentifierConflict(tx, existingPatients, {
+                    membershipChange: { operation, targetAmbulatoryId: ambulatoryId },
+                });
+                if (conflict) return { status: 409, value: conflict };
             }
 
             const memberships = tx.select({ patientId: patientsToAmbulatories.patientId })
