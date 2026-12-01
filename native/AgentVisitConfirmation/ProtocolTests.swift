@@ -4,6 +4,7 @@ import Foundation
 enum ProtocolTests {
     static func run() throws {
         try frameArrivesBeforeParentCloses()
+        try verifyTypeScriptVector()
         let agreement = P256.KeyAgreement.PrivateKey()
         let sender = P256.KeyAgreement.PrivateKey()
         let signing = P256.Signing.PrivateKey()
@@ -83,6 +84,59 @@ enum ProtocolTests {
             ["items": [["id": therapyId, "kind": "therapy"], ["id": noteId, "kind": "note"]]]))
         expectDenial(VisitConfirmationFrame(challenge: planOrder, presentation: reordered))
         print("Native visit confirmation envelope: OK")
+    }
+
+    private struct TypeScriptVector: Decodable {
+        let now: Int
+        let agreementScalar: Data
+        let signingScalar: Data
+        let presentation: VisitConfirmationPresentation
+        let frame: VisitConfirmationFrame
+        let proof: Proof
+
+        struct Proof: Codable {
+            let policy: String
+            let signature: Data
+        }
+    }
+
+    private static func verifyTypeScriptVector() throws {
+        guard let vectorPath = ProcessInfo.processInfo.environment["MEDIFLOW_TEST_VISIT_VECTOR"] else {
+            throw VisitConfirmationFailure.denied
+        }
+        let vectorURL = URL(fileURLWithPath: vectorPath)
+        let vector = try JSONDecoder().decode(TypeScriptVector.self, from: Data(contentsOf: vectorURL))
+        let agreement = try P256.KeyAgreement.PrivateKey(rawRepresentation: vector.agreementScalar)
+        let signing = try P256.Signing.PrivateKey(rawRepresentation: vector.signingScalar)
+        let publicKey = signing.publicKey.x963Representation
+        let opened = try OpenVisitConfirmation(frame: vector.frame, agreement: agreement, signingPublicKey: publicKey, now: vector.now)
+        precondition(opened.presentation.patient == vector.presentation.patient)
+        precondition(opened.presentation.fiscalCode == vector.presentation.fiscalCode)
+        precondition(opened.presentation.proposals.map(\.id) == vector.presentation.proposals.map(\.id))
+        precondition(opened.presentation.proposals.map(\.kind) == vector.presentation.proposals.map(\.kind))
+        precondition(opened.presentation.proposals.flatMap(\.fields).map(\.value) == vector.presentation.proposals.flatMap(\.fields).map(\.value))
+
+        let policy = VisitAuthenticationPolicy.accountPassword
+        precondition(vector.proof.policy == policy.rawValue)
+        let message = opened.signedMessage(policy)
+        let recorded = try P256.Signing.ECDSASignature(rawRepresentation: vector.proof.signature)
+        precondition(signing.publicKey.isValidSignature(recorded, for: message))
+        let proof = try signing.signature(for: message)
+        if let output = ProcessInfo.processInfo.environment["MEDIFLOW_TEST_SWIFT_VISIT_PROOF"] {
+            let report = TypeScriptVector.Proof(policy: policy.rawValue, signature: proof.rawRepresentation)
+            try JSONEncoder().encode(report).write(to: URL(fileURLWithPath: output))
+        }
+
+        guard var extra = try JSONSerialization.jsonObject(with: vector.frame.challenge) as? [String: Any],
+              var items = extra["items"] as? [[String: String]] else {
+            throw VisitConfirmationFailure.denied
+        }
+        items.append(["id": "00000000-0000-4000-8000-000000000007", "kind": "note"])
+        extra["items"] = items
+        let tampered = VisitConfirmationFrame(challenge: try JSONSerialization.data(withJSONObject: extra), presentation: vector.frame.presentation)
+        let accepted = try? OpenVisitConfirmation(frame: tampered, agreement: agreement, signingPublicKey: publicKey, now: vector.now)
+        precondition(accepted == nil)
+        print("TypeScript and Swift visit confirmation vector: OK")
     }
 
     private static func frameArrivesBeforeParentCloses() throws {

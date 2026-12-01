@@ -1,0 +1,77 @@
+{
+  "now": 1799000000000,
+  "agreementScalar": "6hA9J/VbclHwyitMk9nN7NBCgn4P0WiEb2N58PtSkko=",
+  "signingScalar": "h3nl3DKNJdjCLk0+JR4t5yepwRpWrwTek3yWGNk+2As=",
+  "signingJwk": {
+    "d": "h3nl3DKNJdjCLk0-JR4t5yepwRpWrwTek3yWGNk-2As",
+    "x": "6OfQCfX2Xyy7ej63V-qLCEsSRM9hHuUjGCA7ohWqrjs",
+    "y": "NZnHwJ2pSYitCIceHMTtONNyMqaDioqZzK_7JeCQjfs"
+  },
+  "registration": {
+    "agreementPublicKey": "BMCZxquU2gBHaj+Oj3TAQ+GZkEvEu6LnTGUtN6IPOlJbvQ2nO53xJgWlcBMUunM3OEZBbK/Ah5/nb6GUt7lFbiY=",
+    "signingPublicKey": "BOjn0An19l8su3o+t1fqiwhLEkTPYR7lIxggO6IVqq47NZnHwJ2pSYitCIceHMTtONNyMqaDioqZzK/7JeCQjfs="
+  },
+  "binding": {
+    "reference": "00000000-0000-4000-8000-000000000003",
+    "actorRef": "synthetic-actor",
+    "sessionId": "synthetic-session",
+    "archiveGeneration": "00000000-0000-4000-8000-000000000004",
+    "agentRef": "00000000-0000-4000-8000-000000000005",
+    "mandateRef": "00000000-0000-4000-8000-000000000006",
+    "visitId": "00000000-0000-4000-8000-000000000001",
+    "revision": 3,
+    "patientId": "synthetic-visit-patient",
+    "patientVersion": 1,
+    "patientState": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fiscalCode": "SYNTHETICXX11A11",
+    "expiresAt": 1799000060000
+  },
+  "plan": {
+    "visitId": "00000000-0000-4000-8000-000000000001",
+    "phase": "review",
+    "patientId": "synthetic-visit-patient",
+    "expectedVersion": 1,
+    "cassetteRevision": 3,
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "kind": "note",
+        "values": {
+          "title": "ENC:YWJj:ZGVm",
+          "content": "ENC:YWJj:ZGVm",
+          "date": "2026-11-17",
+          "metadata": "ENC:YWJj:ZGVm"
+        }
+      }
+    ]
+  },
+  "presentation": {
+    "patient": "Paziente sintetico",
+    "fiscalCode": "SYNTHETICXX11A11",
+    "proposals": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "kind": "note",
+        "title": "Nota sintetica",
+        "fields": [
+          {
+            "label": "Nota",
+            "value": "Riga sintetica"
+          }
+        ],
+        "current": "Non presente",
+        "sourceName": "fonte-sintetica.pdf",
+        "sourceQuote": "Riga sintetica",
+        "sourceHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  },
+  "frame": {
+    "challenge": "eyJwdXJwb3NlIjoibWVkaWZsb3cudmlzaXQtY29uZmlybWF0aW9uLnYyIiwicmVxdWVzdElkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAzIiwibm9uY2UiOiJrWm40VGNocmZ2MVN6RU1mR0tTUXQrTm1zR1NqZGhFdzhuT0xmVkdYcFVNPSIsImV4cGlyZXNBdCI6MTc5OTAwMDA2MDAwMCwiYWN0b3JSZWYiOiJzeW50aGV0aWMtYWN0b3IiLCJzZXNzaW9uIjoiYzg0NjIzMTVjOWE3ZTVhNDkwMTAzNGIzNjQzZDExOWNjOTJjMjM5ZjViNmIyZWQzZmI5YmI0NTg3OGIzZjg2ZCIsImFyY2hpdmVHZW5lcmF0aW9uIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA0IiwiYWdlbnRSZWYiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJtYW5kYXRlUmVmIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA2IiwidmlzaXRJZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInJldmlzaW9uIjozLCJwYXRpZW50SWQiOiJzeW50aGV0aWMtdmlzaXQtcGF0aWVudCIsInBhdGllbnRWZXJzaW9uIjoxLCJwYXRpZW50U3RhdGUiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwiZmlzY2FsQ29kZSI6IlNZTlRIRVRJQ1hYMTFBMTEiLCJpdGVtcyI6W3siaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJraW5kIjoibm90ZSJ9XSwic2lnbmluZ1B1YmxpY0tleSI6IkJPam4wQW4xOWw4c3Uzbyt0MWZxaXdoTEVrVFBZUjdsSXhnZ082SVZxcTQ3TlpuSHdKMnBTWWl0Q0ljZUhNVHRPTk55TXFhRGlvcVp6Sy83SmVDUWpmcz0iLCJkZXZpY2VSZWYiOiI1N2M5YWM0ODcyMzQ4NmFhYWVlNmI3YWM2MDRhY2Q1NDE2OTFlM2U5YzkxYWIzMzJjNGEzYjM4ZjBlNzE0MTA0IiwiYXBwbGljYXRpb25EaWdlc3QiOiJjYTlhNzgyNDFiMjBmZGNkZGQ2MjA0NWM4MzNmNmYzYmI2NjVhMzU3ODAzODRiNzdkMmM2NGU0ZGQ2MDdkZTllIiwicHJlc2VudGF0aW9uRGlnZXN0IjoiNDhiMjc4MjQ2YTA4YmEyMmMzM2IwZGQyNGY1M2E5NmIzZTRkMzdjYTc1NDhkNTQ2MTQ4MWQ5ZmI2YTU1YjExZCJ9",
+    "presentation": "eyJwdWJsaWNLZXkiOiJCT3lLUS92ZURzVXg2dFRQN3BLTGNCS08xdHFRU1grOWxIR1NISUE3UjBDeVhmR2FOVWJmSmJ1WmllSCt3VXcyK00xUVZ4ODlHY3RTbFhOR25EaHExODQ9IiwiaXYiOiJqa0N3ZWVaTmlLMXlkUzM5IiwiY2lwaGVydGV4dCI6IkF1cTVRaG9hUzcwREx3SEhvT0VYeUFrS1FqS09LSEZKdTJBODZ3eDlnTmtpc1BZdzJvbENSdHlzdXR4RzRCYWQ1ci9jRFRXd25OWm11RXpRd1g1UzExRVU2S3diVnYxODVxN3ZsSGRzU2p4c3pIQkwyb2laNUk1M3pLQ1pTRXM0RTF0b1lIOXI3ejVXaUFXYVYwemRObWMvUjdWMnpySHphc1RaS0NFZHRqTGFzRG82NVJEb1VXOHczSSs4R1J5TXp3bGFqb3Ywa2FDdTZCelJsOEdRVUhvSUNUa25DdzZsaXAxNlFicGFpeGZHUnhrMm9HWmt3NVpBcGtjWElwbzdSZ1JCOHByWnBJd1oyRjllc20wNzNjVTAxU2lUaSswVDVVWHE1TGE4WjMvT25BcDZhUTBtTjJsNjNNVGsxcTM3QjVydWZFeVZ1eVJMYjI0N3NxclhGUENHS0M3M0J3QWo3MmlYOVV2YjFGSGJMWXcxSkRDUGR2NDhjeEhzYzlqVEhvS255dFo4cG5WYjlBTlBHaU1JUExsWndvUDBUYUx1VCs0RW1PQ2dDRlN0endmZXpPdkJrZWhHVVprWnR1VHA5NVBwNTB4azkrais1bWZhb3M1UlkxQlRRYzQ1MW5HKy9uNnlqNXR1UTBiS0lCL1JtbWp5WUJ4WmxZVllnWUp3dVJhWXJObnBCQmNNblVGY01QeWhvWHdzd3c9PSJ9"
+  },
+  "proof": {
+    "policy": "account-password",
+    "signature": "Vsm8HUAmOckvXUR/NlaPkcR83gwm3dmo6Qyp1GKnYhtsrdpzZCz7LaJV0xczVllVageXj/MMzqEZ6q40ks0Cqw=="
+  }
+}
