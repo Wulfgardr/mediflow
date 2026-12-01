@@ -41,9 +41,10 @@ declare const selectionScopeIdentity: unique symbol;
 declare const selectionRegistrationIdentity: unique symbol;
 export type ServerSessionSelectionScopeV1 = Readonly<{ readonly [selectionScopeIdentity]?: never }>;
 export type ServerSessionSelectionDependentRegistrationV1 = Readonly<{ readonly [selectionRegistrationIdentity]?: never }>;
+export type ServerSessionSelectionDisposal = 'selection_ended' | 'web_session_retired';
 export type ServerSessionSelectionLifecycleControllerV1 = Readonly<{
     withCurrentSelection(session: ServerSession, operation: (scope: ServerSessionSelectionScopeV1) => void): boolean;
-    registerDependent(scope: unknown, dispose: () => void): ServerSessionSelectionDependentRegistrationV1 | null;
+    registerDependent(scope: unknown, dispose: (ending: ServerSessionSelectionDisposal) => void): ServerSessionSelectionDependentRegistrationV1 | null;
     confirmDependent(scope: unknown, registration: unknown): boolean;
     unregisterDependent(scope: unknown, registration: unknown): boolean;
     withCurrentDependent(scope: unknown, registration: unknown, operation: () => void): boolean;
@@ -86,7 +87,7 @@ export type ServerSessionSelectionCommitBindingControllerV1 = Readonly<{
 type SelectionScopeRecord = { scope: ServerSessionSelectionScopeV1; session: ServerSession; selection: SelectionState;
     active: boolean; dependents: SelectionDependentRecord | null; current(): boolean };
 type SelectionDependentRecord = { registration: ServerSessionSelectionDependentRegistrationV1; scope: SelectionScopeRecord;
-    dispose: () => void; active: boolean; next: SelectionDependentRecord | null; drainNext: SelectionDependentRecord | null;
+    dispose: (ending: ServerSessionSelectionDisposal) => void; active: boolean; next: SelectionDependentRecord | null; drainNext: SelectionDependentRecord | null;
     port: WebResourcePort | null; resourceRegistration: object | null };
 
 const ObjectCreate = Object.create;
@@ -388,19 +389,18 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
             if (previous) previous.next = record.next; }
         record.next = null;
     };
-    const finishSelectionDependent = (record: SelectionDependentRecord, invoke: boolean, retirement: boolean) => {
+    const finishSelectionDependent = (record: SelectionDependentRecord, invoke: boolean) => {
         if (!record.active) return;
         record.active = false; deleteWeakMapValue(selectionRegistrations, record.registration); unlinkSelectionDependent(record);
         const port = record.port; const resourceRegistration = record.resourceRegistration;
         record.port = null; record.resourceRegistration = null;
-        if (!retirement) {
-            if (port && resourceRegistration) { try { unregisterPrivateResource(port, resourceRegistration); } catch { /* local denial remains */ } }
-            if (port) { try { releaseResourcePort(port); } catch { /* local denial remains */ } }
-        }
-        if (invoke) { try { applyIntrinsic(record.dispose, undefined, []); } catch { /* sibling cleanup continues */ } }
+        if (port && resourceRegistration) { try { unregisterPrivateResource(port, resourceRegistration); } catch {} }
+        if (port) { try { releaseResourcePort(port); } catch {} }
+        if (invoke) { try { applyIntrinsic(record.dispose, undefined, ['selection_ended']); } catch {} }
     };
     const drainSelectionScope = (scope: SelectionScopeRecord, retirement = false) => {
         if (!scope.active) return;
+        const ending: ServerSessionSelectionDisposal = retirement ? 'web_session_retired' : 'selection_ended';
         scope.active = false; deleteWeakMapValue(selectionScopes, scope.scope);
         if (applyIntrinsic(weakMapGet, sessionScopes, [scope.session]) === scope) deleteWeakMapValue(sessionScopes, scope.session);
         if (getMapValue(sessionIdScopes, scope.session.id) === scope) deleteMapValue(sessionIdScopes, scope.session.id);
@@ -414,7 +414,7 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
                 if (port && resourceRegistration) { try { unregisterPrivateResource(port, resourceRegistration); } catch { /* drain continues */ } }
                 if (port) { try { releaseResourcePort(port); } catch { /* drain continues */ } }
             }
-            try { applyIntrinsic(pending.dispose, undefined, []); } catch { /* drain continues */ }
+            try { applyIntrinsic(pending.dispose, undefined, [ending]); } catch {}
             pending = next; }
     };
     const beginSelectionOperation = (scope: SelectionScopeRecord, dependent: SelectionDependentRecord | null,
@@ -426,8 +426,8 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
     const endSelectionOperation = (operation: NonNullable<typeof selectionOperation>, success: boolean) => {
         const accepted = success && !operation.poisoned; selectionOperation = null;
         if (!accepted) {
-            if (operation.dependent) finishSelectionDependent(operation.dependent, true, false);
-            else if (operation.created) finishSelectionDependent(operation.created, true, false);
+            if (operation.dependent) finishSelectionDependent(operation.dependent, true);
+            else if (operation.created) finishSelectionDependent(operation.created, true);
         }
         return accepted;
     };
@@ -444,7 +444,7 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
                 && (!activeOperation.created || activeOperation.created.active);
             return endSelectionOperation(activeOperation, succeeded);
         },
-        registerDependent(candidate: unknown, dispose: () => void): ServerSessionSelectionDependentRegistrationV1 | null {
+        registerDependent(candidate: unknown, dispose: (ending: ServerSessionSelectionDisposal) => void): ServerSessionSelectionDependentRegistrationV1 | null {
             const scope = scopeRecord(candidate);
             if (!scope || !scope.active || !supportedSelectionCallback(dispose)
                 || (selectionOperation && selectionOperation.scope !== scope)) {
@@ -464,7 +464,7 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
             if (!resourceRegistration) { releaseResourcePort(port); return null; }
             record.resourceRegistration = resourceRegistration; scope.dependents = record;
             applyIntrinsic(weakMapSet, selectionRegistrations, [registration, record]);
-            if (!scope.active || !scope.current()) { finishSelectionDependent(record, false, false); return null; }
+            if (!scope.active || !scope.current()) { finishSelectionDependent(record, false); return null; }
             if (selectionOperation) selectionOperation.created = record;
             return registration;
         },
@@ -476,7 +476,7 @@ function createProjectionOwnerProcessOwner<Owner extends ProjectionOwnerSurface>
         unregisterDependent(candidate: unknown, registration: unknown): boolean {
             const scope = scopeRecord(candidate); const record = dependentRecord(registration);
             if (!scope || !record || !record.active || record.scope !== scope || record.registration !== registration) return false;
-            finishSelectionDependent(record, false, false); return true;
+            finishSelectionDependent(record, false); return true;
         },
         withCurrentDependent(candidate: unknown, registration: unknown, operation: () => void): boolean {
             if (selectionOperation) { selectionOperation.poisoned = true; return false; }
