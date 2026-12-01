@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
-import { twinPin, withTwinRuntime } from './fixtures/runtime-twin';
+import { ensureTwinPatient, twinPin, withTwinRuntime } from './fixtures/runtime-twin';
 import { actionSchema } from './ui-cli/commands';
 import { documentRequests } from './fixtures/trusted-web-request';
 import { drive } from './ui-cli/browser';
@@ -23,6 +23,7 @@ test.describe('Copertura estesa del gemello', () => {
     let page: Page;
     const evidence: Array<{ route: string; controls: number }> = [];
     const faults: string[] = [];
+    let patientLabel = '';
 
     test.beforeAll(async ({ browser, baseURL }) => {
         if (!enabled) return;
@@ -36,6 +37,7 @@ test.describe('Copertura estesa del gemello', () => {
         await bootstrapUnlockedSession(page, '086086');
         await expect(page.locator('html')).toHaveAttribute('data-runtime-twin', 'true');
         await expect(page.getByTestId('runtime-twin-toolbar')).toBeVisible();
+        patientLabel = await ensureTwinPatient(page, '01');
     });
 
     test.afterAll(async () => {
@@ -60,6 +62,10 @@ test.describe('Copertura estesa del gemello', () => {
             await page.waitForTimeout(350);
             await expect(page.getByText('This page could not be found.', { exact: true })).toHaveCount(0);
             await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toHaveCount(0);
+            if (route.includes(patient) && !/\/(?:notes-review|review-pilot)$/.test(route)) {
+                await expect(page.getByText(patientLabel).filter({ visible: true })
+                    .and(page.locator(':not(nav[aria-label="Cartelle aperte"] *)')).first()).toBeVisible();
+            }
             const controls = await page.locator('main').first().locator('a, button, input, select, textarea').count();
             evidence.push({ route, controls });
             expect(faults.slice(before)).toEqual([]);

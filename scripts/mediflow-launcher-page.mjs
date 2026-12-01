@@ -38,11 +38,8 @@ export function launcherServices(state) {
   return rows;
 }
 
-export function launcherPage(base, nonce, { nativeAvailable, development, version = '', folder = '' }) {
+export function launcherPage(base, nonce, { development, version = '', folder = '' }) {
   const row = (choice, title, detail) => `<li><button class="choice" data-choice="${choice}"><span class="dot" aria-hidden="true"></span><span><strong>${title}</strong><small>${detail}</small></span></button></li>`;
-  const mac = process.platform !== 'darwin' ? '' : nativeAvailable
-    ? row('mac', 'App per Mac', 'L’app nativa, collegata a questo computer.')
-    : '<li class="unavailable"><span class="dot" aria-hidden="true"></span><span><strong>App per Mac</strong><small>Non ancora costruita: serve Xcode completo.</small></span></li>';
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MediFlow · Avvio</title>
 <style nonce="${nonce}">
 @font-face{font-family:Newsreader;src:url('${base}/font') format('truetype');font-display:swap;font-weight:400 600}
@@ -58,15 +55,13 @@ h1{font:400 26px/1.2 Newsreader,Georgia,serif;margin:0 0 20px}
 #status{margin:-12px 0 20px;color:var(--muted)}#status:empty{display:none}#status.error{color:var(--critical)}
 ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
 li{border-bottom:1px solid var(--rule)}
-.choice,.unavailable{display:flex;gap:14px;align-items:flex-start;width:100%;padding:14px 4px;text-align:left;font:inherit;color:inherit;background:none;border:0}
+.choice{display:flex;gap:14px;align-items:flex-start;width:100%;padding:14px 4px;text-align:left;font:inherit;color:inherit;background:none;border:0}
 .choice{cursor:pointer;border-radius:8px}.choice:hover{background:var(--hover)}
 .choice:focus-visible,.link:focus-visible,input:focus-visible{outline:2px solid var(--fresh);outline-offset:2px}
-.choice strong,.unavailable strong{display:block;font-weight:600;font-size:15px}
-.choice small,.unavailable small{display:block;font-size:13px;color:var(--muted);margin-top:2px}
-.unavailable{color:var(--muted)}.unavailable strong{font-weight:400}
+.choice strong{display:block;font-weight:600;font-size:15px}
+.choice small{display:block;font-size:13px;color:var(--muted);margin-top:2px}
 .dot{flex:none;width:10px;height:10px;margin-top:6px;border-radius:50%;border:1.5px solid var(--pencil)}
 .choice:hover .dot,.choice:focus-visible .dot{border-color:var(--fresh)}
-.unavailable .dot{border-style:dashed}
 .remember{display:flex;align-items:center;gap:8px;margin:14px 0 0;color:var(--muted);font-size:13px;cursor:pointer}
 input{width:16px;height:16px;margin:0;accent-color:var(--fresh)}
 ol{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
@@ -92,7 +87,6 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 <p id="status" role="status" aria-live="polite"></p>
 <div id="choices"><ul>
 ${row('web', 'Nel browser', 'La cartella si apre in una scheda su questo computer.')}
-${mac}
 ${row('agenti', 'Per un agente', 'Un client autorizzato lavora attraverso MediFlow; il terminale resta dedicato al collegamento.')}
 ${development ? row('sviluppo', 'Modalità sviluppo', 'Questa cartella ha modifiche non registrate: niente build di produzione.') : ''}
 </ul>
@@ -132,7 +126,7 @@ async function poll(){if(stopped)return;try{const r=await fetch(base+'/state');i
 </script></main></body></html>`;
 }
 
-export async function createChoiceServer({ root, state, choose, install, stop, voiceModel = undefined, navigate = undefined, cancelNavigation = undefined, nativeAvailable = false, development = false, version = '', folder = '', webPort = undefined }) {
+export async function createChoiceServer({ root, state, choose, install, stop, voiceModel = undefined, navigate = undefined, cancelNavigation = undefined, development = false, version = '', folder = '', webPort = undefined }) {
   const token = crypto.randomBytes(24).toString('hex');
   const nonce = crypto.randomBytes(18).toString('base64');
   const base = `/${token}`;
@@ -156,7 +150,7 @@ export async function createChoiceServer({ root, state, choose, install, stop, v
       const route = url.pathname;
       if (!route.startsWith(`${base}/`) && route !== base) return respond(404, 'Pagina non trovata.');
       if (req.method === 'GET') {
-        if (route === base || route === `${base}/`) return respond(200, launcherPage(base, nonce, { nativeAvailable, development, version, folder }), 'text/html; charset=utf-8');
+        if (route === base || route === `${base}/`) return respond(200, launcherPage(base, nonce, { development, version, folder }), 'text/html; charset=utf-8');
         if (route === `${base}/font`) return respond(200, fs.readFileSync(path.join(root, 'app/fonts/Newsreader-Variable.ttf')), 'font/ttf');
         if (route === `${base}/state`) return respond(200, JSON.stringify(state()), 'application/json');
         if (route === `${base}/go`) {

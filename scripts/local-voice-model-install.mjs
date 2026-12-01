@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { localVoiceBinary, localVoiceExecutables, pinnedLocalVoiceEntry, stageVerifiedBinary, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
+import { localVoiceBinary, localVoiceExecutables, localVoiceModelsDirectory, pinnedLocalVoiceEntry, stageVerifiedBinary, verifyLocalVoiceBinary, localVoiceProgramDiagnosis } from './local-voice-service.mjs';
 import { LOCAL_VOICE_MODEL_COMMANDS, LOCAL_VOICE_MODEL_REQUEST, LOCAL_VOICE_MODEL_RESULT } from '../lib/local-voice/model-install.mjs';
 
 const CURL = '/usr/bin/curl';
@@ -84,7 +84,7 @@ const idle = Object.freeze({ phase: 'idle', received: 0, total: 0, reason: null 
  * Seatbelt profile, with HTTPS through the host proxy; the voice service itself never downloads.
  * @param {{ binary: string, expectedSha256: string, expectedBytes?: number, models?: string, home?: string, log?: (message: string) => void, onFinish?: () => void, platform?: NodeJS.Platform, spawnImpl?: typeof spawn, proxy?: typeof startHostProxy }} options
  */
-export function createLocalVoiceModelInstaller({ binary, expectedSha256, expectedBytes, models, home = process.env.HOME ?? '', log = () => {}, onFinish = () => {}, platform = process.platform, spawnImpl = spawn, proxy = startHostProxy }) {
+export function createLocalVoiceModelInstaller({ binary, expectedSha256, expectedBytes, home = process.env.HOME ?? '', models = localVoiceModelsDirectory({ HOME: home }), log = () => {}, onFinish = () => {}, platform = process.platform, spawnImpl = spawn, proxy = startHostProxy }) {
   let state = { ...idle };
   let running = null;
   let starting = null;
@@ -214,7 +214,7 @@ export async function runLocalVoiceModelInstallCli({ root, version, log, env = p
   const pinned = pinnedLocalVoiceEntry(root, { version });
   if (!pinned.ok) { log('La voce locale non è disponibile su questo computer.'); return 1; }
   const installer = createLocalVoiceModelInstaller({ binary: localVoiceBinary(root, env), expectedSha256: pinned.entry.sha256,
-    expectedBytes: pinned.entry.bytes, models: env.MEDIFLOW_LOCAL_VOICE_MODELS || undefined, home: env.HOME ?? '', log });
+    expectedBytes: pinned.entry.bytes, models: localVoiceModelsDirectory(env), home: env.HOME ?? '', log });
   let plan;
   try { plan = await installer.plan(); }
   catch (error) { log(`Voce locale non disponibile: ${localVoiceProgramDiagnosis(/^local-voice-binary-(.+)$/u.exec(error instanceof Error ? error.message : '')?.[1] ?? 'invalid')}.`); return 1; }

@@ -8,13 +8,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
-import { retire as retireWebSession } from './security/web-auth-lifecycle-owner-adapter';
+import { mintResourcePort as mintWebResourcePort, registerPrivateResource as registerWebPrivateResource,
+    retire as retireWebSession } from './security/web-auth-lifecycle-owner-adapter';
 import { eq } from 'drizzle-orm';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { issueSyntheticWebSessionContext } from './security/web-auth-lifecycle-owner-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { fixture as startLocalUiMcp } from './security/local-ui-mcp-test-fixture';
 import { currentArchiveGeneration } from './security/archive-session-generation';
+import { createAgentMandateStore } from './agent-mandate-store';
+import { serverSessionProjectionOwnerProductionOwner } from './security/server-session-projection-owner-production-internal';
 import { ambulatories, patients, patientsToAmbulatories, settings, users } from './schema';
 import { PROFILE_FIELD_NAMES, PROFILE_QUERY_MAX_RESULT_BYTES, isProfileResult, type ProfileFields, type ProfileQuery,
     type ProfileResult } from '../packages/patient-profile-contracts/src/query';
@@ -490,6 +493,101 @@ test('C-3b: Web lock retires the stream and the next unlock starts without old a
     reset();
     const next = await issueChatAlias(t);
     assert.ok(!next.aliases.includes(old.alias));
+});
+
+test('C-3b: Web lock stays confirmed when a newer session resource disposes the profile port during retirement', { timeout: 20_000 }, async t => {
+    reset();
+    const old = await issueChatAlias(t);
+    const newer = mintWebResourcePort(webSession.session);
+    assert.ok(newer);
+    assert.ok(registerWebPrivateResource(newer, () => { old.port.dispose('web_session_retired'); }));
+    const locked = retireWebSession(webSession.session, 'lock', {
+        controlId: webSession.controlId, ifMatch: webSession.etag, idempotencyKey: 'synthetic-c3b-lock-dispose',
+    });
+    assert.equal(locked.outcome, 'completed');
+    assert.equal((await old.reader.read()).done, true);
+    assert.equal((await aliasStream()).status, 403);
+});
+
+function lockCurrentWebSession(reason: 'manual' | 'inactivity') {
+    const { POST: lock } = load('../app/api/auth/lock/route.ts') as typeof import('../app/api/auth/lock/route');
+    return lock(syntheticWebClientRequest('http://127.0.0.1/api/auth/lock', {
+        method: 'POST',
+        headers: {
+            cookie: `mediflow_session=${webSession.session.id}; mediflow_auth_control=${webSession.controlId}`,
+            'if-match': `"${webSession.etag}"`,
+            'idempotency-key': crypto.randomUUID(),
+            'x-mediflow-lock-reason': reason,
+        },
+    }));
+}
+
+function auditCount(event: string) {
+    return (openDbServer().prepare('SELECT count(*) AS count FROM audit_events WHERE event_type=?')
+        .get(event) as { count: number }).count;
+}
+
+test('C-3b: the launcher Web remains lockable after a refused assistant activation', { timeout: 20_000 }, async t => {
+    const previousGate = process.env.MEDIFLOW_WEB_OWNER_GATE;
+    process.env.MEDIFLOW_WEB_OWNER_GATE = crypto.randomUUID();
+    t.after(() => {
+        if (previousGate === undefined) delete process.env.MEDIFLOW_WEB_OWNER_GATE;
+        else process.env.MEDIFLOW_WEB_OWNER_GATE = previousGate;
+    });
+    reset();
+    const selected = await select();
+    const document = await aliasDocument();
+    t.after(() => document.reader.cancel());
+    const { POST: activate } = load('../app/api/patients/[id]/intelligent-host/activate/route.ts') as
+        typeof import('../app/api/patients/[id]/intelligent-host/activate/route');
+    const activation = await activate(syntheticWebClientRequest(
+        `http://127.0.0.1/api/patients/${patientA}/intelligent-host/activate`, {
+            method: 'POST',
+            headers: {
+                origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
+                'x-mediflow-archive-generation': currentArchiveGeneration(),
+                [aliasHeader]: document.ticket,
+            },
+            body: JSON.stringify({ selectionEpoch: selected.currentness.selectionEpoch, patientProfileQuery: { projection: 'profile' } }),
+        }), { params: Promise.resolve({ id: patientA }) });
+    assert.equal(activation.status, 503);
+    assert.equal((await activation.json()).code, 'host_unavailable');
+    const before = auditCount('auth.lock');
+    const blocked = await lockCurrentWebSession('manual');
+    assert.equal(auditCount('auth.lock') - before, 1);
+    assert.equal(blocked.status, 200);
+    assert.equal((await document.reader.read()).done, true);
+});
+
+for (const reason of ['manual', 'inactivity'] as const) test(`C-3b: ${reason} lock with profile sharing applies the mandate policy and records the lock`, { timeout: 20_000 }, async t => {
+    reset();
+    const shared = await issueChatAlias(t);
+    const lifecycle = serverSessionProjectionOwnerProductionOwner.selectionLifecycleController;
+    assert.ok(lifecycle.withCurrentSelection(webSession.session, scope => {
+        assert.ok(lifecycle.registerDependent(scope, ending => { shared.port.dispose(ending); }));
+    }));
+    const generation = currentArchiveGeneration();
+    const store = createAgentMandateStore(openDbServer());
+    const mandate = store.create({ id: crypto.randomUUID(), durationMs: 43_200_000, operations: ['visita.nota'],
+        provider: 'local', allowsClinicalEgress: false, publicKey: 'B' + 'A'.repeat(86) + '=',
+        wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, webSession.session.userId, generation);
+    assert.equal(store.read(mandate.id)?.revokedAt, null);
+    const locksBefore = auditCount('auth.lock');
+    const revocationsBefore = auditCount('agent.mandate.revoked');
+    const response = await lockCurrentWebSession(reason);
+    const observed = {
+        status: response.status,
+        state: (await response.json()).state,
+        mandateRevoked: store.read(mandate.id)?.revokedAt != null,
+        revocationAudit: auditCount('agent.mandate.revoked') - revocationsBefore,
+        lockAudit: auditCount('auth.lock') - locksBefore,
+        aliasStreamClosed: (await shared.reader.read()).done,
+        newAliasStreamStatus: (await aliasStream()).status,
+    };
+    assert.deepEqual(observed, {
+        status: 200, state: 'server_invalidation_confirmed', mandateRevoked: reason === 'manual',
+        revocationAudit: Number(reason === 'manual'), lockAudit: 1, aliasStreamClosed: true, newAliasStreamStatus: 403,
+    });
 });
 
 test('C-3b: document disconnect and reload cannot replay a consumed alias ticket', { timeout: 20_000 }, async t => {
