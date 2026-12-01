@@ -12,6 +12,7 @@ import { parseApiBody } from '@/lib/api-schemas/parse';
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
 import { auditContextFromSession, requestIdFromRequest, withAuditContextMetadata, writeAuditEventInTransaction } from '@/lib/security/audit';
 import { buildPatientVersionConflictPayload } from '@/lib/patient-concurrency';
+import { findPatientIdentifierConflict } from '@/lib/patient-identifier-conflict';
 // WUL-306 (ADR 0066): bulk reads treat soft-deleted patients as missing
 import { activePatients } from '@/lib/patient-lifecycle';
 
@@ -53,6 +54,9 @@ export async function POST(request: Request) {
                     version: patients.version,
                     updatedAt: patients.updatedAt,
                     isArchived: patients.isArchived,
+                    identifierType: patients.identifierType,
+                    taxCode: patients.taxCode,
+                    ambulatoryId: patients.ambulatoryId,
                 })
                 .from(patients)
                 .where(and(inArray(patients.id, patientIds), activePatients()))
@@ -78,6 +82,11 @@ export async function POST(request: Request) {
                 if (!canIncrementVersion(patient.version)) return { status: 409,
                     value: buildPatientVersionConflictPayload(patientVersions[patient.id], patient.id, patient) };
             }
+
+            const conflict = findPatientIdentifierConflict(tx, existingPatients, {
+                membershipChange: { operation: 'move', targetAmbulatoryId, sourceAmbulatoryId },
+            });
+            if (conflict) return { status: 409, value: conflict };
 
             if (sourceAmbulatoryId) {
                 tx.delete(patientsToAmbulatories)
