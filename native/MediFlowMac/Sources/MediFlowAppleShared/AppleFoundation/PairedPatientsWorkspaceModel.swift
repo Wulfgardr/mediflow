@@ -60,6 +60,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             mobileVisit?.lock()
             discardCachedPatientPresentation()
             invalidatePatientLoadContext()
+            patients = []
             clearSelectedPatientWorkspace()
         }
     }
@@ -155,7 +156,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var editingEntryRemoteReview: HomeBaseEntrySummary?
     private var editingEntryDraftID = UUID()
     @Published var editEntryTitle = ""
-    @Published var editEntryType: PairedDiaryEntryType = .note
+    @Published var editEntryType: PairedDiaryEntryType?
     @Published var editEntryEditorDocument = ClinicalRichTextEditorDocument()
     @Published var editEntryAttachmentIds: Set<String> = []
     private var editingEntryOriginalContent: String?
@@ -1082,11 +1083,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         clearSelectedPatientWorkspace()
         patients = []
         availableAmbulatories = []
-        resetNewTherapyForm()
-        resetNewCheckupForm()
-        resetNewObservationForm()
-        resetNewServicePrescriptionForm()
-        resetNewProstheticPrescriptionForm()
+        resetNewPatientClinicalForms()
         cancelEditingPatient()
         editPatientFirstName = ""
         editPatientLastName = ""
@@ -1259,7 +1256,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 diagnoses: #"[{"code":"TEST-R1","description":"Diagnosi inventata ricaricata: contenuto descrittivo più lungo, per verificare la posizione della riga dopo la nuova lettura della cartella."},{"code":"TEST-R2","description":"Seconda diagnosi inventata ricaricata con una descrizione che occupa più righe nel riepilogo clinico."},{"code":"TEST-R3","description":"Terza diagnosi inventata ricaricata: nessun dato clinico reale e nessuna scrittura sul database."}]"#)
         }
         if let detail = Self.uiTestSeededDetail(for: fixturePatient) {
-            selectedPatientID = patient.id
             setSelectedPatient(detail)
             entries = Self.uiTestSeededEntries(patientId: patient.id)
             entriesPatientId = patient.id
@@ -1701,7 +1697,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryVersion = entry.version
         editingEntryLockedFields = entry.lockedFields
         editEntryTitle = entry.title
-        editEntryType = PairedDiaryEntryType(rawValue: entry.type) ?? .note
+        editEntryType = PairedDiaryEntryType(rawValue: entry.type)
         // Existing voices open through the transcoder's parse (D11): any
         // structure the editor's simpler model cannot represent losslessly
         // (mixed inline styles, nested lists/blockquotes, an unclosed/crossed
@@ -1724,7 +1720,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryVersion = nil
         editingEntryLockedFields = []
         editEntryTitle = ""
-        editEntryType = .note
+        editEntryType = nil
         editEntryEditorDocument = ClinicalRichTextEditorDocument()
         editEntryAttachmentIds = []
         editingEntryOriginalContent = nil
@@ -2632,6 +2628,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             .archiveReason: PatientFieldCrypto.resolveStringField(raw.archiveReason, masterKey: masterKey),
             .archiveNote: PatientFieldCrypto.resolveStringField(raw.archiveNote, masterKey: masterKey),
         ]
+        if selectedPatientID != raw.id {
+            resetNewPatientClinicalForms()
+        }
         selectedPatient = PatientFieldCrypto.decryptDetail(raw, masterKey: masterKey)
         editablePatientFields = fields
         lockedPatientFields = Set(fields.compactMap { $0.value.isLocked ? $0.key : nil })
@@ -2693,18 +2692,20 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
     #endif
 
-    private struct DiaryEditorSnapshot: Equatable {
+    private struct DiaryEditorSnapshot<EntryType: Equatable>: Equatable {
         let title: String
-        let type: PairedDiaryEntryType
+        let type: EntryType
         let document: ClinicalRichTextEditorDocument
         let attachmentIDs: Set<String>
     }
 
-    private var newDiarySnapshot: DiaryEditorSnapshot {
+    private typealias NewDiarySnapshot = DiaryEditorSnapshot<PairedDiaryEntryType>
+
+    private var newDiarySnapshot: NewDiarySnapshot {
         .init(title: newEntryTitle, type: newEntryType, document: newEntryEditorDocument, attachmentIDs: newEntryAttachmentIds)
     }
 
-    private var editedDiarySnapshot: DiaryEditorSnapshot {
+    private var editedDiarySnapshot: DiaryEditorSnapshot<PairedDiaryEntryType?> {
         .init(title: editEntryTitle, type: editEntryType, document: editEntryEditorDocument, attachmentIDs: editEntryAttachmentIds)
     }
 
@@ -2750,6 +2751,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func confirmEditingEntryReconciliation() {
         guard canConfirmEditingEntryReconciliation, let latest = editingEntryRemoteReview else { return }
         editingEntryVersion = latest.version
+        let latestType = PairedDiaryEntryType(rawValue: latest.type)
+        if editEntryType == nil || latestType == nil { editEntryType = latestType }
         editingEntryOriginalContent = latest.content
         editingEntryOriginalAttachmentIds = Set(HomeBaseEntryAttachmentReferencesCodec.decode(latest.attachments))
         editingEntryRequiresReconciliation = false
@@ -2777,7 +2780,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         // decide whether it actually changed (omit = untouched field).
         let renderedContent = submitted.document.renderedHTML
         let content = renderedContent == editingEntryOriginalContent ? nil : renderedContent
-        let type = submitted.type.rawValue
+        let type = submitted.type?.rawValue
         // Only touch the sealed attachments field when the operator actually
         // changed the selection in this session (see
         // editingEntryOriginalAttachmentIds above): otherwise omit it so the
@@ -5353,6 +5356,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         if preservingSelectionID == nil { isDiaryComposerOpen = false }
         // A refresh of the same chart keeps its section; a new context does not.
         if selectedPatientID != preservingSelectionID {
+            resetNewPatientClinicalForms()
             patientCSVImport?.invalidate()
             activePatientSection = .overview
         }
@@ -5441,6 +5445,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         } else {
             applyPatientLoadFailure(error)
         }
+    }
+
+    private func resetNewPatientClinicalForms() {
+        resetNewTherapyForm()
+        resetNewCheckupForm()
+        resetNewObservationForm()
+        resetNewServicePrescriptionForm()
+        resetNewProstheticPrescriptionForm()
     }
 
     private func resetNewTherapyForm() {
@@ -5671,7 +5683,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    private func mobileVisitComposer(from payload: MobileVisitEntryPayload) throws -> DiaryEditorSnapshot {
+    private func mobileVisitComposer(from payload: MobileVisitEntryPayload) throws -> NewDiarySnapshot {
         guard let key = masterKey, let type = PairedDiaryEntryType(rawValue: payload.type),
               payload.setting == nil, payload.metadata == nil else { throw MobileVisitError.corrupt }
         func decrypt(_ field: String) throws -> String {
@@ -5691,7 +5703,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                      attachmentIDs: attachments)
     }
 
-    private func mobileVisitComposerMatches(_ snapshot: DiaryEditorSnapshot, binding: MobileVisitImport) -> Bool {
+    private func mobileVisitComposerMatches(_ snapshot: NewDiarySnapshot, binding: MobileVisitImport) -> Bool {
         mobileVisitDraft?.entryID == binding.entryID && newEntryDraftId == binding.entryID
             && newEntryTitle == snapshot.title && newEntryType == snapshot.type
             && newEntryEditorDocument.renderedHTML == snapshot.document.renderedHTML
