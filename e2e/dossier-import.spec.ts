@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
-import { bootstrapUnlockedSession, openUnlockedDocument, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { test as isolatedTest } from './fixtures/isolated-runtime';
 import { randomSyntheticTaxCode as syntheticTaxCode, syntheticTaxCode as fixtureTaxCode } from '../lib/patient-identity.test-support.ts';
 
@@ -782,3 +782,145 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+type PreparedWriteScenario = {
+    name: string;
+    source: string;
+    values: Record<string, string>;
+    expected: Record<string, unknown>[];
+    items?: string[];
+};
+
+const therapyDose = { drugName: 'Farmaco Sintetico', status: 'active' };
+const therapySource = 'In terapia Farmaco Sintetico 5 mg al mattino.';
+const potassium = { display: 'Potassio', value: '6,5', unit: 'mmol/L' };
+const withRange = 'Il testo riporta Potassio 6,5 mmol/L con intervallo di riferimento 3,5–5,0.';
+const threshold = 'Il documento riporta Creatinina <0,9 mg/dL al controllo.';
+const creatinine = { display: 'Creatinina', unit: 'mg/dL' };
+const serviceName = 'visita specialistica di controllo';
+const extraService = 'Esame sintetico aggiuntivo';
+const service = { serviceName, category: 'other', items: serviceName };
+const visitSource = `Si richiede una ${serviceName}.`;
+const urgentVisit = `Si richiede una ${serviceName} con priorità U.`;
+
+const preparedWriteCases: {
+    title: string;
+    kind: string;
+    readSql: string;
+    cases: PreparedWriteScenario[];
+}[] = [
+    {
+        title: 'WEB-01 terapia',
+        kind: 'therapy',
+        readSql: 'SELECT dosage, status FROM therapies WHERE patient_id = ? AND deleted_at IS NULL',
+        cases: [
+            { name: 'unità e orario documentati', source: therapySource, values: { ...therapyDose, dosage: '5 mg al mattino' },
+                expected: [{ dosage: '5 mg al mattino', status: 'active' }] },
+            { name: 'unità diversa', source: therapySource, values: { ...therapyDose, dosage: '5 g al mattino' }, expected: [] },
+            { name: 'orario diverso', source: therapySource, values: { ...therapyDose, dosage: '5 mg alla sera' }, expected: [] },
+            { name: 'numero diverso', source: therapySource, values: { ...therapyDose, dosage: '7 mg al mattino' }, expected: [] },
+        ],
+    },
+    {
+        title: 'WEB-02 laboratorio',
+        kind: 'observation',
+        readSql: 'SELECT value, ref_low AS refLow, ref_high AS refHigh FROM observations WHERE patient_id = ? AND deleted_at IS NULL',
+        cases: [
+            { name: 'intervallo documentato', source: withRange, values: { ...potassium, refLow: '3,5', refHigh: '5,0' },
+                expected: [{ value: '6,5', refLow: '3,5', refHigh: '5,0' }] },
+            { name: 'intervallo diverso', source: withRange, values: { ...potassium, refLow: '6', refHigh: '8' }, expected: [] },
+            { name: 'intervallo inventato', source: 'Il testo riporta Potassio 6,5 mmol/L al controllo.',
+                values: { ...potassium, refLow: '6', refHigh: '8' }, expected: [] },
+            { name: 'limiti omessi', source: withRange, values: potassium, expected: [] },
+            { name: 'soglia documentata', source: threshold, values: { ...creatinine, value: '<0,9' },
+                expected: [{ value: '<0,9', refLow: null, refHigh: null }] },
+            { name: 'segno omesso', source: threshold, values: { ...creatinine, value: '0,9' }, expected: [] },
+        ],
+    },
+    {
+        title: 'WEB-04 prescrizioni',
+        kind: 'service_prescription',
+        readSql: 'SELECT priority, status, source FROM service_prescriptions WHERE patient_id = ?',
+        cases: [
+            { name: 'priorità estranea', source: visitSource, values: { ...service, priority: 'U' }, expected: [], items: [] },
+            { name: 'voce estranea', source: urgentVisit, values: { ...service, items: `${serviceName}\n${extraService}`, priority: 'U' },
+                expected: [], items: [] },
+            { name: 'priorità e voci documentate', source: `Si richiede una ${serviceName} e un ${extraService}, entrambe con priorità U.`,
+                values: { ...service, items: `${serviceName}\n${extraService}`, priority: 'U' },
+                expected: [{ priority: 'U', status: 'prescribed', source: 'document_review' }], items: [serviceName, extraService] },
+            { name: 'fonte e proposta senza priorità', source: visitSource, values: service,
+                expected: [{ priority: null, status: 'prescribed', source: 'document_review' }], items: [serviceName] },
+        ],
+    },
+];
+
+for (const { title, kind, readSql, cases } of preparedWriteCases) {
+    isolatedTest(`${title}: «Accetta il verificato e applica» conserva i valori della fonte`, async ({ page, isolatedRuntime }, info) => {
+        isolatedTest.setTimeout(240_000);
+        const pin = '314159';
+        const now = new Date();
+        const date = now.toISOString().slice(0, 10);
+        const [year, month, day] = date.split('-');
+        await bootstrapUnlockedSession(page, pin);
+        const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+        try {
+            for (const [index, scenario] of cases.entries()) {
+                await isolatedTest.step(scenario.name, async () => {
+                    const taxCode = fixtureTaxCode(200 + index);
+                    const patientId = await createPatient(page, taxCode);
+                    const folder = info.outputPath(`fonti-${index}`);
+                    mkdirSync(folder, { recursive: true });
+                    const fileName = 'documento-sintetico.pdf';
+                    const bytes = await textPdf(['Documento clinico sintetico', `Codice fiscale paziente: ${taxCode}`, `Data referto: ${day}/${month}/${year}.`, scenario.source]);
+                    writeFileSync(path.join(folder, fileName), bytes);
+                    const prepared = { schema: 'mediflow.dossier_prepared_extraction.v1', sources: [{
+                        sha256: createHash('sha256').update(bytes).digest('hex'), fileName, documentDate: date, patient: { taxCode },
+                        summary: { title: 'Sintesi sintetica', text: 'Da lasciare in revisione.' },
+                        facts: [{ kind, quote: scenario.source, values: scenario.values }],
+                    }] };
+                    await openUnlockedDocument(page, '/patients/import/dossier', pin);
+                    const panel = page.getByTestId('dossier-import');
+                    await panel.getByTestId('dossier-prepared').setInputFiles({
+                        name: 'estrazione.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(prepared)),
+                    });
+                    await panel.getByTestId('dossier-folder').setInputFiles(folder);
+                    const group = panel.getByTestId('dossier-group');
+                    await expect(group).toHaveAttribute('data-identity', 'matched', { timeout: 60_000 });
+                    await expect(group.getByLabel('Scheda di destinazione')).toHaveValue(patientId);
+                    await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+                    await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
+                    await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
+                    const fact = panel.locator(`[data-testid="dossier-fact"][data-kind="${kind}"][data-origin="prepared"]`);
+                    expect.soft(await fact.count(), scenario.name).toBe(1);
+                    await panel.getByRole('button', { name: 'Accetta il verificato e applica', exact: true }).click();
+                    await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible({ timeout: 60_000 });
+                    await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
+                    expect.soft(await fact.count() === 1 ? await fact.getAttribute('data-decision') : null, scenario.name)
+                        .toBe(scenario.expected.length ? 'accepted' : 'pending');
+                    expect.soft(database.prepare(readSql).all(patientId), scenario.name).toEqual(scenario.expected);
+                    if (scenario.items) {
+                        const items = database.prepare('SELECT ordinal FROM service_prescription_items WHERE patient_id = ? ORDER BY ordinal')
+                            .all(patientId);
+                        expect.soft(items, scenario.name).toEqual(scenario.items.map((_, ordinal) => ({ ordinal: ordinal + 1 })));
+                        if (items.length && scenario.items.length) {
+                            await openUnlockedDocument(page, `/patients/${patientId}/modules`, pin);
+                            await openPatientSection(page, 'prestazioni');
+                            const row = page.locator('#prestazioni').getByRole('row').filter({ has: page.getByText(serviceName, { exact: true }) });
+                            await row.getByText('Dettagli, referti e documenti', { exact: true }).click();
+                            for (const name of scenario.items) await expect(row.getByText(name, { exact: true }).last()).toBeVisible();
+                        }
+                    }
+                    if (scenario.name === 'intervallo documentato') {
+                        await openUnlockedDocument(page, `/patients/${patientId}/modules`, pin);
+                        await openPatientSection(page, 'parametri');
+                        const section = page.locator('#parametri');
+                        await section.getByRole('button', { name: 'Solo fuori intervallo', exact: true }).click();
+                        await expect(section.getByRole('row').filter({ hasText: 'Potassio' })).toContainText('Alto');
+                    }
+                });
+            }
+        } finally {
+            database.close();
+        }
+    });
+}

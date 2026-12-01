@@ -631,6 +631,10 @@ export interface DossierFact {
     recordId?: string;
 }
 
+export function dossierServiceItems(items: string | undefined): string[] {
+    return (items ?? '').split('\n').map(item => item.trim()).filter(Boolean);
+}
+
 
 /** Decisione del medico su una voce: se era del gesto unico, motivo e provenienza del gesto non valgono più. */
 export function decideByPhysician(fact: DossierFact, decision: DossierFactDecision): DossierFact {

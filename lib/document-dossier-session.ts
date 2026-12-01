@@ -20,7 +20,7 @@
 
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
-    dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, evaluateDossierCoverage, evaluateDossierGroupIdentity,
+    dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
     resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
@@ -28,7 +28,7 @@ import {
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
 } from './domain/documents/dossier-import';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
-import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
+import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
 
@@ -582,6 +582,20 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
+function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
+    const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
+    const facts = record.facts.map(fact => {
+        const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
+        if (fact.decision !== 'pending' && !automatic) return fact;
+        if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
+        const lastWrite = latestAppliedOutcome(record, fact.factId);
+        if (lastWrite && lastWrite.outcome !== 'failed') return fact;
+        const checked = recheckPreparedWrittenFields(fact, text, units);
+        return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
+    });
+    return { ...record, facts };
+}
+
 export async function loadPatientDossier(ports: DossierPorts, patientId: string, signal: AbortSignal): Promise<DossierPatientView | null> {
     const physicianTaxCode = await ports.physicianTaxCode?.(signal) ?? null;
     const patient = await ports.getPatient(patientId, signal);
@@ -602,8 +616,9 @@ export async function loadPatientDossier(ports: DossierPorts, patientId: string,
         let artifactCiphertextChars: number | null = null;
         try { artifactCiphertextChars = await ports.measureArtifact(attachment.parseEvidenceArtifactSnapshot!); } catch { artifactCiphertextChars = null; }
         const identity = evaluateDossierGroupIdentity([read.record.identity], [patient], patientId, physicianTaxCode);
-        const coverageRecord = { ...read.record, identity: { ...read.record.identity, status: identity.status } };
-        documents.push({ attachment, record: read.record, text, textVerified,
+        const record = recheckUnwrittenPreparedFacts(read.record, textVerified ? text : null);
+        const coverageRecord = { ...record, identity: { ...record.identity, status: identity.status } };
+        documents.push({ attachment, record, text, textVerified,
             preservationCurrent: preservationIsCurrent(read.record, attachment.currentness?.sourceRef),
             coverage: evaluateDossierCoverage(coverageRecord, textVerified, attachment.currentness?.sourceRef ?? ''),
             residual: textVerified && text !== null && read.record.extraction.state === 'extracted' ? dossierResidualSegments(text, read.record.extraction.units, read.record.facts) : [],
@@ -812,7 +827,7 @@ function recordFor(fact: DossierFact, patientId: string, attachmentId: string, n
                 unitCode: 'unit', value: 'value', refLow: 'value', refHigh: 'value', refText: 'text', observedAt: 'day' }, record) };
         }
         case 'service_prescription': {
-            const record = { ...base, prescribedAt: dateIso(v.prescribedAt), status: 'prescribed', category: v.category, priority: v.priority || null,
+            const record = { ...base, prescribedAt: dateIso(v.prescribedAt), status: 'prescribed', category: v.category, ...(v.priority ? { priority: v.priority } : {}),
                 serviceName: v.serviceName.trim(), clinicalQuestion: v.clinicalQuestion || null, requestReference: v.requestReference || null,
                 source: 'document_review', documentRefs: documentRefs(attachmentId, fact), version: 1, createdAt: now };
             return { table: 'service_prescriptions', record, matches: payloadMatcher({ patientId: 'exact', prescribedAt: 'day', status: 'exact', category: 'exact', priority: 'exact',
@@ -840,10 +855,6 @@ function recordFor(fact: DossierFact, patientId: string, attachmentId: string, n
             return { table: 'entries', record, matches: payloadMatcher({ patientId: 'exact', type: 'exact', date: 'day', title: 'text', content: 'exact', attachments: 'list', metadata: 'factRef' }, record) };
         }
     }
-}
-
-function serviceItems(fact: DossierFact): string[] {
-    return (fact.values.items ?? '').split('\n').map((item) => item.trim()).filter(Boolean);
 }
 
 type WriteResult = { outcome: DossierAppliedEntry['outcome']; detail?: string };
@@ -968,8 +979,18 @@ export async function applyDossierDocument(
         || evaluateDossierGroupIdentity([first.record.identity], [patient], patientId, physicianTaxCode).blocking) return finish('identity');
     const exemptionCodes = await ports.exemptionCodes(signal);
     guard();
-    const planned = first.record.facts.filter((fact) => eligible(first.record, fact, exemptionCodes, input.verifiedOnly)).map((fact) => fact.factId);
-    let documentText: string | null | undefined;
+    const extraction = first.record.extraction;
+    const documentText = extraction.state === 'extracted' && first.attachment.parseEvidenceArtifactSnapshot
+        ? resolveDossierText(first.attachment.parseEvidenceArtifactSnapshot, first.record) : null;
+    const textHash = documentText !== null ? await ports.sha256(new TextEncoder().encode(documentText)) : null;
+    guard();
+    const verifiedText = (record: DossierRecord) => record.extraction.state === 'extracted'
+        && textHash === record.extraction.text.sha256 ? documentText : null;
+    const mayApply = (record: DossierRecord, fact: DossierFact) =>
+        eligible(record, fact, exemptionCodes, input.verifiedOnly)
+        && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, verifiedText(record),
+            record.extraction.state === 'extracted' ? record.extraction.units : []) === fact);
+    const planned = first.record.facts.filter(fact => mayApply(first.record, fact)).map(fact => fact.factId);
     for (const factId of planned) {
         guard();
         // 1. Autorizzazione persistita.
@@ -977,7 +998,7 @@ export async function applyDossierDocument(
         guard();
         if (!doc || !preservationIsCurrent(doc.record, doc.attachment.currentness?.sourceRef)) return finish('stale');
         let fact = doc.record.facts.find((item) => item.factId === factId);
-        if (!fact || !eligible(doc.record, fact, exemptionCodes, input.verifiedOnly)) continue;
+        if (!fact || !mayApply(doc.record, fact)) continue;
         let claim = doc.record.pendingWrites?.find((item) => item.factId === factId);
         const target = DOSSIER_FACT_TARGET[fact.kind];
         const codeTarget = target === 'patient_diagnoses' || target === 'patient_exemptions';
@@ -1035,20 +1056,13 @@ export async function applyDossierDocument(
         if (codeTarget) {
             write = await applyPatientCode(ports, patientId, fact, signal, guard, authorize);
         } else {
-            if (documentText === undefined) {
-                documentText = null;
-                if (doc.record.extraction.state === 'extracted' && doc.attachment.parseEvidenceArtifactSnapshot) {
-                    const text = resolveDossierText(doc.attachment.parseEvidenceArtifactSnapshot, doc.record);
-                    if (text !== null && await ports.sha256(new TextEncoder().encode(text)) === doc.record.extraction.text.sha256) documentText = text;
-                    guard();
-                }
-            }
-            const spec = recordFor(fact, patientId, attachmentId, ports.now(), documentText)!;
-            write = fact.values.textSource === 'document' && !documentText
+            const text = verifiedText(doc.record);
+            const spec = recordFor(fact, patientId, attachmentId, ports.now(), text)!;
+            write = fact.values.textSource === 'document' && !text
                 ? { outcome: 'failed', detail: 'Testo del documento non verificabile: voce non scritta.' }
                 : await writeIdempotent(ports, spec, activeClaim.recordId!, patientId, signal, guard, authorize);
             if (write !== 'unauthorized' && write.outcome === 'applied' && fact.kind === 'service_prescription') {
-                for (const [index, name] of serviceItems(fact).entries()) {
+                for (const [index, name] of dossierServiceItems(fact.values.items).entries()) {
                     const itemId = `${activeClaim.recordId}-item-${index + 1}`;
                     const record = { id: itemId, patientId, prescriptionId: activeClaim.recordId, ordinal: index + 1, status: 'prescribed',
                         category: fact.values.category, serviceName: name, matchStatus: 'unmatched', version: 1, createdAt: ports.now() };
@@ -1139,7 +1153,9 @@ export async function acceptVerifiedAndApply(
     const setAsideElsewhere = new Set<string>();
     for (const document of selectedDocuments(view)) {
         if (document.coverage.gaps.includes('identity_conflict') || !document.preservationCurrent || !document.attachment.currentness) { result.skipped += 1; continue; }
-        const decide = (record: DossierRecord) => preparedBulkDecisions({ ...context, record, documentKey: document.attachment.id, acceptedElsewhere, setAsideElsewhere, includeSummaries });
+        const decide = (record: DossierRecord) => preparedBulkDecisions({ ...context,
+            record: recheckUnwrittenPreparedFacts(record, document.textVerified ? document.text : null),
+            documentKey: document.attachment.id, acceptedElsewhere, setAsideElsewhere, includeSummaries });
         const preview = decide(document.record);
         const acknowledge = preview.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';
         result.documents += 1;

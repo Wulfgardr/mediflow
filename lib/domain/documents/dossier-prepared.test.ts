@@ -99,16 +99,16 @@ test('referto sintetico con venti risultati, tre fuori intervallo e due senza co
     });
 });
 
-test('WUL-929: dieci esami comuni della tabella LOINC diventano osservazioni; esame raro, unità diversa, voce in attesa, nome simile e valore non numerico restano nel diario', () => {
+test('WUL-929: esami comuni, anche con una soglia, diventano osservazioni solo se codificabili', () => {
     const table = readLoincLabTable();
     const exams = [
         ['Acido urico', '5,2', 'mg/dL'], ['Magnesio', '2,1', 'mg/dL'], ['Proteine totali', '7,1', 'g/dL'], ['Lipasi', '35', 'U/L'],
         ['Ferritina', '80', 'ng/mL'], ['Vitamina B12', '400', 'pg/mL'], ['Vitamina D', '32', 'ng/mL'], ['Transferrina', '250', 'mg/dL'],
-        ['INR', '1,1', '{INR}'], ['NT-proBNP', '80', 'pg/mL'],
+        ['INR', '1,1', '{INR}'], ['NT-proBNP', '80', 'pg/mL'], ['PSA totale', '<0,1', 'ng/mL'],
     ] as const;
     const uncoded = [
         ['Ceruloplasmina', '30', 'mg/dL'], ['Fosforo', '3,4', 'mg/L'], ['Acido urico totale', '5,2', 'mg/dL'],
-        ['Lipasi pancreatica', '35', 'U/L'], ['Sideremia', 'negativo', 'ug/dL'], ['PSA totale', '<0,1', 'ng/mL'],
+        ['Lipasi pancreatica', '35', 'U/L'], ['Sideremia', 'negativo', 'ug/dL'],
         ['LDH', '200', 'U/L'], ['eGFR', '72', 'mL/min/{1.73_m2}'], ['TSH', '2,1', 'm[IU]/L'],
     ] as const;
     const proposals = [...exams, ...uncoded].map(([display, value, unit]): PreparedFactInput => ({
@@ -189,8 +189,11 @@ test('every clinical field is checked on the document passage, not on the propos
     assert.equal(therapy[0].values.preparedCheck, 'value_missing');
     assert.equal(therapy[0].values.activePrinciple, undefined);
     assert.match(therapy[0].values.preparedNotes, /enalapril/u);
-    const good = prepared([{ kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino per os', status: 'active' }, quote: 'Terapia: Ramipril 5 mg 1 cp al mattino' }]);
-    assert.equal(good[0].values.preparedCheck, 'verified', 'la via non scritta non conta: contano le dosi');
+    const quote = 'Terapia: Ramipril 5 mg 1 cp al mattino';
+    const values = { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' };
+    const good = prepared([{ kind: 'therapy', values, quote }]);
+    assert.equal(good[0].values.preparedCheck, 'verified');
+    assert.deepEqual(checkOf([{ kind: 'therapy', values: { ...values, dosage: `${values.dosage} per os` }, quote }]), ['value_missing']);
     assert.equal(good[0].values.activePrinciple, 'ramipril');
     assert.equal(good[0].values.status, 'active');
     // Diagnosi: descrizione e codice dal passo.
@@ -420,6 +423,43 @@ test('a lab value belongs to the analyte written right before it, short names in
     assert.equal(verifyPreparedFields('observation', { display: 'Colesterolo HDL', value: '210', unit: 'mg/dL' }, preparedTokens(lipids).map((t) => t.text)).check, 'value_missing');
     assert.equal(verifyPreparedFields('observation', { display: 'Colesterolo HDL', value: '45', unit: 'mg/dL' }, preparedTokens(lipids).map((t) => t.text)).check, 'ok');
     assert.equal(verifyPreparedFields('observation', { display: 'Creatinina', value: '0,9', unit: 'mmol/L' }, preparedTokens('Creatinina 0,9 mg/dL').map((t) => t.text)).check, 'value_missing', 'unità diversa');
+});
+
+test('written laboratory qualifiers and ranges stay associated with their measurement', () => {
+    const values = { display: 'Creatinina', value: '<0,9', unit: 'mg/dL', refHigh: '1,2', refText: '< 1,2' };
+    const line = 'Creatinina <0,9 mg/dL < 1,2; Potassio 6,5 mmol/L 3,5–5,0';
+    const check = (overrides = {}, quote = line, source = line) =>
+        verdict(source, { kind: 'observation', quote, values: { ...values, ...overrides } })?.check;
+    assert.equal(check(), 'verified');
+    assert.equal(check({ value: '>0,9' }), 'value_missing');
+    assert.equal(check({ refHigh: '5,0' }), 'value_missing');
+    assert.equal(check({ refText: '> 1,2' }), 'value_missing');
+    assert.equal(check({ refHigh: '', refText: '' }, 'Creatinina 0,9 mg/dL'), 'value_missing');
+    assert.equal(check({ value: '0,9', refHigh: '', refText: '' }, 'Creatinina 0,9 mg/dL', 'Creatinina ≈0,9 mg/dL'), 'value_missing');
+});
+
+test('a reference range differing from the written one leaves the measurement to the physician', () => {
+    const line = 'Potassio 6,5 mmol/L 3,5-5,0';
+    const check = (overrides: Record<string, string>) => verdict(line, { kind: 'observation', quote: line,
+        values: { display: 'Potassio', value: '6,5', unit: 'mmol/L', ...overrides } })?.check;
+    assert.equal(check({ refLow: '3,5', refHigh: '5,0' }), 'verified');
+    assert.equal(check({ refLow: '6', refHigh: '8' }), 'value_missing');
+    assert.equal(check({}), 'value_missing');
+    assert.equal(verdict('Potassio 6,5 mmol/L', { kind: 'observation', quote: 'Potassio 6,5 mmol/L',
+        values: { display: 'Potassio', value: '6,5', unit: 'mmol/L', refLow: '6', refHigh: '8' } })?.check, 'value_missing');
+});
+
+test('prepared prescriptions require an explicit priority and every complete item name', () => {
+    const line = 'Si richiede visita sintetica con esame simulato 2, priorità B.';
+    const values = { serviceName: 'visita sintetica', items: 'visita sintetica\nesame simulato 2', priority: 'B', category: 'other' };
+    const check = (overrides = {}, source = line) =>
+        verdict(source, { kind: 'service_prescription', quote: source, values: { ...values, ...overrides } })?.check;
+    assert.equal(check(), 'verified');
+    assert.equal(check({ priority: 'U' }), 'value_missing');
+    assert.equal(check({}, `${line} Altra priorità U.`), 'value_missing');
+    assert.equal(check({}, line.replace('priorità B', 'priorità B oppure D')), 'value_missing');
+    assert.equal(check({ items: 'visita sintetica\nesame simulato 3' }), 'value_missing');
+    assert.equal(check({ items: 'visita sintetica\nvisita sintetica' }), 'value_missing');
 });
 
 test('generated: on a line with two analytes or two drugs, every swapped value is refused and every right one accepted', () => {

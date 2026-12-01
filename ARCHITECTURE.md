@@ -342,6 +342,12 @@ L’accettazione in blocco e l’operatore lasciano queste voci alla revisione
 individuale. Il deposito tramite agente continua a verificare il codice
 riportato nella fonte.
 
+Per le estrazioni preparate del Dossier Web, «Accetta il verificato e applica»
+confronta con il testo conservato anche la posologia della terapia, il segno e
+l’intervallo del risultato di laboratorio, la priorità e le singole voci della
+prescrizione. I valori che il passaggio non conferma restano da rivedere. Il
+controllo vale anche per le proposte in attesa salvate prima dell’aggiornamento.
+
 La root web `/` apre direttamente il cockpit Kree8, unica shell ufficiale su
 `main`, come stabilito da [ADR 0060](./docs/adr/0060-kree8-cockpit-live-root-entry.md).
 Graphite è un riferimento storico del principio no-selector. Nuove
