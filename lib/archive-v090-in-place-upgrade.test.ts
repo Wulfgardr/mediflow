@@ -339,3 +339,26 @@ test('historical archive contents survive each supported upgrade and reopening',
         });
     }
 });
+
+test('archive-v090: a failure after the migration commit keeps the schema 3 return copy and the next start reuses the upgraded archive', async () => {
+    const w = await dataFolder();
+    try {
+        assert.throws(() => openVersionedSqliteDatabase(w.file, file => {
+            const db = new Database(file, { fileMustExist: true });
+            const pragma = db.pragma.bind(db);
+            db.pragma = ((sql: string, options?: Database.PragmaOptions) => {
+                if (sql === 'journal_mode = WAL') throw new Error('SYNTHETIC_POST_COMMIT_WAL_FAILURE');
+                return pragma(sql, options);
+            }) as typeof db.pragma;
+            return db;
+        }), /SYNTHETIC_POST_COMMIT_WAL_FAILURE/);
+        readOnly(w.file, db => assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION));
+        const names = originals(w.directory);
+        assert.equal(names.length, 1, 'the verified schema 3 copy must survive a failure after the migration commit');
+        readOnly(path.join(w.directory, names[0]), original => {
+            assert.equal(original.pragma('user_version', { simple: true }), 3);
+            assert.equal(digest(JSON.stringify(schemaSnapshot(original))), V090_SCHEMA_FINGERPRINT);
+        });
+        openVersionedSqliteDatabase(w.file).close();
+    } finally { w.cleanup(); }
+});

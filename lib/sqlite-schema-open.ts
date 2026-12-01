@@ -114,6 +114,7 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
     ensurePrivateArchiveFiles(databasePath);
     const connection = openConnection(databasePath);
     let snapshot: string | undefined;
+    let committed = false;
     try {
         // Connection-only settings precede admission. WAL changes the database
         // header and therefore follows the verified original and schema commit.
@@ -165,6 +166,7 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
                     connection.pragma(`user_version = ${CURRENT_SQLITE_SCHEMA_VERSION}`);
                 } finally { canonical.close(); }
             }).immediate();
+            committed = true;
         } finally {
             connection.pragma('foreign_keys = ON');
         }
@@ -175,7 +177,7 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
     } catch (error) {
         // After a rollback the archive is still the original: keeping one more
         // full copy per failed start would only fill the disk.
-        const rolledBack = !connection.inTransaction;
+        const rolledBack = !committed && !connection.inTransaction;
         connection.close();
         if (snapshot && rolledBack) fs.rmSync(snapshot, { force: true });
         throw error;
