@@ -227,59 +227,54 @@ export function writeLocalKitCredentials(
     writeAtomicPrivateFile(physicalKitDir, 'deposito.json', JSON.stringify(updatedDeposito, null, 2) + '\n', false);
 }
 
-function unlinkSafeRegularFile(directory: string, filename: string): void {
+function unlinkSafeRegularFile(directory: string, filename: string): boolean {
     const target = path.join(directory, filename);
-    let stat: fs.Stats;
-    try {
-        stat = fs.lstatSync(target);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-        throw new LocalKitPathError('LOCAL_KIT_WRITE_FAILED');
-    }
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!stat) return false;
     if (stat.isSymbolicLink() || !stat.isFile() || !isOwnedByCurrentUser(stat)) {
         throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
     }
-    fs.unlinkSync(target);
+    try {
+        fs.unlinkSync(target);
+        return true;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw error;
+    }
 }
 
-export function removeLocalKitCredentials(kitPath: string, agentRef: string): void {
-    if (!/^[a-f0-9-]{36}$/u.test(agentRef)) return;
-    let physicalKitDir: string;
+export function removeLocalKitCredentials(kitPath: string, agentRef: string): boolean {
+    if (!/^[a-f0-9-]{36}$/u.test(agentRef)) return false;
+    let contextsCleared = false;
     try {
-        physicalKitDir = validateLocalKitDirectory(kitPath);
+        contextsCleared = clearLocalKitPatientContexts(kitPath).failed === 0;
     } catch {
-        return;
-    }
-    let deposito: Record<string, unknown>;
-    try {
-        deposito = readDepositoJson(physicalKitDir);
-    } catch {
-        return;
     }
     try {
-        const credsDir = resolveKitCredentialsDirectory(kitPath, deposito);
+        const physicalKitDir = validateLocalKitDirectory(kitPath);
+        const deposito = readDepositoJson(physicalKitDir);
+        const credsDir = validateKitCredentialsDirectory(kitPath, deposito);
         unlinkSafeRegularFile(credsDir, `${agentRef}.json`);
         unlinkSafeRegularFile(credsDir, `${agentRef}.registration.json`);
+        if (deposito.agente === agentRef) {
+            const updatedDeposito = { ...deposito, agente: null };
+            writeAtomicPrivateFile(physicalKitDir, 'deposito.json', JSON.stringify(updatedDeposito, null, 2) + '\n', false);
+        }
+        return contextsCleared;
     } catch {
-    }
-    if (deposito.agente === agentRef) {
-        const updatedDeposito = { ...deposito, agente: null };
-        writeAtomicPrivateFile(physicalKitDir, 'deposito.json', JSON.stringify(updatedDeposito, null, 2) + '\n', false);
-    }
-    try {
-        clearLocalKitPatientContexts(physicalKitDir);
-    } catch {
+        return false;
     }
 }
 
 function resolveKitContextDirectory(kitPath: string, createIfMissing: boolean): string | null {
     const physicalKitDir = validateLocalKitDirectory(kitPath);
     const contextDir = path.join(physicalKitDir, LOCAL_KIT_CONTEXT_DIR_NAME);
-    if (!fs.existsSync(contextDir)) {
+    let stat = fs.lstatSync(contextDir, { throwIfNoEntry: false });
+    if (!stat) {
         if (!createIfMissing) return null;
         fs.mkdirSync(contextDir, { mode: 0o700 });
+        stat = fs.lstatSync(contextDir);
     }
-    const stat = fs.lstatSync(contextDir);
     if (stat.isSymbolicLink() || !stat.isDirectory() || !isOwnedByCurrentUser(stat)
         || (process.platform !== 'win32' && (stat.mode & 0o7777) !== 0o700)) {
         throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
@@ -354,17 +349,18 @@ export function removeLocalKitPatientContext(kitPath: string, cfHash: string): v
     unlinkSafeRegularFile(contextDir, filename);
 }
 
-export function clearLocalKitPatientContexts(kitPath: string): number {
+export function clearLocalKitPatientContexts(kitPath: string): { removed: number; failed: number } {
     const contextDir = resolveKitContextDirectory(kitPath, false);
-    if (!contextDir) return 0;
+    if (!contextDir) return { removed: 0, failed: 0 };
     let removed = 0;
+    let failed = 0;
     for (const name of fs.readdirSync(contextDir)) {
         if (!CONTEXT_FILE_RE.test(name)) continue;
         try {
-            unlinkSafeRegularFile(contextDir, name);
-            removed += 1;
+            if (unlinkSafeRegularFile(contextDir, name)) removed += 1;
         } catch {
+            failed += 1;
         }
     }
-    return removed;
+    return { removed, failed };
 }

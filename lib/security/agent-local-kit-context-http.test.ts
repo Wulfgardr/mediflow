@@ -298,8 +298,12 @@ test('revalidates kit authorization after awaiting POST body if disconnected mid
     } as RequestInit);
     await firstChunkObserved;
     await new Promise(resolve => setTimeout(resolve, 20));
-    createAgentLocalKitStore(database).disconnect(actor, readSqliteArchiveGeneration(database));
-    releaseSecondHalf();
+    try {
+        const disconnected = await fetch(`${origin}/kit`, { method: 'DELETE', headers: mutationHeaders() });
+        assert.equal(disconnected.status, 200);
+    } finally {
+        releaseSecondHalf();
+    }
 
     const response = await responsePromise;
     assert.equal(response.status, 403);
@@ -396,4 +400,111 @@ test('Invia a Codex: a context whose identity does not match its cfHash is refus
     const bare = await fetch(`${origin}/context`, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(request.context) });
     assert.equal(bare.status, 400);
     assert.equal(fs.existsSync(path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME, `${request.context.patient.cfHash}.json`)), false);
+});
+
+function countCompleteClearAudits() {
+    return database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.context.cleared' AND subject_ref='all' AND actor_ref=?")
+        .pluck().get(actor);
+}
+
+async function exportContextForCleanup(taxCode: string) {
+    const body = await contextRequest(taxCode);
+    const response = await fetch(`${origin}/context`, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(body) });
+    assert.equal(response.status, 201);
+    const file = path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME, `${body.context.patient.cfHash}.json`);
+    assert.equal(fs.existsSync(file), true);
+    return file;
+}
+
+test('an unreadable context directory is reported as unavailable and does not produce a complete-clear audit', { skip: process.platform === 'win32' }, async t => {
+    await connectKit();
+    const file = await exportContextForCleanup('SNTRMN80A41F205X');
+    const contextDir = path.dirname(file);
+    fs.chmodSync(contextDir, 0o755);
+    try {
+        const auditsBefore = countCompleteClearAudits();
+        const list = await fetch(`${origin}/context`);
+        const listed = await list.json();
+        const clear = await fetch(`${origin}/context`, { method: 'DELETE', headers: mutationHeaders() });
+        const cleared = await clear.json();
+        const auditsAfter = countCompleteClearAudits();
+        t.diagnostic(`GET ${list.status}, count=${listed.count}; DELETE ${clear.status}, status=${cleared.status}; complete audits ${auditsBefore} -> ${auditsAfter}`);
+        assert.equal(fs.existsSync(file), true);
+        assert.equal(list.status, 503);
+        assert.equal(listed.count, undefined);
+        assert.equal(clear.status, 503);
+        assert.notEqual(cleared.status, 'cleared');
+        assert.equal(auditsAfter, auditsBefore);
+    } finally {
+        fs.chmodSync(contextDir, 0o700);
+        fs.rmSync(file, { force: true });
+    }
+});
+
+test('a failed context deletion reports its count and leaves the complete-clear audit for a successful retry', async t => {
+    await connectKit();
+    const removed = await exportContextForCleanup('SNTRMN80A41F205X');
+    const preserved = fs.realpathSync(await exportContextForCleanup('SNTRMP80A41F205X'));
+    const auditsBefore = countCompleteClearAudits();
+    const unlink = fs.unlinkSync;
+    const failure = t.mock.method(fs, 'unlinkSync', (target: fs.PathLike) => {
+        if (target === preserved) throw new Error('synthetic deletion failure');
+        unlink(target);
+    });
+    try {
+        const clear = await fetch(`${origin}/context`, { method: 'DELETE', headers: mutationHeaders() });
+        const result = await clear.json();
+        t.diagnostic(`DELETE ${clear.status}, body=${JSON.stringify(result)}`);
+        assert.equal(fs.existsSync(removed), false);
+        assert.equal(fs.existsSync(preserved), true);
+        assert.equal(clear.status, 503);
+        assert.deepEqual(result, { code: 'LOCAL_KIT_CONTEXT_CLEAR_INCOMPLETE', removed: 1, failed: 1 });
+        assert.equal(countCompleteClearAudits(), auditsBefore);
+
+        failure.mock.restore();
+        const retry = await fetch(`${origin}/context`, { method: 'DELETE', headers: mutationHeaders() });
+        assert.equal(retry.status, 200);
+        assert.deepEqual(await retry.json(), { status: 'cleared', removed: 1 });
+        assert.equal(fs.existsSync(preserved), false);
+        assert.equal(countCompleteClearAudits(), Number(auditsBefore) + 1);
+    } finally {
+        failure.mock.restore();
+        fs.rmSync(preserved, { force: true });
+    }
+});
+
+test('disconnect revokes access and clears contexts despite a broken manifest, then retries credential cleanup', async t => {
+    await connectKit();
+    const file = await exportContextForCleanup('SNTRMN80A41F205X');
+    const store = createAgentLocalKitStore(database);
+    const { agentRef } = store.status(actor);
+    assert.ok(agentRef);
+    const manifestPath = path.join(kitDir, 'deposito.json');
+    const manifest = fs.readFileSync(manifestPath);
+    fs.writeFileSync(manifestPath, '{');
+    const disconnect = () => fetch(`${origin}/kit`, { method: 'DELETE', headers: mutationHeaders() });
+    let first: Response;
+    try {
+        first = await disconnect();
+    } finally {
+        fs.writeFileSync(manifestPath, manifest);
+    }
+    const result = await first.json();
+    t.diagnostic(`DELETE ${first.status}, body=${JSON.stringify(result)}, connected=${store.status(actor).connected}, context remains=${fs.existsSync(file)}`);
+    try {
+        assert.equal(store.status(actor).connected, false);
+        assert.equal(first.status, 200);
+        assert.deepEqual(result, { status: 'disconnected', cleanupPending: true });
+        assert.equal(fs.existsSync(file), false);
+        assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), true);
+
+        const retry = await disconnect();
+        assert.equal(retry.status, 200);
+        assert.deepEqual(await retry.json(), { status: 'disconnected' });
+        assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), false);
+        assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.registration.json`)), false);
+        assert.equal(JSON.parse(fs.readFileSync(manifestPath, 'utf8')).agente, null);
+    } finally {
+        fs.rmSync(file, { force: true });
+    }
 });

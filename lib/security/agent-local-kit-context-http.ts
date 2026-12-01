@@ -55,16 +55,11 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                 const access = await admitted(request, false);
                 if (!access) return denied(401);
                 const status = sources.store().status(access.session.userId);
-                let items: Array<{ taxCodeLast4: string; exportedAt: number; expiresAt: number }> = [];
-                try {
-                    items = listLocalKitPatientContexts(status.kitPath).map(({ taxCodeLast4, exportedAt, expiresAt }) => ({
-                        taxCodeLast4,
-                        exportedAt,
-                        expiresAt,
-                    }));
-                } catch (error) {
-                    if (!(error instanceof LocalKitPathError)) throw error;
-                }
+                const items = listLocalKitPatientContexts(status.kitPath).map(({ taxCodeLast4, exportedAt, expiresAt }) => ({
+                    taxCodeLast4,
+                    exportedAt,
+                    expiresAt,
+                }));
                 return reply({
                     connected: status.connected,
                     active: status.active,
@@ -72,7 +67,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                     items,
                 });
             } catch {
-                return denied(503);
+                return denied(503, 'LOCAL_KIT_CONTEXT_UNAVAILABLE');
             }
         },
         POST: async (request: Request): Promise<Response> => {
@@ -131,17 +126,12 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                 const access = await admitted(request, true, false);
                 if (!access) return denied(403);
                 const store = sources.store();
-                const kitPath = store.readKitPath();
-                let removed = 0;
-                try {
-                    removed = clearLocalKitPatientContexts(kitPath);
-                } catch (error) {
-                    if (!(error instanceof LocalKitPathError)) throw error;
-                }
+                const { removed, failed } = clearLocalKitPatientContexts(store.readKitPath());
+                if (failed > 0) return reply({ code: 'LOCAL_KIT_CONTEXT_CLEAR_INCOMPLETE', removed, failed }, 503);
                 store.recordContextAudit('agent.context.cleared', access.session.userId, 'all', access.generation);
                 return reply({ status: 'cleared', removed });
             } catch (error) {
-                return denied(error instanceof AgentMandateDenied ? 403 : 503);
+                return error instanceof AgentMandateDenied ? denied(403) : denied(503, 'LOCAL_KIT_CONTEXT_UNAVAILABLE');
             }
         },
     };
