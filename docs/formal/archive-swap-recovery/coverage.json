@@ -6,10 +6,10 @@
     "lib/db-server.ts": "a56ea0a0e5e287edb00a7bcb642b241f67ad795ecc1003da75a8a8a9864a861a",
     "lib/security/archive-maintenance-owner.ts": "34dc31319564283cb9d55ef766f7870ff41409a39a6968787187ad3194adff5f",
     "lib/security/security.ts": "f4b7dd61a044a50ec30e9fb8adbb6fbb5e43d8a15335952712c4ac89c89d7fdf",
-    "lib/sqlite-maintenance-admission.mjs": "077d2152574853193f60469a1e4b9747b7f9ec957f41bef8d77bcbe39f6225cb",
+    "lib/sqlite-maintenance-admission.mjs": "acfe06d5dd220bd65b5b1c811e10818b23677a26dd371618e2c2a1004570da20",
     "lib/sqlite-repair.ts": "2b9e5b82dde8a5d5ff76a3d0d436aea901f933baf893bdf2f5773cc15da2ea8e",
     "lib/sqlite-swap-recovery.test.ts": "4d2ec5ab6a67d1ade48489dcd10c775547ebaf80a6700790f503604bdded5b04",
-    "lib/sqlite-swap-startup.test.ts": "70968ab0346d55b4581fddf51468863d34427fe5a6569b5f8f5fc2ef99db2d69"
+    "lib/sqlite-swap-startup.test.ts": "074bd01bbe295a04b4526487c377bf77c873ec275faaf888bc1b67fa72b707d8"
   },
-  "filesSha256": "3f49e6da481d272cd1e006973e5ebc9e728b078169ce963bd47827223e7a5c7d"
+  "filesSha256": "0609747ba6edb6b4361898e996856ac735a6259d888f5cd361908a53cddb0e1e"
 }

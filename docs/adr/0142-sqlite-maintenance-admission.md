@@ -95,10 +95,14 @@ Un processo vivo, un errore di permesso, un PID riusato o un record ambiguo
 mantengono HOLD; l'età del marker non viene usata.
 
 Il recupero rinomina atomicamente la directory non vuota in
-`gate-retired-<uuid-del-record>` e la conserva. Due osservatori dello stesso
-record usano la stessa destinazione: il secondo non può sovrascriverla con
-un gate nuovo appartenente a un processo vivo. Le directory ritirate sono
-ammesse solo con il record originale integro e corrispondente al nome.
+`medical.db.maintenance-retired/gate-<uuid-del-record>` e la conserva. Due
+osservatori dello stesso record usano la stessa destinazione: il secondo non
+può sovrascriverla con un gate nuovo appartenente a un processo vivo. La
+destinazione sta fuori dalla directory di ammissione perché la 0.9.0 rifiuta
+ogni nome che non conosce: dopo un gate ritirato il ritorno alla 0.9.0 deve
+ancora aprire l'archivio (WUL-1021). Le directory `gate-retired-<uuid>` già
+create dentro la directory di ammissione da build precedenti restano ammesse
+solo con il record originale integro e corrispondente al nome.
 
 Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
 Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
