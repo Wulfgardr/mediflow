@@ -25,8 +25,8 @@ const cases = [
     ['checkups', 'checkups', { date, title: 'Synthetic control', status: 'pending', source: 'manual' }],
     ['therapies', 'therapies', { drugName: sealed, dosage: sealed, status: 'active', startDate: date }],
     ['observations', 'observations', { codeSystem: 'LOINC', code: '8480-6', display: 'Synthetic pressure', unitSystem: 'UCUM', unitCode: 'mm[Hg]', value: 128, observedAt: date, source: 'manual' }],
-    ['service-prescriptions', 'service-prescriptions', { prescribedAt: date, serviceName: 'Synthetic service', source: 'manual' }],
-    ['prosthetic-prescriptions', 'prosthetic-prescriptions', { prescribedAt: date, description: 'Synthetic device', category: 'standard', status: 'submitted', source: 'manual' }],
+    ['service-prescriptions', 'service-prescriptions', { prescribedAt: date, serviceName: sealed, source: 'manual' }],
+    ['prosthetic-prescriptions', 'prosthetic-prescriptions', { prescribedAt: date, description: sealed, category: 'standard', status: 'submitted', source: 'manual' }],
 ];
 
 test('revocation during a slow HTTP body leaves clinical rows and success audit unchanged', async t => {
@@ -50,9 +50,9 @@ test('revocation during a slow HTTP body leaves clinical rows and success audit 
         const body = { ...payload, ...(['service-prescriptions', 'prosthetic-prescriptions'].includes(resource) ? { patientId } : {}) };
         const control = await call('POST', route, body, headers);
         assert.equal(control.status, 201, JSON.stringify(control.body));
-        const tables = [resource.replaceAll('-', '_'), 'audit_events'];
-        const snapshot = () => tables.map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
-        const before = snapshot();
+        const clinicalRows = () => db.prepare(`SELECT * FROM ${resource.replaceAll('-', '_')} ORDER BY rowid`).all();
+        const before = clinicalRows();
+        const auditMark = db.prepare('SELECT COALESCE(MAX(rowid), 0) AS mark FROM audit_events').get().mark;
         const wire = JSON.stringify(body);
         let request;
         const pending = new Promise((resolve, reject) => {
@@ -66,6 +66,9 @@ test('revocation during a slow HTTP body leaves clinical rows and success audit 
         request.end(wire.slice(-1));
         const result = await pending;
         assert.equal(result.status, 401, result.text);
-        assert.deepEqual(snapshot(), before, 'Denied request must leave no clinical row or success audit');
+        assert.deepEqual(clinicalRows(), before, 'Denied request must leave no clinical row');
+        const audits = db.prepare('SELECT event_type, outcome, subject_ref FROM audit_events WHERE rowid > ? ORDER BY rowid').all(auditMark);
+        assert.deepEqual(audits, [{ event_type: 'network.pairing.client.revoked', outcome: 'success', subject_ref: clientId }],
+            'Denied request must leave only the revocation audit');
     });
 });

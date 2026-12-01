@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
 import { switchPreset } from './fixtures/territorial-preset';
-import { twinPin, withTwinRuntime } from './fixtures/runtime-twin';
+import { ensureTwinPatient, twinPin, withTwinRuntime } from './fixtures/runtime-twin';
 const enabled = process.env.MEDIFLOW_TEST_RUNTIME_TWIN === '1';
 test.skip(!enabled, 'Requires the isolated synthetic twin.');
 test.describe('Copertura estesa del gemello', () => {
@@ -21,6 +21,7 @@ test.describe('Copertura estesa del gemello', () => {
       await unlockIfNeeded(page, '086086');
       await expect(page.getByRole('navigation', { name: 'Navigazione principale' })).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-runtime-twin', 'true');
+      await ensureTwinPatient(page, '02');
       fs.mkdirSync('tmp-086-twin/workbench-review', { recursive: true });
     });
     test.afterAll(async () => { if (enabled) { fs.writeFileSync('tmp-086-twin/workbench-review/errors.json', JSON.stringify(errors)); await context?.close(); } });
@@ -178,7 +179,8 @@ test.describe('Qualifica Q-8', () => {
           await assertNoHorizontalOverflow(page, [{ label: 'compositore', selector: 'document' }]);
           await open(page, '/settings');
           await expect(page.getByTestId('settings-overview-section')).toBeVisible();
-          await expect(page.getByText('Home-base disattivato.', { exact: true })).toBeVisible();
+          await expect(page.getByTestId('settings-network-mode-value')).toHaveText('Modalità operativa Locale');
+          await expect(page.getByTestId('settings-network-mode-action')).toHaveText('Abilita home-base');
           const privacy = page.getByTestId('privacy-mode-header-toggle');
           await expect(privacy).toBeVisible();
           const privacyBox = await privacy.boundingBox();
