@@ -30,6 +30,7 @@ export const GUARD_SELF_TEST_SUITES = Object.freeze([
   { script: 'check:schema-writers', file: 'scripts/check-schema-writers.mjs' },
   { script: 'check:ai-clinical-writes', file: 'scripts/check-ai-clinical-write-gate.mjs' },
   { script: 'check:api-error-leak', file: 'scripts/check-api-error-leak.mjs' },
+  { script: 'check:apple-app-version', file: 'scripts/check-apple-app-version.mjs' },
   { script: 'check:openapi:drift', file: 'scripts/check-openapi-drift.mjs',
     companionCall: 'check:openapi:drift -- --base-ref origin/main' },
 ].map(suite => Object.freeze({ ...suite, id: `npm:${suite.script}:self-test`,

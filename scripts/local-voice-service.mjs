@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { chmodSync, closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -8,6 +8,17 @@ export const LOCAL_VOICE_READY = 'MEDIFLOW_LOCAL_VOICE_READY';
 export const LOCAL_VOICE_MANIFEST_RELATIVE = 'scripts/local-voice-binary.json';
 export const LOCAL_VOICE_BINARY_RELATIVE = 'native/local-voice/bin/darwin-arm64/mediflow-voice';
 export const LOCAL_VOICE_MAX_BINARY_BYTES = 256 * 1024 * 1024;
+
+export function localVoiceModelsDirectory(env = process.env) {
+  if (env.MEDIFLOW_LOCAL_VOICE_MODELS) return env.MEDIFLOW_LOCAL_VOICE_MODELS;
+  const home = env.HOME ?? '';
+  if (!path.isAbsolute(home)) return undefined;
+  const support = path.join(home, 'Library', 'Application Support');
+  const previous = path.join(support, 'MediFlow GPUI', 'modelli-voce');
+  try { if (statSync(previous).isDirectory()) return previous; }
+  catch {}
+  return path.join(support, 'MediFlow', 'modelli-voce');
+}
 
 /** @param {string[]} executables the only programs the confined service may execute, as resolved paths */
 export function localVoiceSandboxProfile(executables) {
@@ -139,7 +150,7 @@ export function stageVerifiedBinary(bytes) {
   return { stagedBinary, cleanup };
 }
 
-export async function startLocalVoiceService({ binary, expectedSha256, expectedBytes, models, secret = crypto.randomBytes(32).toString('hex'), platform = process.platform, timeoutMs = 10_000 }) {
+export async function startLocalVoiceService({ binary, expectedSha256, expectedBytes, models = localVoiceModelsDirectory(), secret = crypto.randomBytes(32).toString('hex'), platform = process.platform, timeoutMs = 10_000 }) {
   if (!SHA256_RE.test(expectedSha256 ?? '')) throw new Error('local-voice-sha256-required');
   if (models !== undefined && !path.isAbsolute(models)) throw new Error('local-voice-models-not-absolute');
   let bytes;
