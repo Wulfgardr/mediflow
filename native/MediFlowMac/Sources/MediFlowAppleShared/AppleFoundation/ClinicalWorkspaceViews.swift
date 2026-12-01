@@ -31,6 +31,12 @@ struct ClinicalWorkspaceConnection {
     var serverURL: String? = nil
     var tlsPin: String? = nil
     var sessionGeneration: UInt = 0
+    var revokeAfterReadFailure: @MainActor (Identity, Error) -> Bool = { _, _ in false }
+
+    @MainActor func handleReadFailure(_ error: Error) -> Bool {
+        guard !Task.isCancelled else { return false }
+        return revokeAfterReadFailure(identity, error)
+    }
 
     var accountIdentity: AccountIdentity {
         AccountIdentity(clientId: credentials.clientId, clientToken: credentials.clientToken,
@@ -217,6 +223,7 @@ final class ClinicalWorkspaceCapabilitiesStore: ObservableObject {
             state = .loaded
         } catch {
             guard requestGeneration == generation else { return }
+            if connection.handleReadFailure(error) { return }
             if Task.isCancelled {
                 state = .idle
                 return
@@ -384,7 +391,8 @@ final class AgendaWorkspaceModel: ObservableObject {
             state = .loaded
         } catch {
             guard requestGeneration == generation,
-                  connection.current(using: connectionProvider) != nil else { return }
+                  let current = connection.current(using: connectionProvider),
+                  !current.handleReadFailure(error) else { return }
             state = .failed("Impossibile caricare l'agenda: \(error.localizedDescription)")
         }
     }
@@ -499,7 +507,8 @@ final class GlobalDiaryWorkspaceModel: ObservableObject {
             state = .loaded
         } catch {
             guard requestGeneration == generation,
-                  connection.current(using: connectionProvider) != nil else { return }
+                  let current = connection.current(using: connectionProvider),
+                  !current.handleReadFailure(error) else { return }
             state = .failed("Impossibile caricare il diario globale: \(error.localizedDescription)")
         }
     }
@@ -580,7 +589,8 @@ final class PopulationAnalyticsWorkspaceModel: ObservableObject {
             state = .loaded
         } catch {
             guard requestGeneration == generation,
-                  connection.current(using: connectionProvider) != nil else { return }
+                  let current = connection.current(using: connectionProvider),
+                  !current.handleReadFailure(error) else { return }
             state = .failed("Impossibile caricare l'analisi: \(error.localizedDescription)")
         }
     }
@@ -641,7 +651,8 @@ final class ClinicalScalesCatalogModel: ObservableObject {
             state = .loaded
         } catch {
             guard requestGeneration == generation,
-                  connection.current(using: connectionProvider) != nil else { return }
+                  let current = connection.current(using: connectionProvider),
+                  !current.handleReadFailure(error) else { return }
             state = .failed("Impossibile caricare i pazienti: \(error.localizedDescription)")
         }
     }

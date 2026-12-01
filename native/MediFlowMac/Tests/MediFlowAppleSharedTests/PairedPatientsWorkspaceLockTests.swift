@@ -200,6 +200,7 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
             keychainDeleter: { _, _ in .success(()) })
         model = PairedPatientsWorkspaceModel(pairedStore: pairedStore, cacheStore: cache, dataSourceFactory: { _ in source })
+        model.mobileVisitClientFactory = { source }
         model.serverURL = context.serverURL
         model.tlsPin = context.tlsPin
         model.ambulatoryId = "scope-a"
