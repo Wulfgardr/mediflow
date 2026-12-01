@@ -39,6 +39,7 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   // Arresto del server dell'harness visivo: gira nella suite unit, l'harness no.
   'visual-qualification/owned-server.test.mjs',
   // Explicit route registration; do not discover every app/** test.
+  'app/api/agent-mandates/local-kit/route.test.ts',
   'app/api/patients/route.test.ts',
   'app/api/settings/network-mode.test.ts',
   'scripts/admin-route-auth-boundary.test.mjs',

@@ -139,6 +139,13 @@ jobs:
             case "$f" in
               native/*) apple=true; continue ;;
               scripts/ci-install-xcodegen.sh) apple=true; continue ;;
+              lib/document-child-launcher.test.ts | scripts/document-child-launcher.mjs | scripts/seatbelt-profile.mjs | \
+              lib/gliner-redaction-runner.ts | lib/gliner-redaction-runner.test.ts | scripts/redaction-install/process.mjs | \
+              lib/domain/documents/anydoc-apple-vision-ocr.ts | lib/domain/documents/anydoc-apple-vision-ocr.test.ts | \
+              lib/agent-visit-confirmation-*.ts | lib/agent-visit-application.ts | lib/agent-visit-application-contract.ts)
+                apple=true
+                continue
+                ;;
               docs/design/lume/tokens/lume.tokens.json) apple=true; continue ;;
               scripts/installability-v0-macos.test.mjs | scripts/build-installability-v0-macos.sh | scripts/installability-v0-macos-launcher.sh) apple=true; continue ;;
               scripts/swift-test-selection.mjs | scripts/local-test-selection.mjs | scripts/local-test-recipes.json) apple=true; continue ;;
@@ -206,6 +213,12 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -showsdks | grep -iE 'ios |macos ' || true
+      - name: macOS document process Seatbelt tests
+        run: |
+          MEDIFLOW_DATA_DIR="$(mktemp -d "${RUNNER_TEMP}/mediflow-seatbelt.XXXXXX")" \
+            node scripts/run-strip-types.mjs --test \
+              --test-name-pattern='a document reader that escapes|Mac runner denies network|Mac runner denies file writes|Apple Vision Seatbelt' \
+              lib/document-child-launcher.test.ts lib/gliner-redaction-runner.test.ts lib/domain/documents/anydoc-apple-vision-ocr.test.ts
       - name: Install xcodegen
         run: bash scripts/ci-install-xcodegen.sh
       - name: Generate project + guards (structure + entitlements)
@@ -219,7 +232,15 @@ jobs:
           set -o pipefail
           scripts/native-test.sh 2>&1 | tee "${RUNNER_TEMP}/swiftpm-tests.log"
       - name: Visit confirmation LocalAuthentication adapter
+        env:
+          MEDIFLOW_TEST_SWIFT_VISIT_PROOF: ${{ runner.temp }}/mediflow-swift-visit-proof.json
         run: bash native/AgentVisitConfirmation/test.sh
+      - name: Verify the Swift visit proof and the native process boundary
+        env:
+          MEDIFLOW_TEST_SWIFT_VISIT_PROOF: ${{ runner.temp }}/mediflow-swift-visit-proof.json
+        run: |
+          MEDIFLOW_DATA_DIR="$(mktemp -d "${RUNNER_TEMP}/mediflow-visit-confirmation.XXXXXX")" \
+            node scripts/run-strip-types.mjs --test lib/agent-visit-confirmation-native.test.ts
       - name: macOS installability launcher contracts
         run: node scripts/local-test-selection.mjs test:installability-v0
 
