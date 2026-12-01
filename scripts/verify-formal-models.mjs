@@ -348,13 +348,21 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
         ['FollowMarker = TRUE', 'FollowMarker = FALSE', 'MarkerChoice'],
         ['KeepSnapshot = TRUE', 'KeepSnapshot = FALSE', 'OriginalAvailable'],
         ['KeepLive = TRUE', 'KeepLive = FALSE', 'Survivor'],
-    ], ['NoRollback', 'NoRollForward', 'NoPartialCleanup']);
+        ['CheckOwner = TRUE', 'CheckOwner = FALSE', 'OwnerTerminated'],
+    ], ['NoRollback', 'NoRollForward', 'NoPartialCleanup', 'NoRetiredIntent', 'NoIntentWithoutJournal']);
     checkRuntimePair(outputDir, dataDir, {
         name: 'archive-swap-recovery', file: 'lib/sqlite-swap-recovery.test.ts',
         title: 'recovery selects a decryptable corpus with the expected digest for every table',
         source: 'lib/sqlite-repair.ts', anchor: "return { status: 'RECOVERED', complete: () => {",
         replacement: "if (context.journal) return { status: 'HOLD' }; return { status: 'RECOVERED', complete: () => {",
         assertion: 'an unambiguous journal must select a corpus',
+    });
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'archive-swap-intent', file: 'lib/sqlite-swap-startup.test.ts',
+        title: 'openDbServer keeps every artifact on hold with intent-of-another-owner',
+        source: 'lib/sqlite-maintenance-admission.mjs', anchor: "if (record.pid !== owner) hold('startup_not_drained');",
+        replacement: '',
+        assertion: 'intent-of-another-owner must stay on hold',
     });
     checkModel(jar, outputDir, 'manual-web-lock', 'ManualWebLock', [
         ['ConfirmRetirement = TRUE', 'ConfirmRetirement = FALSE', 'RetiredBeforeConfirmation'],
