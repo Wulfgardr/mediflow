@@ -198,13 +198,21 @@ test('route rejects missing preconditions; authentication precedes malformed JSO
     assert.deepEqual(snapshot(), before);
 });
 
-test('host owns create version and preserves existing update policy for deleted parents', async () => {
+test('host owns create version', async () => {
     reset();
     assert.equal((await invoke('POST', JSON.stringify({ ...JSON.parse(createBody), version: 42 }))).status, 201);
     assert.equal((snapshot().handoffs[0] as { version: number }).version, 1);
-    sql.prepare('UPDATE patients SET deleted_at=1 WHERE id=?').run('synthetic-patient');
-    assert.equal((await invoke('PUT', writeBody({ notes: null }))).status, 200);
 });
+
+for (const method of ['PUT', 'DELETE'] as const) {
+    test(`WEB-03: ${method} preserves the handoff and audit when the patient is in the trash`, async () => {
+        reset(); seed();
+        sql.prepare('UPDATE patients SET deleted_at=1 WHERE id=?').run('synthetic-patient');
+        const before = snapshot();
+        const response = await invoke(method, method === 'PUT' ? writeBody({ notes: null }) : writeBody());
+        assert.deepEqual({ status: response.status, after: snapshot() }, { status: 404, after: before });
+    });
+}
 
 test('fresh and legacy bootstraps converge on version 1 without losing rows or values', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mediflow-siss-migration-'));

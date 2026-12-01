@@ -36,6 +36,15 @@ I duplicati confrontano tipo e valore negli ambulatori condivisi. CF, STP ed
 ENI sono normalizzati in maiuscolo; documenti e altri valori conservano le
 maiuscole dichiarate. `none` non partecipa al controllo.
 
+Il controllo vale anche per il ripristino dal cestino, l’assegnazione e lo
+spostamento. Si applica prima delle scritture, nella stessa transazione, a
+tutte le sedi risultanti, compresi gli incroci tra schede dello stesso lotto.
+Il conflitto restituisce `409 PATIENT_IDENTIFIER_DUPLICATE` e lascia intatte
+schede, versioni, appartenenze e audit. Il client abbinato può ricevere il nome
+della scheda in conflitto se la scheda è visibile nella sede corrente. Negli
+altri casi il messaggio rimanda alla ricerca sul Web. Le versioni attese
+continuano a usare `409 VERSION_CONFLICT` quando la versione è cambiata.
+
 OpenAPI v1 passa da 1.54.0 a 1.55.0 con campi facoltativi additivi
 `identifierType`, `birthDatePrecision`, `birthYear`. `taxCode` resta una stringa
 presente, anche quando vuota. I client precedenti ignorano i campi nuovi;
