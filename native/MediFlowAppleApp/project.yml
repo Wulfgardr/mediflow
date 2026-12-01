@@ -23,8 +23,8 @@ targets:
       path: Sources/MediFlowMobileApp/Info.plist
       properties:
         CFBundleDisplayName: MediFlow
-        CFBundleShortVersionString: 0.8.6
-        CFBundleVersion: "86"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.medical
         UIApplicationSupportsIndirectInputEvents: true
         CFBundleURLTypes:
@@ -53,8 +53,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mediflow.mobile
         PRODUCT_NAME: MediFlow
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: 0.8.6
-        CURRENT_PROJECT_VERSION: 86
+        MARKETING_VERSION: 0.9.1
+        CURRENT_PROJECT_VERSION: 91
         SUPPORTS_MACCATALYST: NO
   MediFlowMobileAppUITests:
     type: bundle.ui-testing

@@ -40,11 +40,6 @@ const ollamaNames = [
   'OLLAMA_HOST', 'OLLAMA_MODELS', 'OLLAMA_ORIGINS', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_NUM_PARALLEL',
   'OLLAMA_MAX_QUEUE', 'OLLAMA_MAX_LOADED_MODELS', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_FLASH_ATTENTION', 'OLLAMA_KV_CACHE_TYPE',
 ];
-const nativeNames = [
-  'MEDIFLOW_HOMEBASE_SERVER_URL', 'MEDIFLOW_HOMEBASE_TLS_PIN', 'MEDIFLOW_HOMEBASE_USERNAME',
-  'MEDIFLOW_HOMEBASE_AMBULATORY_ID', 'MEDIFLOW_HOMEBASE_AUTODISCOVER', 'MEDIFLOW_HOMEBASE_AUTOLOAD_PATIENTS',
-];
-
 function childEnvironment(names = []) {
   return Object.fromEntries([...systemNames, ...names]
     .filter(name => process.env[name] !== undefined).map(name => [name, process.env[name]]));
@@ -55,4 +50,3 @@ export const launcherRuntimeEnvironment = () => childEnvironment([...runtimeName
 export const launcherBrowserEnvironment = () => childEnvironment(browserNames);
 export const launcherBuildEnvironment = () => childEnvironment(buildNames);
 export const launcherOllamaEnvironment = () => childEnvironment(ollamaNames);
-export const launcherNativeEnvironment = () => childEnvironment([...runtimeNames, ...nativeNames]);

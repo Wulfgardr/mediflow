@@ -161,6 +161,12 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:apple-wide-qa
 
+      - name: iPhone and iPad version matches the release
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run check:apple-app-version
+          npm run check:apple-app-version -- --self-test
+
       - name: OpenAPI contract guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

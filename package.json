@@ -54,6 +54,7 @@
     "check:node-runtime": "node scripts/node-runtime-contract.mjs verify",
     "check:standalone-runtime-bundle": "node scripts/check-standalone-runtime-bundle.mjs",
     "check:apple-wide-qa": "node scripts/check-apple-wide-qa-manifest.mjs",
+    "check:apple-app-version": "node scripts/check-apple-app-version.mjs",
     "check:claims": "node scripts/check-claims-guard.mjs",
     "check:terminology-parity": "bash scripts/check-terminology-parity.sh",
     "rehearse:api-v1-compatibility": "node scripts/api-v1-compatibility-rehearsal.mjs",
