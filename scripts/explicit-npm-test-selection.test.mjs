@@ -431,6 +431,7 @@ test('required guard self-tests select real entrypoints and preserve exact CI pr
     'npm:check:schema-writers:self-test': ['scripts/check-schema-writers.mjs'],
     'npm:check:ai-clinical-writes:self-test': ['scripts/check-ai-clinical-write-gate.mjs'],
     'npm:check:api-error-leak:self-test': ['scripts/check-api-error-leak.mjs'],
+    'npm:check:apple-app-version:self-test': ['scripts/check-apple-app-version.mjs'],
     'npm:check:openapi:drift:self-test': ['scripts/check-openapi-drift.mjs'],
   });
   for (const [id, selection] of Object.entries(selections)) {

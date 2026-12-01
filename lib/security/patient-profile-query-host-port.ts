@@ -4,10 +4,11 @@ import type { ProfileProjection, ProfileQuery, ProfileResult } from '../../packa
 import { acquireScopedPatientProfileHostPort, isCurrentScopedPatientProfileResult, publishScopedPatientProfileAliases } from '../patient-profile-service';
 import type { ProfileRelease } from '../patient-profile-pseudonymization';
 import { HEADLESS_AGENT_KIND_ENV } from './headless-agent-kind.ts';
+import type { ServerSessionSelectionDisposal } from './server-session-projection-owner';
 
 export type PatientProfileQueryHostPort = Readonly<{
     executeProfileQuery(input: ProfileQuery, signal?: AbortSignal): Promise<ProfileResult>;
-    dispose(): boolean;
+    dispose(ending?: ServerSessionSelectionDisposal): boolean;
 }>;
 
 export function acquirePatientProfileQueryHostPort(projection: ProfileProjection, expiresAt: number,

@@ -210,10 +210,10 @@ jobs:
         run: bash scripts/ci-install-xcodegen.sh
       - name: Generate project + guards (structure + entitlements)
         run: scripts/generate-apple-xcodeproj.sh
-      - name: Committed Xcode project matches project.yml
+      - name: Committed Xcode project and Info.plist match project.yml
         run: |
           xcodegen --version
-          git diff --exit-code -- native/MediFlowAppleApp/MediFlowAppleApp.xcodeproj
+          git diff --exit-code -- native/MediFlowAppleApp/MediFlowAppleApp.xcodeproj native/MediFlowAppleApp/Sources/MediFlowMobileApp/Info.plist
       - name: SwiftPM tests
         run: |
           set -o pipefail
