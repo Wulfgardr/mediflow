@@ -294,7 +294,7 @@ for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36
 const killedCloser = `
     import fs from 'node:fs';
     import path from 'node:path';
-    import { openAdmittedSqlite } from './lib/sqlite-maintenance-admission.mjs';
+    const { openAdmittedSqlite } = await import(process.env.ADMISSION ?? './lib/sqlite-maintenance-admission.mjs');
     const target = path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db');
     const participant = openAdmittedSqlite(target, { role: 'web', sqliteOptions: { fileMustExist: true } });
     const gate = path.join(target + '.maintenance-admission', 'gate', 'owner.json');
@@ -322,6 +322,61 @@ for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36
         const result = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, revision) });
         assert.equal(result.status, 0, `rollback to ${release} after a retired gate must open the archive: ${result.stdout}`);
         assert.deepEqual(outcome(result), { value: 'Archive A' });
+    });
+}
+
+const candidateRevision = '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1';
+const v090Revision = 'e0012acb98e4e19b4f28b70e00fce7611927262e';
+
+function gateRetiredByCandidate(t: { after: (callback: () => void) => void }, f: Fixture) {
+    const candidate = earlierAdmission(t, candidateRevision);
+    const killed = spawnSync(process.execPath, ['--input-type=module', '-e', killedCloser], {
+        cwd: repo, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', ADMISSION: candidate },
+    });
+    assert.equal(killed.signal, 'SIGKILL', killed.stdout + killed.stderr);
+    const reopened = run(f, rollback, { EARLIER_ADMISSION: candidate });
+    assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr);
+    const root = f.target + '.maintenance-admission';
+    const names = fs.readdirSync(root).filter(name => name.startsWith('gate-retired-'));
+    assert.equal(names.length, 1);
+    return { root, name: names[0]!, id: names[0]!.slice('gate-retired-'.length), retired: f.target + '.maintenance-retired' };
+}
+
+function tree(dir: string) {
+    return fs.existsSync(dir) ? contents(dir) : {};
+}
+
+test('a gate the candidate retired inside the admission directory moves out on the next open, so 0.9.0 opens the archive', t => {
+    const f = fixture(t);
+    const gate = gateRetiredByCandidate(t, f);
+    const owner = fs.readFileSync(path.join(gate.root, gate.name, 'owner.json'), 'utf8');
+    const opened = run(f, web);
+    assert.equal(opened.status, 0, opened.stdout + opened.stderr);
+    assert.deepEqual(fs.readdirSync(gate.root).filter(name => name.startsWith('gate-retired-')), []);
+    assert.equal(fs.readFileSync(path.join(gate.retired, `gate-${gate.id}`, 'owner.json'), 'utf8'), owner);
+    const result = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, v090Revision) });
+    assert.equal(result.status, 0, `rollback to 0.9.0 after a candidate-era retired gate must open the archive: ${result.stdout}`);
+    assert.deepEqual(outcome(result), { value: 'Archive A' });
+});
+
+for (const unsafe of ['name-collision', 'running-owner'] as const) {
+    test(`a candidate-era retired gate stays in place with ${unsafe} and the archive still opens`, t => {
+        const f = fixture(t);
+        const gate = gateRetiredByCandidate(t, f);
+        if (unsafe === 'name-collision') {
+            fs.mkdirSync(path.join(gate.retired, `gate-${gate.id}`), { recursive: true });
+            fs.writeFileSync(path.join(gate.retired, `gate-${gate.id}`, 'owner.json'), 'synthetic-collision');
+        }
+        if (unsafe === 'running-owner') {
+            const file = path.join(gate.root, gate.name, 'owner.json');
+            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), pid: process.pid }));
+        }
+        const before = { gate: tree(path.join(gate.root, gate.name)), retired: tree(gate.retired) };
+        const opened = run(f, web);
+        assert.equal(opened.status, 0, opened.stdout + opened.stderr);
+        assert.deepEqual(outcome(opened), { value: 'Archive A', integrity: 'ok' });
+        assert.deepEqual({ gate: tree(path.join(gate.root, gate.name)), retired: tree(gate.retired) }, before);
     });
 }
 

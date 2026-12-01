@@ -102,7 +102,11 @@ destinazione sta fuori dalla directory di ammissione perché la 0.9.0 rifiuta
 ogni nome che non conosce: dopo un gate ritirato il ritorno alla 0.9.0 deve
 ancora aprire l'archivio (WUL-1021). Le directory `gate-retired-<uuid>` già
 create dentro la directory di ammissione da build precedenti restano ammesse
-solo con il record originale integro e corrispondente al nome.
+solo con il record originale integro e corrispondente al nome. Chi prende il
+gate le sposta in `medical.db.maintenance-retired/gate-<uuid>` con lo stesso
+contenuto; se il nome di destinazione esiste già, se il PID del record
+risponde o se il record non si legge, la directory resta dov'è e l'operazione
+prosegue come prima.
 
 Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
 Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
