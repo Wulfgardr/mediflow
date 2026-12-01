@@ -185,6 +185,7 @@ public struct AppleFoundationMobileRootView: View {
     @State private var section: ClinicalWorkspaceSection
     @State private var showsProjectSurfaces = false
     @State private var selectedOtherSection: ClinicalWorkspaceSection?
+    @State private var patientSearch = PairedPatientsWorkspaceView.SearchPresentation()
     @State private var patientDestinationID: String?
     @State private var patientPreviewID: String?
     // URL intents and project paths belong to this window, never to defaults.
@@ -279,6 +280,7 @@ public struct AppleFoundationMobileRootView: View {
             workspaceModel.updateAvailableCapabilities(capabilitiesStore.settledCapabilityKeys)
             workspaceModel.updateTerritorialPacks(capabilitiesStore.territorialPacks)
         }
+        .onReceive(workspaceModel.clinicalSessionInvalidationEvents) { patientSearch = .init() }
         .onChange(of: workspaceModel.selectedPatientID) { selected in
             if selected == nil {
                 patientDestinationID = nil
@@ -516,7 +518,7 @@ public struct AppleFoundationMobileRootView: View {
     private func detailView(for section: ClinicalWorkspaceSection) -> some View {
         switch section {
         case .patients:
-            PairedPatientsWorkspaceView(model: workspaceModel, capabilities: capabilitiesStore,
+            PairedPatientsWorkspaceView(model: workspaceModel, capabilities: capabilitiesStore, search: $patientSearch,
                 patientDestinationID: $patientDestinationID, patientPreviewID: $patientPreviewID, onShowProject: {
                 navigationRouter.cancel()
                 projectNavigationPath = []
