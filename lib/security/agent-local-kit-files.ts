@@ -116,7 +116,7 @@ function physicalPathOf(target: string): string {
     return path.join(fs.realpathSync(current), ...rest);
 }
 
-export function resolveKitCredentialsDirectory(kitPath: string, deposito: Record<string, unknown>): string {
+export function validateKitCredentialsDirectory(kitPath: string, deposito: Record<string, unknown>): string {
     const rawResolvedKit = path.resolve(kitPath);
     const physicalKitDir = validateLocalKitDirectory(kitPath);
     let relative: string;
@@ -154,15 +154,25 @@ export function resolveKitCredentialsDirectory(kitPath: string, deposito: Record
         }
     }
 
-    if (!fs.existsSync(current)) {
-        fs.mkdirSync(current, { recursive: true, mode: 0o700 });
-    }
-    const finalStat = fs.lstatSync(current);
-    if (finalStat.isSymbolicLink() || !finalStat.isDirectory() || !isOwnedByCurrentUser(finalStat)
-        || (process.platform !== 'win32' && (finalStat.mode & 0o7777) !== 0o700)) {
+    if (fs.existsSync(current)) assertPrivateCredentialsDirectory(current);
+    return current;
+}
+
+function assertPrivateCredentialsDirectory(directory: string): void {
+    const stat = fs.lstatSync(directory);
+    if (stat.isSymbolicLink() || !stat.isDirectory() || !isOwnedByCurrentUser(stat)
+        || (process.platform !== 'win32' && (stat.mode & 0o7777) !== 0o700)) {
         throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
     }
-    return current;
+}
+
+export function resolveKitCredentialsDirectory(kitPath: string, deposito: Record<string, unknown>): string {
+    const directory = validateKitCredentialsDirectory(kitPath, deposito);
+    if (!fs.existsSync(directory)) {
+        fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+        assertPrivateCredentialsDirectory(directory);
+    }
+    return directory;
 }
 
 function writeAtomicPrivateFile(directory: string, filename: string, content: string, requirePrivateExisting: boolean): void {
