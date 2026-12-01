@@ -3,11 +3,11 @@
     "docs/formal/archive-maintenance/ArchiveMaintenance.tla": "57da0536c96503a676ae3612f422a4e3cfeabee55ee22aaf16b089074b99419b",
     "docs/formal/archive-maintenance/MC.cfg": "eac9d05d1f986a94e4c28afbb4d6ff4fe1e91e0d57d5e0bb28b2546c83ddc682",
     "lib/archive-generation.ts": "0e35f093dd5c20c6aa4f374b95aa2e775d7262d1c7a9e459bc82b494abbfa6e2",
-    "lib/recovery-backup-server.ts": "3f1647f1216b26dbfe34986bdecb53d7b16f81cd967be7e04cbcab029a47a3e7",
+    "lib/recovery-backup-server.ts": "d7e45d9b5e433c441e2810cdf27da8c125a193176234aeb562d41b9a9ac818ba",
     "lib/security/archive-maintenance-owner.ts": "34dc31319564283cb9d55ef766f7870ff41409a39a6968787187ad3194adff5f",
-    "lib/sqlite-maintenance-admission.mjs": "b5fbeeb758530eb86978ffb22e13f84c0dc05916b8ceb1bade086d68cd256d31",
+    "lib/sqlite-maintenance-admission.mjs": "d8f7dd683e2047dcbe2863b0cb92fed359b7769b27e27307baacc3c4d4339ac1",
     "lib/sqlite-maintenance-admission.test.ts": "39e804840305792b6dea865df77bc1190b935c687adf1386d254fe2686de7fd4",
     "lib/sqlite-repair.ts": "2b9e5b82dde8a5d5ff76a3d0d436aea901f933baf893bdf2f5773cc15da2ea8e"
   },
-  "filesSha256": "e5888edffc1525d85cb0610e5da607a5abc133cf6e8fb1a6fa90ee7d73072a9b"
+  "filesSha256": "4e4d7d5b6781547dda33b7343b93efa74ba6d2110f8c9b25ad18a1e320761d4c"
 }

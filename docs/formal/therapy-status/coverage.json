@@ -58,7 +58,7 @@
     "lib/clinical-status-transitions.ts": "787915f339911dd4846d29d1fe3232be373242287390989d6a97d7a5dcea460f",
     "lib/status-normalization.ts": "fa2bbdeef55384ed1bf4a851f09a5d899d56e6331cde018f68f3d8a74d3a4e51",
     "docs/domain/clinical-status-transitions.json": "70233eaac55960b999f25768bb9f8897dcce27197ed99c1a692a2d98a0582f04",
-    "lib/recovery-backup-server.ts": "3f1647f1216b26dbfe34986bdecb53d7b16f81cd967be7e04cbcab029a47a3e7",
+    "lib/recovery-backup-server.ts": "d7e45d9b5e433c441e2810cdf27da8c125a193176234aeb562d41b9a9ac818ba",
     "lib/schema.ts": "a63799addd6217f91f39794a25881376c052b8e2012a115ff129fdd0aec5394b",
     "lib/backup-artifact.ts": "2f2d0a7dee28672966648baac5f6fd5ec8d1fe36733f0a089a510937b1863954"
   },
@@ -157,5 +157,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "8ffc2780d023e1a5ed0f1f5bb06b73913268b6de04baa2b4396d16e397309da7"
+  "filesSha256": "80cdf3d406654a0aa8d15d00ba8c4f765e0324bd29710d72a332e2c90f626876"
 }
