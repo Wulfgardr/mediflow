@@ -291,6 +291,40 @@ for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36
     });
 }
 
+const killedCloser = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { openAdmittedSqlite } from './lib/sqlite-maintenance-admission.mjs';
+    const target = path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db');
+    const participant = openAdmittedSqlite(target, { role: 'web', sqliteOptions: { fileMustExist: true } });
+    const gate = path.join(target + '.maintenance-admission', 'gate', 'owner.json');
+    const opened = new Map(), open = fs.openSync, sync = fs.fsyncSync;
+    fs.openSync = function (file, ...args) { const fd = open.call(this, file, ...args); opened.set(fd, String(file)); return fd; };
+    fs.fsyncSync = function (fd, ...args) {
+        const result = sync.call(this, fd, ...args);
+        if (opened.get(fd) === gate) process.kill(process.pid, 'SIGKILL');
+        return result;
+    };
+    participant.closeSync();
+`;
+
+for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1'], ['0.9.0', 'e0012acb98e4e19b4f28b70e00fce7611927262e']]) {
+    test(`after a gate left by a killed Web process is retired the ${release} admission still opens the archive`, t => {
+        const f = fixture(t);
+        const killed = spawnSync(process.execPath, ['--input-type=module', '-e', killedCloser], {
+            cwd: repo, encoding: 'utf8', timeout: 60_000, env: { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' },
+        });
+        assert.equal(killed.signal, 'SIGKILL', killed.stdout + killed.stderr);
+        assert.equal(fs.existsSync(f.target + '.maintenance-admission/gate/owner.json'), true);
+        const reopened = run(f, web);
+        assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr);
+        assert.equal(fs.existsSync(f.target + '.maintenance-admission/gate'), false);
+        const result = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, revision) });
+        assert.equal(result.status, 0, `rollback to ${release} after a retired gate must open the archive: ${result.stdout}`);
+        assert.deepEqual(outcome(result), { value: 'Archive A' });
+    });
+}
+
 const flaws = ['missing-journal', 'intent-of-another-owner', 'corrupt-original', 'lease', 'malformed-intent', 'retired-name-taken', 'completed-swap'] as const;
 for (const flaw of flaws) {
     for (const startup of ['openDbServer', 'Web launcher'] as const) {

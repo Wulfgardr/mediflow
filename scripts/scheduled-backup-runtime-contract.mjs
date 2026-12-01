@@ -21,7 +21,7 @@ export const SCHEDULED_BACKUP_RUNTIME_ROSTER = Object.freeze([
   ['scripts/run-scheduled-backup.mjs', 'a347107c55555d96f29419b0a81b50d42e7f04f2e500f2ec268b9d88403a9421'],
   ['scripts/backup-destination-policy.mjs', 'e8092ad74fe3ce830ada88210348d159c1263ddc20591872a2e0087775536257'],
   ['scripts/scheduled-backup-date-fields.mjs', '308dfda5fa9acd40faaffba81f6e09cc4d95e3a064c32b43abcf905ee32fcdf9'],
-  ['lib/sqlite-maintenance-admission.mjs', '077d2152574853193f60469a1e4b9747b7f9ec957f41bef8d77bcbe39f6225cb'],
+  ['lib/sqlite-maintenance-admission.mjs', 'acfe06d5dd220bd65b5b1c811e10818b23677a26dd371618e2c2a1004570da20'],
   ['lib/sqlite-durability.mjs', '75dc15f8a383bf040d6a0b494a2889d136be248772f5ddca7cd29651d5a4a103'],
   ['lib/therapy-status-command-backup.ts', 'da7641d2b30548b09105dcbc0e202d25d9215a3e4768dff441b81c11bb6b5384'],
   ['lib/therapy-status-command-contract.ts', '3432124d9b5f8b3113265d9779fa12e1411e508b0964cfd2e1bc532f49f4a7fe'],
