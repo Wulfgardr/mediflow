@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /* presentation only; drafts, validation and writes stay in the model. */
 struct PairedDiaryComposerView: View {
@@ -92,6 +95,9 @@ struct PairedDiaryComposerView: View {
                 }
                 .accessibilityIdentifier("homebase-cancel-edit-entry-button")
                 Button {
+                    #if os(iOS)
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    #endif
                     Task { await model.updateEditingEntry() }
                 } label: {
                     Label("Registra modifiche", systemImage: "checkmark")

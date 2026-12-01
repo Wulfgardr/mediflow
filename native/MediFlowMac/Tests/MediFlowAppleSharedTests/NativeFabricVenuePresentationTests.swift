@@ -76,7 +76,7 @@ final class NativeFabricVenuePresentationTests: XCTestCase {
         let capabilities = ClinicalWorkspaceCapabilitiesStore()
         await capabilities.loadIfNeeded(using: workspace.clinicalWorkspaceConnection)
         let root = workspaceConsumer
-            ? AnyView(PairedPatientsWorkspaceView(model: workspace, capabilities: capabilities))
+            ? AnyView(PairedPatientsWorkspaceView(model: workspace, capabilities: capabilities, search: .constant(.init())))
             : AnyView(NativeDocumentSynthesisView(workspaceModel: workspace).padding(20))
         let host = NSHostingView(rootView: root)
         host.frame = NSRect(x: 0, y: 0, width: 800, height: 1000)
