@@ -2,6 +2,13 @@
   "version": 1,
   "recipes": [
     {
+      "id": "gliner-real-first-inference",
+      "mode": "local",
+      "kind": "strip-test",
+      "files": ["lib/gliner-redaction-runner.model.test.mjs"],
+      "prerequisites": "macOS, Node 24, npm ci, an explicit synthetic MEDIFLOW_DATA_DIR and MEDIFLOW_CB_MODEL_HOME pointing at an already installed local GLiNER runtime (venv/bin/python and model/). Skips with a declared reason when the runtime is not set. Loads the real weights under the production Seatbelt profile; no download, no CI execution claim."
+    },
+    {
       "id": "network-pairing-offers",
       "mode": "local",
       "kind": "strip-test",
