@@ -327,19 +327,25 @@ const readinessHarness = String.raw`
 extern char **environ;
 static volatile sig_atomic_t interrupted = 0;
 static pid_t holder_pid = -1;
+static useconds_t holder_microseconds = 0;
+static bool reap_before_poll = false;
 static int admin_absent(void) { return 0; }
 static int spawn_with_late_writer(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
     const posix_spawnattr_t *attributes, char *const args[], char *const env[]) {
     int spawned = posix_spawn(pid, path, actions, attributes, args, env);
-    for (int fd = 4; fd < 64 && !spawned && holder_pid < 0; ++fd) {
+    for (int fd = 4; fd < 64 && !spawned && holder_microseconds && holder_pid < 0; ++fd) {
         struct stat st; int flags = fcntl(fd, F_GETFL);
         if (flags < 0 || (flags & O_ACCMODE) != O_WRONLY || fstat(fd, &st) || !S_ISFIFO(st.st_mode)) continue;
         holder_pid = fork();
         if (holder_pid == 0) {
             for (int other = 3; other < 64; ++other) if (other != fd) (void)close(other);
-            (void)usleep(400000); _exit(0);
+            (void)usleep(holder_microseconds); _exit(0);
         }
         if (holder_pid < 0) return EAGAIN;
+    }
+    if (!spawned && reap_before_poll) {
+        siginfo_t info;
+        if (waitid(P_PID, (id_t)*pid, &info, WEXITED | WNOWAIT)) return ECHILD;
     }
     return spawned;
 }
@@ -350,48 +356,68 @@ static int spawn_with_late_writer(pid_t *pid, const char *path, const posix_spaw
 ` + excerpt('static int event(', 'int main(') + String.raw`
 #undef posix_spawn
 int main(int argc, char **argv) {
-    if (argc == 5 && !strcmp(argv[1], "--child")) return write_all(4, "R", 1) ? 78 : 0;
-    if (argc != 3 || strcmp(argv[1], "--supervise")) return 90;
+    if (argc == 5 && !strcmp(argv[1], "--child")) {
+        const char *payload = getenv("MFT_READY_PAYLOAD"), *linger = getenv("MFT_CHILD_LINGER_MS");
+        if (!payload || !linger) return 77;
+        if (write_all(4, payload, strlen(payload))) return 78;
+        (void)usleep((useconds_t)atoi(linger) * 1000);
+        return 0;
+    }
+    if (argc != 7 || strcmp(argv[1], "--supervise")) return 90;
+    if (setenv("MFT_READY_PAYLOAD", argv[3], 1) || setenv("MFT_CHILD_LINGER_MS", argv[4], 1)) return 94;
+    holder_microseconds = (useconds_t)atoi(argv[5]) * 1000;
+    reap_before_poll = !strcmp(argv[6], "reap-first");
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return 91;
     int reader = fcntl(pair[0], F_DUPFD_CLOEXEC, 20), writer = fcntl(pair[1], F_DUPFD, 21);
     if (reader < 0 || writer < 0 || close(pair[0]) || close(pair[1]) || dup2(writer, 3) != 3 || close(writer)) return 92;
     int result = supervise("version", argv[2], "0123456789abcdef0123456789abcdef");
-    if (holder_pid <= 0) return 93;
+    if (holder_microseconds && holder_pid <= 0) return 93;
     (void)fcntl(reader, F_SETFL, O_NONBLOCK);
     char frames[512]; ssize_t count = read(reader, frames, sizeof(frames) - 1);
     if (count < 0) count = 0;
     frames[count] = 0;
-    (void)waitpid(holder_pid, NULL, 0);
+    if (holder_pid > 0) (void)waitpid(holder_pid, NULL, 0);
     printf("RESULT %d\n%s", result, frames);
     return 0;
 }
 `;
-test('exact supervise excerpt: a fast child reaped while its readiness pipe still has a writer is started, not refused', {
-    skip: process.platform !== 'darwin', timeout: 120_000,
-}, () => {
-    assert.notEqual(process.getuid?.(), 0, 'nonprivileged Mac only; never sudo');
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mfmac-readiness-')));
-    chmodSync(root, 0o700); mkdirSync(join(root, 'tmp'), { mode: 0o700 }); mkdirSync(join(root, 'runtime'), { mode: 0o700 });
-    const env = { NODE_ENV: 'test', HOME: root, TMPDIR: join(root, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' };
-    const command = (binary, args) => {
-        const result = spawnSync(binary, args, { cwd: root, env, shell: false, timeout: 30_000, maxBuffer: 32_768, encoding: 'utf8' });
-        assert.ifError(result.error); assert.equal(result.signal, null);
-        return result;
-    };
-    try {
-        const c = join(root, 'readiness-harness.c'), binary = join(root, 'runtime', 'mac-owner');
-        writeFileSync(c, readinessHarness, { mode: 0o400, flag: 'wx' });
-        const compiler = realpathSync(command('/usr/bin/xcrun', ['--find', 'clang']).stdout.trim());
-        const sdk = realpathSync(command('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-path']).stdout.trim());
-        const compiled = command(compiler, ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
-            '-isysroot', sdk, '-mmacosx-version-min=13.0', c, '-o', binary]);
-        assert.equal(compiled.status, 0, compiled.stderr);
-        for (let i = 0; i < 5; i++) {
-            const observed = command(binary, ['--supervise', root]);
-            assert.equal(observed.status, 0, observed.stderr);
-            const nonce = '0123456789abcdef0123456789abcdef';
-            assert.match(observed.stdout, new RegExp(`^RESULT 0\\nMFM1 ${nonce} 1 START [1-9][0-9]* 0\\nMFM1 ${nonce} 2 STOP 0 0\\n$`, 'u'));
-        }
-    } finally { rmSync(root, { recursive: true, force: false }); }
-});
+const readinessNonce = '0123456789abcdef0123456789abcdef';
+const readinessFrames = (result, ...frames) => new RegExp(`^RESULT ${result}\\n${frames.map((frame, index) => `MFM1 ${readinessNonce} ${index + 1} ${frame}\\n`).join('')}$`, 'u');
+function readinessCase(name, args, expected, runs) {
+    test(`exact supervise excerpt: ${name}`, { skip: process.platform !== 'darwin', timeout: 120_000 }, () => {
+        assert.notEqual(process.getuid?.(), 0, 'nonprivileged Mac only; never sudo');
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'mfmac-readiness-')));
+        chmodSync(root, 0o700); mkdirSync(join(root, 'tmp'), { mode: 0o700 }); mkdirSync(join(root, 'runtime'), { mode: 0o700 });
+        const env = { NODE_ENV: 'test', HOME: root, TMPDIR: join(root, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' };
+        const command = (binary, commandArgs) => {
+            const result = spawnSync(binary, commandArgs, { cwd: root, env, shell: false, timeout: 30_000, maxBuffer: 32_768, encoding: 'utf8' });
+            assert.ifError(result.error); assert.equal(result.signal, null);
+            return result;
+        };
+        try {
+            const c = join(root, 'readiness-harness.c'), binary = join(root, 'runtime', 'mac-owner');
+            writeFileSync(c, readinessHarness, { mode: 0o400, flag: 'wx' });
+            const compiler = realpathSync(command('/usr/bin/xcrun', ['--find', 'clang']).stdout.trim());
+            const sdk = realpathSync(command('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-path']).stdout.trim());
+            const compiled = command(compiler, ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
+                '-isysroot', sdk, '-mmacosx-version-min=13.0', c, '-o', binary]);
+            assert.equal(compiled.status, 0, compiled.stderr);
+            for (let i = 0; i < runs; i++) {
+                const observed = command(binary, ['--supervise', root, ...args]);
+                assert.equal(observed.status, 0, observed.stderr);
+                assert.match(observed.stdout, expected);
+            }
+        } finally { rmSync(root, { recursive: true, force: false }); }
+    });
+}
+readinessCase('a fast child reaped while its readiness pipe still has a writer is started, not refused',
+    ['R', '0', '400', 'poll-first'], readinessFrames(0, 'START [1-9][0-9]* 0', 'STOP 0 0'), 5);
+readinessCase('a second R read after reaping is refused, never started',
+    ['RR', '0', '400', 'reap-first'], readinessFrames(78, 'ERROR 4 0', 'STOP 0 0'), 3);
+readinessCase('a second R read by the poll turn is refused and the child is stopped',
+    ['RR', '2000', '0', 'poll-first'], readinessFrames(78, 'ERROR 4 3', 'STOP -(?:15|9) 3'), 3);
+readinessCase('a readiness pipe still open past the startup deadline is refused, never started without EOF',
+    ['R', '0', '8000', 'reap-first'], readinessFrames(78, 'ERROR 4 0', 'STOP 0 0'), 1);
+readinessCase('an R seen by the poll turn without EOF is never started, even after the child exits',
+    ['R', '150', '8000', 'poll-first'], readinessFrames(78, 'ERROR 4 0', 'STOP 0 0'), 1);

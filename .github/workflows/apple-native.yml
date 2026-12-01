@@ -234,6 +234,9 @@ jobs:
           MEDIFLOW_DATA_DIR: ${{ steps.custodian-data.outputs.directory }}
         run: npm run test:apple-custodian
 
+      - name: Execution custodian readiness rules
+        run: npm run test:apple-custodian-readiness
+
       - name: Clean synthetic custodian data directory
         if: always() && steps.custodian-data.outputs.directory != ''
         env:
