@@ -72,7 +72,8 @@ guard dei comandi review restano invariati.
 Versione o target discordi, file inattesi, record malformati, link, identità
 perduta, gate interrotto e sincronizzazione non verificata producono
 `SQLITE_MAINTENANCE_HOLD`. Non si elimina un lease o intent perché è vecchio,
-perché il PID non risponde o perché una scansione appare vuota. Un crash può
+perché il PID non risponde o perché una scansione appare vuota; l'unica
+eccezione, con prova dello swap, è descritta in WUL-1021 più sotto. Un crash può
 quindi richiedere una riconciliazione offline: è un residuo operativo da
 risolvere attraverso il proprietario, non un invito a cancellare i marker.
 
@@ -106,6 +107,45 @@ recupero del gate consente una nuova ammissione ordinaria, non autorizza snapsho
 swap o replay di operazioni. Le directory ritirate restano evidenza locale del
 protocollo; non contengono dati clinici. La prova copre morte del processo e
 concorrenza sul filesystem locale, non perdita di alimentazione o storage remoto.
+
+### Intent di uno swap interrotto da un processo terminato (WUL-1021)
+
+Lo swap di produzione gira dentro `runWithSqliteMaintenance`. Un arresto del
+processo dopo il journal dello swap lascia quindi sia `intent.json` sia
+`medical.db.swap-recovery`. Con la sola regola precedente l'avvio si fermava
+con `startup_not_drained`, anche quando il journal permetteva di dimostrare
+quale archivio riaprire: il recupero dello swap non veniva mai raggiunto.
+
+All'avvio, e solo dentro `runWithSqliteMaintenanceSync`, l'intent si ritira
+quando valgono insieme queste condizioni, verificate sotto il gate:
+
+- il recupero dello swap è già dimostrabile in sola lettura
+  (`terminatedSqliteSwapOwner`): journal integro, proprietario del journal
+  terminato, originale verificato prima del commit oppure commit valido e
+  archivio corrente integro dopo;
+- l'intent è un record di manutenzione completo e il suo PID coincide con
+  quello del journal;
+- quel PID non risponde (`ESRCH`), oppure è il PID del processo che si avvia e
+  l'intent non è stato pubblicato da questo processo;
+- non resta alcun lease.
+
+Il ritiro rinomina l'intent in `intent-retired-<id>.json`, lo conserva come
+evidenza e pubblica nello stesso passaggio sotto gate l'intent del processo
+che recupera; un secondo avvio concorrente trova quindi un intent vivo e resta
+fermo. Proprietario vivo, PID riusato da un altro processo vivo, errore di
+permesso, journal assente o discorde, intent di un altro proprietario, lease
+residuo o nome di ritiro già occupato mantengono HOLD senza modificare file.
+Per questo `openDbServer()` e il launcher Web verificano la prova dello swap
+prima di entrare nella manutenzione di avvio: se manca, si fermano senza
+pubblicare un proprio intent, che altrimenti resterebbe dopo l'errore e
+bloccherebbe l'archivio anche quando il proprietario vivo ha finito.
+Un intent senza journal di swap, per esempio dopo uno swap completato o dopo
+un'altra manutenzione, resta HOLD: il modulo non conosce gli effetti di quel
+lavoro.
+
+Il controllo Web dell'archivio tratta il journal di swap come archivio
+presente, così anche l'arresto nella fase in cui `medical.db` è stato ritirato
+passa dal recupero invece di essere mostrato come archivio mancante.
 
 ## Integrazione operativa Web
 

@@ -29,7 +29,7 @@ const getDbHealth = () => {
     const dbPath = resolveDataPath('medical.db');
     const legacyDbPath = path.join(process.cwd(), 'medical.db');
 
-    const dbExists = fs.existsSync(dbPath);
+    const dbExists = fs.existsSync(dbPath) || fs.existsSync(`${dbPath}.swap-recovery`);
     const legacyExists = fs.existsSync(legacyDbPath);
 
     const directory = path.dirname(dbPath);

@@ -203,7 +203,7 @@ function cleanupCommitted(context: SwapContext): void {
     syncDirectory(path.dirname(context.target));
 }
 
-function restoreOriginal(context: SwapContext): void {
+function assertRestorable(context: SwapContext): void {
     if (commitExists(context)) throw new SqliteSwapRecoveryRequiredError();
     const original = path.join(context.dir, 'original.db');
     if (digest(original) !== context.journal.originalSha256) throw new SqliteSwapRecoveryRequiredError();
@@ -216,6 +216,15 @@ function restoreOriginal(context: SwapContext): void {
     }
     regularFile(context.target);
     for (const suffix of SIDECAR_SUFFIXES) regularFile(context.target + suffix);
+}
+
+function restoreOriginal(context: SwapContext): void {
+    assertRestorable(context);
+    installOriginal(context);
+}
+
+function installOriginal(context: SwapContext): void {
+    const original = path.join(context.dir, 'original.db');
     const restore = path.join(context.dir, 'restore.db');
     fs.copyFileSync(original, restore, fs.constants.COPYFILE_EXCL);
     // restore.db becomes the live database: owner-only even when the snapshot
@@ -232,25 +241,36 @@ function restoreOriginal(context: SwapContext): void {
     syncDirectory(path.dirname(context.target));
 }
 
+function recoverableContext(file: string): SwapContext | undefined {
+    const target = canonicalTarget(file);
+    const names = artifactNames(target);
+    if (names.length !== 1 || names[0] !== path.basename(target) + RECOVERY_SUFFIX) return undefined;
+    assertDurableDirectory(path.dirname(path.resolve(file)));
+    const context = readContext(target);
+    if (context.journal.pid !== process.pid || ownSwapJournals.has(context.journal.id)) {
+        try { process.kill(context.journal.pid, 0); return undefined; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return undefined; }
+    }
+    if (commitExists(context)) {
+        validateCommit(context);
+        assertIntegrity(target);
+    } else assertRestorable(context);
+    return context;
+}
+
+export function terminatedSqliteSwapOwner(file: string): number | undefined {
+    try { return recoverableContext(file)?.journal.pid; }
+    catch { return undefined; }
+}
+
 /** Pre-open recovery; HOLD never permits legacy adoption or empty bootstrap. */
 export function recoverSqliteSwapArtifacts(file: string): SqliteSwapRecovery {
     try {
         const target = canonicalTarget(file);
-        const names = artifactNames(target);
-        if (names.length === 0) return { status: 'CLEAN' };
-        if (names.length !== 1 || names[0] !== path.basename(target) + RECOVERY_SUFFIX) return { status: 'HOLD' };
-        assertDurableDirectory(path.dirname(path.resolve(file)));
-        const context = readContext(target);
-        // A live/unknown owner might still be swapping. PID reuse by another process is HOLD;
-        // this process can only be the owner of a journal it wrote itself.
-        if (context.journal.pid !== process.pid || ownSwapJournals.has(context.journal.id)) {
-            try { process.kill(context.journal.pid, 0); return { status: 'HOLD' }; }
-            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return { status: 'HOLD' }; }
-        }
-        if (commitExists(context)) {
-            validateCommit(context);
-            assertIntegrity(target);
-        } else restoreOriginal(context);
+        if (artifactNames(target).length === 0) return { status: 'CLEAN' };
+        const context = recoverableContext(target);
+        if (!context) return { status: 'HOLD' };
+        if (!commitExists(context)) installOriginal(context);
         return { status: 'RECOVERED', complete: () => {
             assertDurableDirectory(path.dirname(target));
             if (!commitExists(context)) commitSwap(context);
