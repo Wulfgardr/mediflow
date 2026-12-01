@@ -180,7 +180,9 @@ final class PairedPatientsWorkspaceModelS7Tests: XCTestCase {
             await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: a)
             let captured = await model.makeScaleDraft(definition)
             let draft = try XCTUnwrap(captured)
-            await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: b)
+            await model.loadPatient(summary(for: b))
+            let selectedID = await model.selectedPatient?.id
+            XCTAssertEqual(selectedID, b.id)
             let saved = await model.submitScale(draft, answers: Dictionary(uniqueKeysWithValues: definition.questions.map { ($0.id, 0) }))
             let target = await source.lastCreateEntryPatientID
             let currentEntries = await model.entries
