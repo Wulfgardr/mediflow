@@ -93,7 +93,12 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
         },
         principal(token: string): AgentPrincipal | null {
             if (!tokenPattern.test(token) || !database.inTransaction) return null;
-            const row = database.prepare('SELECT id,mandate_ref AS mandateRef,name,operations,expires_at AS expiresAt,revoked_at AS revokedAt FROM agent_clients WHERE token_hash=?')
+            const row = database.prepare(`SELECT id,mandate_ref AS mandateRef,name,operations,expires_at AS expiresAt,revoked_at AS revokedAt
+                FROM agent_clients AS client WHERE token_hash=? AND NOT EXISTS (
+                    SELECT 1 FROM agent_registrations AS registration
+                    WHERE registration.id=client.id AND registration.template_ref=client.mandate_ref
+                    AND registration.current_mandate_ref IS NOT NULL
+                )`)
                 .get(hash('mediflow.agent.bearer.v1', token)) as { id: string; mandateRef: string; name: string; operations: string; expiresAt: number; revokedAt: number | null } | undefined;
             if (!row || row.revokedAt !== null || row.expiresAt <= now()) return null;
             try {

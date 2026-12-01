@@ -13,12 +13,16 @@ import { isValidNumericPin, numericPinError, validateNumericPinSubmission } from
 import surface from '@/components/record-surface.module.css';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
 
+const CONTEXT_UNAVAILABLE_MESSAGE = 'Impossibile accedere ai contesti del kit.';
+
 const LOCAL_KIT_ERROR_MESSAGES: Record<string, string> = {
     LOCAL_KIT_PATH_INVALID: 'Cartella del kit non valida, inesistente o sincronizzata.',
     LOCAL_KIT_CONNECTED: 'Scollega Codex prima di cambiare la cartella del kit.',
     LOCAL_KIT_WRITE_FAILED: 'Impossibile scrivere le credenziali nella cartella del kit.',
     LOCAL_KIT_NOT_CONNECTED: 'Collega prima Codex · Ambulatorio.',
     LOCAL_KIT_INACTIVE: 'Collega e attiva prima Codex · Ambulatorio.',
+    LOCAL_KIT_CLEANUP_PENDING: 'Completa la pulizia del kit e riprova.',
+    LOCAL_KIT_CONTEXT_UNAVAILABLE: CONTEXT_UNAVAILABLE_MESSAGE,
 };
 
 function formatMandateExpiry(expiresAt: number, now: number): string {
@@ -40,7 +44,10 @@ function formatMandateExpiry(expiresAt: number, now: number): string {
 
 async function readFailureMessage(response: Response): Promise<string> {
     try {
-        const body = await response.json() as { code?: unknown };
+        const body = await response.json() as { code?: unknown; failed?: unknown };
+        if (body?.code === 'LOCAL_KIT_CONTEXT_CLEAR_INCOMPLETE' && typeof body.failed === 'number') {
+            return body.failed === 1 ? 'Impossibile rimuovere 1 contesto.' : `Impossibile rimuovere ${body.failed} contesti.`;
+        }
         if (typeof body?.code === 'string' && body.code in LOCAL_KIT_ERROR_MESSAGES) {
             return LOCAL_KIT_ERROR_MESSAGES[body.code];
         }
@@ -69,7 +76,7 @@ export default function AgentSettingsPage() {
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
     const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
     const [localKit, setLocalKit] = useState<AgentLocalKitStatus | null>(null);
-    const [localKitContextCount, setLocalKitContextCount] = useState(0);
+    const [localKitContextCount, setLocalKitContextCount] = useState<number | null>(null);
     const [kitPathDraft, setKitPathDraft] = useState('');
     const [localKitConfirming, setLocalKitConfirming] = useState(false);
     const [localKitPin, setLocalKitPin] = useState('');
@@ -104,18 +111,22 @@ export default function AgentSettingsPage() {
         setKitPathDraft(nextKit.kitPath);
         if (contextResponse.ok) {
             const contextPayload = await contextResponse.json() as { count?: unknown };
-            setLocalKitContextCount(typeof contextPayload?.count === 'number' ? contextPayload.count : 0);
+            setLocalKitContextCount(typeof contextPayload?.count === 'number' ? contextPayload.count : null);
         } else {
-            setLocalKitContextCount(0);
+            setLocalKitContextCount(null);
         }
         setReadAt(Date.now());
     }
     useAgentSettingsLoad(() => refresh().catch(() => { setError('Operazione non riuscita. Riprova.'); }));
     const localKitConnected = Boolean(localKit?.connected);
+    const localKitCleanupPending = Boolean(localKit?.cleanupPending);
     const localKitActive = Boolean(localKit?.connected && localKit.active && localKit.expiresAt && localKit.expiresAt > readAt);
-    const showLocalKitConfirmation = localKitConfirming && localKit !== null && !localKitConnected;
+    const contextUnavailable = localKitContextCount === null && !localKitCleanupPending && (localKitConnected || localKit?.kitPathConfigured);
+    const showLocalKitConfirmation = localKitConfirming && localKit !== null && !localKitConnected && !localKitCleanupPending;
     const localKitStatusText = localKit === null
         ? 'Lettura stato in corso'
+        : localKitCleanupPending
+        ? 'Accesso revocato. Pulizia del kit incompleta.'
         : !localKitConnected
         ? 'Non collegato'
         : localKitActive && localKit.expiresAt
@@ -142,7 +153,7 @@ export default function AgentSettingsPage() {
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                         <h3 id="codex-ambulatorio-title" className="[font:var(--type-record-island)]">Codex · Ambulatorio</h3>
-                        {localKit !== null ? (
+                        {localKit !== null && !localKitCleanupPending ? (
                             <span className={localKitActive ? surface.pillSuccess : localKitConnected ? surface.pillWarning : surface.pillNeutral}>
                                 {localKitActive ? 'Attivo' : localKitConnected ? 'Da rinnovare' : 'Non collegato'}
                             </span>
@@ -161,16 +172,16 @@ export default function AgentSettingsPage() {
                         <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run(refresh, false); }}>
                             Leggi lo stato
                         </button>
-                    ) : localKitConnected ? (
+                    ) : localKitConnected || localKitCleanupPending ? (
                         <>
-                            {!localKitActive ? (
+                            {localKitConnected && !localKitActive ? (
                                 <button
                                     type="button"
                                     className={SETTINGS_SECONDARY_BUTTON_CLASS}
                                     disabled={busy}
                                     onClick={() => {
                                         void run(async () => {
-                                            const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH' });
+                                            const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH', headers: { 'Content-Type': 'application/json' } });
                                             if (!response.ok) throw new Error(await readFailureMessage(response));
                                             await refresh();
                                         });
@@ -184,22 +195,24 @@ export default function AgentSettingsPage() {
                                 className={SETTINGS_SECONDARY_BUTTON_CLASS}
                                 disabled={busy}
                                 onClick={async () => {
-                                    const answer = await confirm({
-                                        title: 'Scollegare Codex · Ambulatorio?',
-                                        message: 'Revoca mandato e credenziali del kit.',
-                                        confirmLabel: 'Scollega',
-                                        tone: 'danger',
-                                    });
-                                    if (!answer.confirmed) return;
+                                    if (!localKitCleanupPending) {
+                                        const answer = await confirm({
+                                            title: 'Scollegare Codex · Ambulatorio?',
+                                            message: 'Revoca l’accesso e rimuove i contesti dal kit.',
+                                            confirmLabel: 'Scollega',
+                                            tone: 'danger',
+                                        });
+                                        if (!answer.confirmed) return;
+                                    }
                                     await run(async () => {
-                                        const response = await fetch('/api/agent-mandates/local-kit', { method: 'DELETE' });
+                                        const response = await fetch('/api/agent-mandates/local-kit', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
                                         if (!response.ok) throw new Error(await readFailureMessage(response));
                                         setLocalKitConfirming(false);
                                         await refresh();
                                     });
                                 }}
                             >
-                                Scollega
+                                {localKitCleanupPending ? 'Riprova pulizia' : 'Scollega'}
                             </button>
                         </>
                     ) : (
@@ -272,10 +285,10 @@ export default function AgentSettingsPage() {
                     </div>
                 </form>
             )}
-            {localKitContextCount > 0 ? (
+            {!localKitCleanupPending && (contextUnavailable || (localKitContextCount ?? 0) > 0) ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--lume-record-island-rule)] py-2">
                     <p className="[font:var(--type-meta)]">
-                        Contesti paziente pronti per Codex: {localKitContextCount}
+                        {contextUnavailable ? CONTEXT_UNAVAILABLE_MESSAGE : `Contesti paziente pronti per Codex: ${localKitContextCount}`}
                     </p>
                     <button
                         type="button"
@@ -287,8 +300,12 @@ export default function AgentSettingsPage() {
                                     method: 'DELETE',
                                     headers: { 'Content-Type': 'application/json' },
                                 });
-                                if (!response.ok) throw new Error(await readFailureMessage(response));
-                                await refresh();
+                                const failure = response.ok ? null : await readFailureMessage(response);
+                                await refresh().catch(error => {
+                                    if (!failure) throw error;
+                                    setLocalKitContextCount(null);
+                                });
+                                if (failure) throw new Error(failure);
                             }, false);
                         }}
                     >
@@ -321,7 +338,7 @@ export default function AgentSettingsPage() {
                         />
                     </label>
                     {localKitConnected ? <p>Scollega Codex per cambiare cartella.</p> : null}
-                    <button type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !kitPathDraft.trim() || localKitConnected}>Salva percorso</button>
+                    <button type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !kitPathDraft.trim() || localKitConnected || localKitCleanupPending}>Salva percorso</button>
                 </form>
             </details>
         </section>
@@ -357,7 +374,7 @@ export default function AgentSettingsPage() {
                     disabled={busy || !operations.length || !isValidNumericPin(pin)}>Crea mandato</button>
             </div>
         </form>
-        {error && <p role="alert">{error}</p>}
+        {error && !(contextUnavailable && error === CONTEXT_UNAVAILABLE_MESSAGE) && <p role="alert">{error}</p>}
         <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
             {pairings.length > 0 ? <p>Confronta il codice con quello mostrato dall’agente prima di approvare.</p>
                 : readAt > 0 && <p className="type-meta">Nessuna richiesta di abbinamento.</p>}
@@ -410,7 +427,12 @@ export default function AgentSettingsPage() {
                 </div>
                 {registration.revokedAt === null && <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
                     aria-label={`Revoca ${registration.name}`} onClick={async () => {
-                        const answer = await confirm({ title: 'Revocare l’accesso del client?', message: registration.name, confirmLabel: 'Conferma revoca', tone: 'danger' });
+                        const answer = await confirm({
+                            title: 'Revocare l’accesso del client?',
+                            message: registration.id === localKit?.agentRef ? 'Rimuove anche i contesti dal kit.' : registration.name,
+                            confirmLabel: 'Conferma revoca',
+                            tone: 'danger',
+                        });
                         if (!answer.confirmed) return;
                         await run(async () => {
                         const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
