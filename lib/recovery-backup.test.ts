@@ -362,6 +362,51 @@ test(`a missing archive with a ${leftover} beside it ${(restorableLeftovers as r
     } finally { f.cleanup(); }
 });
 
+test('a second restore refused under exclusion removes its intent and the first restored archive opens again', async () => {
+    const f = await fixture();
+    try {
+        const input = path.join(f.root, 'second-restore.json');
+        fs.writeFileSync(input, JSON.stringify({ artifact: Buffer.from(f.artifact).toString('base64'), kit: f.kit, recoveryKey: f.recoveryKey }));
+        const paused = path.join(f.root, 'second-paused'), release = path.join(f.root, 'second-release');
+        const second = spawn(process.execPath, ['--import', pathToFileURL(path.resolve('scripts/register-strip-types-loader.mjs')).href, '--input-type=module', '-e', `
+            import fs from 'node:fs';
+            import path from 'node:path';
+            const value = JSON.parse(fs.readFileSync(${JSON.stringify(input)}, 'utf8'));
+            const directory = fs.realpathSync(${JSON.stringify(f.targetDir)});
+            const readdirSync = fs.readdirSync;
+            let checks = 0;
+            fs.readdirSync = function (dir, ...args) {
+                const result = readdirSync.call(this, dir, ...args);
+                if (path.resolve(String(dir)) === directory && checks++ === 0) {
+                    fs.writeFileSync(${JSON.stringify(paused)}, 'paused');
+                    const waiter = new Int32Array(new SharedArrayBuffer(4));
+                    while (!fs.existsSync(${JSON.stringify(release)})) Atomics.wait(waiter, 0, 0, 10);
+                }
+                return result;
+            };
+            const { restoreRecoveryBackup } = await import(${JSON.stringify(pathToFileURL(path.resolve('lib/recovery-backup-server.ts')).href)});
+            try { await restoreRecoveryBackup({ artifact: Buffer.from(value.artifact, 'base64'), kit: value.kit, recoveryKey: value.recoveryKey, destination: ${JSON.stringify(f.destination)} }); console.log('restored'); }
+            catch (error) { console.log(String(error?.message)); process.exitCode = 3; }
+        `], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let output = '';
+        second.stdout!.on('data', bytes => { output += bytes; });
+        second.stderr!.on('data', bytes => { output += bytes; });
+        const closed = new Promise<number | null>(resolve => second.once('close', code => resolve(code)));
+        const deadline = Date.now() + 30_000;
+        while (!fs.existsSync(paused)) {
+            assert.ok(Date.now() < deadline && second.exitCode === null, output);
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        await f.restore();
+        fs.writeFileSync(release, 'release');
+        assert.equal(await closed, 3, output);
+        assert.equal(fs.existsSync(f.destination + '.maintenance-admission/intent.json'), false, output);
+        const reopened = openAdmittedSqlite(f.destination);
+        try { assert.equal(reopened.database.prepare("SELECT tax_code FROM patients WHERE id='synthetic-patient'").pluck().get(), 'SYNTHETIC-RECOVERY'); }
+        finally { reopened.closeSync(); }
+    } finally { f.cleanup(); }
+});
+
 function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[], introducesOriginIndex = true): void {
     const originalIds = new Set(expected.map(row => row.event_id));
     for (const row of expected) assert.deepEqual(actual.find(candidate => candidate.event_id === row.event_id), { ...row, proposer_ref: null, mandate_ref: null, model_provider: null });
