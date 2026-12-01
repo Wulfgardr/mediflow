@@ -104,9 +104,17 @@ ancora aprire l'archivio (WUL-1021). Le directory `gate-retired-<uuid>` già
 create dentro la directory di ammissione da build precedenti restano ammesse
 solo con il record originale integro e corrispondente al nome. Chi prende il
 gate le sposta in `medical.db.maintenance-retired/gate-<uuid>` con lo stesso
-contenuto; se il nome di destinazione esiste già, se il PID del record
-risponde o se il record non si legge, la directory resta dov'è e l'operazione
-prosegue come prima.
+contenuto. Se il nome di destinazione esiste già, se il PID del record
+risponde o se il filesystem rifiuta lo spostamento, la directory resta dov'è
+e l'operazione prosegue. Un record illeggibile o discorde dal nome ferma
+invece l'apertura in `layout()`, prima di prendere il gate, con lo stesso
+codice della versione precedente: nulla viene spostato né cancellato.
+
+Il ripristino dal backup di recupero in una cartella senza archivio accetta
+`medical.db.maintenance-retired` solo se contiene esclusivamente gate e
+intent ritirati con record validi (`hasOnlyRetiredMaintenanceEvidence`):
+sono evidenza del protocollo, non di dati clinici. Qualunque altra voce
+continua a rifiutare il ripristino.
 
 Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
 Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
@@ -142,7 +150,7 @@ accanto all'archivio e fuori dalla directory di ammissione. Lì resta come
 evidenza senza aggiungere nomi che la 0.9.0 e le versioni precedenti a questa
 regola non conoscono: tornare a una di queste versioni dopo un recupero apre
 l'archivio invece di fermarsi su `unknown_artifact`. Nello stesso passaggio
-sotto gate si pubblica nello stesso passaggio sotto gate l'intent del processo
+sotto gate si pubblica l'intent del processo
 che recupera; un secondo avvio concorrente trova quindi un intent vivo e resta
 fermo. Proprietario vivo, PID riusato da un altro processo vivo, errore di
 permesso, journal assente o discorde, intent di un altro proprietario, lease

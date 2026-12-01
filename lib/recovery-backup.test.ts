@@ -279,6 +279,57 @@ test(`initialized destination rejects ${mutation} without changing any bytes`, a
     } finally { f.cleanup(); }
 });
 
+function leaveRetiredGate(destination: string) {
+    const admission = pathToFileURL(path.resolve('lib', 'sqlite-maintenance-admission.mjs')).href;
+    const killed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import { openAdmittedSqlite } from ${JSON.stringify(admission)};
+        const target = ${JSON.stringify(destination)};
+        const gate = path.join(fs.realpathSync(path.dirname(target)), 'medical.db.maintenance-admission', 'gate', 'owner.json');
+        const opened = new Map(), open = fs.openSync, sync = fs.fsyncSync;
+        fs.openSync = function (file, ...args) { const fd = open.call(this, file, ...args); opened.set(fd, String(file)); return fd; };
+        fs.fsyncSync = function (fd, ...args) {
+            const result = sync.call(this, fd, ...args);
+            if (opened.get(fd) === gate) process.kill(process.pid, 'SIGKILL');
+            return result;
+        };
+        openAdmittedSqlite(target);
+    `], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(killed.signal, 'SIGKILL', killed.stdout + killed.stderr);
+    openAdmittedSqlite(destination).closeSync();
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(destination + suffix, { force: true });
+    const retired = fs.readdirSync(destination + '.maintenance-retired');
+    assert.equal(retired.length, 1);
+    assert.match(retired[0]!, /^gate-[0-9a-f-]{36}$/u);
+}
+
+for (const leftover of ['retired gate only', 'retired gate and intent', 'retired gate with an unexpected entry'] as const)
+test(`a missing archive with a ${leftover} beside it ${leftover === 'retired gate with an unexpected entry' ? 'is refused without changes' : 'restores'}`, async () => {
+    const f = await fixture();
+    try {
+        leaveRetiredGate(f.destination);
+        if (leftover === 'retired gate and intent') {
+            const id = '91111111-1111-4111-8111-111111111111';
+            const target = path.join(fs.realpathSync(f.targetDir), 'medical.db');
+            fs.writeFileSync(path.join(f.destination + '.maintenance-retired', `intent-${id}.json`),
+                JSON.stringify({ version: 1, target, id, role: 'maintenance', pid: 1 }), { mode: 0o600 });
+        }
+        if (leftover === 'retired gate with an unexpected entry') fs.writeFileSync(path.join(f.destination + '.maintenance-retired', 'synthetic-unexpected.txt'), 'synthetic');
+        const before = fs.readdirSync(f.targetDir).sort();
+        if (leftover !== 'retired gate with an unexpected entry') {
+            await f.restore();
+            const restored = openVersionedSqliteDatabase(f.destination);
+            try { assert.equal(restored.prepare("SELECT tax_code FROM patients WHERE id='synthetic-patient'").pluck().get(), 'SYNTHETIC-RECOVERY'); }
+            finally { restored.close(); }
+        } else {
+            await assert.rejects(f.restore(), /RECOVERY_BACKUP_PREFLIGHT_FAILED/);
+            assert.deepEqual(fs.readdirSync(f.targetDir).sort(), before);
+            assert.equal(fs.existsSync(f.destination), false);
+        }
+    } finally { f.cleanup(); }
+});
+
 function assertPredecessorAuditHistory(actual: Record<string, unknown>[], expected: Record<string, unknown>[], introducesOriginIndex = true): void {
     const originalIds = new Set(expected.map(row => row.event_id));
     for (const row of expected) assert.deepEqual(actual.find(candidate => candidate.event_id === row.event_id), { ...row, proposer_ref: null, mandate_ref: null, model_provider: null });

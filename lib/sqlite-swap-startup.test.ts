@@ -5,8 +5,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { openVersionedSqliteDatabase } from './sqlite-schema-open';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -272,7 +270,7 @@ const rollback = `
 function earlierAdmission(t: { after: (callback: () => void) => void }, revision: string) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-earlier-admission-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const sqlite = pathToFileURL(createRequire(path.join(repo, 'package.json')).resolve('better-sqlite3')).href;
+    const sqlite = import.meta.resolve('better-sqlite3');
     for (const name of ['sqlite-maintenance-admission.mjs', 'sqlite-durability.mjs']) {
         const source = execFileSync('git', ['show', `${revision}:lib/${name}`], { cwd: repo, encoding: 'utf8' });
         fs.writeFileSync(path.join(dir, name), source.replace("from 'better-sqlite3'", `from ${JSON.stringify(sqlite)}`));
@@ -360,8 +358,10 @@ test('a gate the candidate retired inside the admission directory moves out on t
     assert.deepEqual(outcome(result), { value: 'Archive A' });
 });
 
-for (const unsafe of ['name-collision', 'running-owner'] as const) {
-    test(`a candidate-era retired gate stays in place with ${unsafe} and the archive still opens`, t => {
+const permissionsApply = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+for (const unsafe of ['name-collision', 'running-owner', 'read-only-retired-directory'] as const) {
+    test(`a candidate-era retired gate stays in place with ${unsafe} and the archive still opens`, { skip: unsafe === 'read-only-retired-directory' && !permissionsApply }, t => {
         const f = fixture(t);
         const gate = gateRetiredByCandidate(t, f);
         if (unsafe === 'name-collision') {
@@ -372,11 +372,44 @@ for (const unsafe of ['name-collision', 'running-owner'] as const) {
             const file = path.join(gate.root, gate.name, 'owner.json');
             fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), pid: process.pid }));
         }
+        if (unsafe === 'read-only-retired-directory') fs.mkdirSync(gate.retired, { mode: 0o500 });
         const before = { gate: tree(path.join(gate.root, gate.name)), retired: tree(gate.retired) };
         const opened = run(f, web);
+        if (unsafe === 'read-only-retired-directory') fs.chmodSync(gate.retired, 0o700);
         assert.equal(opened.status, 0, opened.stdout + opened.stderr);
         assert.deepEqual(outcome(opened), { value: 'Archive A', integrity: 'ok' });
         assert.deepEqual({ gate: tree(path.join(gate.root, gate.name)), retired: tree(gate.retired) }, before);
+    });
+}
+
+function listing(dir: string) {
+    return fs.readdirSync(dir, { recursive: true }).map(String).sort().map(name => {
+        const info = fs.lstatSync(path.join(dir, name));
+        return [name, info.isDirectory() ? 'dir' : info.size, info.mode];
+    });
+}
+
+for (const flaw of ['truncated-record', 'missing-record', 'id-differs-from-name', 'extra-field', 'unreadable-record'] as const) {
+    test(`a candidate-era retired gate with ${flaw} stops the open with the candidate's code and nothing moves`, { skip: flaw === 'unreadable-record' && !permissionsApply }, t => {
+        const f = fixture(t);
+        const gate = gateRetiredByCandidate(t, f);
+        const record = path.join(gate.root, gate.name, 'owner.json');
+        const owner = JSON.parse(fs.readFileSync(record, 'utf8'));
+        if (flaw === 'truncated-record') fs.writeFileSync(record, JSON.stringify(owner).slice(0, 20));
+        if (flaw === 'missing-record') fs.unlinkSync(record);
+        if (flaw === 'id-differs-from-name') fs.writeFileSync(record, JSON.stringify({ ...owner, id: randomUUID() }));
+        if (flaw === 'extra-field') fs.writeFileSync(record, JSON.stringify({ ...owner, synthetic: true }));
+        if (flaw === 'unreadable-record') fs.chmodSync(record, 0o000);
+        const before = listing(f.data);
+        const candidate = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, candidateRevision) });
+        assert.equal(candidate.status, 3, candidate.stdout + candidate.stderr);
+        const head = run(f, rollback, { EARLIER_ADMISSION: path.join(repo, 'lib', 'sqlite-maintenance-admission.mjs') });
+        assert.equal(head.status, 3, head.stdout + head.stderr);
+        assert.equal(outcome(head).hold, outcome(candidate).hold);
+        const opened = run(f, web);
+        assert.equal(opened.status, 3, opened.stdout + opened.stderr);
+        assert.equal(outcome(opened).hold, outcome(candidate).hold);
+        assert.deepEqual(listing(f.data), before);
     });
 }
 
