@@ -1804,6 +1804,68 @@ paths:
           $ref: '#/components/responses/NetworkJsonBodyTooLarge'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/network/service-prescriptions/complete:
+    post:
+      x-mediflow-json-max-bytes: 4194304
+      tags:
+        - Network
+      operationId: createCompleteNetworkServicePrescription
+      summary: Create the prescription and its items in one paired write
+      description: |
+        Requires a JSON object within 4 MiB. Malformed JSON, null, arrays and
+        scalar bodies return 400 before mutation; oversized bodies return 413.
+        Creates a service prescription for a patient in the paired client's
+        effective ambulatory scope. The patient is checked at commit. The prescription,
+        items and corresponding audit events commit together. Provide stable IDs
+        and consecutive ordinals starting at one. Replay of a matching committed
+        creation returns its original receipt. This route requires
+        `network.replica.write-service-prescriptions`.
+      security:
+        - pairedClientId: []
+          pairedClientToken: []
+          sessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteServicePrescriptionCreateRequest'
+      responses:
+        '200':
+          description: The original receipt for a matching paired create.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairedCreateReplayReceipt'
+        '201':
+          description: Created service prescription identifier and version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedVersionedResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NetworkDataPlaneUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The supplied prescription ID already exists; no data or audit mutation occurs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    const: Prescription ID already exists
+        '413':
+          $ref: '#/components/responses/NetworkJsonBodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/network/service-prescriptions/{id}:
     parameters:
       - $ref: '#/components/parameters/ExpectedAmbulatoryScope'
@@ -3507,6 +3569,12 @@ paths:
                   status: active
                   startDate: '2026-05-02T09:00:00.000Z'
       responses:
+        '200':
+          description: The original receipt for a matching paired create.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairedCreateReplayReceipt'
         '201':
           description: Therapy created through the paired boundary.
           content:
@@ -9063,6 +9131,19 @@ components:
         version:
           type: integer
           minimum: 1
+    PairedCreateReplayReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, version, idempotent]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+          const: 1
+        idempotent:
+          type: boolean
+          const: true
     MutationSuccessResponse:
       type: object
       additionalProperties: false
@@ -9248,6 +9329,97 @@ components:
           type:
             - string
             - 'null'
+    CompleteServicePrescriptionCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - items
+        - patientId
+        - prescribedAt
+        - serviceName
+      properties:
+        id:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Stable opaque identifier for this paired creation.
+        patientId:
+          type: string
+        prescribedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [prescribed, booked, performed, report_received, cancelled]
+        category:
+          type: string
+          enum: [lab, imaging, visit, rehab, screening, procedure, other]
+        priority:
+          type:
+            - string
+            - 'null'
+          enum: [U, B, D, P, routine, unknown, null]
+        codeSystem:
+          type:
+            - string
+            - 'null'
+        serviceCode:
+          type:
+            - string
+            - 'null'
+        serviceName:
+          type: string
+        clinicalQuestion:
+          type:
+            - string
+            - 'null'
+        provider:
+          type:
+            - string
+            - 'null'
+        scheduledAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        performedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        reportReceivedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        outcomeNote:
+          type:
+            - string
+            - 'null'
+        requestReference:
+          type:
+            - string
+            - 'null'
+        source:
+          type: string
+          enum: [manual, document_review, legacy_therapy_cleanup]
+        documentRefs:
+          type:
+            - string
+            - 'null'
+        notes:
+          type:
+            - string
+            - 'null'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            allOf:
+              - $ref: '#/components/schemas/ServicePrescriptionItemCreateRequest'
+              - required: [id, ordinal]
     ServicePrescriptionMutationRequest:
       type: object
       additionalProperties: false

@@ -300,18 +300,32 @@ test('matched therapy INSERT IGNORE and DELETE UPDATE IGNORE rollback without au
     }
 });
 
-test('duplicate create is 409 without replay or another audit across all surfaces', async () => {
+test('duplicate create with changed content is 409 and Web and v1 exact duplicates still conflict', async () => {
     for (const surface of ['web','v1','network'] as const) {
         const ids = seed(`${surface}-duplicate`, false);
         const body = validBody(surface, 'POST', ids);
         const first = await invoke(surface, 'POST', ids, body);
         assert.equal(first.status, 201);
         const afterFirst = readBack(ids.patientId, ids.therapyId);
-        const second = await invoke(surface, 'POST', ids, body);
+        const duplicate = surface === 'network' ? { ...body, dosage: 'Synthetic changed dose' } : body;
+        const second = await invoke(surface, 'POST', ids, duplicate);
         assert.equal(second.status, 409);
         assert.deepEqual(readBack(ids.patientId, ids.therapyId), afterFirst);
         observations.push({ name: `${surface}-duplicate`, status: second.status, afterFirst });
     }
+});
+
+
+test('an unchanged paired therapy retry returns the original receipt without another write', async () => {
+    const ids = seed('network-therapy-retry', false);
+    const body = validBody('network', 'POST', ids);
+    const first = await invoke('network', 'POST', ids, body);
+    assert.equal(first.status, 201);
+    const afterFirst = readBack(ids.patientId, ids.therapyId);
+    const replay = await invoke('network', 'POST', ids, body);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), { id: ids.therapyId, version: 1, idempotent: true });
+    assert.deepEqual(readBack(ids.patientId, ids.therapyId), afterFirst);
 });
 
 test('network create changedFields preserve applied client key order and exclude absent defaults', async () => {

@@ -1357,7 +1357,8 @@ public struct HomeBasePatientRestorePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseTherapyCreatePayload: Encodable, Sendable {
+public struct HomeBaseTherapyCreatePayload: Encodable, Sendable, Equatable {
+    public let id: String?
     public let drugName: String
     public let aic: String?
     public let atc: String?
@@ -1371,6 +1372,7 @@ public struct HomeBaseTherapyCreatePayload: Encodable, Sendable {
     public let motivation: String?
 
     public init(
+        id: String? = nil,
         drugName: String,
         aic: String? = nil,
         atc: String? = nil,
@@ -1383,6 +1385,7 @@ public struct HomeBaseTherapyCreatePayload: Encodable, Sendable {
         endDate: Date? = nil,
         motivation: String? = nil
     ) {
+        self.id = id
         self.drugName = drugName
         self.aic = aic
         self.atc = atc
@@ -1614,7 +1617,7 @@ public struct HomeBaseObservationUpdatePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseServicePrescriptionCreatePayload: Encodable, Sendable {
+public struct HomeBaseServicePrescriptionCreatePayload: Encodable, Sendable, Equatable {
     public let id: String?
     public let patientId: String
     public let prescribedAt: Date
@@ -1634,13 +1637,16 @@ public struct HomeBaseServicePrescriptionCreatePayload: Encodable, Sendable {
     public let source: String?
     public let documentRefs: String?
     public let notes: String?
+    public let items: [HomeBaseServicePrescriptionItemCreatePayload]?
 
     public init(id: String? = nil, patientId: String, prescribedAt: Date, serviceName: String,
                 status: String? = nil, category: String? = nil, priority: String? = nil,
                 codeSystem: String? = nil, serviceCode: String? = nil, clinicalQuestion: String? = nil,
                 provider: String? = nil, scheduledAt: Date? = nil, performedAt: Date? = nil,
                 reportReceivedAt: Date? = nil, outcomeNote: String? = nil, requestReference: String? = nil,
-                source: String? = nil, documentRefs: String? = nil, notes: String? = nil) {
+                source: String? = nil, documentRefs: String? = nil, notes: String? = nil,
+                items: [HomeBaseServicePrescriptionItemCreatePayload]? = nil) {
+        self.items = items
         self.id = id; self.patientId = patientId; self.prescribedAt = prescribedAt; self.serviceName = serviceName; self.status = status; self.category = category; self.priority = priority; self.codeSystem = codeSystem; self.serviceCode = serviceCode; self.clinicalQuestion = clinicalQuestion; self.provider = provider; self.scheduledAt = scheduledAt; self.performedAt = performedAt; self.reportReceivedAt = reportReceivedAt; self.outcomeNote = outcomeNote; self.requestReference = requestReference; self.source = source; self.documentRefs = documentRefs; self.notes = notes
     }
 }
@@ -1719,7 +1725,7 @@ public struct HomeBaseServicePrescriptionUpdatePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseServicePrescriptionItemCreatePayload: Encodable, Sendable {
+public struct HomeBaseServicePrescriptionItemCreatePayload: Encodable, Sendable, Equatable {
     public let id: String?
     public let prescriptionId: String
     public let ordinal: Int?

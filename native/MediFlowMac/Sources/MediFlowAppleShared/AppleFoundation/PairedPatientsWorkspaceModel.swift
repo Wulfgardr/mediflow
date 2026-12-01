@@ -429,6 +429,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             unlocker: mobileVisitUnlocker ?? MobileVisitLocalUnlock())
     }()
     private var newEntryDraftId = UUID().uuidString
+    private var diaryCreateRetry = PairedCreateRetry<NewDiarySnapshot, HomeBaseEntryCreatePayload>()
+    private var therapyCreateRetry = PairedCreateRetry<HomeBaseTherapyCreatePayload, HomeBaseTherapyCreatePayload>()
+    private var serviceCreateRetry = PairedCreateRetry<HomeBaseServicePrescriptionCreatePayload, HomeBaseServicePrescriptionCreatePayload>()
     private var newTherapyDrugCatalogTask: Task<Void, Never>?
     private var editTherapyDrugCatalogTask: Task<Void, Never>?
     private var exemptionCatalogTask: Task<Void, Never>?
@@ -1541,14 +1544,19 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             guard attachmentIds.isEmpty || attachmentCacheMatchesPatient else {
                 throw PairedCryptoError.attachmentCacheUnavailable
             }
-            let attachmentReferences = try ClinicalFieldCrypto.sealEntryAttachmentReferences(
-                patientAttachmentIds: patientAttachmentIds,
-                referencedAttachmentIds: attachmentIds,
-                masterKey: masterKey
-            )
-            var payload = HomeBaseEntryCreatePayload(id: draftID, type: type, title: try self.sealField(title),
-                date: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
-                content: try self.sealField(content) ?? "", attachmentReferences: attachmentReferences)
+            @MainActor func preparePayload() throws -> HomeBaseEntryCreatePayload {
+                let attachmentReferences = try ClinicalFieldCrypto.sealEntryAttachmentReferences(
+                    patientAttachmentIds: patientAttachmentIds,
+                    referencedAttachmentIds: attachmentIds,
+                    masterKey: masterKey
+                )
+                return HomeBaseEntryCreatePayload(id: draftID, type: type, title: try self.sealField(title),
+                    date: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
+                    content: try self.sealField(content) ?? "", attachmentReferences: attachmentReferences)
+            }
+            var payload = try mobileBinding == nil
+                ? self.diaryCreateRetry.prepare(submitted, make: preparePayload)
+                : preparePayload()
             if let mobileBinding {
                 guard self.mobileVisitContextIsCurrent(mobileBinding.context), let vault = self.mobileVisit?.vault else {
                     throw MobileVisitError.invalidContext
@@ -1579,6 +1587,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             // The acknowledged ID belongs to the saved entry. Any later local
             // text remains an explicitly unsaved new draft, never auto-submitted.
+            self.diaryCreateRetry = .init()
             self.newEntryDraftId = UUID().uuidString
             self.statusMessage = unchanged ? "Voce diario inviata all'home-base."
                 : "Voce inviata. Le modifiche successive restano in una nuova bozza non salvata."
@@ -2692,6 +2701,21 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
     #endif
 
+    private struct PairedCreateRetry<Intent: Equatable, Payload> {
+        let id = UUID().uuidString
+        private var first: (intent: Intent, payload: Payload)?
+        private var latest: (intent: Intent, payload: Payload)?
+
+        @MainActor mutating func prepare(_ intent: Intent, make: @MainActor () throws -> Payload) rethrows -> Payload {
+            if let first, first.intent == intent { return first.payload }
+            if let latest, latest.intent == intent { return latest.payload }
+            let payload = try make()
+            if first == nil { first = (intent, payload) }
+            else { latest = (intent, payload) }
+            return payload
+        }
+    }
+
     private struct DiaryEditorSnapshot<EntryType: Equatable>: Equatable {
         let title: String
         let type: EntryType
@@ -3027,26 +3051,25 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let endDate = newTherapyHasEndDate ? newTherapyEndDate : nil
         let diagnosisCode = newTherapyDiagnosisCode.trimmedOrNil
         let diagnosisName = therapyDiagnosisName(forCode: diagnosisCode)
+        let scope = ambulatoryId.trimmedOrNil
+        let draftID = therapyCreateRetry.id
+        @MainActor func payload(motivation: String?) -> HomeBaseTherapyCreatePayload {
+            HomeBaseTherapyCreatePayload(id: draftID, drugName: drugName, aic: aic, atc: atc,
+                activePrinciple: activePrinciple, diagnosisCode: diagnosisCode, diagnosisName: diagnosisName,
+                dosage: dosage, status: newTherapyStatus.rawValue, startDate: newTherapyStartDate,
+                endDate: endDate, motivation: motivation)
+        }
+        let intent = payload(motivation: motivation)
         await runTask {
-            _ = try await self.makeClient().createTherapy(
-                patientId: patientId,
-                payload: HomeBaseTherapyCreatePayload(
-                    drugName: drugName,
-                    aic: aic,
-                    atc: atc,
-                    activePrinciple: activePrinciple,
-                    diagnosisCode: diagnosisCode,
-                    diagnosisName: diagnosisName,
-                    dosage: dosage,
-                    status: self.newTherapyStatus.rawValue,
-                    startDate: self.newTherapyStartDate,
-                    endDate: endDate,
-                    motivation: try self.sealField(motivation)
-                ),
-                credentials: credentials,
-                sessionCookie: sessionCookie,
-                ambulatoryId: self.ambulatoryId.trimmedOrNil
-            )
+            let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
+                sessionCookie: sessionCookie, ambulatoryId: scope)
+            try validate()
+            let persisted = try self.therapyCreateRetry.prepare(intent) {
+                try payload(motivation: self.sealField(motivation))
+            }
+            _ = try await self.makeClient().createTherapy(patientId: patientId, payload: persisted,
+                credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)
+            try validate()
             self.resetNewTherapyForm()
             self.therapies = try await self.fetchDecryptedTherapies(
                 patientId: patientId,
@@ -3575,59 +3598,64 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let serviceName = newServiceName.trimmingCharacters(in: .whitespacesAndNewlines)
         let itemDrafts = ServicePrescriptionParsing.parseItemDrafts(newServiceItemsText, fallbackName: serviceName)
         let inheritedCode = itemDrafts.count == 1 ? newServiceCode.trimmedOrNil : nil
-        let parentId = UUID().uuidString
-        await runTask {
-            let created = try await self.makeClient().createServicePrescription(
-                payload: HomeBaseServicePrescriptionCreatePayload(
-                    id: parentId,
-                    patientId: patientId,
-                    prescribedAt: self.newServicePrescribedAt,
-                    serviceName: try self.sealField(serviceName) ?? "",
+        let scope = ambulatoryId.trimmedOrNil
+        let parentId = serviceCreateRetry.id
+        @MainActor func payload(seal: @MainActor (String?) throws -> String?) throws -> HomeBaseServicePrescriptionCreatePayload {
+            let items = try itemDrafts.enumerated().map { index, draft in
+                HomeBaseServicePrescriptionItemCreatePayload(
+                    id: parentId + "-\(index + 1)",
+                    prescriptionId: parentId,
+                    serviceName: try seal(draft.serviceName) ?? "",
+                    ordinal: index + 1,
                     status: self.newServiceStatus.rawValue,
                     category: self.newServiceCategory.rawValue,
-                    priority: self.newServicePriority.rawValue,
                     codeSystem: self.newServiceCodeSystem.trimmedOrNil,
-                    serviceCode: self.newServiceCode.trimmedOrNil,
-                    clinicalQuestion: try self.sealField(self.newServiceClinicalQuestion.trimmedOrNil),
-                    provider: try self.sealField(self.newServiceProvider.trimmedOrNil),
+                    serviceCode: ServicePrescriptionParsing.childServiceCode(
+                        for: draft,
+                        inheritedServiceCode: inheritedCode
+                    ),
+                    matchStatus: draft.serviceCode == nil ? "unmatched" : "manual",
                     scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
                     performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
                     reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                    outcomeNote: try self.sealField(self.newServiceOutcomeNote.trimmedOrNil),
-                    requestReference: try self.sealField(self.newServiceRequestReference.trimmedOrNil),
-                    source: self.newServiceSource.rawValue,
-                    documentRefs: try self.sealField(self.newServiceDocumentRefs.trimmedOrNil),
-                    notes: try self.sealField(self.newServiceNotes.trimmedOrNil)
-                ),
-                credentials: credentials,
-                sessionCookie: sessionCookie,
-                ambulatoryId: self.ambulatoryId.trimmedOrNil
-            )
-            let prescriptionId = created.id
-            for (index, draft) in itemDrafts.enumerated() {
-                _ = try await self.makeClient().createServicePrescriptionItem(
-                    payload: HomeBaseServicePrescriptionItemCreatePayload(
-                        prescriptionId: prescriptionId,
-                        serviceName: try self.sealField(draft.serviceName) ?? "",
-                        ordinal: index + 1,
-                        status: self.newServiceStatus.rawValue,
-                        category: self.newServiceCategory.rawValue,
-                        codeSystem: self.newServiceCodeSystem.trimmedOrNil,
-                        serviceCode: ServicePrescriptionParsing.childServiceCode(
-                            for: draft,
-                            inheritedServiceCode: inheritedCode
-                        ),
-                        matchStatus: draft.serviceCode == nil ? "unmatched" : "manual",
-                        scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
-                        performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
-                        reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                        outcomeNote: try self.sealField(self.newServiceOutcomeNote.trimmedOrNil)
-                    ),
-                    credentials: credentials,
-                    sessionCookie: sessionCookie,
-                    ambulatoryId: self.ambulatoryId.trimmedOrNil
+                    outcomeNote: try seal(self.newServiceOutcomeNote.trimmedOrNil)
                 )
             }
+            return HomeBaseServicePrescriptionCreatePayload(
+                id: parentId,
+                patientId: patientId,
+                prescribedAt: self.newServicePrescribedAt,
+                serviceName: try seal(serviceName) ?? "",
+                status: self.newServiceStatus.rawValue,
+                category: self.newServiceCategory.rawValue,
+                priority: self.newServicePriority.rawValue,
+                codeSystem: self.newServiceCodeSystem.trimmedOrNil,
+                serviceCode: self.newServiceCode.trimmedOrNil,
+                clinicalQuestion: try seal(self.newServiceClinicalQuestion.trimmedOrNil),
+                provider: try seal(self.newServiceProvider.trimmedOrNil),
+                scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
+                performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
+                reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
+                outcomeNote: try seal(self.newServiceOutcomeNote.trimmedOrNil),
+                requestReference: try seal(self.newServiceRequestReference.trimmedOrNil),
+                source: self.newServiceSource.rawValue,
+                documentRefs: try seal(self.newServiceDocumentRefs.trimmedOrNil),
+                notes: try seal(self.newServiceNotes.trimmedOrNil),
+                items: items
+            )
+        }
+        await runTask {
+            let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
+                sessionCookie: sessionCookie, ambulatoryId: scope)
+            try validate()
+            let intent = try payload(seal: { $0 })
+            let prepared = try self.serviceCreateRetry.prepare(intent) {
+                try payload(seal: self.sealField)
+            }
+            let created = try await self.makeClient().createServicePrescription(payload: prepared,
+                credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)
+            guard created.id == parentId else { throw HomeBaseClientError.contract }
+            try validate()
             self.resetNewServicePrescriptionForm()
             self.servicePrescriptions = try await self.fetchServicePrescriptions(
                 patientId: patientId, credentials: credentials, sessionCookie: sessionCookie,
@@ -4209,6 +4237,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     // invalidate both pending/reviewed visit drafts and anything already
     // inserted into the composer before it can be saved under another patient.
     private func invalidatePatientBoundNewEntryState() {
+        diaryCreateRetry = .init()
         mobileVisitDraft = nil
         newEntryTitle = ""
         newEntryType = .note
@@ -5454,6 +5483,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     private func resetNewTherapyForm() {
+        therapyCreateRetry = .init()
         newTherapyDrugName = ""
         newTherapyAIC = ""
         newTherapyATC = ""
@@ -5491,6 +5521,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     private func resetNewServicePrescriptionForm() {
+        serviceCreateRetry = .init()
         newServicePrescribedAt = Date()
         newServiceStatus = .prescribed
         newServiceCategory = .visit
