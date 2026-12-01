@@ -11,7 +11,7 @@ import {
     encodePortableSupervisorWebIpcFrameV1,
 } from '../../packages/aip/src/portable-supervisor-web-ipc-contract.ts';
 import {
-    createFullPortProjectionOwnerProcessOwner, type ServerSessionSelectionBindingSnapshotV1,
+    createFullPortProjectionOwnerProcessOwner, type ServerSessionSelectionBindingSnapshotV1, type ServerSessionSelectionDisposal,
 } from './server-session-projection-owner.ts';
 import type { ServerSession } from './server-session.ts';
 import {
@@ -60,7 +60,7 @@ function fixture(acquisitionOutcome: AcquisitionOutcome = 'current', overrides: 
     let registrations = 0, confirmations = 0, unregistrations = 0;
     const selectionLifecycle = {
         withCurrentSelection: selectionOwner.selectionLifecycleController.withCurrentSelection,
-        registerDependent(scope: unknown, dispose: () => void) {
+        registerDependent(scope: unknown, dispose: (ending: ServerSessionSelectionDisposal) => void) {
             const registration = selectionOwner.selectionLifecycleController.registerDependent(scope, dispose);
             if (registration) registrations += 1; return registration;
         },
