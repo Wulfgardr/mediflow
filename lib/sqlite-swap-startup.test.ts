@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { openVersionedSqliteDatabase } from './sqlite-schema-open';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -159,7 +161,8 @@ function contents(dir: string) {
 }
 
 function retiredIntents(f: Fixture) {
-    return fs.readdirSync(f.target + '.maintenance-admission').filter(name => name.startsWith('intent-retired-'));
+    const dir = f.target + '.maintenance-retired';
+    return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
 }
 
 function deadPid() {
@@ -252,6 +255,42 @@ test('Web launcher stays on hold when another live process holds the owner PID',
     assert.deepEqual(contents(f.data), before);
 });
 
+const rollback = `
+    import path from 'node:path';
+    const { openAdmittedSqlite } = await import(process.env.EARLIER_ADMISSION);
+    try {
+        const admitted = openAdmittedSqlite(path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db'), { sqliteOptions: { fileMustExist: true } });
+        const value = admitted.database.prepare('SELECT first_name FROM patients').pluck().get();
+        admitted.closeSync();
+        console.log(JSON.stringify({ value }));
+    } catch (error) {
+        console.log(JSON.stringify({ hold: error.message }));
+        process.exitCode = 3;
+    }
+`;
+
+function earlierAdmission(t: { after: (callback: () => void) => void }, revision: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-earlier-admission-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const sqlite = pathToFileURL(createRequire(path.join(repo, 'package.json')).resolve('better-sqlite3')).href;
+    for (const name of ['sqlite-maintenance-admission.mjs', 'sqlite-durability.mjs']) {
+        const source = execFileSync('git', ['show', `${revision}:lib/${name}`], { cwd: repo, encoding: 'utf8' });
+        fs.writeFileSync(path.join(dir, name), source.replace("from 'better-sqlite3'", `from ${JSON.stringify(sqlite)}`));
+    }
+    return path.join(dir, 'sqlite-maintenance-admission.mjs');
+}
+
+for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1'], ['0.9.0', 'e0012acb98e4e19b4f28b70e00fce7611927262e']]) {
+    test(`after a recovery the ${release} admission still opens the archive`, t => {
+        const f = fixture(t);
+        interrupt(f, 'retired');
+        assertRecovered(f, run(f, web), 'retired', 'present');
+        const result = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, revision) });
+        assert.equal(result.status, 0, `rollback to ${release} must open the archive: ${result.stdout}`);
+        assert.deepEqual(outcome(result), { value: 'Archive A' });
+    });
+}
+
 const flaws = ['missing-journal', 'intent-of-another-owner', 'corrupt-original', 'lease', 'malformed-intent', 'retired-name-taken', 'completed-swap'] as const;
 for (const flaw of flaws) {
     for (const startup of ['openDbServer', 'Web launcher'] as const) {
@@ -270,7 +309,10 @@ for (const flaw of flaws) {
                 fs.writeFileSync(path.join(root, 'leases', id + '.json'), JSON.stringify({ ...intent, role: 'web', id }));
             }
             if (flaw === 'malformed-intent') fs.writeFileSync(intentPath, JSON.stringify({ ...intent, role: 'web' }));
-            if (flaw === 'retired-name-taken') fs.writeFileSync(path.join(root, `intent-retired-${intent.id}.json`), JSON.stringify(intent));
+            if (flaw === 'retired-name-taken') {
+                fs.mkdirSync(f.target + '.maintenance-retired');
+                fs.writeFileSync(path.join(f.target + '.maintenance-retired', `intent-${intent.id}.json`), JSON.stringify(intent));
+            }
             const before = contents(f.data);
             const result = run(f, startup === 'openDbServer' ? web : launcher);
             assert.equal(result.status, 3, `${flaw} must stay on hold: ${result.stdout}`);
