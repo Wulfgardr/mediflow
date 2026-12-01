@@ -6,6 +6,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import test from 'node:test';
+import { agentCassetteReviewBlock, createAgentCassetteStore, readAgentCassette } from '../agent-cassette-store';
+import { sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
 import { createAgentLocalKitHttp } from './agent-local-kit-http';
 import { createAgentLocalKitStore } from '../agent-local-kit-store';
 import { createAgentPairingStore } from '../agent-pairing-store';
@@ -203,6 +205,22 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.equal(activePrincipal.agentRef, receipt.agentRef);
     assert.equal(activePrincipal.mandateRef, mandateInput.id);
 
+    const visitId = randomUUID();
+    const itemId = randomUUID();
+    const cipher = { mandateRef: mandateInput.id, visitId };
+    const anchor = sealAgentItemNode(mandateInput.publicKey, { ...cipher, itemId: visitId, kind: 'anchor' }, Buffer.from('synthetic anchor'));
+    const bytes = Buffer.from('synthetic note');
+    const envelope = sealAgentItemNode(mandateInput.publicKey, { ...cipher, itemId, kind: 'note' }, bytes);
+    const cassettes = createAgentCassetteStore(database);
+    database.transaction(() => {
+        cassettes.open(activePrincipal, visitId, anchor);
+        cassettes.add(activePrincipal, visitId, 1, { id: itemId, kind: 'note', envelope, byteLength: bytes.length, documentHash: null });
+        cassettes.close(activePrincipal, visitId, 2);
+    }).immediate();
+    const closed = readAgentCassette(database, visitId, actor);
+    assert.ok(closed);
+    assert.equal(agentCassetteReviewBlock(database, closed), undefined);
+
     const registrationStore = createAgentRegistrationStore(database);
     const generation = readSqliteArchiveGeneration(database);
     registrationStore.renew(actor, generation, 'synthetic-unlock-ref');
@@ -210,6 +228,11 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.equal(renewed.agentRef, receipt.agentRef);
     assert.equal(renewed.expiresAt - renewed.issuedAt, 86400000);
     assert.match(renewed.token, /^mfa_[A-Za-z0-9_-]{43}$/u);
+
+    assert.equal(database.transaction(() => registrationStore.principal(renewed.token)).immediate()?.mandateRef, renewed.mandateRef);
+    assert.equal(agentCassetteReviewBlock(database, closed), undefined, 'renewal preserves clinical review of a completed deposit');
+    const initialCredentialActive = database.transaction(() => Boolean(createAgentPairingStore(database).principal(access.token))).immediate();
+    assert.equal(initialCredentialActive, false, 'renewal retires the initial deposit credential');
 
     const statusActive = await (await fetch(origin)).json();
     assert.equal(statusActive.connected, true);

@@ -623,6 +623,51 @@
       "change": "PUT /api/v1/network/patients/{id}/entries/{entryId} response 409.oneOf[1].code changed",
       "trackingIssue": "WUL-912",
       "reason": "The existing entry version conflict payload and SCALE_PATIENT_INACTIVE remain valid. The new ENTRY_LEGACY_REVISION_REQUIRED refusal applies to edits of still-readable legacy diary text that would otherwise replace it without retention. The client can retry through the attested local writer with version-bound protection."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.code was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.currentSnapshot was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.currentState was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.currentUpdatedAt was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.currentVersion was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.entity was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.error was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.expectedVersion was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
+    },
+    {
+      "change": "POST /api/v1/network/patients/{id}/restore response 409.recordId was removed",
+      "trackingIssue": "WUL-824",
+      "reason": "ADR 0179: the paired restore 409 adds a PATIENT_IDENTIFIER_DUPLICATE branch. The first oneOf branch preserves the original PatientVersionConflictResponse and all of its fields."
     }
   ]
 }

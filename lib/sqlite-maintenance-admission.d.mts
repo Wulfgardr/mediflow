@@ -16,7 +16,10 @@ export function openAdmittedSqlite(file: string, options?: {
 }>;
 
 /** Does not prove the owning Web process's logical operations have drained. */
-export function runWithSqliteMaintenance<T>(file: string, options: { timeoutMs?: number; drain?: () => Promise<void> } | undefined,
+export function runWithSqliteMaintenance<T>(file: string, options: { timeoutMs?: number; drain?: () => Promise<void>; preflight?: () => void | Promise<void> } | undefined,
   operation: () => T | Promise<T>): Promise<T>;
 
-export function runWithSqliteMaintenanceSync<T>(file: string, operation: () => T): T;
+export function hasOnlyRetiredMaintenanceEvidence(file: string): boolean;
+
+export function runWithSqliteMaintenanceSync<T>(file: string, operation: () => T,
+  options?: { terminatedIntentOwner?: number; afterIntentRelease?: (result: T) => void }): T;

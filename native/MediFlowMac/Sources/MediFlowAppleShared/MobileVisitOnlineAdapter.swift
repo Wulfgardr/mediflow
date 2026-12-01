@@ -11,6 +11,7 @@ protocol MobileVisitOnlineReading {
 @MainActor
 struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
     private let makeClient: () -> HomeBasePatientsClient
+    private let readFailed: (Error) -> Void
     let configuration: HomeBaseConnectionConfiguration
     let credentials: HomeBasePairedCredentials
     let sessionCookie: String
@@ -24,7 +25,8 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
     init(configuration: HomeBaseConnectionConfiguration, credentials: HomeBasePairedCredentials,
          sessionCookie: String, operatorID: String, scopeID: String, masterKey: SymmetricKey,
          isCurrent: @escaping () -> Bool, now: @escaping () -> Date = Date.init,
-         clientFactory: (() -> HomeBasePatientsClient)? = nil) {
+         clientFactory: (() -> HomeBasePatientsClient)? = nil,
+         readFailed: @escaping (Error) -> Void = { _ in }) {
         self.configuration = configuration
         self.credentials = credentials
         self.sessionCookie = sessionCookie
@@ -33,10 +35,20 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         self.masterKey = masterKey
         self.isCurrent = isCurrent
         self.now = now
+        self.readFailed = readFailed
         self.makeClient = clientFactory ?? { HomeBasePatientsClient(configuration: configuration) }
     }
 
     func acquire(patientID: String, forImport: Bool) async throws -> MobileVisitDossier {
+        do {
+            return try await readDossier(patientID: patientID, forImport: forImport)
+        } catch {
+            if isCurrent(), !Task.isCancelled { readFailed(error) }
+            throw error
+        }
+    }
+
+    private func readDossier(patientID: String, forImport: Bool) async throws -> MobileVisitDossier {
         let started = now()
         try checkCurrent()
         let before = try await authority(patientID: patientID, forImport: forImport)

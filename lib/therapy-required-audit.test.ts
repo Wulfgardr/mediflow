@@ -4,7 +4,7 @@ import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owne
 /* synthetic real-SQLite candidate oracle for required therapy audit and eight route contracts. */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -177,6 +177,35 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
     observations.push(result);
     return { ...result, ids };
 }
+
+test('paired therapy creates are persisted in the chart in which each draft was written', async () => {
+    const a = seed('switch-chart-a', false);
+    const b = seed('switch-chart-b', false);
+    const draftA = { drugName: 'Farmaco sintetico A', dosage: 'Posologia sintetica A' };
+    const draftB = { drugName: 'Farmaco sintetico B', dosage: 'Posologia sintetica B' };
+    const startDate = '2026-05-02T09:00:00.000Z';
+    const tracePath = process.env.MEDIFLOW_THERAPY_SWITCH_TRACE;
+    const writes: { patientId: string; payload: typeof draftA & { startDate: string; status: string } }[] = tracePath
+        ? JSON.parse(readFileSync(tracePath, 'utf8'))
+        : [
+            { patientId: 'synthetic-a', payload: { ...draftA, startDate, status: 'active' } },
+            { patientId: 'synthetic-b', payload: { ...draftB, startDate, status: 'active' } },
+        ];
+    for (const { patientId, payload } of writes) {
+        const chart = patientId === 'synthetic-a' ? a : patientId === 'synthetic-b' ? b : null;
+        assert.ok(chart, patientId);
+        const response = await invoke('network', 'POST', chart, payload);
+        assert.equal(response.status, 201, await response.clone().text());
+    }
+    const aRows = readBack(a.patientId, a.therapyId).allPatientTherapies;
+    const bRows = readBack(b.patientId, b.therapyId).allPatientTherapies;
+    const columns = (rows: unknown[]) => rows.map(row => {
+        const therapy = row as { patient_id: string; drug_name: string; dosage: string; status: string };
+        return [therapy.patient_id, therapy.drug_name, therapy.dosage, therapy.status];
+    });
+    assert.deepEqual(columns(aRows), [[a.patientId, draftA.drugName, draftA.dosage, 'active']]);
+    assert.deepEqual(columns(bRows), [[b.patientId, draftB.drugName, draftB.dosage, 'active']]);
+});
 
 test('therapy writes reject inherited status names without row or audit effects', async () => {
     for (const surface of ['web', 'v1', 'network'] as const) {

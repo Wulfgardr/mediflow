@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct PairedPatientDetailSection: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -14,6 +17,7 @@ struct PairedPatientDetailSection: View {
     var allergies: [String] = []
     var showsVisitChanges = false
     #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var minimumNotesHeight: CGFloat = 24
     @Environment(\.patientChartScrollMemory) private var scrollMemory
     @AccessibilityFocusState(for: .voiceOver) private var focusedSummaryCategory: PatientChartSummaryCategory?
     #endif
@@ -617,6 +621,20 @@ struct PairedPatientDetailSection: View {
         ClinicalDatePresentation.birthDate.string(from: date)
     }
 
+    @ViewBuilder
+    private var patientNotesField: some View {
+        let field = TextField("Note", text: $model.editPatientNotes, axis: .vertical)
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            field.lineLimit(1...).frame(minHeight: minimumNotesHeight)
+        } else {
+            field
+        }
+        #else
+        field
+        #endif
+    }
+
     private var patientEditForm: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Modifica anagrafica")
@@ -682,7 +700,7 @@ struct PairedPatientDetailSection: View {
             TextField("Caregiver", text: $model.editPatientCaregiver)
                 .accessibilityIdentifier("edit-patient-caregiver")
                 .disabled(model.isPatientFieldLocked(.caregiver))
-            TextField("Note", text: $model.editPatientNotes, axis: .vertical)
+            patientNotesField
                 .accessibilityIdentifier("edit-patient-notes")
                 .disabled(model.isPatientFieldLocked(.notes))
             if !model.lockedPatientFields.isEmpty {

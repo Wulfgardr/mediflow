@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -21,6 +21,8 @@ const { dbServer, openDbServer } = await import('@/lib/db-server');
 const { readSqliteArchiveGeneration } = await import('@/lib/archive-generation');
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('@/lib/security/web-auth-lifecycle-owner-test-fixture');
 const { GET, POST, PATCH, PUT } = await import('./route.ts');
+const { DELETE: revokeRegistration } = await import('../registrations/route.ts');
+const { LOCAL_KIT_CONTEXT_DIR_NAME } = await import('@/lib/security/agent-local-kit-files');
 const { isTrustedWebMutationRequest } = await import('@/lib/security/request-transport');
 
 const database = openDbServer();
@@ -43,8 +45,11 @@ function session(t: TestContext) {
     return context;
 }
 
-function request(method: 'GET' | 'POST' | 'PATCH' | 'PUT', context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
-    const request = new NextRequest(syntheticWebClientRequest(origin + route, {
+const handlers = { GET, POST, PATCH, PUT, DELETE: revokeRegistration };
+
+function request(method: keyof typeof handlers, context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
+    const endpoint = method === 'DELETE' ? '/api/agent-mandates/registrations' : route;
+    const request = new NextRequest(syntheticWebClientRequest(origin + endpoint, {
         method,
         headers: {
             'Content-Type': 'application/json',
@@ -59,9 +64,8 @@ function request(method: 'GET' | 'POST' | 'PATCH' | 'PUT', context: ReturnType<t
     assert.ok(isTrustedWebMutationRequest(request), 'the synthetic request must have the route’s same-origin mutation headers');
     const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() },
         undefined, undefined, undefined);
-    const handler = { GET, POST, PATCH, PUT }[method];
-    return workAsyncStorage.run({ route, page: route, isStaticGeneration: false } as never, () =>
-        workUnitAsyncStorage.run(store, () => handler(request)));
+    return workAsyncStorage.run({ route: endpoint, page: endpoint, isStaticGeneration: false } as never, () =>
+        workUnitAsyncStorage.run(store, () => handlers[method](request)));
 }
 
 async function connectionInput() {
@@ -153,6 +157,27 @@ test('PUT checks session control before saving and never prepares the credential
     assert.deepEqual(registrationState(), before);
 });
 
+test('a refused mandate leaves the kit path, the filesystem and the audit unchanged', async t => {
+    const context = session(t);
+    const { body, deposito } = await connectionInput();
+    const before = registrationState();
+    const currentKit = async () => (await (await request('GET', context)).json()).kitPath;
+    const previousPath = await currentKit();
+    const settingUpdates = database.prepare("SELECT count(*) FROM audit_events WHERE event_type='settings.updated'").pluck();
+    const previousUpdates = settingUpdates.get();
+    const denied = await request('POST', context, context.controlId, {
+        ...body,
+        mandate: { ...body.mandate, allowsClinicalEgress: false },
+    });
+
+    assert.equal(denied.status, 403);
+    assert.deepEqual(readdirSync(body.kitPath), ['deposito.json']);
+    assert.equal(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8'), deposito);
+    assert.equal(await currentKit(), previousPath);
+    assert.equal(settingUpdates.get(), previousUpdates);
+    assert.deepEqual(registrationState(), before);
+});
+
 test('the real local kit route rejects a wrong PIN, then connects and renews the same registration', async t => {
     const context = session(t);
     const other = session(t);
@@ -227,5 +252,18 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
 
     await t.test('a wrong PIN must leave no new directory in the kit', () => {
         assert.deepEqual(kitEntriesAfterWrongPin, ['deposito.json']);
+    });
+
+    await t.test('revoking the local kit registration also removes its files', async () => {
+        const contextDir = join(body.kitPath, LOCAL_KIT_CONTEXT_DIR_NAME);
+        mkdirSync(contextDir, { mode: 0o700 });
+        writeFileSync(join(contextDir, 'a'.repeat(64) + '.json'), 'synthetic context', { mode: 0o600 });
+
+        const response = await request('DELETE', context, context.controlId, { id: agentRef });
+        assert.equal(response.status, 200);
+        assert.equal((await (await request('GET', context)).json()).connected, false);
+        assert.deepEqual(readdirSync(contextDir), []);
+        assert.deepEqual(readdirSync(credentials), []);
+        assert.equal(JSON.parse(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8')).agente, null);
     });
 });

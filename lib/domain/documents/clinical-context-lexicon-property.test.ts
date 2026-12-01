@@ -14,7 +14,8 @@ const exemptionCodes = new Set(['013']);
 const candidates: Array<{ heading: string; proposal: PreparedFactInput & { quote: string } }> = [
     { heading: 'Terapia', proposal: { kind: 'therapy', quote: 'Ramipril 5 mg al mattino', values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active' } } },
     { heading: 'Diagnosi', proposal: { kind: 'diagnosis', quote: 'ICD-10 I10 ipertensione arteriosa', values: { code: 'I10', description: 'ipertensione arteriosa' } } },
-    { heading: 'Esami', proposal: { kind: 'observation', quote: 'Creatinina 0,9 mg/dL', values: { display: 'Creatinina', value: '0,9', unit: 'mg/dL' } } },
+    { heading: 'Esami', proposal: { kind: 'observation', quote: 'Creatinina 0,9 mg/dL 0,7-1,2',
+        values: { display: 'Creatinina', value: '0,9', unit: 'mg/dL', refLow: '0,7', refHigh: '1,2' } } },
     { heading: 'Esenzione', proposal: { kind: 'exemption', quote: '013 per patologia cronica', values: { code: '013' } } },
 ];
 const positions = ['before', 'inside', 'after', 'heading'] as const;
@@ -23,12 +24,11 @@ type Position = typeof positions[number];
 function bodyOf(heading: string, proposal: typeof candidates[number]['proposal'], position: Position, cue: string) {
     const { kind, quote } = proposal;
     if (kind === 'observation') {
-        const row = quote + ' 0,7-1,2';
         switch (position) {
-            case 'before': return `${cue} ${row}`;
-            case 'inside': return row.replace(' 0,9', ` ${cue} 0,9`);
-            case 'after': return `${row} ALT ${cue} 30 U/L 0-33`;
-            case 'heading': return `${heading} ${cue}:\n${row}`;
+            case 'before': return `${cue} ${quote}`;
+            case 'inside': return quote.replace(' 0,9', ` ${cue} 0,9`);
+            case 'after': return `${quote} ALT ${cue} 30 U/L 0-33`;
+            case 'heading': return `${heading} ${cue}:\n${quote}`;
         }
     }
     if (position === 'heading') return `${heading} ${cue}:\n${quote}`;
@@ -129,9 +129,8 @@ test('le radici del JSON proteggono terapia, diagnosi, esame ed esenzione nei tr
     assert.ok(attempted >= 3000);
     assert.ok(parserChecked >= 3000);
     for (const { heading, proposal } of candidates) {
-        const row = proposal.kind === 'observation' ? proposal.quote + ' 0,7-1,2' : proposal.quote;
         for (const previous of ['', 'Non riferisce sintomi.\n']) {
-            const body = `${previous}${heading}:\n${row}`;
+            const body = `${previous}${heading}:\n${proposal.quote}`;
             assert.equal(preparedFactEligible(prepared(body, proposal), exemptionCodes), true, body);
             assert.ok(parserFacts(body, proposal).some(parserEligible), body);
         }

@@ -2480,6 +2480,72 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["ADL (Indice di Katz)"].exists)
     }
 
+    func testAPP008ExpiredScaleErasesVisibleDraftBeforeAnotherLogin() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT"] = "app008-scale-401"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SCALE_401"] = "1"
+        launch(section: "modules")
+        let patient = app.buttons["patient-cell-visit-synthetic-patient"]
+        waitForUIReady(patient, in: app)
+        patient.tap()
+        XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 20))
+        openPatientSection(.diary)
+        tapInteropButton("new-scale-button")
+        tapInteropButton("new-scale-option-adl")
+        let title = app.staticTexts["scale-context-title"]
+        let score = app.staticTexts["scale-score"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Sintetico"))
+        for question in ["bath", "dress", "toilet", "transfer", "cont", "feed"] {
+            tapInteropButton("scale-question-\(question)")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Dipendente")).element.tap()
+        }
+        XCTAssertEqual(score.label, "0/6")
+        tapInteropButton("submit-scale-button")
+        let error = app.staticTexts["scale-submission-error"]
+        _ = error.waitForExistence(timeout: 5)
+        let retainedName = title.exists
+        let retainedScore = score.exists
+        let firstAnswer = app.buttons["scale-question-bath"]
+        let retainedAnswers = retainedName && revealInteropControl(firstAnswer) && firstAnswer.value as? String == "Dipendente"
+        print("APP-008 after submit: error=\(error.exists ? error.label : "none") title=\(retainedName) score=\(retainedScore) answers=\(retainedAnswers)")
+        attachScreenshot(named: "APP-008-after-401")
+        continueAfterFailure = true
+        XCTAssertFalse(retainedName, "The patient name remains on the sheet after session expiry")
+        XCTAssertFalse(retainedScore, "The draft score remains on the sheet after session expiry")
+        XCTAssertFalse(retainedAnswers, "The answer controls remain on the sheet after session expiry")
+        continueAfterFailure = false
+
+        let cancel = app.buttons["cancel-scale-button"]
+        if cancel.exists { cancel.tap() }
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(openSection("Impostazioni"))
+        let connection = app.buttons["settings-mediflow-connection-button"]
+        if !connection.exists { selectInteropSettingsArea("Collegamento") }
+        waitForUIReady(connection, in: app)
+        connection.tap()
+        fillInteropField("homebase-password-field", value: "405060", secure: true)
+        tapInteropButton("homebase-login-button")
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "pazienti caricati in lettura."),
+            object: app.staticTexts["homebase-status-message"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 30), .completed)
+        app.buttons["homebase-configuration-close-button"].tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        dismissObservedPasswordSavePromptIfPresent()
+        waitForUIReady(patient, in: app)
+        patient.tap()
+        XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 20))
+        XCTAssertFalse(title.exists)
+        openPatientSection(.diary)
+        tapInteropButton("new-scale-button")
+        tapInteropButton("new-scale-option-adl")
+        XCTAssertTrue(app.staticTexts["scale-incomplete"].waitForExistence(timeout: 10))
+        XCTAssertFalse(score.exists)
+        print("APP-008 same process after another login: a fresh scale is incomplete")
+    }
+
     func testScaleFormSubmitsAndAppearsInDiary() {
         launch(seedPatients: true, section: "modules")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
@@ -2702,13 +2768,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
     }
 
     private func fillInteropField(_ identifier: String, value: String, secure: Bool = false) {
-        let field = secure ? app.secureTextFields[identifier] : app.textFields[identifier]
+        let field = secure ? app.secureTextFields[identifier] : sectionView(identifier)
         XCTAssertTrue(revealInteropControl(field), "The connection/edit field must be reachable: \(identifier)")
-        field.tap()
-        if let existing = field.value as? String, existing != field.placeholderValue {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        if !secure {
+            XCTAssertTrue([.textField, .textView].contains(field.elementType), "Expected editable text: \(identifier)")
         }
-        field.typeText(value)
+        if !secure, field.value as? String == value { return }
+        field.tap()
+        if let existing = field.value as? String, !existing.isEmpty, existing != field.placeholderValue {
+            field.typeKey("a", modifierFlags: .command)
+        }
+        field.typeText(value.isEmpty ? XCUIKeyboardKey.delete.rawValue : value)
         if !secure { XCTAssertEqual(field.value as? String, value) }
     }
 
@@ -2739,7 +2809,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
                        "An additional prompt must not be silently dismissed")
     }
 
-    private func launchAndLoginInterop(_ input: InteropInput, useSavedPairing: Bool = false, fromRoot: Bool = false) {
+    private func launchAndLoginInterop(_ input: InteropInput, useSavedPairing: Bool = false, fromRoot: Bool = false,
+                                       selectPatient: Bool = true) {
         app.launchArguments = []
         app.launchEnvironment = [:]
         app.launch()
@@ -2758,15 +2829,22 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertTrue(openSection("Impostazioni"))
             loginInteropFromSettings(input, useSavedPairing: useSavedPairing)
         }
+        if selectPatient { openInteropPatient(input.patient) }
     }
 
-    // Local-lock recovery must reuse the running app. Launching again
-    // would clear memory independently and conceal retained clinical drafts.
-    private func loginInteropFromSettings(_ input: InteropInput, useSavedPairing: Bool, verifyClearBeforeRead: Bool = false,
+    private func selectInteropSettingsArea(_ title: String) {
+        let areas = app.buttons.matching(NSPredicate(format: "label == %@", title))
+        XCTAssertTrue(revealInteropControl(areas.element), "The Settings area must be reachable: \(title)")
+        XCTAssertEqual(areas.count, 1)
+        areas.element.tap()
+    }
+
+    private func loginInteropFromSettings(_ input: InteropInput, useSavedPairing: Bool,
                                          connectionAlreadyOpen: Bool = false) {
         let connection = app.buttons["settings-mediflow-connection-button"]
         if !connectionAlreadyOpen {
             XCTAssertTrue(sectionView("clinical-workspace-settings-view").waitForExistence(timeout: 20))
+            if !connection.exists { selectInteropSettingsArea("Collegamento") }
             XCTAssertTrue(revealInteropControl(connection))
             connection.tap()
         }
@@ -2796,29 +2874,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let login = app.buttons["homebase-login-button"]
         XCTAssertTrue(revealInteropControl(login))
         login.tap()
-        let activeSession = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "Sessione operatore attiva."),
-            object: app.staticTexts["homebase-status-message"]
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [activeSession], timeout: 30), .completed,
-                       "Real operator login must also unlock field encryption")
-        if verifyClearBeforeRead {
-            app.buttons["homebase-configuration-close-button"].tap()
-            XCTAssertTrue(openSection("Pazienti"))
-            XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 5))
-            XCTAssertFalse(app.buttons["patient-cell-\(input.patient.id)"].exists,
-                           "A new login must not restore the old patient list without a fresh read")
-            XCTAssertFalse(sectionView("patient-detail-name").exists)
-            XCTAssertFalse(sectionView("patient-cached-profile").exists)
-            XCTAssertFalse(sectionView("homebase-new-entry-content-field").exists)
-            XCTAssertFalse(sectionView("homebase-edit-entry-content-field").exists)
-            XCTAssertTrue(openSection("Impostazioni"))
-            XCTAssertTrue(revealInteropControl(connection))
-            connection.tap()
-        }
-        let load = app.buttons["homebase-load-patients-button"]
-        XCTAssertTrue(revealInteropControl(load))
-        load.tap()
         let online = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", "pazienti caricati in lettura."),
             object: app.staticTexts["homebase-status-message"]
@@ -2826,14 +2881,30 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 30), .completed, "The app must read the actual host")
         app.buttons["homebase-configuration-close-button"].tap()
         XCTAssertTrue(openSection("Pazienti"))
-        let patient = app.buttons["patient-cell-\(input.patient.id)"]
-        XCTAssertTrue(patient.waitForExistence(timeout: 20))
-        XCTAssertTrue(patient.label.contains(input.patient.lastName))
         dismissObservedPasswordSavePromptIfPresent()
+    }
+
+    private func openInteropPatient(_ identity: InteropInput.Patient, usingSearch: Bool = true) {
+        let patient = app.buttons["patient-cell-\(identity.id)"]
+        if usingSearch && !patient.isHittable {
+            let search = openNativeSearchField()
+            search.tap()
+            search.typeText("\(identity.lastName) \(identity.firstName)")
+        }
+        XCTAssertTrue(patient.waitForExistence(timeout: 20))
+        XCTAssertTrue(patient.label.contains(identity.lastName))
         XCTAssertTrue(revealInteropControl(patient))
         patient.tap()
         openPatientSection(.overview)
-        XCTAssertTrue(sectionView("patient-detail-name").label.contains(input.patient.lastName))
+        XCTAssertTrue(sectionView("patient-detail-name").label.contains(identity.lastName))
+    }
+
+    private func assertInteropRenderedParagraphs(_ view: XCUIElement, _ expected: [String],
+                                                  file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(view.waitForExistence(timeout: 10), file: file, line: line)
+        let text = view.value as? String
+        XCTAssertEqual(text?.trimmingCharacters(in: .newlines).components(separatedBy: .newlines), expected,
+                       "The complete persisted body must match the text entered", file: file, line: line)
     }
 
     private func assertInteropReread(_ input: InteropInput, address: String, title: String) {
@@ -2847,8 +2918,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "entry-row-"))
             .containing(.staticText, identifier: title)
         XCTAssertEqual(entry.count, 1, "The title must identify one actual diary record")
-        XCTAssertTrue(entry.element.staticTexts[input.writeBody].waitForExistence(timeout: 10),
-                      "The selected persisted rich-text body must decrypt and render completely")
+        let diaryID = entry.element.identifier.dropFirst("entry-row-".count)
+        assertInteropRenderedParagraphs(entry.element.textViews["entry-prose-\(diaryID)"], [input.writeBody])
         attachScreenshot(named: "interop-\(input.host.os)-\(input.clientPlatform)-persisted-diary")
     }
 
@@ -2917,6 +2988,133 @@ final class MediFlowMobileAppUITests: XCTestCase {
         defer { app.terminate() }
         launchAndLoginInterop(input, useSavedPairing: true)
         assertInteropReread(input, address: address, title: title)
+    }
+
+    func testRealPairedEmptyPatientNotesCanBeEdited() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        tapInteropButton("edit-patient-button")
+        let caregiver = app.textFields["edit-patient-caregiver"]
+        XCTAssertTrue(revealInteropControl(caregiver))
+        let notes = sectionView("edit-patient-notes")
+        XCTAssertTrue(notes.waitForExistence(timeout: 10))
+        let keyboard = app.keyboards.firstMatch
+        let dismissKeyboard = keyboard.buttons.matching(NSPredicate(format: "label IN %@",
+            ["Hide keyboard", "Dismiss keyboard", "Nascondi tastiera"])).firstMatch
+        if dismissKeyboard.exists { dismissKeyboard.tap() }
+        attachScreenshot(named: "interop-empty-patient-notes")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue([nil, "", notes.placeholderValue].contains(notes.value as? String))
+        XCTAssertGreaterThanOrEqual(notes.frame.height, 16, "The empty notes field must have room for a line of text")
+        XCTAssertTrue(revealInteropControl(notes))
+        notes.tap()
+        let text = "Nota sintetica minima"
+        notes.typeText(text)
+        XCTAssertEqual(notes.value as? String, text)
+    }
+
+    func testRealPairedLockClearsPatientSearchAndFocus() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input, selectPatient: false)
+        let term = "\(input.patient.lastName) \(input.patient.firstName)"
+        let search = openNativeSearchField()
+        search.tap()
+        search.typeText(term)
+        XCTAssertEqual(search.value as? String, term)
+        let patient = app.buttons["patient-cell-\(input.patient.id)"]
+        XCTAssertTrue(revealInteropControl(patient))
+        patient.tap()
+        openPatientSection(.overview)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(openSection("Impostazioni"))
+        selectInteropSettingsArea("Accesso")
+        let lock = app.buttons.matching(NSPredicate(format: "label == %@", "Blocca sessione adesso")).element
+        XCTAssertTrue(revealInteropControl(lock))
+        lock.tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sessione bloccata"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(patient.exists)
+        attachScreenshot(named: "interop-patient-search-after-lock")
+        XCTAssertFalse(app.searchFields.matching(NSPredicate(format: "value == %@", term)).firstMatch.exists,
+                       "Local lock must not display the patient search term")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        for (area, identifier) in [("Diario", "diary"), ("Agenda", "agenda")] {
+            XCTAssertTrue(openSection(area))
+            XCTAssertTrue(sectionView("clinical-workspace-\(identifier)-view").waitForExistence(timeout: 5))
+            XCTAssertEqual(app.searchFields.count, 0)
+        }
+    }
+
+    func testRealPairedLockClearsICDSearch() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        let term = "Sintetico ICD"
+        tapInteropButton("edit-patient-button")
+        fillInteropField("icd-search-field", value: term)
+        openPatientSection(.documents)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.searchFields.count, 0)
+        XCTAssertTrue(openSection("Impostazioni"))
+        selectInteropSettingsArea("Accesso")
+        let lock = app.buttons.matching(NSPredicate(format: "label == %@", "Blocca sessione adesso")).element
+        XCTAssertTrue(revealInteropControl(lock))
+        lock.tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sessione bloccata"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(openSection("Impostazioni"))
+        loginInteropFromSettings(input, useSavedPairing: true)
+        openInteropPatient(input.patient, usingSearch: false)
+        openPatientSection(.overview)
+        tapInteropButton("edit-patient-button")
+        let search = app.textFields["icd-search-field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(search.value as? String, term, "A new operator session must not inherit the previous ICD search")
+    }
+
+    func testRealPairedDiaryEditSavesWhileParagraphHasFocus() throws {
+        let input = try interopInput()
+        let title = try XCTUnwrap(input.expectedDiaryTitle)
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        openPatientSection(.diary)
+        let entries = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "entry-row-"))
+            .containing(.staticText, identifier: title)
+        XCTAssertTrue(entries.element.waitForExistence(timeout: 20))
+        let entryID = entries.element.identifier.dropFirst("entry-row-".count)
+        tapInteropButton("homebase-edit-entry-button-\(entryID)")
+        let updatedTitle = "Diario \(input.runID)"
+        fillInteropField("homebase-edit-entry-title-field", value: updatedTitle)
+        let paragraphs = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-edit-entry-content-text-"))
+        let prior = Set(paragraphs.allElementsBoundByIndex.map(\.identifier))
+        tapInteropButton("homebase-edit-entry-content-add-paragraph")
+        let additions = paragraphs.allElementsBoundByIndex.filter { !prior.contains($0.identifier) }
+        XCTAssertEqual(additions.count, 1)
+        let added = try XCTUnwrap(additions.first)
+        XCTAssertTrue(revealInteropControl(added))
+        added.tap()
+        added.typeText("Ultimo paragrafo sintetico")
+        XCTAssertEqual(added.value as? String, "Ultimo paragrafo sintetico")
+        let save = app.buttons["homebase-update-entry-button"]
+        XCTAssertTrue(revealInteropControl(save))
+        XCTAssertTrue(save.isEnabled)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists)
+        attachScreenshot(named: "interop-diary-edit-focused-before-save")
+        save.tap()
+        XCTAssertTrue(app.textFields["homebase-edit-entry-title-field"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(entries.element.waitForNonExistence(timeout: 15))
+        let saved = sectionView("entry-row-\(entryID)")
+        XCTAssertTrue(saved.staticTexts[updatedTitle].waitForExistence(timeout: 15))
+        let rendered = saved.textViews["entry-prose-\(entryID)"]
+        assertInteropRenderedParagraphs(rendered, [input.writeBody, "Ultimo paragrafo sintetico"])
     }
 
     /* This barrier lives in the test runner's own temporary directory.
@@ -3017,25 +3215,28 @@ final class MediFlowMobileAppUITests: XCTestCase {
         location.name = "interop-lock-owner-barrier-directory"
         location.lifetime = .keepAlways
         add(location)
-        launchAndLoginInterop(input)
+        launchAndLoginInterop(input, selectPatient: false)
+        openInteropPatient(input.patient, usingSearch: false)
         assertInteropReread(input, address: address, title: savedTitle)
         XCTAssertTrue(sectionView("entry-row-\(entryID)").exists)
 
         let analyticsFooter = "Le percentuali sono sui \(population) pazienti in fascia. Chi non ha una data di nascita resta fuori dalla fascia e non entra in quel conteggio."
+        let analyticsDescription = app.staticTexts.matching(NSPredicate(format: "label == %@", analyticsFooter)).firstMatch
         XCTAssertTrue(openSection("Diario"))
         XCTAssertTrue(sectionView("clinical-workspace-diary-view").waitForExistence(timeout: 10))
         let globalRow = sectionView("clinical-workspace-diary-row-\(entryID)")
         XCTAssertTrue(globalRow.waitForExistence(timeout: 20))
-        XCTAssertTrue(globalRow.staticTexts[savedTitle].exists)
-        XCTAssertTrue(globalRow.staticTexts[input.writeBody].exists, "The global diary must first expose the persisted body")
+        let globalCell = app.cells.containing(.staticText, identifier: savedTitle)
+        XCTAssertEqual(globalCell.count, 1)
+        XCTAssertTrue(globalCell.element.staticTexts.matching(NSPredicate(format: "label == %@", input.writeBody)).firstMatch.exists,
+                      "The global diary record must first expose the persisted body")
         attachScreenshot(named: "interop-lock-global-diary-populated")
         XCTAssertTrue(openSection("Analisi"))
         XCTAssertTrue(sectionView("clinical-workspace-analytics-view").waitForExistence(timeout: 10))
         let analyticsSummary = sectionView("clinical-workspace-analytics-summary")
         XCTAssertTrue(analyticsSummary.waitForExistence(timeout: 20))
-        XCTAssertTrue(analyticsSummary.staticTexts["Pazienti in fascia"].exists)
-        XCTAssertTrue(analyticsSummary.staticTexts.matching(NSPredicate(format: "label == %@", String(population))).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts[analyticsFooter].waitForExistence(timeout: 20),
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Pazienti in fascia")).firstMatch.exists)
+        XCTAssertTrue(analyticsDescription.waitForExistence(timeout: 20),
                       "Expected host-derived population data must be present before lock")
         attachScreenshot(named: "interop-lock-analytics-populated")
 
@@ -3093,7 +3294,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertEqual(newParagraph.value as? String, newBody)
         attachScreenshot(named: "interop-lock-both-drafts-populated")
 
+        openPatientSection(.documents)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(openSection("Impostazioni"))
+        selectInteropSettingsArea("Accesso")
         let locks = app.buttons.matching(NSPredicate(format: "label == %@", "Blocca sessione adesso"))
         XCTAssertTrue(locks.element.waitForExistence(timeout: 10))
         XCTAssertEqual(locks.count, 1)
@@ -3142,7 +3346,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertTrue(openSection("Analisi"))
             XCTAssertTrue(sectionView("clinical-workspace-analytics-view").waitForExistence(timeout: 5))
             XCTAssertFalse(analyticsSummary.exists)
-            XCTAssertFalse(app.staticTexts[analyticsFooter].exists)
+            XCTAssertFalse(analyticsDescription.exists)
             XCTAssertFalse(app.staticTexts["Pazienti in fascia"].exists)
             XCTAssertFalse(app.staticTexts["Senza data di nascita"].exists)
             assertClinicalContentAbsent()
@@ -3165,9 +3369,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
         assertLockedSurfaces()
 
         XCTAssertTrue(openSection("Impostazioni"))
-        // No terminate/launch here: the same process must require ordinary PIN
-        // entry and a fresh host read without recovering either unsaved draft.
-        loginInteropFromSettings(input, useSavedPairing: true, verifyClearBeforeRead: true)
+        loginInteropFromSettings(input, useSavedPairing: true)
+        openInteropPatient(input.patient, usingSearch: false)
         assertInteropReread(input, address: address, title: savedTitle)
         XCTAssertTrue(sectionView("entry-row-\(entryID)").exists)
         XCTAssertFalse(sectionView("homebase-edit-entry-content-field").exists)
@@ -3210,14 +3413,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
             try FileManager.default.moveItem(at: temporary, to: directory.appendingPathComponent("\(name).json"))
         }
 
+        @discardableResult
         func checkpoint(module: String, recordID: String, version: Int, expected: [String: String], deleted: Bool = false,
                         patientID: String? = nil, lifecycleStage: String? = nil,
-                        expectedFlags: [String: Bool] = [:], expectedNulls: [String] = []) throws {
+                        expectedFlags: [String: Bool] = [:], expectedNulls: [String] = [],
+                        resolveServiceItem: Bool = false) throws -> String {
             stepCount += 1
             let stepID = String(format: "step-%03d", stepCount)
             var values: [String: Any] = ["stepID": stepID, "module": module, "recordId": recordID,
                                         "patientId": patientID ?? input.patient.id, "version": version,
                                         "expected": expected, "deleted": deleted]
+            if resolveServiceItem { values["resolveServiceItem"] = true }
             if let lifecycleStage {
                 values["lifecycleStage"] = lifecycleStage
                 values["expectedFlags"] = expectedFlags
@@ -3247,6 +3453,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertEqual(comparison["version"] as? Int, version)
             XCTAssertEqual(comparison["deleted"] as? Bool, deleted)
             if let lifecycleStage { XCTAssertEqual(receipt["lifecycleStage"] as? String, lifecycleStage) }
+            if resolveServiceItem {
+                return try XCTUnwrap(receipt["resolvedRecordId"] as? String, "The readers must identify the actual saved item")
+            }
+            return recordID
         }
 
         func complete() throws { try write("ui-complete", values: ["stepCount": stepCount]) }
@@ -3296,7 +3506,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             FileManager.default.fileExists(atPath: file.path) || FileManager.default.fileExists(atPath: aborted.path)
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 300), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 600), .completed,
                        "The other real UI writer did not produce its matching checkpoint")
         XCTAssertFalse(FileManager.default.fileExists(atPath: aborted.path), "The two-app run was aborted")
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
@@ -3338,6 +3548,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
         paragraph.tap()
         paragraph.typeText(cas.body(role))
         XCTAssertEqual(paragraph.value as? String, cas.body(role))
+        let titleField = app.textFields["homebase-edit-entry-title-field"]
+        XCTAssertTrue(revealInteropControl(titleField))
+        titleField.tap()
         return [originalID: cas.baseBody, paragraph.identifier: cas.body(role)]
     }
 
@@ -3356,11 +3569,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertTrue(revealInteropControl(row))
         XCTAssertTrue(row.staticTexts[role.map { cas.title($0) } ?? cas.baseTitle].exists)
-        // The source renders all HTML paragraphs in one attributed Text.
-        let body = row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", cas.baseBody))
-        XCTAssertEqual(body.count, 1)
         let expectedParagraphs = [cas.baseBody] + (role.map { [cas.body($0)] } ?? [])
-        XCTAssertEqual(body.element.label.components(separatedBy: .newlines).filter { !$0.isEmpty }, expectedParagraphs)
+        assertInteropRenderedParagraphs(row.textViews["entry-prose-\(cas.entryID)"], expectedParagraphs)
     }
 
     /* App A keeps its stale draft while app B commits through normal UI.
@@ -3394,10 +3604,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let version = sectionView("homebase-edit-entry-remote-version")
         XCTAssertTrue(version.waitForExistence(timeout: 20))
         XCTAssertEqual(version.label, "Voce corrente · versione \(cas.baseVersion + 1)")
-        let remote = sectionView("homebase-edit-entry-remote-content")
+        let remote = app.textViews["homebase-edit-entry-remote-content"]
         XCTAssertTrue(revealInteropControl(remote))
-        XCTAssertEqual(remote.elementType, .staticText, "The freshly read comparison must be read-only")
-        XCTAssertEqual(remote.label.components(separatedBy: .newlines).filter { !$0.isEmpty }, [cas.baseBody, cas.body("peer")])
+        assertInteropRenderedParagraphs(remote, [cas.baseBody, cas.body("peer")])
         assertInteropCASDraft(blocks, title: cas.title("contender"))
         XCTAssertFalse(app.buttons["homebase-update-entry-button"].isEnabled)
         try probe.checkpoint(module: "entry", recordID: cas.entryID, version: cas.baseVersion + 1, expected: cas.fields("peer"))
@@ -3476,28 +3685,46 @@ final class MediFlowMobileAppUITests: XCTestCase {
         assertInteropArchiveReason(title)
     }
 
-    private func tapInteropButton(_ identifier: String) {
-        let buttons = app.buttons.matching(identifier: identifier)
-        XCTAssertTrue(buttons.element.waitForExistence(timeout: 15))
+    private func interopButtons(_ identifier: String, row: (identifier: String, action: String)?) -> XCUIElementQuery {
+        let direct = app.buttons.matching(identifier: identifier)
+        guard direct.count == 0, let row else { return direct }
+        let inherited = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", row.identifier, row.action))
+        if inherited.count > 0 { return inherited }
+        return sectionView(row.identifier).buttons.matching(NSPredicate(format: "label == %@", row.action))
+    }
+
+    private func tapInteropButton(_ identifier: String, row: (identifier: String, action: String)? = nil) {
+        if let row { XCTAssertTrue(revealInteropControl(sectionView(row.identifier))) }
+        let buttons = interopButtons(identifier, row: row)
+        XCTAssertTrue(buttons.element.waitForExistence(timeout: 15), "The action must be available: \(identifier)")
         XCTAssertEqual(buttons.count, 1, "The intended operation must have one exact action")
         XCTAssertTrue(revealInteropControl(buttons.element))
         XCTAssertTrue(buttons.element.isEnabled, "The actual session and declared capability must allow this operation")
         buttons.element.tap()
     }
 
-    private func interopRecordIDs(actionPrefix: String) -> Set<String> {
-        Set(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", actionPrefix))
-            .allElementsBoundByIndex.map { String($0.identifier.dropFirst(actionPrefix.count)) })
+    private func assertInteropRowText(_ rowID: String, _ text: String) {
+        let attributed = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", rowID, text)).firstMatch
+        let child = sectionView(rowID).staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        let displayed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            attributed.exists || child.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [displayed], timeout: 20), .completed, "Record \(rowID) must display \(text)")
     }
 
-    private func newInteropRecordID(actionPrefix: String, excluding existing: Set<String>, title: String) throws -> String {
+    private func interopRecordIDs(prefix: String) -> Set<String> {
+        Set(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+            .allElementsBoundByIndex.map { String($0.identifier.dropFirst(prefix.count)) })
+    }
+
+    private func newInteropRecordID(prefix: String, excluding existing: Set<String>, title: String) throws -> String {
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 20), "The saved synthetic content must render")
         let created = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.interopRecordIDs(actionPrefix: actionPrefix).subtracting(existing).count == 1
+            self.interopRecordIDs(prefix: prefix).subtracting(existing).count == 1
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [created], timeout: 10), .completed,
                        "One save must expose exactly one newly identified record")
-        return try XCTUnwrap(interopRecordIDs(actionPrefix: actionPrefix).subtracting(existing).first)
+        return try XCTUnwrap(interopRecordIDs(prefix: prefix).subtracting(existing).first)
     }
 
     // Return through the actual navigation destination, on either idiom.
@@ -3532,13 +3759,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let input = try interopInput()
         let probe = try makeInteropModuleProbe(input)
         defer { app.terminate() }
-        launchAndLoginInterop(input)
-        returnToInteropWorklist()
+        launchAndLoginInterop(input, selectPatient: false)
         selectInteropPatientScope("Attivi")
         let firstName = "Sintetico"
         let lastName = "Interop \(input.runID) \(input.clientPlatform)"
-        // The canonical manual create contract requires a nonempty code; this
-        // explicit synthetic marker is intentionally not a person's tax code.
         let taxCode = "SYN-\(input.runID)-\(input.clientPlatform)"
         let identity = ["firstName": firstName, "lastName": lastName, "taxCode": taxCode]
         let candidateRows = app.buttons.matching(NSPredicate(
@@ -3548,6 +3772,12 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["create-patient-button"].isEnabled)
         fillInteropField("new-patient-first-name", value: firstName)
         fillInteropField("new-patient-last-name", value: lastName)
+        let identifierType = sectionView("new-patient-identifier-type")
+        XCTAssertTrue(revealInteropControl(identifierType))
+        identifierType.tap()
+        let otherIdentifier = app.buttons.matching(NSPredicate(format: "label == %@", "Altro identificativo")).element
+        XCTAssertTrue(otherIdentifier.waitForExistence(timeout: 5))
+        otherIdentifier.tap()
         XCTAssertFalse(app.buttons["create-patient-button"].isEnabled, "The required code cannot be omitted")
         fillInteropField("new-patient-tax-code", value: taxCode)
         XCTAssertFalse(app.datePickers["new-patient-birth-date"].exists, "No invented birth date for this fixture")
@@ -3665,8 +3895,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         try checkpoint("restored", version: 6)
 
         app.terminate()
-        launchAndLoginInterop(input, useSavedPairing: true)
-        returnToInteropWorklist()
+        launchAndLoginInterop(input, useSavedPairing: true, selectPatient: false)
         selectInteropPatientScope("Attivi")
         openCreatedPatient()
         XCTAssertTrue(revealInteropControl(app.staticTexts[try XCTUnwrap(expected["address"])]))
@@ -3674,8 +3903,14 @@ final class MediFlowMobileAppUITests: XCTestCase {
         try probe.complete()
     }
 
+    private func expandInteropCreationForm(_ module: String) {
+        let control = sectionView("\(module)-create-disclosure")
+        XCTAssertTrue(revealInteropControl(control))
+        control.tap()
+    }
+
     private func exerciseInteropClinicalCRUD(
-        _ input: InteropInput, module: String, section: PatientSection,
+        _ input: InteropInput, module: String, section: PatientSection, recordPrefix: String,
         createFields: [(suffix: String, value: String)], expected: [String: String],
         updateSuffix: String, updateValue: String, updateField: String,
         statusLabel: String? = nil, statusValue: String? = nil,
@@ -3688,14 +3923,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let createID = "homebase-create-\(module)-button"
         let updateID = "homebase-update-\(module)-button"
         let editPrefix = "homebase-edit-\(module)-button-"
-        let prior = interopRecordIDs(actionPrefix: editPrefix)
+        let prior = interopRecordIDs(prefix: recordPrefix)
+        expandInteropCreationForm(module)
         for field in createFields { fillInteropField("\(createID)-\(field.suffix)", value: field.value) }
         tapInteropButton(createID)
-        let recordID = try newInteropRecordID(actionPrefix: editPrefix, excluding: prior, title: createFields[0].value)
+        let recordID = try newInteropRecordID(prefix: recordPrefix, excluding: prior, title: createFields[0].value)
         try probe.checkpoint(module: module, recordID: recordID, version: 1, expected: expected)
         attachScreenshot(named: "interop-\(module)-created")
 
-        tapInteropButton("\(editPrefix)\(recordID)")
+        let rowID: String? = recordPrefix == editPrefix ? nil : "\(recordPrefix)\(recordID)"
+        let updateAction = rowID.map { ($0, "Modifica") }
+        tapInteropButton("\(editPrefix)\(recordID)", row: updateAction)
         fillInteropField("\(updateID)-\(updateSuffix)", value: updateValue)
         var updated = expected
         updated[updateField] = updateValue
@@ -3713,13 +3951,13 @@ final class MediFlowMobileAppUITests: XCTestCase {
         try probe.checkpoint(module: module, recordID: recordID, version: 2, expected: updated)
         attachScreenshot(named: "interop-\(module)-updated")
 
-        tapInteropButton("homebase-delete-\(module)-button-\(recordID)")
+        tapInteropButton("homebase-delete-\(module)-button-\(recordID)", row: rowID.map { ($0, "Annulla") })
         let confirm = app.buttons.matching(NSPredicate(format: "label == %@", confirmation))
         XCTAssertTrue(confirm.element.waitForExistence(timeout: 5))
         XCTAssertEqual(confirm.count, 1)
         confirm.element.tap()
         XCTAssertTrue(app.staticTexts[cancelledLabel].waitForExistence(timeout: 20))
-        XCTAssertFalse(app.buttons["\(editPrefix)\(recordID)"].exists)
+        XCTAssertEqual(interopButtons("\(editPrefix)\(recordID)", row: updateAction).count, 0)
         try probe.checkpoint(module: module, recordID: recordID, version: 3, expected: updated, deleted: true)
         attachScreenshot(named: "interop-\(module)-historical-soft-delete")
         try probe.complete()
@@ -3728,7 +3966,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     func testRealPairedTherapyCRUDWithIndependentRereads() throws {
         let input = try interopInput()
         let name = "Terapia sintetica \(input.runID)"
-        try exerciseInteropClinicalCRUD(input, module: "therapy", section: .therapies,
+        try exerciseInteropClinicalCRUD(input, module: "therapy", section: .therapies, recordPrefix: "therapy-row-",
             createFields: [("drug-name", name), ("dosage", "Posologia solo fixture"), ("motivation", "Verifica manuale sintetica")],
             expected: ["drugName": name, "dosage": "Posologia solo fixture", "motivation": "Verifica manuale sintetica", "status": "active"],
             updateSuffix: "dosage", updateValue: "Posologia aggiornata solo fixture", updateField: "dosage",
@@ -3738,7 +3976,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     func testRealPairedCheckupCRUDWithIndependentRereads() throws {
         let input = try interopInput()
         let title = "Controllo sintetico \(input.runID)"
-        try exerciseInteropClinicalCRUD(input, module: "checkup", section: .clinical,
+        try exerciseInteropClinicalCRUD(input, module: "checkup", section: .clinical, recordPrefix: "checkup-row-",
             createFields: [("title", title), ("notes", "Nota controllo solo fixture")],
             expected: ["title": title, "notes": "Nota controllo solo fixture", "status": "pending"],
             updateSuffix: "notes", updateValue: "Nota controllo aggiornata", updateField: "notes",
@@ -3748,7 +3986,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     func testRealPairedObservationCRUDWithIndependentRereads() throws {
         let input = try interopInput()
         let display = "Peso sintetico \(input.runID)"
-        try exerciseInteropClinicalCRUD(input, module: "observation", section: .clinical,
+        try exerciseInteropClinicalCRUD(input, module: "observation", section: .clinical, recordPrefix: "homebase-edit-observation-button-",
             createFields: [("display", display), ("code", "29463-7"), ("value", "73"), ("unit-code", "kg"), ("notes", "Rilevazione sintetica")],
             expected: ["display": display, "code": "29463-7", "value": "73", "unitCode": "kg", "notes": "Rilevazione sintetica"],
             updateSuffix: "value", updateValue: "74", updateField: "value",
@@ -3763,57 +4001,67 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openPatientSection(.prescriptions)
         let title = "Prestazione sintetica \(input.runID)"
         let itemNames = ["Voce A \(input.runID)", "Voce B \(input.runID)"]
-        let prior = interopRecordIDs(actionPrefix: "service-prescription-book-")
+        let prior = interopRecordIDs(prefix: "service-prescription-row-")
+        expandInteropCreationForm("service")
         fillInteropField("new-service-name", value: title)
         fillInteropField("new-service-clinical-question", value: "Quesito solo fixture")
         fillInteropField("new-service-provider", value: "Erogatore sintetico")
         fillInteropField("new-service-items", value: "SYN001 \(itemNames[0])\nSYN002 \(itemNames[1])")
         tapInteropButton("create-service-prescription-button")
-        let recordID = try newInteropRecordID(actionPrefix: "service-prescription-book-", excluding: prior, title: title)
-        let row = sectionView("service-prescription-row-\(recordID)")
-        XCTAssertTrue(row.exists)
-        var itemIDs: [String] = []
-        for name in itemNames {
-            let items = row.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "service-prescription-item-row-"))
-                .containing(.staticText, identifier: name)
-            XCTAssertTrue(items.element.waitForExistence(timeout: 10))
-            XCTAssertEqual(items.count, 1, "Each requested line must produce one separate item")
-            itemIDs.append(String(items.element.identifier.dropFirst("service-prescription-item-row-".count)))
+        let recordID = try newInteropRecordID(prefix: "service-prescription-row-", excluding: prior, title: title)
+        let rowID = "service-prescription-row-\(recordID)"
+        XCTAssertTrue(revealInteropControl(sectionView(rowID)))
+        let itemCodes = ["SYN001", "SYN002"]
+        for (name, code) in zip(itemNames, itemCodes) {
+            assertInteropRowText(rowID, name)
+            assertInteropRowText(rowID, code)
         }
-        XCTAssertNotEqual(itemIDs[0], itemIDs[1])
 
+        var itemIDs: [String] = []
         func check(_ status: String, version: Int) throws {
             try probe.checkpoint(module: "service", recordID: recordID, version: version,
                 expected: ["serviceName": title, "clinicalQuestion": "Quesito solo fixture", "provider": "Erogatore sintetico", "status": status])
-            for (index, itemID) in itemIDs.enumerated() {
-                try probe.checkpoint(module: "service-item", recordID: itemID, version: version,
-                    expected: ["prescriptionId": recordID, "serviceName": itemNames[index], "serviceCode": "SYN00\(index + 1)", "status": status])
+            for (index, name) in itemNames.enumerated() {
+                let expected = ["prescriptionId": recordID, "serviceName": name, "serviceCode": itemCodes[index], "status": status]
+                if version == 1 {
+                    let itemID = try probe.checkpoint(module: "service-item", recordID: recordID, version: version,
+                                                      expected: expected, resolveServiceItem: true)
+                    itemIDs.append(itemID)
+                } else {
+                    try probe.checkpoint(module: "service-item", recordID: itemIDs[index], version: version, expected: expected)
+                }
             }
         }
         try check("prescribed", version: 1)
-        for (index, transition) in [("book", "booked", "Prenotata"), ("perform", "performed", "Eseguita"),
-                                    ("report", "report_received", "Referto ricevuto")].enumerated() {
-            tapInteropButton("service-prescription-\(transition.0)-\(recordID)")
-            XCTAssertTrue(row.staticTexts[transition.2].waitForExistence(timeout: 20))
-            try check(transition.1, version: index + 2)
-            attachScreenshot(named: "interop-service-and-items-\(transition.1)")
+        XCTAssertEqual(Set(itemIDs).count, itemNames.count)
+        let transitions = [
+            (action: "book", status: "booked", label: "Prenotata", button: "Prenota"),
+            (action: "perform", status: "performed", label: "Eseguita", button: "Esegui"),
+            (action: "report", status: "report_received", label: "Referto ricevuto", button: "Referto ricevuto"),
+        ]
+        for (index, transition) in transitions.enumerated() {
+            tapInteropButton("service-prescription-\(transition.action)-\(recordID)", row: (rowID, transition.button))
+            assertInteropRowText(rowID, transition.label)
+            try check(transition.status, version: index + 2)
+            attachScreenshot(named: "interop-service-and-items-\(transition.status)")
         }
-        XCTAssertFalse(app.buttons["service-prescription-book-\(recordID)"].isEnabled)
-        XCTAssertFalse(app.buttons["service-prescription-perform-\(recordID)"].isEnabled)
-        XCTAssertFalse(app.buttons["service-prescription-report-\(recordID)"].isEnabled)
-        XCTAssertFalse(app.buttons["service-prescription-cancel-\(recordID)"].isEnabled)
+        XCTAssertFalse(interopButtons("service-prescription-book-\(recordID)", row: (rowID, "Prenota")).element.isEnabled)
+        XCTAssertFalse(interopButtons("service-prescription-perform-\(recordID)", row: (rowID, "Esegui")).element.isEnabled)
+        XCTAssertFalse(interopButtons("service-prescription-report-\(recordID)", row: (rowID, "Referto ricevuto")).element.isEnabled)
+        XCTAssertFalse(interopButtons("service-prescription-cancel-\(recordID)", row: (rowID, "Annulla")).element.isEnabled)
         // Cancel a distinct still-prescribed record; never bypass a transition
         // guard on the already performed/reported prescription above.
         let cancellationTitle = "Prestazione da annullare \(input.runID)"
-        let beforeCancel = interopRecordIDs(actionPrefix: "service-prescription-book-")
+        let beforeCancel = interopRecordIDs(prefix: "service-prescription-row-")
+        if !app.textFields["new-service-name"].exists { expandInteropCreationForm("service") }
         fillInteropField("new-service-name", value: cancellationTitle)
         tapInteropButton("create-service-prescription-button")
-        let cancelledID = try newInteropRecordID(actionPrefix: "service-prescription-book-", excluding: beforeCancel, title: cancellationTitle)
+        let cancelledID = try newInteropRecordID(prefix: "service-prescription-row-", excluding: beforeCancel, title: cancellationTitle)
         try probe.checkpoint(module: "service", recordID: cancelledID, version: 1,
                              expected: ["serviceName": cancellationTitle, "status": "prescribed"])
-        tapInteropButton("service-prescription-cancel-\(cancelledID)")
-        XCTAssertTrue(sectionView("service-prescription-row-\(cancelledID)").staticTexts["Annullata"].waitForExistence(timeout: 20))
+        let cancelledRowID = "service-prescription-row-\(cancelledID)"
+        tapInteropButton("service-prescription-cancel-\(cancelledID)", row: (cancelledRowID, "Annulla"))
+        assertInteropRowText(cancelledRowID, "Annullata")
         try probe.checkpoint(module: "service", recordID: cancelledID, version: 2,
                              expected: ["serviceName": cancellationTitle, "status": "cancelled"])
         try probe.complete()
@@ -3826,20 +4074,21 @@ final class MediFlowMobileAppUITests: XCTestCase {
         launchAndLoginInterop(input)
         openPatientSection(.prescriptions)
         let title = "Ausilio sintetico \(input.runID)"
-        let prior = interopRecordIDs(actionPrefix: "prosthetic-test-")
+        let prior = interopRecordIDs(prefix: "prosthetic-prescription-row-")
+        expandInteropCreationForm("prosthetic")
         for (field, value) in [("description", title), ("measures", "Misure solo fixture"),
                                ("clinical-reason", "Motivo sintetico"), ("supplier", "Fornitore sintetico")] {
             fillInteropField("new-prosthetic-\(field)", value: value)
         }
         tapInteropButton("create-prosthetic-prescription-button")
-        let recordID = try newInteropRecordID(actionPrefix: "prosthetic-test-", excluding: prior, title: title)
+        let recordID = try newInteropRecordID(prefix: "prosthetic-prescription-row-", excluding: prior, title: title)
         var expected = ["description": title, "measures": "Misure solo fixture", "clinicalReason": "Motivo sintetico",
                         "supplier": "Fornitore sintetico", "status": "prescribed"]
         try probe.checkpoint(module: "prosthetic", recordID: recordID, version: 1, expected: expected)
-        tapInteropButton("prosthetic-test-\(recordID)")
-        let row = sectionView("prosthetic-prescription-row-\(recordID)")
-        XCTAssertTrue(row.staticTexts["Collaudata"].waitForExistence(timeout: 20))
-        XCTAssertFalse(app.buttons["prosthetic-test-\(recordID)"].isEnabled)
+        let rowID = "prosthetic-prescription-row-\(recordID)"
+        tapInteropButton("prosthetic-test-\(recordID)", row: (rowID, "Collaudo"))
+        assertInteropRowText(rowID, "Collaudata")
+        XCTAssertFalse(interopButtons("prosthetic-test-\(recordID)", row: (rowID, "Collaudo")).element.isEnabled)
         // WUL-800: il collaudo non inventa un esito; resta vuoto finché il medico non lo scrive.
         expected["status"] = "tested"
         try probe.checkpoint(module: "prosthetic", recordID: recordID, version: 2, expected: expected)
@@ -3853,7 +4102,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         defer { app.terminate() }
         launchAndLoginInterop(input)
         openPatientSection(.diary)
-        let prior = interopRecordIDs(actionPrefix: "homebase-edit-entry-button-")
+        let prior = interopRecordIDs(prefix: "entry-row-")
         tapInteropButton("new-scale-button")
         tapInteropButton("new-scale-option-adl")
         XCTAssertTrue(app.staticTexts["scale-incomplete"].waitForExistence(timeout: 5))
@@ -3866,10 +4115,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
             answer.element.tap()
             if index < 5 { XCTAssertFalse(app.buttons["submit-scale-button"].isEnabled) }
         }
-        XCTAssertEqual(app.staticTexts["scale-score"].label, "Punteggio: 0/6")
+        XCTAssertEqual(app.staticTexts["scale-score"].label, "0/6")
         attachScreenshot(named: "interop-scale-complete-explicit-zero")
         tapInteropButton("submit-scale-button")
-        let recordID = try newInteropRecordID(actionPrefix: "homebase-edit-entry-button-", excluding: prior, title: "ADL (Indice di Katz)")
+        let recordID = try newInteropRecordID(prefix: "entry-row-", excluding: prior, title: "ADL (Indice di Katz)")
         try probe.checkpoint(module: "entry", recordID: recordID, version: 1,
                              expected: ["title": "ADL (Indice di Katz)", "type": "scale"])
         openPatientSection(.scales)

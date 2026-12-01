@@ -224,19 +224,22 @@ final class SettingsAmbulatoriesModel: ObservableObject {
     }
 
     func load() async {
-        guard let connection = connectionProvider() else {
+        guard let connection = connectionProvider()?.readRequest else {
             state = .unavailable("Collega l'home-base e accedi con il PIN operatore per gestire gli ambulatori.")
             return
         }
         state = .loading
         do {
-            ambulatories = try await connection.dataSource.fetchNetworkAmbulatories(
+            let result = try await connection.dataSource.fetchNetworkAmbulatories(
                 credentials: connection.credentials,
                 sessionCookie: connection.sessionCookie,
                 ambulatoryId: connection.ambulatoryId
             )
+            guard connection.current(using: connectionProvider) != nil else { return }
+            ambulatories = result
             state = .loaded
         } catch {
+            guard connection.current(using: connectionProvider) != nil else { return }
             await presentLoad(error)
         }
     }
@@ -383,7 +386,7 @@ final class SettingsAiFunctionsModel: ObservableObject {
     }
 
     func load() async {
-        guard let connection = connectionProvider() else {
+        guard let connection = connectionProvider()?.readRequest else {
             runtime = nil
             state = .unavailable("Collega l'home-base e accedi con il PIN operatore per consultare le funzioni IA.")
             return
@@ -391,14 +394,18 @@ final class SettingsAiFunctionsModel: ObservableObject {
 
         state = .loading
         do {
-            runtime = try await connection.dataSource.fetchAiRuntimeStatus(
+            let result = try await connection.dataSource.fetchAiRuntimeStatus(
                 credentials: connection.credentials,
                 sessionCookie: connection.sessionCookie,
                 ambulatoryId: connection.ambulatoryId
             )
+            guard connection.current(using: connectionProvider) != nil else { return }
+            runtime = result
             state = .loaded
         } catch {
+            guard let current = connection.current(using: connectionProvider) else { return }
             runtime = nil
+            if current.handleReadFailure(error) { return }
             state = .failed("Stato non disponibile.")
         }
     }

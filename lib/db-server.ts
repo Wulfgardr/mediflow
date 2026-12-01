@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { resolveDataPath } from '@/lib/data-dir';
-import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, SqliteSwapRecoveryRequiredError } from '@/lib/sqlite-repair';
+import { copySqliteDatabaseSync, hasSqliteSwapArtifacts, recoverSqliteSwapArtifacts, SqliteSwapRecoveryRequiredError, terminatedSqliteSwapOwner } from '@/lib/sqlite-repair';
 import { initSqlitePragmas } from '@/lib/sqlite-pragmas';
 import { openVersionedSqliteDatabase } from '@/lib/sqlite-schema-open';
 import { openAdmittedSqlite, runWithSqliteMaintenanceSync } from './sqlite-maintenance-admission.mjs';
@@ -38,14 +38,17 @@ export function openDbServer(): Database.Database {
         // Recovery decides before legacy adoption, SQLite open or schema bootstrap.
         // Build-time imports have no authority even to inspect persistent artifacts.
         if (!isNextProductionBuild && hasSqliteSwapArtifacts(dbPath)) {
+            const swapOwner = terminatedSqliteSwapOwner(dbPath);
+            if (swapOwner === undefined) throw new SqliteSwapRecoveryRequiredError();
             runWithSqliteMaintenanceSync(dbPath, () => {
                 const recovery = recoverSqliteSwapArtifacts(dbPath);
                 if (recovery.status === 'HOLD') throw new SqliteSwapRecoveryRequiredError();
                 const checked = openVersionedSqliteDatabase(dbPath);
                 try { validateRecoveryAuditSchema(checked); }
                 finally { checked.close(); }
-                if (recovery.status === 'RECOVERED') recovery.complete();
-            });
+                if (recovery.status === 'RECOVERED') recovery.commit();
+                return recovery;
+            }, { terminatedIntentOwner: swapOwner, afterIntentRelease: recovery => { if (recovery.status === 'RECOVERED') recovery.complete(); } });
         }
 
         // An explicitly selected archive must not adopt an unrelated database from cwd.
@@ -105,6 +108,10 @@ export function openDbServer(): Database.Database {
         openFailure = error;
         openState = 'failed';
         if (sqlite?.open) sqlite.close();
+        if (admission) {
+            try { admission.closeSync(); admission = undefined; }
+            catch (release) { logServerError('[MediFlow] SQLite lease release after a failed open', release); }
+        }
         throw error;
     }
 }

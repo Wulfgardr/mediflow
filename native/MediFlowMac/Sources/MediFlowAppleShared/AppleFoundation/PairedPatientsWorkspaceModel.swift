@@ -60,6 +60,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             mobileVisit?.lock()
             discardCachedPatientPresentation()
             invalidatePatientLoadContext()
+            patients = []
             clearSelectedPatientWorkspace()
         }
     }
@@ -155,7 +156,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var editingEntryRemoteReview: HomeBaseEntrySummary?
     private var editingEntryDraftID = UUID()
     @Published var editEntryTitle = ""
-    @Published var editEntryType: PairedDiaryEntryType = .note
+    @Published var editEntryType: PairedDiaryEntryType?
     @Published var editEntryEditorDocument = ClinicalRichTextEditorDocument()
     @Published var editEntryAttachmentIds: Set<String> = []
     private var editingEntryOriginalContent: String?
@@ -1082,11 +1083,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         clearSelectedPatientWorkspace()
         patients = []
         availableAmbulatories = []
-        resetNewTherapyForm()
-        resetNewCheckupForm()
-        resetNewObservationForm()
-        resetNewServicePrescriptionForm()
-        resetNewProstheticPrescriptionForm()
+        resetNewPatientClinicalForms()
         cancelEditingPatient()
         editPatientFirstName = ""
         editPatientLastName = ""
@@ -1259,7 +1256,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 diagnoses: #"[{"code":"TEST-R1","description":"Diagnosi inventata ricaricata: contenuto descrittivo più lungo, per verificare la posizione della riga dopo la nuova lettura della cartella."},{"code":"TEST-R2","description":"Seconda diagnosi inventata ricaricata con una descrizione che occupa più righe nel riepilogo clinico."},{"code":"TEST-R3","description":"Terza diagnosi inventata ricaricata: nessun dato clinico reale e nessuna scrittura sul database."}]"#)
         }
         if let detail = Self.uiTestSeededDetail(for: fixturePatient) {
-            selectedPatientID = patient.id
             setSelectedPatient(detail)
             entries = Self.uiTestSeededEntries(patientId: patient.id)
             entriesPatientId = patient.id
@@ -1285,7 +1281,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         errorMessage = nil
         pendingConflict = nil
         do {
-            let payload = try await fetchPatientWorkspace(context)
+            let payload = try await fetchPatientWorkspace(context, isCurrent: { self.canPublishPatientLoad(context) })
             guard canPublishPatientLoad(context) else { return }
             publishPatientWorkspace(payload, context: context)
             statusMessage = "Dettaglio \(patient.lastName) aperto."
@@ -1455,7 +1451,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let editorID = editingEntryDraftID
         guard let context = beginPatientLoad(patientID: current.id, clearingWorkspace: false) else { return }
         do {
-            let payload = try await fetchPatientWorkspace(context)
+            let payload = try await fetchPatientWorkspace(context, isCurrent: { self.canPublishPatientLoad(context) })
             guard canPublishPatientLoad(context) else { return }
             publishPatientWorkspace(payload, context: context)
             // Refresh the comparison, never the operator's text or CAS
@@ -1701,7 +1697,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryVersion = entry.version
         editingEntryLockedFields = entry.lockedFields
         editEntryTitle = entry.title
-        editEntryType = PairedDiaryEntryType(rawValue: entry.type) ?? .note
+        editEntryType = PairedDiaryEntryType(rawValue: entry.type)
         // Existing voices open through the transcoder's parse (D11): any
         // structure the editor's simpler model cannot represent losslessly
         // (mixed inline styles, nested lists/blockquotes, an unclosed/crossed
@@ -1724,7 +1720,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editingEntryVersion = nil
         editingEntryLockedFields = []
         editEntryTitle = ""
-        editEntryType = .note
+        editEntryType = nil
         editEntryEditorDocument = ClinicalRichTextEditorDocument()
         editEntryAttachmentIds = []
         editingEntryOriginalContent = nil
@@ -2632,6 +2628,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             .archiveReason: PatientFieldCrypto.resolveStringField(raw.archiveReason, masterKey: masterKey),
             .archiveNote: PatientFieldCrypto.resolveStringField(raw.archiveNote, masterKey: masterKey),
         ]
+        if selectedPatientID != raw.id {
+            resetNewPatientClinicalForms()
+        }
         selectedPatient = PatientFieldCrypto.decryptDetail(raw, masterKey: masterKey)
         editablePatientFields = fields
         lockedPatientFields = Set(fields.compactMap { $0.value.isLocked ? $0.key : nil })
@@ -2693,18 +2692,20 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
     #endif
 
-    private struct DiaryEditorSnapshot: Equatable {
+    private struct DiaryEditorSnapshot<EntryType: Equatable>: Equatable {
         let title: String
-        let type: PairedDiaryEntryType
+        let type: EntryType
         let document: ClinicalRichTextEditorDocument
         let attachmentIDs: Set<String>
     }
 
-    private var newDiarySnapshot: DiaryEditorSnapshot {
+    private typealias NewDiarySnapshot = DiaryEditorSnapshot<PairedDiaryEntryType>
+
+    private var newDiarySnapshot: NewDiarySnapshot {
         .init(title: newEntryTitle, type: newEntryType, document: newEntryEditorDocument, attachmentIDs: newEntryAttachmentIds)
     }
 
-    private var editedDiarySnapshot: DiaryEditorSnapshot {
+    private var editedDiarySnapshot: DiaryEditorSnapshot<PairedDiaryEntryType?> {
         .init(title: editEntryTitle, type: editEntryType, document: editEntryEditorDocument, attachmentIDs: editEntryAttachmentIds)
     }
 
@@ -2750,6 +2751,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func confirmEditingEntryReconciliation() {
         guard canConfirmEditingEntryReconciliation, let latest = editingEntryRemoteReview else { return }
         editingEntryVersion = latest.version
+        let latestType = PairedDiaryEntryType(rawValue: latest.type)
+        if editEntryType == nil || latestType == nil { editEntryType = latestType }
         editingEntryOriginalContent = latest.content
         editingEntryOriginalAttachmentIds = Set(HomeBaseEntryAttachmentReferencesCodec.decode(latest.attachments))
         editingEntryRequiresReconciliation = false
@@ -2777,7 +2780,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         // decide whether it actually changed (omit = untouched field).
         let renderedContent = submitted.document.renderedHTML
         let content = renderedContent == editingEntryOriginalContent ? nil : renderedContent
-        let type = submitted.type.rawValue
+        let type = submitted.type?.rawValue
         // Only touch the sealed attachments field when the operator actually
         // changed the selection in this session (see
         // editingEntryOriginalAttachmentIds above): otherwise omit it so the
@@ -4428,7 +4431,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             sessionCookie: sessionCookie,
             ambulatoryId: ambulatoryId.trimmedOrNil,
             masterKey: masterKey,
-            serverURL: serverURL, tlsPin: tlsPin, sessionGeneration: loginGeneration
+            serverURL: serverURL, tlsPin: tlsPin, sessionGeneration: loginGeneration,
+            revokeAfterReadFailure: { [weak self] identity, error in
+                guard let self, case HomeBaseClientError.httpStatus(401, _) = error,
+                      self.nativeOperatorConnection?.identity == identity else { return false }
+                self.applyPatientLoadFailure(error)
+                return true
+            }
         )
     }
 
@@ -4453,27 +4462,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    private struct CatalogLookupContext {
-        let credentials: HomeBasePairedCredentials
-        let sessionCookie: String
-        let ambulatoryId: String?
-    }
-
     private static let catalogSearchDebounceNanoseconds: UInt64 = 300_000_000
 
     private static let catalogMinimumQueryLength = 2
 
-    private var catalogLookupContext: CatalogLookupContext? {
-        guard let sessionCookie,
-              let credentials = pairedCredentials,
-              connectionState == .pairedOnline else {
-            return nil
-        }
-        return CatalogLookupContext(
-            credentials: credentials,
-            sessionCookie: sessionCookie,
-            ambulatoryId: ambulatoryId.trimmedOrNil
-        )
+    private var catalogLookupContext: ClinicalWorkspaceReadRequest? {
+        clinicalWorkspaceConnection?.readRequest
     }
 
     private func scheduleDrugCatalogSearch(target: TherapyCatalogTarget) {
@@ -4512,17 +4506,20 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         setDrugCatalogLoading(true, target: target)
         defer { setDrugCatalogLoading(false, target: target) }
         do {
-            let results = try await makeClient().searchDrugs(
+            let results = try await context.dataSource.searchDrugs(
                 query: query,
                 limit: HomeBaseCatalogSearchLimit.defaultMaximum,
                 credentials: context.credentials,
                 sessionCookie: context.sessionCookie,
                 ambulatoryId: context.ambulatoryId
             )
-            guard drugCatalogQuery(target) == query else { return }
+            guard drugCatalogQuery(target) == query,
+                  context.current(using: { clinicalWorkspaceConnection }) != nil else { return }
             setDrugCatalogResults(results, target: target)
             drugCatalogStatusMessage = nil
         } catch {
+            guard let current = context.current(using: { clinicalWorkspaceConnection }),
+                  !current.handleReadFailure(error), drugCatalogQuery(target) == query else { return }
             markDrugCatalogUnavailable()
         }
     }
@@ -4537,17 +4534,20 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         isSearchingExemptionCatalog = true
         defer { isSearchingExemptionCatalog = false }
         do {
-            let results = try await makeClient().searchExemptions(
+            let results = try await context.dataSource.searchExemptions(
                 query: query,
                 limit: HomeBaseCatalogSearchLimit.defaultMaximum,
                 credentials: context.credentials,
                 sessionCookie: context.sessionCookie,
                 ambulatoryId: context.ambulatoryId
             )
-            guard newExemptionCode.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+            guard newExemptionCode.trimmingCharacters(in: .whitespacesAndNewlines) == query,
+                  context.current(using: { clinicalWorkspaceConnection }) != nil else { return }
             exemptionCatalogResults = results
             exemptionCatalogStatusMessage = nil
         } catch {
+            guard let current = context.current(using: { clinicalWorkspaceConnection }),
+                  !current.handleReadFailure(error), newExemptionCode.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
             markExemptionCatalogUnavailable()
         }
     }
@@ -4583,7 +4583,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         setObservationTerminologyLoading(true, target: target)
         defer { setObservationTerminologyLoading(false, target: target) }
         do {
-            let results = try await makeClient().searchTerminology(
+            let results = try await context.dataSource.searchTerminology(
                 system: target.system,
                 query: query,
                 limit: HomeBaseCatalogSearchLimit.defaultMaximum,
@@ -4591,9 +4591,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: context.sessionCookie,
                 ambulatoryId: context.ambulatoryId
             )
-            guard observationTerminologyQuery(target) == query else { return }
+            guard observationTerminologyQuery(target) == query,
+                  context.current(using: { clinicalWorkspaceConnection }) != nil else { return }
             setObservationTerminologyResults(results, target: target)
         } catch {
+            guard let current = context.current(using: { clinicalWorkspaceConnection }),
+                  !current.handleReadFailure(error), observationTerminologyQuery(target) == query else { return }
             markTerminologySearchUnavailable()
         }
     }
@@ -4799,50 +4802,47 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     private func fetchPatientWorkspace(
-        _ context: PatientLoadContext, isCurrent: () -> Bool = { true }
+        _ context: PatientLoadContext, isCurrent: () -> Bool
     ) async throws -> PatientWorkspacePayload {
         let client = context.client
         let credentials = context.credentials
         let cookie = context.sessionCookie
         let scope = context.ambulatoryID
         guard let patientID = context.patientID else { throw HomeBaseClientError.contract }
+        func current<T>(_ result: T) throws -> T {
+            guard isCurrent() else { throw CancellationError() }
+            return result
+        }
         guard isCurrent() else { throw CancellationError() }
-        let detail = try await client.fetchPatient(
-            id: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
-        guard isCurrent() else { throw CancellationError() }
-        let entries = try await client.fetchEntries(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let detail = try current(await client.fetchPatient(
+            id: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
+        let entries = try current(await client.fetchEntries(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptEntry($0, masterKey: context.masterKey) }
-        guard isCurrent() else { throw CancellationError() }
-        let therapies = try await client.fetchTherapies(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let therapies = try current(await client.fetchTherapies(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptTherapy($0, masterKey: context.masterKey) }
-        guard isCurrent() else { throw CancellationError() }
-        let checkups = try await client.fetchCheckups(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let checkups = try current(await client.fetchCheckups(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptCheckup($0, masterKey: context.masterKey) }
-        guard isCurrent() else { throw CancellationError() }
-        let observations = try await client.fetchObservations(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let observations = try current(await client.fetchObservations(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptObservation($0, masterKey: context.masterKey) }
-        guard isCurrent() else { throw CancellationError() }
-        let services = ServicePrescriptionFiltering.sorted(try await client.fetchServicePrescriptions(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let services = ServicePrescriptionFiltering.sorted(try current(await client.fetchServicePrescriptions(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptServicePrescription($0, masterKey: context.masterKey) })
-        guard isCurrent() else { throw CancellationError() }
-        let serviceItems = ServicePrescriptionFiltering.sortedItems(try await client.fetchServicePrescriptionItems(
-            patientId: patientID, prescriptionId: nil, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let serviceItems = ServicePrescriptionFiltering.sortedItems(try current(await client.fetchServicePrescriptionItems(
+            patientId: patientID, prescriptionId: nil, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptServicePrescriptionItem($0, masterKey: context.masterKey) })
-        guard isCurrent() else { throw CancellationError() }
-        let prosthetics = ProstheticPrescriptionFiltering.sorted(try await client.fetchProstheticPrescriptions(
-            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope)
+        let prosthetics = ProstheticPrescriptionFiltering.sorted(try current(await client.fetchProstheticPrescriptions(
+            patientId: patientID, credentials: credentials, sessionCookie: cookie, ambulatoryId: scope))
             .map { ClinicalFieldCrypto.decryptProstheticPrescription($0, masterKey: context.masterKey) })
-        guard isCurrent() else { throw CancellationError() }
         return PatientWorkspacePayload(
             detail: detail, entries: entries, therapies: therapies, checkups: checkups,
             observations: observations, services: services, serviceItems: serviceItems,
             prosthetics: prosthetics)
     }
+
 
     private func publishPatientWorkspace(
         _ payload: PatientWorkspacePayload, context: PatientLoadContext
@@ -5127,17 +5127,18 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private func fetchRevisionWorkspace(
         _ context: PatientLoadContext
     ) async throws -> (patients: [HomeBasePatientSummary], workspace: PatientWorkspacePayload?) {
-        let refreshedPatients = try await context.client.fetchPatients(
+        let summaries = try await context.client.fetchPatients(
             credentials: context.credentials,
             sessionCookie: context.sessionCookie,
             ambulatoryId: context.ambulatoryID,
             includeDiagnoses: true
         )
-        .map { PatientFieldCrypto.decryptSummary($0, masterKey: context.masterKey) }
+        guard canPublishPatientLoad(context) else { throw CancellationError() }
+        let refreshedPatients = summaries.map { PatientFieldCrypto.decryptSummary($0, masterKey: context.masterKey) }
         guard Self.reconciledPatientSelectionID(context.patientID, in: refreshedPatients) != nil else {
             return (refreshedPatients, nil)
         }
-        return (refreshedPatients, try await fetchPatientWorkspace(context))
+        return (refreshedPatients, try await fetchPatientWorkspace(context, isCurrent: { self.canPublishPatientLoad(context) }))
     }
 
     private func applyLaunchOverrides(_ launchOverrides: AppleFoundationLaunchOverrides) {
@@ -5353,6 +5354,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         if preservingSelectionID == nil { isDiaryComposerOpen = false }
         // A refresh of the same chart keeps its section; a new context does not.
         if selectedPatientID != preservingSelectionID {
+            resetNewPatientClinicalForms()
             patientCSVImport?.invalidate()
             activePatientSection = .overview
         }
@@ -5441,6 +5443,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         } else {
             applyPatientLoadFailure(error)
         }
+    }
+
+    private func resetNewPatientClinicalForms() {
+        resetNewTherapyForm()
+        resetNewCheckupForm()
+        resetNewObservationForm()
+        resetNewServicePrescriptionForm()
+        resetNewProstheticPrescriptionForm()
     }
 
     private func resetNewTherapyForm() {
@@ -5543,7 +5553,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             credentials: connection.credentials, sessionCookie: connection.sessionCookie, operatorID: operatorID,
             scopeID: scope, masterKey: key, isCurrent: { [weak self] in
                 self?.nativeOperatorConnection?.identity == identity && self?.operatorIdentity?.userId == operatorID
-            }, clientFactory: mobileVisitClientFactory)
+            }, clientFactory: mobileVisitClientFactory, readFailed: { [weak self] error in
+                guard let current = self?.nativeOperatorConnection, current.identity == identity else { return }
+                _ = current.handleReadFailure(error)
+            })
     }
 
     func cancelMobileVisitAuthentication() { clearOperatorSessionPresentation() }
@@ -5671,7 +5684,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    private func mobileVisitComposer(from payload: MobileVisitEntryPayload) throws -> DiaryEditorSnapshot {
+    private func mobileVisitComposer(from payload: MobileVisitEntryPayload) throws -> NewDiarySnapshot {
         guard let key = masterKey, let type = PairedDiaryEntryType(rawValue: payload.type),
               payload.setting == nil, payload.metadata == nil else { throw MobileVisitError.corrupt }
         func decrypt(_ field: String) throws -> String {
@@ -5691,7 +5704,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                      attachmentIDs: attachments)
     }
 
-    private func mobileVisitComposerMatches(_ snapshot: DiaryEditorSnapshot, binding: MobileVisitImport) -> Bool {
+    private func mobileVisitComposerMatches(_ snapshot: NewDiarySnapshot, binding: MobileVisitImport) -> Bool {
         mobileVisitDraft?.entryID == binding.entryID && newEntryDraftId == binding.entryID
             && newEntryTitle == snapshot.title && newEntryType == snapshot.type
             && newEntryEditorDocument.renderedHTML == snapshot.document.renderedHTML

@@ -70,13 +70,16 @@ che il medico compie gia dentro MediFlow sbloccato.
    `agent.client.registered` nella stessa transazione. La revoca registra
    `agent.client.revoked` e `agent.mandate.revoked` nella stessa transazione.
    L'aggiornamento della cartella del kit registra `settings.updated`.
-6. **Revoca («Scollega»).** Lo scollegamento revoca in transazione la
+6. **Revoca («Scollega» e «Revoca» del client del kit).** Entrambe le azioni revocano in transazione la
    registrazione, il client attivo e i mandati associati (iniziale e corrente),
    rendendo immediatamente inutilizzabili sia il token di accesso sia la
-   credenziale di rinnovo anche se copiati altrove prima della revoca. Rimuove
+   credenziale di rinnovo anche se copiati altrove prima della revoca. Rimuovono
    inoltre `<agentRef>.json` e `<agentRef>.registration.json` dalla cartella
-   configurata (senza seguire collegamenti simbolici) e imposta `agente: null`
-   in `deposito.json`.
+   configurata (senza seguire collegamenti simbolici) e impostano `agente: null`
+   in `deposito.json`. La pulizia rimuove anche i contesti esportati nel kit.
+   Se fallisce, l’accesso resta revocato e da Agenti si può riprovare la pulizia
+   sulla stessa cartella. «Svuota contesti» registra la cancellazione completa
+   solo quando tutti i file dei contesti sono stati rimossi.
 
 ## Prove
 

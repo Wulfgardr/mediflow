@@ -1,4 +1,6 @@
 import { requireAgentSettingsSession } from '@/lib/security/agent-settings-session';
+import { disconnectLocalKit } from '@/lib/security/agent-local-kit-http';
+import { createAgentLocalKitStore } from '@/lib/agent-local-kit-store';
 import { createAgentRegistrationStore } from '@/lib/agent-registration-store';
 import { AgentMandateDenied } from '@/lib/agent-mandate-store';
 import { openDbServer } from '@/lib/db-server';
@@ -20,7 +22,13 @@ export async function DELETE(request: Request): Promise<Response> {
         if (!body || Object.keys(body).join(',') !== 'id' || typeof body.id !== 'string') return reply({ code: 'INVALID_INPUT' }, 400);
         const access = await requireAgentSettingsSession(request, true);
         if (!access) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
-        createAgentRegistrationStore(openDbServer()).revoke(body.id, access.session.userId, access.generation);
+        const database = openDbServer();
+        const kit = createAgentLocalKitStore(database);
+        if (kit.status(access.session.userId).agentRef === body.id) {
+            const complete = disconnectLocalKit(kit, access.session.userId, access.generation, body.id);
+            return reply(complete ? { status: 'revoked' } : { status: 'revoked', cleanupPending: true });
+        }
+        createAgentRegistrationStore(database).revoke(body.id, access.session.userId, access.generation);
         return reply({ status: 'revoked' });
     } catch (error) { return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }
 }

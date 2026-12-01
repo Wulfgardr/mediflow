@@ -7,7 +7,8 @@ import MediFlowCore
 final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
     static let shared: MobileVisitSyntheticRuntime? = {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["MEDIFLOW_APPLE_UITEST_PATIENTS"] == "1",
+        guard environment["MEDIFLOW_APPLE_UITEST_PATIENTS"] == "1"
+                || environment["MEDIFLOW_APPLE_UITEST_SCALE_401"] == "1",
               let run = environment["MEDIFLOW_APPLE_UITEST_VISIT"],
               run.range(of: "^[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil else { return nil }
         return MobileVisitSyntheticRuntime(run: run)
@@ -38,13 +39,24 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
 
 private final class MobileVisitSyntheticProtocol: URLProtocol {
     static var hostFile: URL?
+    private static var detailReads = 0
     private static let lock = NSLock()
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "127.0.0.1" && request.url?.port == 49293 }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
         do {
-            let (status, object, cookie) = try Self.lock.withLock { try response() }
+            let (status, object, cookie) = try Self.lock.withLock {
+                let result = try response()
+                if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SCALE_401"] == "1",
+                   let file = Self.hostFile?.deletingLastPathComponent().appendingPathComponent("events.log") {
+                    let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                    let row = "\(request.httpMethod ?? "-") \(request.url!.path) \(result.0)\n"
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try (before + row).write(to: file, atomically: true, encoding: .utf8)
+                }
+                return result
+            }
             let data = try JSONSerialization.data(withJSONObject: object)
             let headers = ["Content-Type": "application/json", "Cache-Control": "no-store"]
                 .merging(cookie.map { ["Set-Cookie": $0] } ?? [:]) { _, new in new }
@@ -101,7 +113,12 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
         let patient: [String: Any] = ["id": "visit-synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
             "taxCode": "SYNTHETIC", "version": 1, "ambulatoryId": "AMB-1", "notes": "Solo dati inventati"]
         if path.hasSuffix("/patients") { return (200, [patient], nil) }
-        if path.hasSuffix("/patients/visit-synthetic-patient") { return (200, patient, nil) }
+        if path.hasSuffix("/patients/visit-synthetic-patient") {
+            Self.detailReads += 1
+            if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SCALE_401"] == "1",
+               Self.detailReads == 2 { return (401, ["error": "Synthetic session expired"], nil) }
+            return (200, patient, nil)
+        }
         var entries = try loadHost()
         if path.hasSuffix("/entries"), request.httpMethod == "POST" {
             guard var entry = try JSONSerialization.jsonObject(with: body) as? [String: Any], let id = entry["id"] as? String else { return (400, [:], nil) }
