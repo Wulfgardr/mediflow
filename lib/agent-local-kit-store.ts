@@ -12,11 +12,13 @@ export const LOCAL_KIT_AGENT_NAME = 'Codex · Ambulatorio';
 
 export type AgentLocalKitStatus = {
     kitPath: string;
+    kitPathConfigured: boolean;
     connected: boolean;
     active: boolean;
     agentRef: string | null;
     expiresAt: number | null;
     lastRenewalAt: number | null;
+    cleanupPending?: true;
 };
 
 export type AgentLocalKitConnection = {
@@ -58,14 +60,14 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             .get(actorRef, Math.floor(now() / 1000)));
     }
 
-    function revokeExistingAgent(agentRef: string, actorRef: string, generation: string): void {
+    function revokeExistingAgent(agentRef: string, actorRef: string, generation: string): boolean {
         const row = database.prepare(`SELECT registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef,
             registration.revoked_at AS revokedAt
             FROM agent_registrations AS registration
             JOIN agent_mandates AS template ON template.id=registration.template_ref
             WHERE registration.id=? AND template.actor_ref=? AND template.archive_generation=?`)
             .get(agentRef, actorRef, generation) as { templateRef: string; currentRef: string | null; revokedAt: number | null } | undefined;
-        if (!row) return;
+        if (!row) return false;
         const time = now();
         if (row.revokedAt === null) {
             registrations.revoke(agentRef, actorRef, generation);
@@ -75,6 +77,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
         if (row.currentRef && row.currentRef !== row.templateRef) {
             mandates.revoke(row.currentRef, actorRef, generation);
         }
+        return true;
     }
 
     return {
@@ -90,11 +93,11 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             return this.status(actorRef);
         },
         status(actorRef: string): AgentLocalKitStatus {
-            const kitPath = this.readKitPath();
+            const savedKitPath = readSetting(database, LOCAL_KIT_PATH_SETTING_KEY);
+            const kit = { kitPath: savedKitPath ?? defaultLocalKitPath(), kitPathConfigured: savedKitPath !== null };
+            const disconnected = { ...kit, connected: false, active: false, agentRef: null, expiresAt: null, lastRenewalAt: null };
             const agentRef = readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
-            if (!agentRef) {
-                return { kitPath, connected: false, active: false, agentRef: null, expiresAt: null, lastRenewalAt: null };
-            }
+            if (!agentRef) return disconnected;
             const generation = readSqliteArchiveGeneration(database);
             const row = database.prepare(`SELECT registration.id,
                 registration.revoked_at AS revokedAt,
@@ -126,14 +129,13 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     clientRevokedAt: number | null;
                     clientExpiresAt: number | null;
                 } | undefined;
-            if (!row || row.revokedAt !== null) {
-                return { kitPath, connected: false, active: false, agentRef: null, expiresAt: null, lastRenewalAt: null };
-            }
+            if (!row) return disconnected;
+            if (row.revokedAt !== null) return { ...disconnected, agentRef: row.id, cleanupPending: true };
             const currentTime = now();
             if (row.currentMandateRef !== null) {
                 const active = row.granted === 1 && row.currentRevokedAt === null && row.currentExpiresAt !== null && row.currentExpiresAt > currentTime;
                 return {
-                    kitPath,
+                    ...kit,
                     connected: true,
                     active,
                     agentRef: row.id,
@@ -144,7 +146,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             const initialActive = row.templateRevokedAt === null && row.clientRevokedAt === null
                 && row.templateExpiresAt > currentTime && (row.clientExpiresAt ?? 0) > currentTime;
             return {
-                kitPath,
+                ...kit,
                 connected: true,
                 active: initialActive,
                 agentRef: row.id,
@@ -152,7 +154,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                 lastRenewalAt: row.lastRenewalAt,
             };
         },
-        connect(input: AgentMandateInput, actorRef: string, generation: string): AgentLocalKitConnection {
+        connect(input: AgentMandateInput, actorRef: string, generation: string, kitPath?: string): AgentLocalKitConnection {
             if (!validMandateInput(input) || input.provider !== 'openai' || !input.allowsClinicalEgress) {
                 throw new AgentMandateDenied();
             }
@@ -191,6 +193,10 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     .run(agentRef, mandate.id, LOCAL_KIT_AGENT_NAME, JSON.stringify(mandate.operations), hash('mediflow.agent.bearer.v1', bearerToken), mandate.expiresAt);
                 if (insertedClient.changes !== 1) throw new AgentMandateDenied();
 
+                if (kitPath !== undefined) {
+                    writeSetting(database, LOCAL_KIT_PATH_SETTING_KEY, kitPath);
+                    auditSettingUpdate(database, actorRef, LOCAL_KIT_PATH_SETTING_KEY, createdAt);
+                }
                 writeSetting(database, LOCAL_KIT_AGENT_SETTING_KEY, agentRef);
                 return {
                     agentRef,
@@ -201,15 +207,21 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                 };
             }).immediate();
         },
-        disconnect(actorRef: string, generation: string): { agentRef: string | null } {
+        disconnect(actorRef: string, generation: string, expectedAgentRef?: string): { agentRef: string; kitPath: string } | null {
             return database.transaction(() => {
                 if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
                 const agentRef = readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
-                if (agentRef) {
-                    revokeExistingAgent(agentRef, actorRef, generation);
+                if (expectedAgentRef !== undefined && agentRef !== expectedAgentRef) throw new AgentMandateDenied();
+                if (!agentRef || !revokeExistingAgent(agentRef, actorRef, generation)) return null;
+                return { agentRef, kitPath: this.readKitPath() };
+            }).immediate();
+        },
+        finishDisconnect(agentRef: string, generation: string): void {
+            database.transaction(() => {
+                if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
+                if (readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY) === agentRef) {
                     deleteSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
                 }
-                return { agentRef };
             }).immediate();
         },
         recordContextAudit(
