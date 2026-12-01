@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { rowDigest, tableDigests } from './test-fixtures/restore-table-digests';
 import { recoverSqliteSwapArtifacts } from './sqlite-repair';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import { openVersionedSqliteDatabase, CURRENT_SQLITE_SCHEMA_VERSION } from './sqlite-schema-open';
@@ -279,9 +279,9 @@ test(`initialized destination rejects ${mutation} without changing any bytes`, a
     } finally { f.cleanup(); }
 });
 
-function leaveRetiredGate(destination: string) {
+async function leaveRetiredGate(destination: string) {
     const admission = pathToFileURL(path.resolve('lib', 'sqlite-maintenance-admission.mjs')).href;
-    const killed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const holder = spawn(process.execPath, ['--input-type=module', '-e', `
         import fs from 'node:fs';
         import path from 'node:path';
         import { openAdmittedSqlite } from ${JSON.stringify(admission)};
@@ -291,12 +291,28 @@ function leaveRetiredGate(destination: string) {
         fs.openSync = function (file, ...args) { const fd = open.call(this, file, ...args); opened.set(fd, String(file)); return fd; };
         fs.fsyncSync = function (fd, ...args) {
             const result = sync.call(this, fd, ...args);
-            if (opened.get(fd) === gate) process.kill(process.pid, 'SIGKILL');
+            if (opened.get(fd) === gate) {
+                process.send('holding-gate');
+                const waiter = new Int32Array(new SharedArrayBuffer(4));
+                for (;;) Atomics.wait(waiter, 0, 0, 50);
+            }
             return result;
         };
         openAdmittedSqlite(target);
-    `], { encoding: 'utf8', timeout: 60_000 });
-    assert.equal(killed.signal, 'SIGKILL', killed.stdout + killed.stderr);
+    `], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+    let output = '';
+    holder.stdout!.on('data', bytes => { output += bytes; });
+    holder.stderr!.on('data', bytes => { output += bytes; });
+    const closed = new Promise<void>(resolve => holder.once('close', () => resolve()));
+    const holding = await new Promise<boolean>(resolve => {
+        const timer = setTimeout(() => resolve(false), 30_000);
+        holder.once('message', () => { clearTimeout(timer); resolve(true); });
+        holder.once('close', () => { clearTimeout(timer); resolve(false); });
+    });
+    holder.kill('SIGKILL');
+    await closed;
+    assert.ok(holding, output);
+    assert.ok(fs.existsSync(path.join(destination + '.maintenance-admission', 'gate', 'owner.json')), output);
     openAdmittedSqlite(destination).closeSync();
     for (const suffix of ['', '-wal', '-shm']) fs.rmSync(destination + suffix, { force: true });
     const retired = fs.readdirSync(destination + '.maintenance-retired');
@@ -308,7 +324,7 @@ for (const leftover of ['retired gate only', 'retired gate and intent', 'retired
 test(`a missing archive with a ${leftover} beside it ${leftover === 'retired gate with an unexpected entry' ? 'is refused without changes' : 'restores'}`, async () => {
     const f = await fixture();
     try {
-        leaveRetiredGate(f.destination);
+        await leaveRetiredGate(f.destination);
         if (leftover === 'retired gate and intent') {
             const id = '91111111-1111-4111-8111-111111111111';
             const target = path.join(fs.realpathSync(f.targetDir), 'medical.db');
