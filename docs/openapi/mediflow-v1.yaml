@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 1.62.0
+  version: 1.63.0
   summary: Stable patient contract plus executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -2956,7 +2956,10 @@ paths:
         Restores a tombstoned patient using optimistic concurrency. Requires
         `network.replica.write-patient-lifecycle`, paired client credentials,
         an active operator session, and membership in the effective ambulatory
-        scope.
+        scope. Returns PATIENT_IDENTIFIER_DUPLICATE if a live patient with
+        the same identifier shares any ambulatory with the restored patient.
+        The message names the conflicting patient only if that patient is
+        visible in the effective ambulatory scope.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -2994,7 +2997,13 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/PatientVersionConflict'
+          description: The patient version changed or the identifier is already in use.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PatientVersionConflictResponse'
+                  - $ref: '#/components/schemas/PatientIdentifierDuplicateResponse'
         '413':
           $ref: '#/components/responses/NetworkJsonBodyTooLarge'
         '500':
@@ -5917,6 +5926,15 @@ components:
         confirmation:
           type: string
           description: Present with `AIFA_LEGACY_REPLACE_COMMAND_REQUIRED`; the confirmation value the command expects.
+    PatientIdentifierDuplicateResponse:
+      type: object
+      additionalProperties: false
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          const: PATIENT_IDENTIFIER_DUPLICATE
     ErrorResponse:
       type: object
       additionalProperties: false

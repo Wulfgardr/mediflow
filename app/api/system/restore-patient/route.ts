@@ -2,6 +2,7 @@ import { logServerError } from '@/lib/server-error-log';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { canIncrementVersion } from '@/lib/version-concurrency';
+import { findPatientIdentifierConflict } from '@/lib/patient-identifier-conflict';
 // WUL-306 (ADR 0066): explicit admin restore of a soft-deleted patient.
 import { NextResponse } from 'next/server';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
@@ -78,7 +79,8 @@ export async function POST(request: Request) {
         const auditContext = auditContextFromSession(session);
         const requestId = requestIdFromRequest(request);
         const result = dbServer.transaction((tx) => {
-            const patient = tx.select({ id: patients.id, version: patients.version, deletedAt: patients.deletedAt })
+            const patient = tx.select({ id: patients.id, version: patients.version, deletedAt: patients.deletedAt,
+                identifierType: patients.identifierType, taxCode: patients.taxCode, ambulatoryId: patients.ambulatoryId })
                 .from(patients).where(eq(patients.id, patientId)).get();
             if (!patient) return { status: 404, value: { error: 'Not found' } } as const;
             if (!patient.deletedAt) {
@@ -86,6 +88,9 @@ export async function POST(request: Request) {
             }
 
             if (!canIncrementVersion(patient.version)) return { status: 409, value: { error: 'Patient version cannot advance safely' } } as const;
+
+            const conflict = findPatientIdentifierConflict(tx, [patient]);
+            if (conflict) return { status: 409, value: conflict } as const;
 
             const restored = tx.update(patients)
                 .set(buildPatientRestoreValues(patient.version))

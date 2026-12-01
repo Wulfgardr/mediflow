@@ -209,7 +209,7 @@ function assertAttachmentExpected(tx: Parameters<Parameters<typeof dbServer.tran
     patientId: string, expected: AttachmentExpectedCurrentness): void {
     const row = tx.select({ patientId: attachments.patientId, sourceRef: attachments.documentSourceRef,
         revision: attachments.documentRevision, freshnessEpoch: attachments.documentFreshnessEpoch })
-        .from(attachments).where(eq(attachments.id, id)).get();
+        .from(attachments).where(and(eq(attachments.id, id), ofActivePatient(attachments.patientId))).get();
     if (!row || row.patientId !== patientId) throw new AttachmentPreconditionError(404);
     if (row.sourceRef !== expected.sourceRef || row.revision !== expected.revision || row.freshnessEpoch !== expected.freshnessEpoch)
         throw new AttachmentPreconditionError(409);
