@@ -591,6 +591,27 @@ test('a second startup during the first one\'s journal cleanup cannot leave an i
     assert.equal(fs.existsSync(f.target + '.maintenance-admission/intent.json'), false);
 });
 
+for (const leftover of ['empty gate left by an interrupted release', 'gate with an empty owner record left by an interrupted acquisition'] as const) {
+    test(`the archive stays closed with a ${leftover}, names the unfinished maintenance and changes nothing`, t => {
+        const f = fixture(t);
+        const first = run(f, web);
+        assert.equal(first.status, 0, first.stdout + first.stderr);
+        const gate = f.target + '.maintenance-admission/gate';
+        fs.mkdirSync(gate);
+        if (leftover.startsWith('gate with')) fs.writeFileSync(path.join(gate, 'owner.json'), '');
+        const before = contents(f.data);
+        const opened = run(f, web);
+        assert.equal(opened.status, 3, opened.stdout + opened.stderr);
+        assert.match(outcome(opened).hold, /SQLITE_MAINTENANCE_HOLD/);
+        const checked = run(f, check);
+        assert.equal(checked.status, 3, checked.stdout + checked.stderr);
+        const { hold } = outcome(checked);
+        assert.equal(hold.code, 'AUTH_CHECK_FAILED');
+        assert.match(hold.message, /manutenzione dell’archivio non risulta conclusa/u);
+        assert.deepEqual(contents(f.data), before);
+    });
+}
+
 const flaws = ['missing-journal', 'intent-of-another-owner', 'corrupt-original', 'lease', 'malformed-intent', 'retired-name-taken', 'completed-swap'] as const;
 for (const flaw of flaws) {
     for (const startup of ['openDbServer', 'Web launcher'] as const) {
