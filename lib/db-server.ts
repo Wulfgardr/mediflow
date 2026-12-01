@@ -40,7 +40,7 @@ export function openDbServer(): Database.Database {
         if (!isNextProductionBuild && hasSqliteSwapArtifacts(dbPath)) {
             const swapOwner = terminatedSqliteSwapOwner(dbPath);
             if (swapOwner === undefined) throw new SqliteSwapRecoveryRequiredError();
-            const recovered = runWithSqliteMaintenanceSync(dbPath, () => {
+            runWithSqliteMaintenanceSync(dbPath, () => {
                 const recovery = recoverSqliteSwapArtifacts(dbPath);
                 if (recovery.status === 'HOLD') throw new SqliteSwapRecoveryRequiredError();
                 const checked = openVersionedSqliteDatabase(dbPath);
@@ -48,8 +48,7 @@ export function openDbServer(): Database.Database {
                 finally { checked.close(); }
                 if (recovery.status === 'RECOVERED') recovery.commit();
                 return recovery;
-            }, { terminatedIntentOwner: swapOwner });
-            if (recovered.status === 'RECOVERED') recovered.complete();
+            }, { terminatedIntentOwner: swapOwner, afterIntentRelease: recovery => { if (recovery.status === 'RECOVERED') recovery.complete(); } });
         }
 
         // An explicitly selected archive must not adopt an unrelated database from cwd.

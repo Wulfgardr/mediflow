@@ -164,9 +164,11 @@ e l'avvio resta fermo come prima. Le versioni precedenti leggono quel ruolo
 come una manutenzione in corso.
 
 Dentro il taglio di avvio il recupero rende durevole la decisione
-(`committed.json`); la pulizia del journal avviene solo dopo la rimozione
-dell'intent. Il gate finale del taglio si attende con lo stesso budget
-dell'ammissione. Se resta occupato oltre il budget, l'intent rimane ma il
+(`committed.json`). Il gate finale del taglio, atteso con lo stesso budget
+dell'ammissione, rimuove l'intent in modo durevole e solo dopo, sotto lo
+stesso gate, pulisce il journal: un arresto fra i due passi lascia il journal
+senza intent e l'avvio seguente completa il recupero, mentre un secondo
+avvio non può pubblicare il proprio intent finché la pulizia non è finita. Se resta occupato oltre il budget, l'intent rimane ma il
 journal anche, e l'avvio seguente completa il recupero (ARCH-07).
 
 Il ritiro sposta l'intent in `medical.db.maintenance-retired/intent-<id>.json`,
