@@ -320,27 +320,43 @@ async function leaveRetiredGate(destination: string) {
     assert.match(retired[0]!, /^gate-[0-9a-f-]{36}$/u);
 }
 
-for (const leftover of ['retired gate only', 'retired gate and intent', 'retired gate with an unexpected entry'] as const)
-test(`a missing archive with a ${leftover} beside it ${leftover === 'retired gate with an unexpected entry' ? 'is refused without changes' : 'restores'}`, async () => {
+const restorableLeftovers = ['retired gate only', 'retired gate and intent'] as const;
+const refusedLeftovers = ['retired gate with an unexpected entry', 'retired gate with a truncated record', 'retired gate whose record names another gate',
+    'retired gate and a malformed intent', 'retired gate and an intent for another archive'] as const;
+
+function retiredEvidence(dir: string) {
+    return fs.readdirSync(dir, { recursive: true }).map(String).sort().map(name => {
+        const file = path.join(dir, name);
+        return [name, fs.statSync(file).isDirectory() ? 'dir' : digest(fs.readFileSync(file))];
+    });
+}
+
+for (const leftover of [...restorableLeftovers, ...refusedLeftovers])
+test(`a missing archive with a ${leftover} beside it ${(restorableLeftovers as readonly string[]).includes(leftover) ? 'restores' : 'is refused without changes'}`, async () => {
     const f = await fixture();
     try {
         await leaveRetiredGate(f.destination);
-        if (leftover === 'retired gate and intent') {
-            const id = '91111111-1111-4111-8111-111111111111';
-            const target = path.join(fs.realpathSync(f.targetDir), 'medical.db');
-            fs.writeFileSync(path.join(f.destination + '.maintenance-retired', `intent-${id}.json`),
-                JSON.stringify({ version: 1, target, id, role: 'maintenance', pid: 1 }), { mode: 0o600 });
-        }
-        if (leftover === 'retired gate with an unexpected entry') fs.writeFileSync(path.join(f.destination + '.maintenance-retired', 'synthetic-unexpected.txt'), 'synthetic');
-        const before = fs.readdirSync(f.targetDir).sort();
-        if (leftover !== 'retired gate with an unexpected entry') {
+        const retired = f.destination + '.maintenance-retired';
+        const owner = path.join(retired, fs.readdirSync(retired)[0]!, 'owner.json');
+        const id = '91111111-1111-4111-8111-111111111111';
+        const intent = path.join(retired, `intent-${id}.json`);
+        const target = path.join(fs.realpathSync(f.targetDir), 'medical.db');
+        if (leftover === 'retired gate and intent') fs.writeFileSync(intent, JSON.stringify({ version: 1, target, id, role: 'maintenance', pid: 1 }), { mode: 0o600 });
+        if (leftover === 'retired gate with an unexpected entry') fs.writeFileSync(path.join(retired, 'synthetic-unexpected.txt'), 'synthetic');
+        if (leftover === 'retired gate with a truncated record') fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').slice(0, 20));
+        if (leftover === 'retired gate whose record names another gate') fs.writeFileSync(owner, JSON.stringify({ ...JSON.parse(fs.readFileSync(owner, 'utf8')), id }));
+        if (leftover === 'retired gate and a malformed intent') fs.writeFileSync(intent, '{"version":1', { mode: 0o600 });
+        if (leftover === 'retired gate and an intent for another archive') fs.writeFileSync(intent,
+            JSON.stringify({ version: 1, target: path.join(fs.realpathSync(f.root), 'medical.db'), id, role: 'maintenance', pid: 1 }), { mode: 0o600 });
+        const before = { names: fs.readdirSync(f.targetDir).sort(), retired: retiredEvidence(retired) };
+        if ((restorableLeftovers as readonly string[]).includes(leftover)) {
             await f.restore();
             const restored = openVersionedSqliteDatabase(f.destination);
             try { assert.equal(restored.prepare("SELECT tax_code FROM patients WHERE id='synthetic-patient'").pluck().get(), 'SYNTHETIC-RECOVERY'); }
             finally { restored.close(); }
         } else {
             await assert.rejects(f.restore(), /RECOVERY_BACKUP_PREFLIGHT_FAILED/);
-            assert.deepEqual(fs.readdirSync(f.targetDir).sort(), before);
+            assert.deepEqual({ names: fs.readdirSync(f.targetDir).sort(), retired: retiredEvidence(retired) }, before);
             assert.equal(fs.existsSync(f.destination), false);
         }
     } finally { f.cleanup(); }

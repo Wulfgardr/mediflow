@@ -115,6 +115,11 @@ Il ripristino dal backup di recupero in una cartella senza archivio accetta
 intent ritirati con record validi (`hasOnlyRetiredMaintenanceEvidence`):
 sono evidenza del protocollo, non di dati clinici. Qualunque altra voce
 continua a rifiutare il ripristino.
+Il ripristino della 0.9.0 esenta solo `.maintenance-admission` e quindi
+rifiuta con `medical.db.maintenance-retired` accanto a un archivio assente:
+è dedotto dal codice identico al tag, non eseguito. Lo stesso controllo,
+nella candidata come nella 0.9.0, rifiuta anche `medical.db.reset-journal`
+lasciata da un reset dell'account; non riguarda questa decisione.
 
 Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
 Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
