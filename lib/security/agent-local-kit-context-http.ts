@@ -37,6 +37,15 @@ async function identityMatchesContext({ context, identity }: AgentPatientContext
         && await sha256HexClient(taxCode) === context.patient.cfHash;
 }
 
+function readContextSummaries(status: { kitPath: string; kitPathConfigured: boolean; connected: boolean }) {
+    try {
+        return listLocalKitPatientContexts(status.kitPath);
+    } catch (error) {
+        if (error instanceof LocalKitPathError && !status.connected && !status.kitPathConfigured) return [];
+        throw error;
+    }
+}
+
 export function createAgentLocalKitContextHttp(sources: Sources) {
     async function admitted(request: Request, mutation: boolean, requireJsonBody = true): Promise<{ session: ServerSession; generation: string } | null> {
         if (!hasAttestedLoopbackIngress(request) || (mutation && !isTrustedWebMutationRequest(request, requireJsonBody))
@@ -55,7 +64,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                 const access = await admitted(request, false);
                 if (!access) return denied(401);
                 const status = sources.store().status(access.session.userId);
-                const items = listLocalKitPatientContexts(status.kitPath).map(({ taxCodeLast4, exportedAt, expiresAt }) => ({
+                const items = readContextSummaries(status).map(({ taxCodeLast4, exportedAt, expiresAt }) => ({
                     taxCodeLast4,
                     exportedAt,
                     expiresAt,

@@ -13,6 +13,8 @@ import { isValidNumericPin, numericPinError, validateNumericPinSubmission } from
 import surface from '@/components/record-surface.module.css';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
 
+const CONTEXT_UNAVAILABLE_MESSAGE = 'Impossibile accedere ai contesti del kit.';
+
 const LOCAL_KIT_ERROR_MESSAGES: Record<string, string> = {
     LOCAL_KIT_PATH_INVALID: 'Cartella del kit non valida, inesistente o sincronizzata.',
     LOCAL_KIT_CONNECTED: 'Scollega Codex prima di cambiare la cartella del kit.',
@@ -20,7 +22,7 @@ const LOCAL_KIT_ERROR_MESSAGES: Record<string, string> = {
     LOCAL_KIT_NOT_CONNECTED: 'Collega prima Codex · Ambulatorio.',
     LOCAL_KIT_INACTIVE: 'Collega e attiva prima Codex · Ambulatorio.',
     LOCAL_KIT_CLEANUP_PENDING: 'Completa la pulizia del kit e riprova.',
-    LOCAL_KIT_CONTEXT_UNAVAILABLE: 'Impossibile accedere ai contesti del kit.',
+    LOCAL_KIT_CONTEXT_UNAVAILABLE: CONTEXT_UNAVAILABLE_MESSAGE,
 };
 
 function formatMandateExpiry(expiresAt: number, now: number): string {
@@ -119,7 +121,7 @@ export default function AgentSettingsPage() {
     const localKitConnected = Boolean(localKit?.connected);
     const localKitCleanupPending = Boolean(localKit?.cleanupPending);
     const localKitActive = Boolean(localKit?.connected && localKit.active && localKit.expiresAt && localKit.expiresAt > readAt);
-    const contextUnavailable = localKitContextCount === null && (localKitConnected || localKit?.kitPathConfigured);
+    const contextUnavailable = localKitContextCount === null && !localKitCleanupPending && (localKitConnected || localKit?.kitPathConfigured);
     const showLocalKitConfirmation = localKitConfirming && localKit !== null && !localKitConnected && !localKitCleanupPending;
     const localKitStatusText = localKit === null
         ? 'Lettura stato in corso'
@@ -286,7 +288,7 @@ export default function AgentSettingsPage() {
             {!localKitCleanupPending && (contextUnavailable || (localKitContextCount ?? 0) > 0) ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--lume-record-island-rule)] py-2">
                     <p className="[font:var(--type-meta)]">
-                        {contextUnavailable ? 'Impossibile leggere i contesti del kit.' : `Contesti paziente pronti per Codex: ${localKitContextCount}`}
+                        {contextUnavailable ? CONTEXT_UNAVAILABLE_MESSAGE : `Contesti paziente pronti per Codex: ${localKitContextCount}`}
                     </p>
                     <button
                         type="button"
@@ -372,7 +374,7 @@ export default function AgentSettingsPage() {
                     disabled={busy || !operations.length || !isValidNumericPin(pin)}>Crea mandato</button>
             </div>
         </form>
-        {error && <p role="alert">{error}</p>}
+        {error && !(contextUnavailable && error === CONTEXT_UNAVAILABLE_MESSAGE) && <p role="alert">{error}</p>}
         <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
             {pairings.length > 0 ? <p>Confronta il codice con quello mostrato dall’agente prima di approvare.</p>
                 : readAt > 0 && <p className="type-meta">Nessuna richiesta di abbinamento.</p>}

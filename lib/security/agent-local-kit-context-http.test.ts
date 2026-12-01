@@ -145,10 +145,10 @@ async function contextRequest(taxCode = 'RSSMRA80A01H501U') {
     return { context: await sampleContextPayload(taxCode), identity: syntheticIdentity(taxCode) };
 }
 
-async function connectKit() {
+async function requestKitConnection() {
     const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
-    const response = await fetch(`${origin}/kit`, {
+    return fetch(`${origin}/kit`, {
         method: 'POST',
         headers: mutationHeaders(),
         body: JSON.stringify({
@@ -165,7 +165,10 @@ async function connectKit() {
             },
         }),
     });
-    assert.equal(response.status, 201);
+}
+
+async function connectKit() {
+    assert.equal((await requestKitConnection()).status, 201);
 }
 
 test.after(async () => {
@@ -175,6 +178,22 @@ test.after(async () => {
     dbServer.$client.close();
     fs.rmSync(directory, { recursive: true, force: true });
     fs.rmSync(kitRoot, { recursive: true, force: true });
+});
+
+test('without a configured kit, a missing default kit folder reads as zero contexts', async t => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ctx-home-'));
+    t.mock.method(os, 'homedir', () => home);
+    try {
+        const status = createAgentLocalKitStore(database).status(actor);
+        assert.equal(status.kitPathConfigured, false);
+        assert.equal(status.connected, false);
+        assert.equal(status.kitPath.startsWith(home), true);
+        const list = await fetch(`${origin}/context`);
+        assert.equal(list.status, 200);
+        assert.equal((await list.json()).count, 0);
+    } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+    }
 });
 
 test('blocks unauthenticated, cross-origin, bearer, and disconnected exports without writing files', async () => {
@@ -497,10 +516,27 @@ test('disconnect revokes access and clears contexts despite a broken manifest, t
         assert.deepEqual(result, { status: 'disconnected', cleanupPending: true });
         assert.equal(fs.existsSync(file), false);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), true);
+        assert.equal(store.status(actor).cleanupPending, true, 'the store must retain pending cleanup after revocation');
+        const read = await fetch(`${origin}/kit`);
+        assert.equal(read.status, 200);
+        const pending = await read.json();
+        assert.equal(pending.cleanupPending, true);
+        assert.equal(pending.agentRef, agentRef);
+
+        const moved = await fetch(`${origin}/kit`, {
+            method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ kitPath: kitDir }),
+        });
+        assert.equal(moved.status, 409);
+        assert.equal((await moved.json()).code, 'LOCAL_KIT_CLEANUP_PENDING');
+        const connecting = await requestKitConnection();
+        assert.equal(connecting.status, 409);
+        assert.equal((await connecting.json()).code, 'LOCAL_KIT_CLEANUP_PENDING');
 
         const retry = await disconnect();
         assert.equal(retry.status, 200);
         assert.deepEqual(await retry.json(), { status: 'disconnected' });
+        assert.equal(store.status(actor).cleanupPending, undefined);
+        assert.equal(store.status(actor).agentRef, null);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), false);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.registration.json`)), false);
         assert.equal(JSON.parse(fs.readFileSync(manifestPath, 'utf8')).agente, null);
