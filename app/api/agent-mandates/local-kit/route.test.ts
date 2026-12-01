@@ -102,15 +102,36 @@ test('POST denies a retired session and a mismatched control without changing th
     }
 });
 
-test('the real local kit route connects and renews the same registration', async t => {
+test('the real local kit route rejects a wrong PIN, then connects and renews the same registration', async t => {
     const context = session(t);
     const other = session(t);
     const retired = session(t);
     retireSyntheticWebSession(retired.session);
-    const { credentials, body } = await connectionInput();
+    const { credentials, deposito, body } = await connectionInput();
     assert.equal((await request('GET', context)).status, 200, 'the active fixture session must be admitted by the real route');
+
+    const before = registrationState();
+    const failedLoginEvents = database.prepare("SELECT count(*) FROM audit_events WHERE event_type = 'auth.login.failed'").pluck();
+    const previousFailures = Number(failedLoginEvents.get());
+    const lockout = database.prepare('SELECT failed_login_attempts, locked_until FROM users WHERE id = ?');
+    const wrongPin = ['8', '6', '4', '2'].join('');
+    const rejected = await request('POST', context, context.controlId, { ...body, pin: wrongPin });
+    t.diagnostic(`Wrong PIN returned HTTP ${rejected.status}`);
+    assert.equal(rejected.status, 403, 'an admitted POST with a wrong PIN must be denied');
+    assert.equal((await rejected.json()).code, 'AGENT_LOCAL_KIT_DENIED');
+    assert.deepEqual(registrationState(), before);
+    const files = readdirSync(body.kitPath, { recursive: true, withFileTypes: true })
+        .filter(entry => !entry.isDirectory())
+        .map(entry => join(entry.parentPath, entry.name));
+    assert.deepEqual(files, [join(body.kitPath, 'deposito.json')]);
+    assert.equal(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8'), deposito);
+    assert.deepEqual(lockout.get(actor.id), { failed_login_attempts: 1, locked_until: null });
+    assert.equal(failedLoginEvents.get(), previousFailures + 1);
+
     const response = await request('POST', context, context.controlId, body);
+    t.diagnostic(`Correct PIN returned HTTP ${response.status}`);
     assert.equal(response.status, 201, 'the authenticated POST with a valid PIN must connect');
+    assert.deepEqual(lockout.get(actor.id), { failed_login_attempts: 0, locked_until: null });
     const { agentRef, mandateRef, expiresAt } = await response.json();
     assert.equal(mandateRef, body.mandate.id);
     assert.ok(typeof agentRef === 'string');
