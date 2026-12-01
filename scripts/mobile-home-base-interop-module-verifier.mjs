@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-/* Independent HTTPS rereads for actual UI checkpoints; no clinical
-   writer, DB access, simulator control, proxy control or production imports. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -88,6 +86,15 @@ export function validateStep(step, descriptor, runID, clientPlatform, history = 
         assert.ok(modules[step.module].fields.includes(field), 'Unexpected module field');
         assert.equal(typeof value, 'string', 'Expected clinical field must be an explicit synthetic string');
     }
+    if (step.resolveServiceItem !== undefined) {
+        assert.equal(step.resolveServiceItem, true);
+        assert.equal(step.module, 'service-item');
+        assert.equal(step.version, 1);
+        assert.equal(step.deleted, false);
+        assert.equal(step.expected.prescriptionId, step.recordId);
+        assert.match(step.expected.serviceCode, /^SYN[0-9]{3}$/u);
+        assert.ok(step.expected.serviceName, 'The independently resolved item must have an exact synthetic label');
+    }
     return step;
 }
 
@@ -107,6 +114,18 @@ export function readRoutesForStep(step) {
     return { web: `/api/${definition.route}${query}`, paired: definition.nested
         ? `/api/v1/network/patients/${encodeURIComponent(step.patientId)}/${definition.route}?limit=100`
         : `/api/v1/network/${definition.route}${query}`, webStatus: 200 };
+}
+
+export function resolveServiceItemID(step, webRows, pairedRows) {
+    const matches = rows => rows.filter(row => row.patientId === step.patientId
+        && row.prescriptionId === step.recordId && row.serviceCode === step.expected.serviceCode);
+    const web = matches(webRows);
+    const paired = matches(pairedRows);
+    assert.equal(web.length, 1, 'Expected one Web item with this prescription and code');
+    assert.equal(paired.length, 1, 'Expected one paired item with this prescription and code');
+    assert.match(web[0].id, /^[A-Za-z0-9._-]{1,150}$/u);
+    assert.equal(paired[0].id, web[0].id, 'Both readers must resolve the same actual item');
+    return web[0].id;
 }
 
 export async function compareRecords(step, webRows, pairedRows, webKey, pairedKey) {
@@ -177,11 +196,25 @@ export function assertHostRevision(summary, sourceCommit) {
 
 export async function verifyStep(descriptor, clientPlatform, step) {
     const fetchHost = pinnedFetch(descriptor);
-    const web = await loginWithWebAuthControl(descriptor.host.httpsURL,
-        { username: descriptor.operator.username, password: descriptor.operator.pin }, fetchHost);
+    const preflight = await fetchHost('/api/auth/check');
+    assert.equal(preflight.status, 200, 'Unlock parameters read failed');
+    const unlock = (await preflight.json()).unlock;
+    const credentials = { username: descriptor.operator.username };
+    let unwrap = login => unwrapLoginKey(login, descriptor.operator.pin);
+    if (unlock?.credential === 'passphrase') {
+        assert.equal(unlock.kdfVersion, 3, 'Unexpected passphrase wrapping version');
+        await import('./register-strip-types-loader.mjs');
+        const { deriveUnlockMaterial, openUnlockWrapping } = await import('../lib/security/unlock-credential.ts');
+        const { kek, verifier } = await deriveUnlockMaterial(descriptor.operator.pin, Buffer.from(unlock.salt, 'base64'));
+        credentials.verifier = verifier;
+        unwrap = login => openUnlockWrapping(login.encryptedMasterKey, kek);
+    } else {
+        credentials.password = descriptor.operator.pin;
+    }
+    const web = await loginWithWebAuthControl(descriptor.host.httpsURL, credentials, fetchHost);
     assert.equal(web.response.status, 200, 'Web login failed');
     const cookie = `${web.cookieHeader}; ambulatory_id=${encodeURIComponent(descriptor.operator.ambulatoryId)}`;
-    const webHeaders = { Cookie: cookie, 'Cache-Control': 'no-store' };
+    const webHeaders = { ...web.webHeaders, Cookie: cookie, 'Cache-Control': 'no-store' };
     const peerPlatform = clientPlatform === 'ios' ? 'ipados' : 'ios';
     const peer = descriptor.clients[peerPlatform];
     const pairing = { 'x-mediflow-paired-client-id': peer.id, 'x-mediflow-paired-client-token': peer.token };
@@ -194,12 +227,12 @@ export async function verifyStep(descriptor, clientPlatform, step) {
             ...assertHostRevision(await revisionResponse.json(), descriptor.host.sourceCommit) });
         const native = await fetchHost('/api/auth/native/login', { method: 'POST',
             headers: { ...pairing, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: descriptor.operator.username, password: descriptor.operator.pin }) });
+            body: JSON.stringify(credentials) });
         assert.equal(native.status, 200, 'Independent peer API login failed');
         checks.push({ operation: 'Independent peer API login', httpStatus: native.status });
         nativeHeaders = { ...pairing, Cookie: `${nativeSessionCookie(native)}; ambulatory_id=${encodeURIComponent(descriptor.operator.ambulatoryId)}` };
-        const webKey = await unwrapLoginKey(web.json, descriptor.operator.pin);
-        const peerKey = await unwrapLoginKey(await native.json(), descriptor.operator.pin);
+        const webKey = await unwrap(web.json);
+        const peerKey = await unwrap(await native.json());
         const routes = readRoutesForStep(step);
         const webRead = await fetchHost(routes.web, { headers: webHeaders });
         const pairedRead = await fetchHost(routes.paired, { headers: nativeHeaders });
@@ -211,9 +244,10 @@ export async function verifyStep(descriptor, clientPlatform, step) {
             ? (step.deleted ? [] : [await webRead.json()]) : await webRead.json();
         const pairedRows = step.module === 'patient' && !step.deleted
             ? [await pairedRead.json()] : await pairedRead.json();
-        const comparison = await compareRecords(step, webRows, pairedRows, webKey, peerKey);
+        const resolvedRecordId = step.resolveServiceItem ? resolveServiceItemID(step, webRows, pairedRows) : undefined;
+        const comparison = await compareRecords({ ...step, recordId: resolvedRecordId ?? step.recordId }, webRows, pairedRows, webKey, peerKey);
         return { schemaVersion: 1, status: 'pass', runID: step.runID, fixtureId: step.fixtureId, stepID: step.stepID,
-            module: step.module, recordId: step.recordId, lifecycleStage: step.lifecycleStage, hostSourceCommit: descriptor.host.sourceCommit,
+            module: step.module, recordId: step.recordId, resolvedRecordId, lifecycleStage: step.lifecycleStage, hostSourceCommit: descriptor.host.sourceCommit,
             writerClientPlatform: clientPlatform, readerAPIPlatform: peerPlatform, comparison, checks };
     } catch (error) {
         error.interopChecks = checks;
@@ -229,7 +263,8 @@ export async function verifyStep(descriptor, clientPlatform, step) {
         }
         try {
             const result = await fetchHost('/api/auth/logout', { method: 'POST', headers: {
-                ...webHeaders, 'If-Match': web.controlEtag, 'Idempotency-Key': randomUUID() } });
+                ...webHeaders, Origin: new URL(descriptor.host.httpsURL).origin, 'Sec-Fetch-Site': 'same-origin',
+                'Content-Type': 'application/json', 'If-Match': web.controlEtag, 'Idempotency-Key': randomUUID() } });
             checks.push({ operation: 'Own web session logout', httpStatus: result.status });
             cleanupFailed ||= result.status !== 204;
         } catch { checks.push({ operation: 'Own web session logout', transport: 'failed' }); cleanupFailed = true; }
