@@ -438,6 +438,17 @@ test('written laboratory qualifiers and ranges stay associated with their measur
     assert.equal(check({ value: '0,9', refHigh: '', refText: '' }, 'Creatinina 0,9 mg/dL', 'Creatinina ≈0,9 mg/dL'), 'value_missing');
 });
 
+test('a reference range differing from the written one leaves the measurement to the physician', () => {
+    const line = 'Potassio 6,5 mmol/L 3,5-5,0';
+    const check = (overrides: Record<string, string>) => verdict(line, { kind: 'observation', quote: line,
+        values: { display: 'Potassio', value: '6,5', unit: 'mmol/L', ...overrides } })?.check;
+    assert.equal(check({ refLow: '3,5', refHigh: '5,0' }), 'verified');
+    assert.equal(check({ refLow: '6', refHigh: '8' }), 'value_missing');
+    assert.equal(check({}), 'value_missing');
+    assert.equal(verdict('Potassio 6,5 mmol/L', { kind: 'observation', quote: 'Potassio 6,5 mmol/L',
+        values: { display: 'Potassio', value: '6,5', unit: 'mmol/L', refLow: '6', refHigh: '8' } })?.check, 'value_missing');
+});
+
 test('prepared prescriptions require an explicit priority and every complete item name', () => {
     const line = 'Si richiede visita sintetica con esame simulato 2, priorità B.';
     const values = { serviceName: 'visita sintetica', items: 'visita sintetica\nesame simulato 2', priority: 'B', category: 'other' };
