@@ -2924,6 +2924,133 @@ final class MediFlowMobileAppUITests: XCTestCase {
         assertInteropReread(input, address: address, title: title)
     }
 
+    func testRealPairedEmptyPatientNotesCanBeEdited() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        tapInteropButton("edit-patient-button")
+        let caregiver = app.textFields["edit-patient-caregiver"]
+        XCTAssertTrue(revealInteropControl(caregiver))
+        let notes = sectionView("edit-patient-notes")
+        XCTAssertTrue(notes.waitForExistence(timeout: 10))
+        let keyboard = app.keyboards.firstMatch
+        let dismissKeyboard = keyboard.buttons.matching(NSPredicate(format: "label IN %@",
+            ["Hide keyboard", "Dismiss keyboard", "Nascondi tastiera"])).firstMatch
+        if dismissKeyboard.exists { dismissKeyboard.tap() }
+        attachScreenshot(named: "interop-empty-patient-notes")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue([nil, "", notes.placeholderValue].contains(notes.value as? String))
+        XCTAssertGreaterThanOrEqual(notes.frame.height, 16, "The empty notes field must have room for a line of text")
+        XCTAssertTrue(revealInteropControl(notes))
+        notes.tap()
+        let text = "Nota sintetica minima"
+        notes.typeText(text)
+        XCTAssertEqual(notes.value as? String, text)
+    }
+
+    func testRealPairedLockClearsPatientSearchAndFocus() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input, selectPatient: false)
+        let term = "\(input.patient.lastName) \(input.patient.firstName)"
+        let search = openNativeSearchField()
+        search.tap()
+        search.typeText(term)
+        XCTAssertEqual(search.value as? String, term)
+        let patient = app.buttons["patient-cell-\(input.patient.id)"]
+        XCTAssertTrue(revealInteropControl(patient))
+        patient.tap()
+        openPatientSection(.overview)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(openSection("Impostazioni"))
+        selectInteropSettingsArea("Accesso")
+        let lock = app.buttons.matching(NSPredicate(format: "label == %@", "Blocca sessione adesso")).element
+        XCTAssertTrue(revealInteropControl(lock))
+        lock.tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sessione bloccata"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(patient.exists)
+        attachScreenshot(named: "interop-patient-search-after-lock")
+        XCTAssertFalse(app.searchFields.matching(NSPredicate(format: "value == %@", term)).firstMatch.exists,
+                       "Local lock must not display the patient search term")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        for (area, identifier) in [("Diario", "diary"), ("Agenda", "agenda")] {
+            XCTAssertTrue(openSection(area))
+            XCTAssertTrue(sectionView("clinical-workspace-\(identifier)-view").waitForExistence(timeout: 5))
+            XCTAssertEqual(app.searchFields.count, 0)
+        }
+    }
+
+    func testRealPairedLockClearsICDSearch() throws {
+        let input = try interopInput()
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        let term = "Sintetico ICD"
+        tapInteropButton("edit-patient-button")
+        fillInteropField("icd-search-field", value: term)
+        openPatientSection(.documents)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.searchFields.count, 0)
+        XCTAssertTrue(openSection("Impostazioni"))
+        selectInteropSettingsArea("Accesso")
+        let lock = app.buttons.matching(NSPredicate(format: "label == %@", "Blocca sessione adesso")).element
+        XCTAssertTrue(revealInteropControl(lock))
+        lock.tap()
+        XCTAssertTrue(openSection("Pazienti"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sessione bloccata"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(openSection("Impostazioni"))
+        loginInteropFromSettings(input, useSavedPairing: true)
+        openInteropPatient(input.patient, usingSearch: false)
+        openPatientSection(.overview)
+        tapInteropButton("edit-patient-button")
+        let search = app.textFields["icd-search-field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(search.value as? String, term, "A new operator session must not inherit the previous ICD search")
+    }
+
+    func testRealPairedDiaryEditSavesWhileParagraphHasFocus() throws {
+        let input = try interopInput()
+        let title = try XCTUnwrap(input.expectedDiaryTitle)
+        defer { app.terminate() }
+        launchAndLoginInterop(input)
+        openPatientSection(.diary)
+        let entries = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "entry-row-"))
+            .containing(.staticText, identifier: title)
+        XCTAssertTrue(entries.element.waitForExistence(timeout: 20))
+        let entryID = entries.element.identifier.dropFirst("entry-row-".count)
+        tapInteropButton("homebase-edit-entry-button-\(entryID)")
+        let updatedTitle = "Diario \(input.runID)"
+        fillInteropField("homebase-edit-entry-title-field", value: updatedTitle)
+        let paragraphs = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-edit-entry-content-text-"))
+        let prior = Set(paragraphs.allElementsBoundByIndex.map(\.identifier))
+        tapInteropButton("homebase-edit-entry-content-add-paragraph")
+        let additions = paragraphs.allElementsBoundByIndex.filter { !prior.contains($0.identifier) }
+        XCTAssertEqual(additions.count, 1)
+        let added = try XCTUnwrap(additions.first)
+        XCTAssertTrue(revealInteropControl(added))
+        added.tap()
+        added.typeText("Ultimo paragrafo sintetico")
+        XCTAssertEqual(added.value as? String, "Ultimo paragrafo sintetico")
+        let save = app.buttons["homebase-update-entry-button"]
+        XCTAssertTrue(revealInteropControl(save))
+        XCTAssertTrue(save.isEnabled)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists)
+        attachScreenshot(named: "interop-diary-edit-focused-before-save")
+        save.tap()
+        XCTAssertTrue(app.textFields["homebase-edit-entry-title-field"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(entries.element.waitForNonExistence(timeout: 15))
+        let saved = sectionView("entry-row-\(entryID)")
+        XCTAssertTrue(saved.staticTexts[updatedTitle].waitForExistence(timeout: 15))
+        let rendered = saved.textViews["entry-prose-\(entryID)"]
+        assertInteropRenderedParagraphs(rendered, [input.writeBody, "Ultimo paragrafo sintetico"])
+    }
+
     /* This barrier lives in the test runner's own temporary directory.
        Only the fixture owner may produce the HTTP receipts. Neither the app
        nor its credentials, storage, API or clock acquire a test seam. */

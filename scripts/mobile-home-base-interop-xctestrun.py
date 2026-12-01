@@ -14,6 +14,10 @@ import stat
 
 
 PHASE_METHODS = {
+    'lock-icd': 'testRealPairedLockClearsICDSearch',
+    'lock-search': 'testRealPairedLockClearsPatientSearchAndFocus',
+    'patient-notes': 'testRealPairedEmptyPatientNotesCanBeEdited',
+    'diary-focused-save': 'testRealPairedDiaryEditSavesWhileParagraphHasFocus',
     'workflow': 'testRealPairedHostWorkflow',
     'reread': 'testRealPairedOtherClientReread',
     'lock': 'testRealPairedLockClearsClinicalPresentationBeforeLogoutCompletes',
@@ -35,6 +39,8 @@ def phase_input(phase, address=None, title=None, entry_id=None, population=None,
         raise ValueError('Unknown interoperability phase.')
     if phase in ('reread', 'lock') and not (address and title):
         raise ValueError('Reread/lock requires the prior exact address and diary title.')
+    if phase == 'diary-focused-save' and not title:
+        raise ValueError('Diary editing requires the exact persisted entry title.')
     if phase == 'lock' and (not entry_id or type(population) is not int or population < 1):
         raise ValueError('Lock requires a persisted diary ID and a positive in-range population count.')
     if phase != 'lock' and (entry_id is not None or population is not None):
