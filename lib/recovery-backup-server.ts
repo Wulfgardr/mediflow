@@ -207,9 +207,7 @@ export async function restoreRecoveryBackup(options: {
         validateCandidate(source, true).close();
         assertEmptyDestination(destination);
         let archiveGeneration = '';
-        await runWithSqliteMaintenance(destination, { timeoutMs: 1000 }, async () => {
-            // Recheck after exclusion; a competing setup must not be overwritten.
-            assertEmptyDestination(destination);
+        await runWithSqliteMaintenance(destination, { timeoutMs: 1000, preflight: () => assertEmptyDestination(destination) }, async () => {
             if (!fs.existsSync(destination)) {
                 // Initialize only an isolated empty database, then publish it exclusively under admission.
                 // The existing opener deliberately refuses missing files beside protocol artifacts.

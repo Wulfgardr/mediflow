@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -412,6 +412,115 @@ for (const flaw of ['truncated-record', 'missing-record', 'id-differs-from-name'
         assert.deepEqual(listing(f.data), before);
     });
 }
+
+const takeover = `
+    import fs from 'node:fs';
+    const copyFileSync = fs.copyFileSync;
+    fs.copyFileSync = function (source, destination, ...args) {
+        if (String(source).endsWith('original.db') && String(destination).endsWith('restore.db')) {
+            fs.writeFileSync(process.env.TAKEOVER_MARKER, String(process.pid));
+            if (process.env.TAKEOVER === 'killed') process.kill(process.pid, 'SIGKILL');
+            const waiter = new Int32Array(new SharedArrayBuffer(4));
+            while (!fs.existsSync(process.env.TAKEOVER_RELEASE)) Atomics.wait(waiter, 0, 0, 20);
+            process.kill(process.pid, 'SIGKILL');
+        }
+        return copyFileSync.call(this, source, destination, ...args);
+    };
+    const { openDbServer } = await import('./lib/db-server.ts');
+    openDbServer();
+`;
+
+function waitFor(file: string) {
+    const waiter = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + 60_000;
+    while (!fs.existsSync(file)) {
+        assert.ok(Date.now() < deadline, `timed out waiting for ${file}`);
+        Atomics.wait(waiter, 0, 0, 20);
+    }
+}
+
+test('a third startup recovers the original after the startup that took over the interrupted swap died before touching the archive', t => {
+    const f = fixture(t);
+    const marker = path.join(f.base, 'takeover-reached');
+    interrupt(f, 'prepared');
+    const second = spawnSync(process.execPath, ['scripts/run-strip-types.mjs', '--input-type=module', '-e', takeover], {
+        cwd: repo, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', TAKEOVER: 'killed', TAKEOVER_MARKER: marker },
+    });
+    assert.notEqual(second.status, 0, second.stdout + second.stderr);
+    assert.equal(fs.existsSync(marker), true, second.stdout + second.stderr);
+    assert.equal(fs.existsSync(f.target + '.swap-recovery/restore.db'), false);
+    const journal = JSON.parse(fs.readFileSync(f.target + '.swap-recovery/prepared.json', 'utf8'));
+    const intent = JSON.parse(fs.readFileSync(f.target + '.maintenance-admission/intent.json', 'utf8'));
+    assert.notEqual(intent.pid, journal.pid);
+    const third = run(f, web);
+    assert.equal(third.status, 0, third.stdout + third.stderr);
+    assert.deepEqual(outcome(third), { value: 'Archive A', integrity: 'ok' });
+    assert.equal(fs.existsSync(f.target + '.swap-recovery'), false);
+    assert.equal(fs.existsSync(f.target + '.maintenance-admission/intent.json'), false);
+});
+
+test('a startup stays on hold while the startup that took over the interrupted swap is still running', async t => {
+    const f = fixture(t);
+    const marker = path.join(f.base, 'takeover-reached');
+    const release = path.join(f.base, 'takeover-release');
+    interrupt(f, 'prepared');
+    const second = spawn(process.execPath, ['scripts/run-strip-types.mjs', '--input-type=module', '-e', takeover], {
+        cwd: repo, stdio: 'ignore',
+        env: { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', TAKEOVER: 'paused', TAKEOVER_MARKER: marker, TAKEOVER_RELEASE: release },
+    });
+    const closed = new Promise<void>(resolve => second.once('close', () => resolve()));
+    try {
+        waitFor(marker);
+        const before = contents(f.data);
+        const third = run(f, web);
+        assert.equal(third.status, 3, `a live takeover must keep the archive on hold: ${third.stdout}`);
+        assert.deepEqual(contents(f.data), before);
+    } finally {
+        fs.writeFileSync(release, 'release');
+        await closed;
+    }
+    const fourth = run(f, web);
+    assert.equal(fourth.status, 0, fourth.stdout + fourth.stderr);
+    assert.deepEqual(outcome(fourth), { value: 'Archive A', integrity: 'ok' });
+});
+
+const blockedFinalGate = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { randomUUID } from 'node:crypto';
+    const target = path.join(fs.realpathSync(process.env.MEDIFLOW_DATA_DIR), 'medical.db');
+    const opened = new Map(), open = fs.openSync, sync = fs.fsyncSync;
+    fs.openSync = function (file, ...args) { const fd = open.call(this, file, ...args); opened.set(fd, String(file)); return fd; };
+    fs.fsyncSync = function (fd, ...args) {
+        const result = sync.call(this, fd, ...args);
+        if (String(opened.get(fd)).endsWith('committed.json')) {
+            const gate = path.join(target + '.maintenance-admission', 'gate-held-by-test');
+            fs.mkdirSync(gate);
+            fs.writeFileSync(path.join(gate, 'owner.json'), JSON.stringify({ version: 1, id: randomUUID(), target, pid: Number(process.env.LIVE_PID) }));
+            fs.renameSync(gate, path.join(target + '.maintenance-admission', 'gate'));
+        }
+        return result;
+    };
+    const { openDbServer } = await import('./lib/db-server.ts');
+    try { openDbServer(); console.log(JSON.stringify({ opened: true })); }
+    catch (error) { console.log(JSON.stringify({ hold: error.message })); process.exitCode = 3; }
+`;
+
+test('a recovery whose final gate stays busy keeps its journal and the next startup finishes it', t => {
+    const f = fixture(t);
+    interrupt(f, 'retired');
+    const first = run(f, blockedFinalGate, { LIVE_PID: String(process.pid) });
+    assert.equal(first.status, 3, first.stdout + first.stderr);
+    assert.match(outcome(first).hold, /admission_busy/);
+    assert.equal(fs.existsSync(f.target + '.swap-recovery/committed.json'), true, 'the journal stays until the intent is gone');
+    fs.rmSync(f.target + '.maintenance-admission/gate', { recursive: true });
+    const second = run(f, web);
+    assert.equal(second.status, 0, second.stdout + second.stderr);
+    assert.deepEqual(outcome(second), { value: 'Archive A', integrity: 'ok' });
+    assert.equal(fs.existsSync(f.target + '.swap-recovery'), false);
+    assert.equal(fs.existsSync(f.target + '.maintenance-admission/intent.json'), false);
+});
 
 const flaws = ['missing-journal', 'intent-of-another-owner', 'corrupt-original', 'lease', 'malformed-intent', 'retired-name-taken', 'completed-swap'] as const;
 for (const flaw of flaws) {

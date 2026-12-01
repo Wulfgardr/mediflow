@@ -46,7 +46,7 @@ interface SwapJournal {
 interface SwapContext { target: string; dir: string; journal: SwapJournal; journalText: string }
 
 export type SqliteSwapRecovery = { status: 'CLEAN' } | { status: 'HOLD' }
-    | { status: 'RECOVERED'; complete: () => void };
+    | { status: 'RECOVERED'; commit: () => void; complete: () => void };
 
 function regularFile(file: string): boolean {
     let stat: fs.Stats;
@@ -271,11 +271,14 @@ export function recoverSqliteSwapArtifacts(file: string): SqliteSwapRecovery {
         const context = recoverableContext(target);
         if (!context) return { status: 'HOLD' };
         if (!commitExists(context)) installOriginal(context);
-        return { status: 'RECOVERED', complete: () => {
+        const commit = () => {
             assertDurableDirectory(path.dirname(target));
             if (!commitExists(context)) commitSwap(context);
+        };
+        return { status: 'RECOVERED', complete: () => {
+            commit();
             cleanupCommitted(context);
-        } };
+        }, commit };
     } catch { return { status: 'HOLD' }; }
 }
 

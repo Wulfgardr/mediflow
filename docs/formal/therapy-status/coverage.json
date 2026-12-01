@@ -52,13 +52,13 @@
     "lib/backup-encrypted-fields.json": "8009ed55c0b9f71d5968f62ea8f15fe9bb4b911c0b70b9c7d7b101635bbd1b0d",
     "lib/backup-import-provenance.ts": "13eb1cc6083b5a07489d64cc9d195b82b6b8b660cb9874e4dc46b93fdf25999e",
     "lib/sqlite-schema.ts": "0ea88855197db7454bce5f1170d17d31fbe6b6e20755d6d9b2e8dc14e33fcec5",
-    "lib/sqlite-schema-open.ts": "7342bb7c06215971a5d606530b91c4b28a02d4daffe39a6c00bac05e2c08f225",
+    "lib/sqlite-schema-open.ts": "7714f454a6a0d6c152e43694780dfbd4e831b93a838019297449ea23dd78cc38",
     "lib/backup-restore-executor.ts": "a259c2c1908ea671826a0b7295648c211c507d24317da3f69f8e894269c753a8",
-    "lib/security/archive-maintenance-owner.ts": "34dc31319564283cb9d55ef766f7870ff41409a39a6968787187ad3194adff5f",
+    "lib/security/archive-maintenance-owner.ts": "eea7278166916e1c3c86a13c7d4a70edc38ac3737b1520e78718caabcba8d8c7",
     "lib/clinical-status-transitions.ts": "787915f339911dd4846d29d1fe3232be373242287390989d6a97d7a5dcea460f",
     "lib/status-normalization.ts": "fa2bbdeef55384ed1bf4a851f09a5d899d56e6331cde018f68f3d8a74d3a4e51",
     "docs/domain/clinical-status-transitions.json": "70233eaac55960b999f25768bb9f8897dcce27197ed99c1a692a2d98a0582f04",
-    "lib/recovery-backup-server.ts": "d7e45d9b5e433c441e2810cdf27da8c125a193176234aeb562d41b9a9ac818ba",
+    "lib/recovery-backup-server.ts": "67856f475dda8d5a9b6c1157febabce348d22822387c7a61355f76cb19095803",
     "lib/schema.ts": "a63799addd6217f91f39794a25881376c052b8e2012a115ff129fdd0aec5394b",
     "lib/backup-artifact.ts": "2f2d0a7dee28672966648baac5f6fd5ec8d1fe36733f0a089a510937b1863954"
   },
@@ -157,5 +157,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "80cdf3d406654a0aa8d15d00ba8c4f765e0324bd29710d72a332e2c90f626876"
+  "filesSha256": "b8455d98d5704cde5099dce10b730ac5fb7ce0c22aeacdc0325f1d935979ea62"
 }

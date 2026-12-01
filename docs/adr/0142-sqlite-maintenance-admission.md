@@ -41,7 +41,10 @@ quelle già registrate possono completare e chiudersi. La callback viene
 raggiunta soltanto dopo il drain di tutti i lease registrati entro una deadline
 monotona. La deadline limita l'attesa dei lease: zero lease osservati sotto
 gate dopo la pubblicazione dell'intent costituiscono un drain riuscito anche
-oltre la deadline. Timeout prima della callback non tocca il database e consente di
+oltre la deadline. Un `preflight` facoltativo gira sotto esclusione prima che l'operazione
+sia considerata iniziata: se rifiuta, l'intent verificato si rimuove e nulla è cambiato
+(il ripristino dal backup di recupero ci ricontrolla la destinazione, ARCH-05).
+Timeout prima della callback non tocca il database e consente di
 annullare soltanto l'intent verificato di quella stessa invocazione.
 Il polling dei lease avviene senza acquisire il gate; una lettura apparentemente
 vuota richiede la verifica finale di layout, intent e lease sotto gate prima
@@ -144,11 +147,27 @@ quando valgono insieme queste condizioni, verificate sotto il gate:
   (`terminatedSqliteSwapOwner`): journal integro, proprietario del journal
   terminato, originale verificato prima del commit oppure commit valido e
   archivio corrente integro dopo;
-- l'intent è un record di manutenzione completo e il suo PID coincide con
-  quello del journal, la cui terminazione è già verificata al punto
-  precedente: un intent nuovo non può nascere finché `intent.json` esiste,
-  quindi il modulo non ripete la verifica del PID;
+- l'intent è un record completo e, se è della manutenzione che sostituiva
+  (`role: maintenance`), il suo PID coincide con quello del journal, la cui
+  terminazione è già verificata al punto precedente; se è di un recupero
+  all'avvio precedente (`role: swap-recovery`), il suo processo non risponde
+  oppure il suo PID è quello del processo che si avvia;
 - non resta alcun lease.
+
+Il recupero all'avvio pubblica il proprio intent con `role: swap-recovery`.
+Così un arresto durante la verifica dell'originale, che su un archivio grande
+dura secondi, non lascia un intent che il journal non spiega: l'avvio
+seguente lo ritira e riprende (WUL-824, ARCH-08). Se il recupero precedente
+è ancora in esecuzione, il suo intent resta e l'avvio si ferma. Se aveva già
+toccato i file (`restore.db`, `failed.db`), il journal non è più dimostrabile
+e l'avvio resta fermo come prima. Le versioni precedenti leggono quel ruolo
+come una manutenzione in corso.
+
+Dentro il taglio di avvio il recupero rende durevole la decisione
+(`committed.json`); la pulizia del journal avviene solo dopo la rimozione
+dell'intent. Il gate finale del taglio si attende con lo stesso budget
+dell'ammissione. Se resta occupato oltre il budget, l'intent rimane ma il
+journal anche, e l'avvio seguente completa il recupero (ARCH-07).
 
 Il ritiro sposta l'intent in `medical.db.maintenance-retired/intent-<id>.json`,
 accanto all'archivio e fuori dalla directory di ammissione. Lì resta come

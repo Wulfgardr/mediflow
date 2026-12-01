@@ -3,13 +3,13 @@
     "app/api/auth/check/route.ts": "904ca4d2c3f2fcb75265acd8061cea64fb5534aff83916b62959026746f26651",
     "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla": "b71fa1df6ac2f93edbc349071ed7af06b2d3c0ed614ac83f160167f651f21ed9",
     "docs/formal/archive-swap-recovery/MC.cfg": "c197bf08ffa422ce6f54a935f0b7088f7b21c66b102574639d1415d4cd7c2e38",
-    "lib/db-server.ts": "a56ea0a0e5e287edb00a7bcb642b241f67ad795ecc1003da75a8a8a9864a861a",
-    "lib/security/archive-maintenance-owner.ts": "34dc31319564283cb9d55ef766f7870ff41409a39a6968787187ad3194adff5f",
+    "lib/db-server.ts": "ac8dee4505ed2d5ced61a8ede92b6aa6ebea2cf7938544f19496b8d20f696528",
+    "lib/security/archive-maintenance-owner.ts": "eea7278166916e1c3c86a13c7d4a70edc38ac3737b1520e78718caabcba8d8c7",
     "lib/security/security.ts": "f4b7dd61a044a50ec30e9fb8adbb6fbb5e43d8a15335952712c4ac89c89d7fdf",
-    "lib/sqlite-maintenance-admission.mjs": "d8f7dd683e2047dcbe2863b0cb92fed359b7769b27e27307baacc3c4d4339ac1",
-    "lib/sqlite-repair.ts": "2b9e5b82dde8a5d5ff76a3d0d436aea901f933baf893bdf2f5773cc15da2ea8e",
+    "lib/sqlite-maintenance-admission.mjs": "e5842ae19dd3a26a10c9aaa793a90ee7676391991b5099ba0eaf56bffa9b708e",
+    "lib/sqlite-repair.ts": "806de92020749ebba68cbf087353b570572cbb3ac5b874691199d75771a6b647",
     "lib/sqlite-swap-recovery.test.ts": "4d2ec5ab6a67d1ade48489dcd10c775547ebaf80a6700790f503604bdded5b04",
-    "lib/sqlite-swap-startup.test.ts": "9d87f0ccf9527b5a5d5d7c7eef4578ddeb3717aad1a83ec17f2482c1665028ac"
+    "lib/sqlite-swap-startup.test.ts": "0997bae9676a75896578bca3b4b98b80403ca7ac676cf22108db7e65a6d232a1"
   },
-  "filesSha256": "a907d75cacb41687b8d76a6ec13a1850fdf535e23e63fc88cccc4ccbd2bdff15"
+  "filesSha256": "e14f7a5ac522414b87b84f56371f82857174ea8d224611a47a4b0d59179f50af"
 }
