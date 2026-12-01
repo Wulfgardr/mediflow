@@ -73,7 +73,8 @@ class PrivateXctestrunTests(unittest.TestCase):
         self.assertEqual(module.phase_input('reread', 'a', 't'), {'expectedAddress': 'a', 'expectedDiaryTitle': 't'})
 
     def test_module_phases_select_the_exact_method_without_injecting_app_state(self):
-        for phase in ['patient', 'therapy', 'checkup', 'observation', 'services', 'prosthetic', 'scale']:
+        for phase in ['patient', 'therapy', 'checkup', 'observation', 'services', 'prosthetic', 'scale',
+                      'lock-search', 'lock-icd', 'patient-notes']:
             with self.subTest(phase=phase):
                 self.assertEqual(module.phase_input(phase), {})
                 result = module.configure_run(self.source(), Path('/own-build'),
@@ -81,6 +82,17 @@ class PrivateXctestrunTests(unittest.TestCase):
                 target = result['TestConfigurations'][0]['TestTargets'][0]
                 self.assertEqual(target['OnlyTestIdentifiers'], [f'MediFlowMobileAppUITests/{module.PHASE_METHODS[phase]}'])
                 self.assertEqual(target['UITargetAppEnvironmentVariables'], {'OS_ACTIVITY_MODE': 'disable'})
+
+    def test_focused_diary_save_requires_an_existing_entry(self):
+        with self.assertRaises(ValueError):
+            module.phase_input('diary-focused-save')
+        payload = module.phase_input('diary-focused-save', title='Voce sintetica')
+        result = module.configure_run(self.source(), Path('/own-build'), payload,
+                                      module.PHASE_METHODS['diary-focused-save'])
+        target = result['TestConfigurations'][0]['TestTargets'][0]
+        self.assertEqual(target['OnlyTestIdentifiers'], [
+            'MediFlowMobileAppUITests/testRealPairedDiaryEditSavesWhileParagraphHasFocus'])
+        self.assertEqual(payload, {'expectedDiaryTitle': 'Voce sintetica'})
 
     # A CAS case describes a previously observed UI-created entry; it
     # cannot opt an ordinary run into pairing or alter the application's state.
