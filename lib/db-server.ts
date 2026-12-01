@@ -107,6 +107,10 @@ export function openDbServer(): Database.Database {
         openFailure = error;
         openState = 'failed';
         if (sqlite?.open) sqlite.close();
+        if (admission) {
+            try { admission.closeSync(); admission = undefined; }
+            catch (release) { logServerError('[MediFlow] SQLite lease release after a failed open', release); }
+        }
         throw error;
     }
 }

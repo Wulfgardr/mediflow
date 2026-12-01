@@ -7,6 +7,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
+import { runWithSqliteMaintenance } from '../lib/sqlite-maintenance-admission.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const loader = pathToFileURL(path.join(root, 'scripts/register-strip-types-loader.mjs')).href;
@@ -193,5 +194,63 @@ test('failed legacy copy cannot create an empty archive and failed opening remai
     fs.writeFileSync(path.join(sandbox, 'medical.db'), corrupt);
     expectReady(bootstrap(sandbox, { stickyCopyFailure: true }));
     assert.equal(fs.readFileSync(path.join(sandbox, 'preserved-corrupt-original'), 'utf8'), corrupt);
+  } finally { fs.rmSync(sandbox, { recursive: true, force: true }); }
+});
+
+function leases(target) {
+  const dir = target + '.maintenance-admission/leases';
+  return fs.readdirSync(dir).map(name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')));
+}
+
+test('a Web open that fails on a lock held by another process releases its registration and later maintenance starts', async () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-web-open-failure-'));
+  try {
+    const directory = path.join(sandbox, 'context');
+    const target = path.join(directory, 'medical.db');
+    expectReady(bootstrap(sandbox, { directory, disableLegacy: true }));
+    const holder = new Database(target, { fileMustExist: true });
+    holder.exec('BEGIN IMMEDIATE');
+    let failed;
+    try { failed = bootstrap(sandbox, { directory, disableLegacy: true }); }
+    finally { holder.exec('ROLLBACK'); holder.close(); }
+    assert.equal(failed.error, undefined);
+    assert.notEqual(failed.status, 0, failed.stdout + failed.stderr);
+    assert.match(failed.stderr, /SQLITE_BUSY|database is locked/, failed.stderr);
+    assert.deepEqual(leases(target), []);
+    let entered = false;
+    await runWithSqliteMaintenance(target, { timeoutMs: 2000 }, async () => { entered = true; });
+    assert.equal(entered, true);
+  } finally { fs.rmSync(sandbox, { recursive: true, force: true }); }
+});
+
+const nativeConstructorFailure = `
+  import fs from 'node:fs';
+  import path from 'node:path';
+  const target = path.join(fs.realpathSync(process.env.MEDIFLOW_DATA_DIR), 'medical.db');
+  const leaseDirectory = path.join(target + '.maintenance-admission', 'leases') + path.sep;
+  const opened = new Map(), open = fs.openSync, sync = fs.fsyncSync;
+  fs.openSync = function (file, ...args) { const fd = open.call(this, file, ...args); opened.set(fd, String(file)); return fd; };
+  fs.fsyncSync = function (fd, ...args) {
+    const result = sync.call(this, fd, ...args);
+    if (String(opened.get(fd)).startsWith(leaseDirectory) && fs.existsSync(target)) fs.renameSync(target, path.join(path.dirname(target), 'moved-aside.db'));
+    return result;
+  };
+  const { openDbServer } = await import('@/lib/db-server');
+  try { openDbServer(); } catch (error) { console.log(JSON.stringify({ failed: String(error?.message) })); process.exitCode = 3; }
+`;
+
+test('a native constructor failure after registration keeps the registration, as it always did', () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-web-open-failure-'));
+  try {
+    const directory = path.join(sandbox, 'context');
+    const target = path.join(directory, 'medical.db');
+    expectReady(bootstrap(sandbox, { directory, disableLegacy: true }));
+    const env = { ...process.env, MEDIFLOW_DATA_DIR: directory, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' };
+    for (const key of Object.keys(env)) if (key.startsWith('NODE_TEST')) delete env[key];
+    const failed = spawnSync(process.execPath, ['--experimental-strip-types', '--import', loader, '--input-type=module', '-e', nativeConstructorFailure],
+      { cwd: sandbox, env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(failed.status, 3, failed.stdout + failed.stderr);
+    assert.equal(fs.existsSync(target), false);
+    assert.deepEqual(leases(target).map(({ role }) => role), ['web']);
   } finally { fs.rmSync(sandbox, { recursive: true, force: true }); }
 });
