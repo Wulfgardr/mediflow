@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webcrypto } from 'node:crypto';
-import { validateStep, compareRecords, acceptVerifiedStep, readRoutesForStep, assertHostRevision } from './mobile-home-base-interop-module-verifier.mjs';
+import { validateStep, compareRecords, acceptVerifiedStep, readRoutesForStep, assertHostRevision, resolveServiceItemID } from './mobile-home-base-interop-module-verifier.mjs';
 import { sealField } from './mobile-home-base-interop.mjs';
 
 const descriptor = { fixtureId: 'synthetic-fixture', patient: { id: 'synthetic-patient' } };
@@ -34,6 +34,20 @@ test('record comparison requires exact values, identity, count and both CAS vers
     }
     await assert.rejects(compareRecords(step(), [record(), record()], [record()]));
     await assert.rejects(compareRecords(step(), [record()], []));
+});
+
+test('a synthetic service item resolves uniquely under its actual parent on both readers', () => {
+    const item = { ...step(), module: 'service-item', recordId: 'service-parent', resolveServiceItem: true,
+        expected: { prescriptionId: 'service-parent', serviceCode: 'SYN001', serviceName: 'Synthetic item' } };
+    const saved = { id: 'real-item-id', patientId: item.patientId, prescriptionId: item.recordId, serviceCode: 'SYN001' };
+    const unrelated = { ...saved, id: 'other-item', prescriptionId: 'other-parent' };
+    assert.equal(validateStep(item, descriptor, 'test-run', 'ios'), item);
+    assert.equal(resolveServiceItemID(item, [saved, unrelated], [saved]), saved.id);
+    assert.throws(() => resolveServiceItemID(item, [saved, saved], [saved]));
+    assert.throws(() => resolveServiceItemID(item, [saved], [{ ...saved, id: 'different-id' }]));
+    assert.throws(() => resolveServiceItemID(item, [unrelated], [saved]));
+    assert.throws(() => validateStep({ ...item, version: 2 }, descriptor, 'test-run', 'ios'));
+    assert.throws(() => validateStep({ ...item, recordId: 'unrelated' }, descriptor, 'test-run', 'ios'));
 });
 
 test('historical therapy explicitly distinguishes web active-list absence from paired tombstone read', async () => {
