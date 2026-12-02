@@ -23,7 +23,8 @@ export E2E_USERNAME="${E2E_USERNAME:-admin}"
 
 prepare_workspace() {
   rm -rf "$WORKSPACE_DIR"
-  mkdir -p "$WORKSPACE_DIR"
+  local pin_resources=native/MediFlowMac/Sources/MediFlowAppleShared/Resources
+  mkdir -p "$WORKSPACE_DIR/$pin_resources"
 
   for entry in app components lib public drizzle packages scripts; do
     if [[ -e "$ROOT_DIR/$entry" ]]; then
@@ -31,7 +32,7 @@ prepare_workspace() {
     fi
   done
 
-  for entry in instrumentation.ts package.json package-lock.json tsconfig.json next-env.d.ts postcss.config.mjs; do
+  for entry in instrumentation.ts package.json package-lock.json tsconfig.json next-env.d.ts postcss.config.mjs "$pin_resources/confirmation-pin.json"; do
     if [[ -e "$ROOT_DIR/$entry" ]]; then
       cp "$ROOT_DIR/$entry" "$WORKSPACE_DIR/$entry"
     fi
