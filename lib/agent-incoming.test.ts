@@ -31,7 +31,7 @@ const { createEntryOperationInTransaction } = await import('./entry-write-operat
 const { createWebAttachmentInTransaction } = await import('./attachment-web-create.ts');
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
-const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, attemptNativeConfirmation } = await import('./agent-incoming.ts');
+const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, attemptNativeConfirmation, stageNewAgentVisitItem } = await import('./agent-incoming.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, cf = 'RSSMRA80A01H501U';
@@ -50,6 +50,7 @@ const published: string[] = [];
 const inbox = '/api/agent-mandates/incoming';
 let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
+let beforeIndexRead: (() => Promise<void>) | undefined;
 
 db.setKey(masterKey);
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
@@ -72,6 +73,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     }
     const visit = url.searchParams.get('visit');
     if (visit) return Response.json({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit) });
+    await beforeIndexRead?.();
     return Response.json(readAgentCassetteIndex(database, actor, url.searchParams.get('after')));
 });
 assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
@@ -527,6 +529,83 @@ test('a therapy without a stated status keeps the native confirmation out; «App
             assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE id=?').pluck().get(therapyId), 1);
         });
     } finally { therapies.mock.restore(); }
+});
+
+test('a visit queued during a reread requires renewed review after a concurrent chart revision', async () => {
+    const queuedVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Prima visita sintetica' } }]);
+    const otherVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Seconda visita sintetica' } }]);
+    const signal = db.getSessionReadSignal();
+    await refreshAgentIncoming(signal);
+    const queuedReview = shownVisit(queuedVisit.visitId)!;
+    assert.equal(agentVisitAwaitsReview(queuedReview), true);
+    const otherPlan = await prepareAgentApplication(shownVisit(otherVisit.visitId)!, signal);
+    assert.ok(otherPlan);
+    const rereadStarted = Promise.withResolvers<void>();
+    const resumeReread = Promise.withResolvers<void>();
+    beforeIndexRead = () => {
+        rereadStarted.resolve();
+        return resumeReread.promise;
+    };
+    const reread = refreshAgentIncoming(signal);
+    try {
+        await rereadStarted.promise;
+        const writesBefore = posts.length;
+        const queued = applyReviewedAgentVisits([queuedVisit.visitId]);
+        const repeated = applyReviewedAgentVisits([queuedVisit.visitId]);
+        const request = new Request('http://127.0.0.1' + inbox, { method: 'POST' });
+        const receipt = applyAgentVisit(request, fixture.session, otherPlan);
+        assert.equal(version(), queuedReview.patient!.version! + 1);
+        const afterCompetingWrite = snapshot();
+        resumeReread.resolve();
+        await Promise.all([reread, queued, repeated]);
+        assert.equal(posts.length, writesBefore);
+        assert.deepEqual(agentAppliedItemIds(queuedVisit.visitId), []);
+        assert.deepEqual(visitApplied(otherVisit.visitId).map(event => event.event_id), [receipt.eventId]);
+        assert.equal(itemEvents(otherVisit.visitId), 1);
+        assert.deepEqual(snapshot(), afterCompetingWrite);
+        assert.ok(agentIncomingSnapshot().applicationErrors.get(queuedVisit.visitId));
+        await Promise.all([applyReviewedAgentVisits([queuedVisit.visitId]), applyReviewedAgentVisits([queuedVisit.visitId])]);
+        assert.equal(posts.length, writesBefore + 1);
+        assert.deepEqual(agentAppliedItemIds(queuedVisit.visitId), queuedVisit.ids);
+        assert.equal(visitApplied(queuedVisit.visitId).length, 1);
+        assert.equal(itemEvents(queuedVisit.visitId), 1);
+    } finally {
+        beforeIndexRead = undefined;
+        resumeReread.resolve();
+        await reread;
+    }
+});
+
+test('a new chart choice survives an unreadable reread and is cleared with an error when the chart appears', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica per una nuova scheda' } }]);
+    const realFetch = globalThis.fetch;
+    let chartExists = false;
+    let detailsAvailable = true;
+    t.mock.method(db.patients, 'toArray', async () => chartExists ? [patient()] : []);
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input === '/api/context') return Promise.resolve(Response.json({ ambulatoryId: 'amb-synthetic' }));
+        if (!detailsAvailable && input === inbox + '?visit=' + visit.visitId) return Promise.resolve(new Response(null, { status: 503 }));
+        return realFetch(input, init);
+    });
+    await refreshAgentIncoming();
+    const review = shownVisit(visit.visitId)!;
+    assert.ok(review.newPatient);
+    const [itemId] = visit.ids as [string];
+    assert.equal(stageNewAgentVisitItem(visit.visitId, review.visit.cassette.revision, itemId, { decision: 'keep' }), true);
+    const choice = agentIncomingSnapshot().drafts[visit.visitId];
+    const before = snapshot();
+    detailsAvailable = false;
+    await refreshAgentIncoming();
+    assert.ok(agentIncomingSnapshot().unreadableVisits.some(item => item.id === visit.visitId));
+    assert.deepEqual(agentIncomingSnapshot().drafts[visit.visitId], choice);
+    assert.equal(agentIncomingSnapshot().applicationErrors.has(visit.visitId), false);
+    detailsAvailable = true;
+    chartExists = true;
+    await refreshAgentIncoming();
+    assert.equal(shownVisit(visit.visitId)?.patient?.id, fixture.patientId);
+    assert.equal(agentIncomingSnapshot().drafts[visit.visitId], undefined);
+    assert.ok(agentIncomingSnapshot().applicationErrors.get(visit.visitId));
+    assert.deepEqual(snapshot(), before);
 });
 
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {

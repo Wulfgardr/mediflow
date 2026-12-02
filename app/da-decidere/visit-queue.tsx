@@ -169,7 +169,7 @@ function NewPatientFields({ identity, onChange, disabled }: {
     </fieldset>;
 }
 
-export function VisitQueue({ visits, unreadableVisits, busy, applicationErrors, drafts }: Snapshot) {
+export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applicationErrors, drafts }: Snapshot) {
     const confirm = useConfirm();
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
     const [openingPdf, setOpeningPdf] = useState(false);
@@ -187,7 +187,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, applicationErrors, 
     const decide = async (review: AgentVisitReview, itemId: string, decision: AgentItemDecision, correction?: Record<string, string>) => {
         const { id, revision } = review.visit.cassette;
         const decided = review.newPatient ? stageNewAgentVisitItem(id, revision, itemId, { decision, correction })
-            : await decideAgentVisitItem(id, itemId, decision, correction);
+            : await decideAgentVisitItem(review, itemId, decision, correction);
         if (decided) setCorrecting(null);
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
@@ -208,7 +208,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, applicationErrors, 
         {Array.from(applicationErrors, ([id, { message }]) => listedIds.has(id) ? null :
             <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
-        {!visits.length && !unreadableVisits.length && !busy && (
+        {!visits.length && !unreadableVisits.length && !busy && !refreshing && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">
                 <div className={`${surface.island} ${css.empty}`}>
                     <div className={surface.islandHeader}>
