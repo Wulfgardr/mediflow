@@ -82,6 +82,9 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const matches = validCf ? patients.filter(patient => !patient.deletedAt && (patient.identifierType ?? 'cf') === 'cf'
         && patient.taxCode.trim().toUpperCase() === cf) : [];
     const patient = matches.length === 1 && !matches[0].isArchived ? matches[0] : null;
+    if (visit.anchor.desktopPatientId !== undefined && visit.anchor.desktopPatientId !== patient?.id) {
+        blockers.push('La scheda selezionata al deposito è cambiata.');
+    }
     const closed = row.status === 'closed';
     if (!closed) blockers.push('Il deposito della visita non è concluso.');
     if (row.reviewBlock === 'deposit_unverified') blockers.push('Non è stato possibile verificare l’autorizzazione al deposito.');

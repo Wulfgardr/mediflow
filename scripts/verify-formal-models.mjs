@@ -497,6 +497,15 @@ async function main() {
         { MEDIFLOW_DATA_DIR: confirmData },
     );
 
+    checkModel(jar, outputDir, 'desktop-chat-release', 'DesktopChatRelease', [
+        ['CheckPreparation = TRUE', 'CheckPreparation = FALSE', 'PreparedWhileActive'],
+        ['CheckConsumption = TRUE', 'CheckConsumption = FALSE', 'SingleDelivery'],
+        ['CheckPatient = TRUE', 'CheckPatient = FALSE', 'OriginalPatient'],
+        ['CheckArchive = TRUE', 'CheckArchive = FALSE', 'OriginalArchive'],
+        ['CheckReturnRevision = TRUE', 'CheckReturnRevision = FALSE', 'CurrentRevision'],
+        ['CheckRecipient = TRUE', 'CheckRecipient = FALSE', 'SameRecipient'],
+        ['CheckDraftRevision = TRUE', 'CheckDraftRevision = FALSE', 'CurrentDraft'],
+    ], ['NoTwoRecipientsWitness', 'NoRefinedFinishWitness']);
     verifyArchiveLifecycle(jar, outputDir, dataDir);
     verifyFirstVisitRecipient(jar, outputDir, dataDir);
     checkModel(jar, outputDir, 'therapy-status/paired-create', 'PairedTherapyCreate', [

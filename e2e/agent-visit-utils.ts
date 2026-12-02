@@ -6,7 +6,7 @@ import { AGENT_OPERATIONS, type AgentOperation } from '../lib/agent-mandate-cont
 
 export const agentVisitPin = '24682468';
 export const agentVisitPassphrase = 'mandato sintetico visita novembre';
-export async function createSyntheticAgentMandate(page: Page, credential: 'passphrase' | 'pin' = 'passphrase', captureRecovery = false) {
+export async function createSyntheticAgentMandate(page: Page, credential: 'passphrase' | 'pin' = 'passphrase', captureRecovery = false, desktopChat = false) {
     const pin = agentVisitPin, passphrase = agentVisitPassphrase;
     let recovery: { key: string; content: Buffer } | null = null;
     await bootstrapUnlockedSession(page, pin);
@@ -41,6 +41,7 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
     }
     await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
+    if (desktopChat) await page.getByLabel('Chat desktop Codex', { exact: true }).check();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
     await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     const creation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');

@@ -4,7 +4,7 @@ import http from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, saveAgentCredential, saveAgentRegistration, type AgentCredential } from './credentials';
 import { sealAgentItemNode } from './cassette-crypto';
-import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
+import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
 import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope } from '../../../lib/agent-cassette-crypto';
 import { parsePreparedExtraction, DOSSIER_PREPARED_MAX_BYTES } from '../../../lib/domain/documents/dossier-prepared';
@@ -24,10 +24,10 @@ export function agentOrigin(value: string): string {
         return url.origin;
     } catch { throw invalid(); }
 }
-export function agentRequest(origin: string, endpoint: '/api/agent/v1/confirmation' | `/api/agent/v1/confirmation?reference=${string}` | '/api/agent/v1/context' | '/api/agent/v1/mandate' | '/api/agent/v1/visits' | '/api/agent/v1/pairings' | `/api/agent/v1/pairings?requestId=${string}`, authorization?: string, body?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export function agentRequest(origin: string, endpoint: '/api/agent/v1/desktop-chat' | '/api/agent/v1/confirmation' | `/api/agent/v1/confirmation?reference=${string}` | '/api/agent/v1/context' | '/api/agent/v1/mandate' | '/api/agent/v1/visits' | '/api/agent/v1/pairings' | `/api/agent/v1/pairings?requestId=${string}`, authorization?: string, body?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (signal?.aborted) throw new AgentClientError('AGENT_CANCELLED');
     agentOrigin(origin);
-    if (!/^\/api\/agent\/v1\/(?:context|mandate|visits|pairings(?:\?requestId=[a-f0-9-]{36})?|confirmation(?:\?reference=[a-f0-9-]{36})?)$/u.test(endpoint)) throw invalid();
+    if (!/^\/api\/agent\/v1\/(?:context|mandate|visits|desktop-chat|pairings(?:\?requestId=[a-f0-9-]{36})?|confirmation(?:\?reference=[a-f0-9-]{36})?)$/u.test(endpoint)) throw invalid();
     const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
     if (payload && payload.length > 24 * 1024 * 1024) throw invalid();
     return new Promise((resolve, reject) => {
@@ -102,7 +102,7 @@ function replaceState(directory: string, kind: 'pairing' | 'visit', id: string, 
 }
 export async function requestAgentPairing(directory: string, origin: string, name: string, operations: AgentOperation[] = [...AGENT_OPERATIONS], signal?: AbortSignal) {
     agentPrivateDirectory(directory); agentOrigin(origin);
-    if (!name.trim() || name.length > 80 || !operations.length || new Set(operations).size !== operations.length || !operations.every(value => AGENT_OPERATIONS.includes(value))) throw invalid();
+    if (!name.trim() || name.length > 80 || !operations.length || new Set(operations).size !== operations.length || !operations.every(value => MANDATE_OPERATIONS.includes(value))) throw invalid();
     const value = await agentRequest(origin, '/api/agent/v1/pairings', undefined, { name, operations }, signal);
     const receipt = value.receipt, credential = value.pairingCredential;
     if (!record(receipt) || !isAgentId(receipt.id) || typeof receipt.code !== 'string' || !/^[A-F0-9]{8}$/u.test(receipt.code)

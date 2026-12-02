@@ -4,8 +4,10 @@
       "reason": "Cassetta o autorizzazione agente. La scrittura nel fascicolo è coperta dal comando applicativo.",
       "methods": [
         "POST agent/v1/confirmation",
+        "POST agent/v1/desktop-chat",
         "POST agent/v1/pairings",
         "POST agent/v1/visits",
+        "POST agent-mandates/desktop-chat",
         "POST agent-mandates/pairings",
         "DELETE agent-mandates/registrations",
         "POST agent-mandates/unlock"

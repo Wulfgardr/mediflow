@@ -76,6 +76,7 @@ import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
    time and navigation side effects outside render makes that boundary visible
    to React's purity checks. */
 const DOCUMENT_SECTION_ANCHORS = ['document-synthesis', 'document-insights'] as const;
+const DesktopChatConsent = dynamic(() => import('@/components/desktop-chat-consent').then(module => module.DesktopChatConsent), { loading: () => null });
 const PatientEntryComposer = dynamic(() => import('@/components/patient-entry-composer').then(module => module.PatientEntryComposer), { loading: () => null });
 const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
 const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
@@ -748,6 +749,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     onExportFhir={() => setIsExportModalOpen(true)}
                     onShareFhir={handleShareFhir}
                     onReportPdf={handleReportPdf}
+                    desktopChat={<DesktopChatConsent key={patient.id} patient={patient} documents={attachmentItems} />}
                     onSendToCodex={handleSendToCodex}
                 /> : null}
                 </>
