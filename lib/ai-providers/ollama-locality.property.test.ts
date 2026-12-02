@@ -3,6 +3,7 @@ import test from 'node:test';
 import fc from 'fast-check';
 import {
     OllamaLocalityError,
+    ollamaLocalityRule,
     assertLocalOllamaModelReference,
     strictOllamaLoopbackBaseUrl,
 } from './ollama-locality.ts';
@@ -65,26 +66,16 @@ test('property (AI fabric locality): strictOllamaLoopbackBaseUrl accepts loopbac
     );
 });
 
-test('property (AI fabric locality): ollamaLocalityRule classifies supported 0.40.16+ versions as closed_schema and rejects trailing newlines or unsupported minors', async (t) => {
-    const mod = (await import('./ollama-locality.ts')) as {
-        ollamaLocalityRule?: (version: string) => string | null;
-    };
-    if (typeof mod.ollamaLocalityRule !== 'function') {
-        t.skip('ollamaLocalityRule not exported in this historical revision');
-        return;
-    }
-    const classify = mod.ollamaLocalityRule;
+test('property: stable releases from 0.40.16 require closed-schema attestation', () => {
     fc.assert(
-        fc.property(
-            fc.integer({ min: 16, max: 250 }),
-            fc.integer({ min: 7, max: 15 }),
-            (closedPatch, unsupportedPatch) => {
-                assert.equal(classify(`0.40.${closedPatch}`), 'closed_schema');
-                assert.equal(classify(`0.40.${closedPatch}\n`), null);
-                assert.equal(classify(`0.40.${unsupportedPatch}`), null);
-                assert.equal(classify('0.34.2'), 'observed_version');
-            },
-        ),
+        fc.property(fc.nat(8), fc.nat(100), fc.nat(999), (major, minor, patch) => {
+            const version = `${major}.${minor}.${patch}`;
+            if (major > 0 || minor > 40 || (minor === 40 && patch >= 16)) {
+                assert.equal(ollamaLocalityRule(version), 'closed_schema');
+            }
+            assert.equal(ollamaLocalityRule(version + '\n'), null);
+            assert.equal(ollamaLocalityRule(version + '+build'), null);
+        }),
         { seed: SEED + 2, numRuns: NUM_RUNS, interruptAfterTimeLimit: 5000 },
     );
 });

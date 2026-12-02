@@ -462,7 +462,7 @@ richiesto.
 Un workflow settimanale segnala le release nuove di Ollama.
 L’ammissione delle versioni resta governata da questa decisione.
 
-### Perché l'intervallo si ferma alle patch della 0.40
+### Motivo del limite iniziale alla serie 0.40 (superato il 2 dicembre)
 
 Le strutture delle tre risposte sono le stesse in 0.40.16 e 0.40.18.
 Fra 0.40.6 e 0.40.16 si sono aggiunti `template_source` e `voices`. La verifica copre le risposte
@@ -495,3 +495,30 @@ instradamento remoto, si aggiungono un controllo che lo neghi e il relativo test
   più, come prima. I test dei marker remoti passano con le attese esistenti.
 - Il codice nuovo arriva alla rotta di onboarding, alla vista e al pannello
   montato con un testo diverso da quello della versione.
+
+## Qualifica dinamica delle versioni stabili di Ollama, 2 dicembre 2026
+
+Dalla 0.40.16 MediFlow applica lo stesso schema chiuso anche quando cambia la
+versione minore o maggiore di Ollama. Come nella qualifica di macOS descritta
+nell’ADR 0134, registriamo la versione osservata per poter ricostruire la
+prova. La decisione del 2 dicembre sostituisce il tetto alla serie 0.40
+introdotto il 26 novembre. Per 0.32.x, 0.33.3, 0.34.2 e 0.40.4–0.40.6
+resta la regola storica. Tutte le versioni devono avere tre componenti
+numeriche senza zeri iniziali, suffissi o caratteri di controllo.
+
+Prima del primo prompt, sul solo endpoint loopback, MediFlow cerca il modello
+nel catalogo, ne legge i dettagli e verifica il digest del modello caricato.
+Se `show` elenca le varianti, una sola deve risultare selezionata e il suo
+digest deve coincidere con quello del catalogo. Quando il server omette
+l’elenco, il confronto del digest avviene fra `tags` e `ps`. I marker remoti
+negano l’attestazione. Un campo nuovo nelle parti chiuse di `tags`, `show`
+o `ps` la ferma con `provider_field_unknown`, anche su una nuova versione
+maggiore. Restano i limiti di osservazione della rete e le mappe di metadati
+aperte descritti sopra.
+
+Il 2 dicembre la 0.40.19 ha superato l’attestazione con il modello locale
+su una porta loopback dedicata. Le tre risposte reali rispettano lo schema
+e i digest di catalogo e processo coincidono. I casi 0.41.0 e 1.0.0 sono
+prove simulate sui dati registrati. La misura del 29 novembre usava la
+0.40.18. Nel confronto dei tempi e della memoria occorre tenere conto del
+cambio di runtime. La candidata 0.9.1 conserva il limite alla serie 0.40.
