@@ -148,17 +148,8 @@ export function Kree8WorkspaceShell({
     if (!isClinical || !root || !navKey) return;
     const sections = navKey.split('|').filter(Boolean);
     let frame = 0;
-    const select = (href: string) => {
-      cancelAnimationFrame(frame);
-      const target = href.startsWith('#') && href.length > 1 ? root.querySelector<HTMLElement>(`#${CSS.escape(href.slice(1))}`) : null;
-      const section = sections.includes(href) ? href.slice(1)
-        : target?.closest<HTMLElement>(sections.map((item) => `#${CSS.escape(item.slice(1))}`).join(','))?.id;
-      if (folderMode) {
-        setFolderSection(section ?? 'quadro');
-        setFolderNavOpen(false);
-      }
-      if (!target || !section) return;
-      const initiatingFocus = document.activeElement;
+    let deferredArrival: MutationObserver | null = null;
+    const reveal = (target: HTMLElement, initiatingFocus: Element | null) => {
       frame = requestAnimationFrame(() => {
         if (!target.isConnected) return;
         // In the original scrolling layout, a containing section may be folded.
@@ -197,6 +188,36 @@ export function Kree8WorkspaceShell({
         });
       });
     };
+    const select = (href: string) => {
+      cancelAnimationFrame(frame);
+      deferredArrival?.disconnect();
+      const anchor = href.startsWith('#') && href.length > 1 ? href.slice(1) : null;
+      const findTarget = () => anchor ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`) : null;
+      const target = findTarget();
+      const deferred = target || !anchor ? null : root.querySelector<HTMLElement>(`[data-deferred-anchors~="${CSS.escape(anchor)}"]`);
+      const section = sections.includes(href) ? href.slice(1)
+        : (target ?? deferred)?.closest<HTMLElement>(sections.map((item) => `#${CSS.escape(item.slice(1))}`).join(','))?.id;
+      if (folderMode) {
+        setFolderSection(section ?? 'quadro');
+        setFolderNavOpen(false);
+      }
+      if (!section) return;
+      const initiatingFocus = document.activeElement;
+      if (target) {
+        reveal(target, initiatingFocus);
+        return;
+      }
+      if (!deferred) return;
+      deferred.closest<HTMLElement>('[data-folder-pane]')?.querySelector<HTMLButtonElement>(':scope > h3 > button[aria-expanded="false"]')?.click();
+      const observer = new MutationObserver(() => {
+        const arrived = findTarget();
+        if (!arrived) return;
+        observer.disconnect();
+        reveal(arrived, initiatingFocus);
+      });
+      deferredArrival = observer;
+      observer.observe(root, { childList: true, subtree: true });
+    };
     const selectFromHash = () => select(window.location.hash);
     // Reopening a closed disclosure must also work when the URL hash is unchanged.
     const selectFromLink = (event: MouseEvent) => {
@@ -208,6 +229,7 @@ export function Kree8WorkspaceShell({
     root.addEventListener('click', selectFromLink);
     return () => {
       cancelAnimationFrame(frame);
+      deferredArrival?.disconnect();
       window.removeEventListener('hashchange', selectFromHash);
       root.removeEventListener('click', selectFromLink);
     };

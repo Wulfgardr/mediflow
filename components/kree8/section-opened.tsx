@@ -8,6 +8,7 @@ export function SectionOpenedProvider({ opened, children }: { opened: boolean; c
     return <SectionOpenedContext value={opened}>{children}</SectionOpenedContext>;
 }
 
-export function MountOnSectionOpen({ children }: { children: ReactNode }) {
-    return useContext(SectionOpenedContext) ? children : null;
+export function MountOnSectionOpen({ anchors = [], children }: { anchors?: readonly string[]; children: ReactNode }) {
+    if (useContext(SectionOpenedContext)) return children;
+    return anchors.length > 0 ? <span hidden data-deferred-anchors={anchors.join(' ')} /> : null;
 }
