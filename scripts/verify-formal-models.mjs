@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { verifyCoverageHashes } from './check-formal-coverage.mjs';
 
 const ROOT = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const TLA_RELEASE = 'v1.7.4';
@@ -46,25 +47,6 @@ async function resolveTlaJar() {
     if (sha256(bytes) !== TLA_SHA256) throw new Error('Downloaded TLC jar hash mismatch');
     fs.writeFileSync(cachedJar, bytes, { flag: 'wx' });
     return cachedJar;
-}
-
-function verifyCoverageHashes(coveragePath) {
-    const coverage = JSON.parse(fs.readFileSync(coveragePath, 'utf8'));
-    const ordered = Object.entries(coverage.files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    const expectedFilesHash = sha256(ordered.map(([file, digest]) => `${file}\t${digest}\n`).join(''));
-    if (coverage.filesSha256 !== expectedFilesHash) {
-        throw new Error(`Formal coverage manifest mismatch in ${path.relative(ROOT, coveragePath)}.`);
-    }
-    for (const [file, digest] of ordered) {
-        const actual = sha256(fs.readFileSync(path.join(ROOT, file)));
-        if (actual !== digest) {
-            throw new Error(
-                `Formal coverage drift in ${file} (covered by ${path.relative(ROOT, coveragePath)}). `
-                + 'Review transitions and assumptions against the TLA+ model before updating coverage.json.',
-            );
-        }
-    }
-    return coverage;
 }
 
 function runCommand(outputDir, name, executable, args, expected, env = {}) {
@@ -172,7 +154,7 @@ function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
 
 function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
     const modelDir = path.join(ROOT, 'docs/formal/first-visit-recipient');
-    verifyCoverageHashes(path.join(modelDir, 'coverage.json'));
+    verifyCoverageHashes(ROOT, 'docs/formal/first-visit-recipient/coverage.json');
     const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
     const model = { modelDir, tlaFile: 'FirstVisitRecipient.tla' };
     runTlc(jar, outputDir, 'first-recipient-current', { ...model, configText: config });
@@ -217,7 +199,7 @@ function withCodeCopy(outputDir, name, verify) {
 
 function checkModel(jar, outputDir, name, module, mutants, witnesses, coverageFile = 'coverage.json') {
     const modelDir = path.join(ROOT, 'docs/formal', name);
-    verifyCoverageHashes(path.join(modelDir, coverageFile));
+    verifyCoverageHashes(ROOT, `docs/formal/${name}/${coverageFile}`);
     const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
     const model = { modelDir, tlaFile: module + '.tla' };
     runTlc(jar, outputDir, name + '-current', { ...model, configText: config });
@@ -394,7 +376,7 @@ async function main() {
     console.log(`Formal verification artifacts: ${outputDir}`);
 
     const flowDir = path.join(ROOT, 'docs/formal/ambulatory-destructive-flow');
-    verifyCoverageHashes(path.join(flowDir, 'coverage.json'));
+    verifyCoverageHashes(ROOT, 'docs/formal/ambulatory-destructive-flow/coverage.json');
     const flowCfg = fs.readFileSync(path.join(flowDir, 'MC.cfg'), 'utf8');
     runTlc(jar, outputDir, 'ambulatory-flow-current', { modelDir: flowDir, tlaFile: 'AmbulatoryDestructiveFlow.tla', configText: flowCfg });
     runTlc(jar, outputDir, 'ambulatory-flow-mutant-pr943-webid', {
