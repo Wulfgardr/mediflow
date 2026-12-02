@@ -1,5 +1,5 @@
 import type { ProstheticsSnapshot } from './reference-data/prosthetics-catalog-contract';
-import { sqliteTable, text, integer, blob, primaryKey, index, uniqueIndex, unique, check } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, blob, primaryKey, index, uniqueIndex, unique, check, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 // Local authority, deliberately excluded from portable backup collections.
@@ -142,6 +142,7 @@ export const patients = sqliteTable('patients', {
     phone: text('phone'),
     caregiver: text('caregiver'),
     exemptions: text('exemptions'),
+    exemptionDetails: text('exemption_details'),
     diagnoses: text('diagnoses'),
     allergies: text('allergies'),
     monitoringProfile: text('monitoring_profile'),
@@ -193,6 +194,7 @@ export const patientsToAmbulatories = sqliteTable('patients_to_ambulatories', {
 // --- Clinical Entries ---
 export const entries = sqliteTable('entries', {
     id: text('id').primaryKey(),
+    sourceEntryId: text('source_entry_id').references((): AnySQLiteColumn => entries.id, { onDelete: 'set null' }),
     patientId: text('patient_id').references(() => patients.id).notNull(),
     type: text('type').notNull(),
     title: text('title').notNull().default('Voce clinica'),
@@ -230,6 +232,7 @@ export const entryRevisions = sqliteTable('entry_revisions', {
 // --- Therapies ---
 export const therapies = sqliteTable('therapies', {
     id: text('id').primaryKey(),
+    sourceEntryId: text('source_entry_id').references((): AnySQLiteColumn => entries.id, { onDelete: 'set null' }),
     patientId: text('patient_id').references(() => patients.id).notNull(),
     drugName: text('drug_name').notNull(),
     aic: text('aic'),
@@ -291,6 +294,7 @@ export const observations = sqliteTable('observations', {
 export const prostheticPrescriptions = sqliteTable('prosthetic_prescriptions', {
     catalogSnapshot: text('catalog_snapshot', { mode: 'json' }).$type<ProstheticsSnapshot>(),
     id: text('id').primaryKey(),
+    sourceEntryId: text('source_entry_id').references((): AnySQLiteColumn => entries.id, { onDelete: 'set null' }),
     patientId: text('patient_id').references(() => patients.id).notNull(),
     prescribedAt: integer('prescribed_at', { mode: 'timestamp' }).notNull(),
     status: text('status').notNull().default('prescribed'),

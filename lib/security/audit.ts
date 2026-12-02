@@ -43,6 +43,7 @@ export const AUDIT_EVENT_TYPES = [
     'checkup.created',
     'checkup.updated',
     'checkup.deleted',
+    'visit.committed',
     'entry.created',
     'entry.updated',
     'entry.deleted',

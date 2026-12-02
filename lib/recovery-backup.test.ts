@@ -1,3 +1,4 @@
+import { removeVisitColumnsFromFixture } from './visit-schema.test-support.ts';
 import { openLegacyDiaryRevision, prepareLegacyRevisionProtection } from './diary-revision-envelope';
 import { sealPreviousDiaryText } from './diary-revision-legacy-write';
 import assert from 'node:assert/strict';
@@ -39,6 +40,14 @@ function contents(db: Database.Database) {
     const names = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name").all() as { name: string }[];
     return Object.fromEntries(names.filter(({ name }) => !['archive_generation', 'archive_session_generations'].includes(name))
         .map(({ name }) => [name, db.prepare(`SELECT * FROM ${quote(name)}`).all()]));
+}
+function expectedVisitUpgrade(db: Database.Database) {
+    const expected = contents(db);
+    for (const [table, column] of [['patients', 'exemption_details'], ['entries', 'source_entry_id'],
+        ['therapies', 'source_entry_id'], ['prosthetic_prescriptions', 'source_entry_id']]) {
+        expected[table] = expected[table].map(row => ({ ...(row as Record<string, unknown>), [column]: null }));
+    }
+    return expected;
 }
 function migratedPatientRows(rows: unknown) {
     return (rows as Record<string, unknown>[]).map(row => ({ ...row, identifier_type: 'cf',
@@ -421,6 +430,7 @@ test(`therapy command predecessor encrypted v4 recovery ${alteration}`, async ()
         const oldFile = path.join(path.dirname(f.source), 'v4-snapshot.db');
         fs.writeFileSync(oldFile, f.snapshot);
         const old = new Database(oldFile);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         for (const column of ['identifier_type', 'identifier_history', 'birth_date_precision', 'birth_year', 'allergies']) old.exec(`ALTER TABLE patients DROP COLUMN ${column}`);
         old.exec('ALTER TABLE entries DROP COLUMN recorded_by');
@@ -434,7 +444,7 @@ test(`therapy command predecessor encrypted v4 recovery ${alteration}`, async ()
         if (alteration === 'wrong-version') old.pragma('user_version=3');
         if (alteration === 'v5-missing-ledger') old.pragma('user_version=5');
         old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE');
-        const expected = contents(old); old.close();
+        const expected = expectedVisitUpgrade(old); old.close();
         const original = fs.readFileSync(oldFile), before = digest(original);
         const artifact = await encryptRecoveryBackup(original, f.key);
         if (alteration !== 'none') {
@@ -463,6 +473,7 @@ test(`ambulatory command encrypted predecessor v5 recovery ${alteration}`, async
     try {
         const oldFile = path.join(f.root, 'canonical5.db'); fs.writeFileSync(oldFile, f.snapshot);
         const old = new Database(oldFile);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         for (const column of ['identifier_type', 'identifier_history', 'birth_date_precision', 'birth_year', 'allergies']) old.exec(`ALTER TABLE patients DROP COLUMN ${column}`);
         old.exec('ALTER TABLE entries DROP COLUMN recorded_by');
@@ -475,7 +486,7 @@ test(`ambulatory command encrypted predecessor v5 recovery ${alteration}`, async
         if (alteration === 'trigger') old.exec('CREATE TRIGGER synthetic_drift BEFORE UPDATE ON therapies BEGIN SELECT RAISE(IGNORE); END');
         if (alteration === 'v5-missing-therapy-ledger') old.exec('DROP TABLE therapy_status_commands');
         if (alteration === 'v6-missing-ambulatory-ledger') old.pragma('user_version=6');
-        old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); const expected = contents(old); old.close();
+        old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); const expected = expectedVisitUpgrade(old); old.close();
         const original = fs.readFileSync(oldFile), before = digest(original), artifact = await encryptRecoveryBackup(original, f.key);
         if (alteration !== 'none') { await assert.rejects(f.restore({ artifact })); assert.equal(fs.existsSync(f.destination), false); }
         else {
@@ -505,6 +516,7 @@ for (const alteration of ['none', 'column', 'index', 'view', 'authority-table'])
     try {
         const file = path.join(f.root, 'canonical6.db'); fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         for (const column of ['identifier_type', 'identifier_history', 'birth_date_precision', 'birth_year', 'allergies']) old.exec(`ALTER TABLE patients DROP COLUMN ${column}`);
         old.exec('ALTER TABLE entries DROP COLUMN recorded_by');
@@ -519,7 +531,7 @@ for (const alteration of ['none', 'column', 'index', 'view', 'authority-table'])
         if (alteration === 'authority-table') {
             old.exec('CREATE TABLE portable_import_origins (kind TEXT, ref TEXT, import_event_id TEXT)');
         }
-        const expected = contents(old); old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); old.close();
+        const expected = expectedVisitUpgrade(old); old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); old.close();
         const bytes = fs.readFileSync(file), artifact = await encryptRecoveryBackup(bytes, f.key);
         if (alteration !== 'none') { await assert.rejects(f.restore({ artifact })); assert.equal(fs.existsSync(f.destination), false); }
         else {
@@ -596,12 +608,13 @@ test('encrypted v10 predecessor recovers without the tables of the removed featu
     try {
         const file = path.join(f.root, 'canonical10.db'); fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         old.exec('DROP TABLE synthetic_extension; PRAGMA user_version=10;');
         for (const column of ['proposer_ref', 'mandate_ref', 'model_provider']) old.exec(`ALTER TABLE audit_events DROP COLUMN ${column}`);
         for (const sql of RETIRED_FEATURE_TABLES_SQL) old.exec(sql);
         old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE');
-        const expected = contents(old); old.close();
+        const expected = expectedVisitUpgrade(old); old.close();
         const bytes = fs.readFileSync(file), artifact = await encryptRecoveryBackup(bytes, f.key);
         await f.restore({ artifact });
         const restored = openVersionedSqliteDatabase(f.destination);
@@ -619,12 +632,13 @@ test('encrypted v9 predecessor resta recuperabile dopo l’aggiunta dell’autor
     try {
         const file = path.join(f.root, 'canonical9.db'); fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         old.exec('DROP TABLE synthetic_extension; ALTER TABLE entries DROP COLUMN recorded_by; PRAGMA user_version=9;');
         for (const column of ['proposer_ref', 'mandate_ref', 'model_provider']) old.exec(`ALTER TABLE audit_events DROP COLUMN ${column}`);
         for (const sql of RETIRED_FEATURE_TABLES_SQL) old.exec(sql);
         old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE');
-        const expected = contents(old); old.close();
+        const expected = expectedVisitUpgrade(old); old.close();
         const bytes = fs.readFileSync(file), artifact = await encryptRecoveryBackup(bytes, f.key);
         await f.restore({ artifact });
         const restored = openVersionedSqliteDatabase(f.destination);
@@ -641,6 +655,7 @@ test(`encrypted 0.9.0 predecessor (schema 3) ${alteration}: the published releas
     try {
         const file = path.join(f.root, 'canonical3.db'); fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
+        removeVisitColumnsFromFixture(old);
         old.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         for (const column of ['identifier_type', 'identifier_history', 'birth_date_precision', 'birth_year', 'allergies']) old.exec(`ALTER TABLE patients DROP COLUMN ${column}`);
         old.exec(`ALTER TABLE entries DROP COLUMN recorded_by; DROP TABLE synthetic_extension; DROP TABLE portable_import_origins;
@@ -653,7 +668,7 @@ test(`encrypted 0.9.0 predecessor (schema 3) ${alteration}: the published releas
         // A 0.9.0 archive cannot carry tables introduced after the release.
         if (alteration === 'prosthetics-source') old.exec('CREATE TABLE prosthetics_catalog_sources (id TEXT PRIMARY KEY)');
         if (alteration === 'therapy-ledger') old.exec('CREATE TABLE therapy_status_commands (id TEXT PRIMARY KEY)');
-        const expected = contents(old); old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); old.close();
+        const expected = expectedVisitUpgrade(old); old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE'); old.close();
         const bytes = fs.readFileSync(file), artifact = await encryptRecoveryBackup(bytes, f.key);
         if (alteration !== 'none') { await assert.rejects(f.restore({ artifact })); assert.equal(fs.existsSync(f.destination), false); }
         else {
@@ -674,12 +689,13 @@ test(`encrypted 0.9.0 predecessor (schema 3) ${alteration}: the published releas
     } finally { f.cleanup(); }
 });
 
-for (const version of [11, 12, 13, 14, 15, 16, 17]) test(`encrypted v${version} predecessor restores historical audit into current schema without fabricating agent provenance`, async () => {
+for (const version of [11, 12, 13, 14, 15, 16, 17, 18]) test(`encrypted v${version} predecessor restores historical audit into current schema without fabricating agent provenance`, async () => {
     const f = await fixture();
     try {
         const file = path.join(f.root, `canonical${version}.db`);
         fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
+        removeVisitColumnsFromFixture(old);
         if (version === 16) old.prepare(
             "INSERT INTO entries (id,patient_id,type,date,title,content) VALUES ('synthetic-v16-diary','synthetic-patient','note',1783000000,?,?)",
         ).run('Titolo legacy sintetico', 'Testo legacy sintetico ancora leggibile.');
@@ -688,7 +704,7 @@ for (const version of [11, 12, 13, 14, 15, 16, 17]) test(`encrypted v${version} 
         if (version < 15) old.exec('DROP TABLE agent_cassettes');
         if (version < 14) old.exec('DROP TABLE agent_clients; DROP TABLE agent_pairing_requests');
         if (version < 13) old.exec('DROP TABLE agent_mandates');
-        else {
+        else if (version < 18) {
             const mandateDdl = (old.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='agent_mandates'").get() as { sql: string }).sql;
             old.pragma('foreign_keys = OFF');
             old.exec('DROP TABLE agent_mandates');
@@ -698,7 +714,7 @@ for (const version of [11, 12, 13, 14, 15, 16, 17]) test(`encrypted v${version} 
         old.exec(`DROP TABLE synthetic_extension; PRAGMA user_version=${version};`);
         if (version < 12) for (const column of ['proposer_ref', 'mandate_ref', 'model_provider']) old.exec(`ALTER TABLE audit_events DROP COLUMN ${column}`);
         old.pragma('wal_checkpoint(TRUNCATE)'); old.pragma('journal_mode=DELETE');
-        const expected = contents(old); old.close();
+        const expected = expectedVisitUpgrade(old); old.close();
         const bytes = fs.readFileSync(file), artifact = await encryptRecoveryBackup(bytes, f.key);
         await f.restore({ artifact });
         const restored = openVersionedSqliteDatabase(f.destination);

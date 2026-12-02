@@ -55,9 +55,9 @@ const DROPPED_EMPTY_TABLES = ['durable_review_command_operations', 'durable_revi
 const NEW_TABLES: Record<string, number> = { agent_cassettes: 0, agent_pairing_requests: 0, agent_clients: 0, agent_mandates: 0, agent_registrations: 0, agent_unlock_grants: 0, ambulatory_destructive_commands: 0, therapy_status_commands: 0, prosthetics_catalog_documents: 0,
     prosthetics_catalog_sources: 1, portable_import_origins: 1, entry_revisions: 0 };
 const NEW_COLUMNS: Record<string, string[]> = {
-    patients: ['identifier_type', 'birth_date_precision', 'birth_year', 'identifier_history', 'allergies'],
+    patients: ['identifier_type', 'birth_date_precision', 'birth_year', 'identifier_history', 'allergies', 'exemption_details'],
     audit_events: ['proposer_ref', 'mandate_ref', 'model_provider'],
-    entries: ['recorded_by'], prosthetic_prescriptions: ['catalog_snapshot'], prosthetics_catalog_entries: ['source_id'],
+    entries: ['recorded_by', 'source_entry_id'], therapies: ['source_entry_id'], prosthetic_prescriptions: ['catalog_snapshot', 'source_entry_id'], prosthetics_catalog_entries: ['source_id'],
 };
 const NEW_SETTINGS = ['territorial.packs', 'territorial.packs.initialization'];
 const NEW_AUDIT_EVENTS = ['backup.provenance.unattested', 'territorial.packs.migrated'];
@@ -328,7 +328,7 @@ test('historical archive contents survive each supported upgrade and reopening',
     } finally { baseDb.close(); }
     const deltas = JSON.parse(fs.readFileSync(path.resolve('lib/fixtures/archive-upgrades/versions.json'), 'utf8')) as Record<number, VersionDelta>;
     const snapshots = new Map<number | 'base', FixtureSnapshot>([['base', base]]);
-    for (const version of [3, 2, 1, 0, ...Array.from({ length: 14 }, (_, index) => index + 4)]) {
+    for (const version of [3, 2, 1, 0, ...Array.from({ length: CURRENT_SQLITE_SCHEMA_VERSION - 4 }, (_, index) => index + 4)]) {
         const delta = deltas[version];
         snapshots.set(version, historicalFixture(snapshots.get(delta.parent)!, delta));
     }

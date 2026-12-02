@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture.ts';
+import { syntheticWebClientRequest } from './security/loopback-ingress-test-fixture.ts';
+import { generateMasterKey, encryptData, decryptData } from './security/security.ts';
+import { prepareVisitCommit, type VisitDraft } from './visit-commit-prepare.ts';
+import { visitCommitSchema, type VisitCommit } from './visit-commit-contract.ts';
+
+const dir = mkdtempSync(join(process.env.MEDIFLOW_DATA_DIR!, 'visit-'));
+process.env.MEDIFLOW_DATA_DIR = dir;
+const http = { cookies: new Map<string, string>(), headers: new Headers() };
+const dispose = installNetworkPatientCookieFixture(dir, http);
+const { dbServer: db, openDbServer } = await import('./db-server.ts');
+const sqlite = openDbServer();
+const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('./security/web-auth-lifecycle-owner-test-fixture.ts');
+const { currentArchiveGeneration } = await import('./security/archive-session-generation.ts');
+const { users, patients, patientsToAmbulatories, ambulatories, entries, therapies, auditEvents, exemptions, prostheticPrescriptions } = await import('./schema.ts');
+const { POST } = await import('../app/api/patients/[id]/visit-commit/route.ts');
+const { getWhoCatalogStore } = await import('./reference-data/icd11-embedded-production.ts');
+const { createProstheticsCatalog } = await import('./reference-data/prosthetics-catalog-service.ts');
+const { PROSTHETICS_TEMPLATE } = await import('./reference-data/prosthetics-catalog-contract.ts');
+const { replaceAifaCatalog } = await import('./aifa-catalog-server.ts');
+const { AIFA_CATALOG_DEFAULT_SOURCE_URL } = await import('./aifa-catalog.ts');
+
+const master = await generateMasterKey();
+async function seal(value: unknown) {
+    const { iv, data } = await encryptData(value, master);
+    return `ENC:${iv}:${data}`;
+}
+async function open(value: string) {
+    const [, iv, data] = value.split(':');
+    return decryptData(data, iv, master);
+}
+const actor = { id: 'synthetic-operator', username: randomUUID(), role: 'admin' };
+db.insert(users).values({ ...actor, displayName: 'Operatore sintetico', passwordHash: 'synthetic', salt: 'synthetic', encryptedMasterKey: 'synthetic' }).run();
+const authority = issueSyntheticWebSessionContext(actor, 'visit-commit');
+const ambulatoryId = 'synthetic-office';
+db.insert(ambulatories).values({ id: ambulatoryId, name: 'Sede sintetica' }).run();
+const login = () => {
+    http.cookies.set('mediflow_session', authority.session.id);
+    http.cookies.set('mediflow_auth_control', authority.controlId);
+    http.cookies.set('ambulatory_id', ambulatoryId);
+};
+login();
+test.after(() => { retireSyntheticWebSession(authority.session); dispose(); db.$client.close(); });
+
+const date = '2026-02-01T10:00:00.000Z';
+const legacyDiagnosis = { code: 'SYN-OLD', system: 'legacy', description: 'Diagnosi sintetica storica', date: null };
+async function draft(): Promise<VisitDraft> {
+    const patientId = randomUUID();
+    db.insert(patients).values({ id: patientId, firstName: 'Nome', lastName: 'Sintetico', taxCode: patientId,
+        diagnoses: await seal([legacyDiagnosis]), exemptions: '["PRE"]' }).run();
+    db.insert(patientsToAmbulatories).values({ patientId, ambulatoryId }).run();
+    return { entryAttempt: randomUUID(), patientId, expectedVersion: 1, ambulatoryId, items: [],
+        entry: { title: 'Nota sintetica', content: 'Contenuto sintetico della visita', type: 'visit', date, setting: 'ambulatory' } };
+}
+const prepare = (value: VisitDraft) => prepareVisitCommit(value, { id: value.patientId, version: 1,
+    diagnoses: [legacyDiagnosis], exemptions: ['PRE'] }, seal);
+
+async function send(patientId: string, input: unknown, headers: Record<string, string> = {}) {
+    const url = 'http://127.0.0.1/api/patients/' + patientId + '/visit-commit';
+    const request = syntheticWebClientRequest(url, { method: 'POST', headers: { origin: 'http://127.0.0.1',
+        'sec-fetch-site': 'same-origin', 'content-type': 'application/json', 'x-mediflow-archive-generation': currentArchiveGeneration(), ...headers },
+        body: JSON.stringify(input) });
+    http.headers = request.headers;
+    return POST(request, { params: Promise.resolve({ id: patientId }) });
+}
+function snapshot(patientId: string) {
+    const rows = <T>(query: string) => sqlite.prepare(query).all(patientId) as T[];
+    return { patient: rows('SELECT * FROM patients WHERE id=?'), entries: rows('SELECT * FROM entries WHERE patient_id=?'),
+        therapies: rows('SELECT * FROM therapies WHERE patient_id=?'), devices: rows('SELECT * FROM prosthetic_prescriptions WHERE patient_id=?'),
+        audits: sqlite.prepare("SELECT * FROM audit_events WHERE event_type='visit.committed' ORDER BY rowid").all() };
+}
+
+test('la visita confermata si rilegge nei cinque registri con la provenienza e una sola ricevuta', async () => {
+    const visit = await draft();
+    const store = getWhoCatalogStore(), who = store.findCode('CA22')!;
+    const file = new File([readFileSync('scripts/fixtures/aifa-confezioni-synthetic.csv')], 'inventato.csv');
+    const { manifest } = await replaceAifaCatalog(file, { sourceUrl: AIFA_CATALOG_DEFAULT_SOURCE_URL, downloadedAt: '2026-02-01', version: 'sintetica' });
+    const catalog = createProstheticsCatalog(sqlite), bytes = Buffer.from(PROSTHETICS_TEMPLATE);
+    const preview = catalog.preview(bytes, 'inventato.csv', actor.id);
+    catalog.commit({ bytes, sourceName: 'inventato.csv', proof: preview.proof!, acceptSubset: true }, actor.id, () => {});
+    const found = catalog.search(''), device = found.entries[0];
+    db.insert(exemptions).values({ code: 'SYN', description: 'Esenzione sintetica', updatedAt: new Date(date) }).run();
+    visit.items = [
+        { id: randomUUID(), kind: 'diagnosis', code: who.code, description: who.title, canonicalUri: who.uri, datasetSnapshotId: 'sha256:' + store.status().manifest!.sha256 },
+        { id: randomUUID(), kind: 'therapy', aic: '000000101', drugName: 'ACIDO SINTETICO', catalogVersion: manifest!.version, catalogSha256: manifest!.sha256,
+            dosage: 'Posologia sintetica', motivation: 'Indicazione sintetica' },
+        { id: randomUUID(), kind: 'prosthetic', selection: { entryId: device.id, revision: found.revision }, catalogDescription: device.description, clinicalReason: 'Motivo sintetico' },
+        { id: randomUUID(), kind: 'exemption', code: 'SYN', description: 'Esenzione sintetica', startDate: '2026-02-01', catalogUpdatedAt: date },
+        { id: randomUUID(), kind: 'scale', scaleId: 'adl', answers: { bath: 1, dress: 1, toilet: 1, transfer: 1, cont: 1, feed: 0 } },
+    ];
+    const command = await prepare(visit);
+    const { patientId, entryAttempt: sourceEntryId } = command;
+    const before = snapshot(patientId);
+    const invalid = structuredClone(command);
+    const scale = invalid.items.find(item => item.kind === 'scale')!;
+    delete scale.answers.feed;
+    assert.equal((await send(patientId, invalid)).status, 422);
+    assert.deepEqual(snapshot(patientId), before);
+    sqlite.exec("CREATE TRIGGER synthetic_visit_ignore BEFORE INSERT ON audit_events WHEN NEW.event_type='visit.committed' BEGIN SELECT RAISE(IGNORE); END");
+    try {
+        assert.equal((await send(patientId, command)).status, 500);
+        assert.deepEqual(snapshot(patientId), before);
+    } finally { sqlite.exec('DROP TRIGGER synthetic_visit_ignore'); }
+    const responses = await Promise.all([send(patientId, command), send(patientId, command)]);
+    assert.deepEqual(responses.map(res => res.status), [200, 200]);
+    const [receipt, duplicate] = await Promise.all(responses.map(res => res.json()));
+    assert.deepEqual(duplicate, receipt);
+    assert.deepEqual(receipt.items, command.items.map(({ kind, id }) => ({ kind, id, sourceEntryId })));
+    assert.equal(receipt.entryId, sourceEntryId);
+    const patient = db.select().from(patients).where(eq(patients.id, patientId)).get()!;
+    assert.equal(patient.version, 2);
+    assert.deepEqual(await open(patient.exemptions!), ['PRE', 'SYN']);
+    const diagnoses = await open(patient.diagnoses!) as Array<Record<string, unknown>>;
+    assert.deepEqual(diagnoses[0], legacyDiagnosis);
+    assert.equal(diagnoses[1].sourceEntryId, sourceEntryId);
+    assert.equal(diagnoses[1].code, who.code);
+    const [grant] = await open(patient.exemptionDetails!) as Array<Record<string, unknown>>;
+    assert.deepEqual([grant.id, grant.code, grant.sourceEntryId, grant.startDate], [receipt.items[3].id, 'SYN', sourceEntryId, '2026-02-01']);
+    const notes = db.select().from(entries).where(eq(entries.patientId, patientId)).all();
+    assert.equal(notes.length, 2);
+    const note = notes.find(n => n.id === sourceEntryId)!;
+    assert.equal(await open(note.content), visit.entry.content);
+    assert.equal(note.recordedBy, 'Operatore sintetico');
+    const assessment = notes.find(n => n.type === 'scale')!;
+    assert.equal(assessment.sourceEntryId, sourceEntryId);
+    assert.equal((await open(assessment.metadata!) as { score: number }).score, 5);
+    const therapy = db.select().from(therapies).where(eq(therapies.patientId, patientId)).all();
+    assert.deepEqual(therapy.map(row => [row.id, row.sourceEntryId, row.atc]), [[receipt.items[1].id, sourceEntryId, 'B01AC06']]);
+    const prescription = db.select().from(prostheticPrescriptions).where(eq(prostheticPrescriptions.patientId, patientId)).get()!;
+    assert.equal(prescription.status, 'draft');
+    assert.equal(prescription.sourceEntryId, sourceEntryId);
+    assert.equal(prescription.catalogSnapshot?.revision, found.revision);
+    const audit = db.select().from(auditEvents).where(eq(auditEvents.requestId, sourceEntryId)).all();
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].eventId, receipt.auditEventId);
+    assert.ok(!audit[0].redactedMetadata?.includes(who.code));
+    const after = snapshot(patientId);
+    const collision = { ...command, expectedVersion: receipt.patientVersion, entryAttempt: randomUUID() };
+    assert.equal((await send(patientId, collision)).status, 409);
+    assert.deepEqual(snapshot(patientId), after);
+    assert.equal((await send(patientId, { ...command, items: command.items.slice().reverse() })).status, 409);
+    assert.deepEqual(snapshot(patientId), after);
+});
+
+test('codice ICD assente, conflitto di versione, cestino e ambulatorio diverso non producono scritture', async () => {
+    const visit = await draft(), { patientId } = visit;
+    const input = await prepare(visit);
+    for (const [command, code, httpStatus] of [
+        [{ ...input, items: [{ id: randomUUID(), kind: 'diagnosis', code: 'SYN-UNKNOWN', description: 'Sintetica',
+            canonicalUri: 'urn:synthetic', datasetSnapshotId: 'sha256:' + '0'.repeat(64) }], profile: { diagnoses: await seal([]) } }, 'VISIT_DIAGNOSIS_UNKNOWN', 422],
+        [{ ...input, expectedVersion: 2 }, 'VERSION_CONFLICT', 409],
+        [{ ...input, ambulatoryId: 'other' }, 'PATIENT_NOT_FOUND', 404],
+    ] as const) {
+        const before = snapshot(patientId), res = await send(patientId, command);
+        assert.equal(res.status, httpStatus);
+        assert.equal((await res.json()).code, code);
+        assert.deepEqual(snapshot(patientId), before);
+    }
+    const other = randomUUID();
+    assert.equal((await send(other, { ...input, patientId: other })).status, 404);
+    db.delete(patientsToAmbulatories).where(eq(patientsToAmbulatories.patientId, patientId)).run();
+    const unassigned = snapshot(patientId);
+    assert.equal((await send(patientId, input)).status, 404);
+    assert.deepEqual(snapshot(patientId), unassigned);
+    db.insert(patientsToAmbulatories).values({ patientId, ambulatoryId }).run();
+    assert.equal((await send(patientId, input)).status, 200);
+    db.update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patientId)).run();
+    const trashed = snapshot(patientId);
+    assert.equal((await send(patientId, input)).status, 404);
+    assert.equal((await send(patientId, { ...input, entryAttempt: randomUUID() })).status, 404);
+    assert.deepEqual(snapshot(patientId), trashed);
+});
+
+test('la rotta richiede sessione Web, origine, generazione corrente e campi sigillati', async () => {
+    const visit = await draft(), input = await prepare(visit);
+    const before = snapshot(visit.patientId);
+    http.cookies.delete('mediflow_session');
+    try { assert.equal((await send(visit.patientId, input)).status, 401); } finally { login(); }
+    const viewer = { id: randomUUID(), username: randomUUID(), role: 'reader' };
+    db.insert(users).values({ ...viewer, passwordHash: 'synthetic', salt: 'synthetic', encryptedMasterKey: 'synthetic' }).run();
+    const guest = issueSyntheticWebSessionContext(viewer, 'visit-reader');
+    http.cookies.set('mediflow_session', guest.session.id);
+    http.cookies.set('mediflow_auth_control', guest.controlId);
+    try { assert.equal((await send(visit.patientId, input)).status, 403); } finally { retireSyntheticWebSession(guest.session); login(); }
+    assert.equal((await send(visit.patientId, input, { origin: 'http://127.0.0.1:38001' })).status, 403);
+    assert.equal((await send(visit.patientId, input, { 'x-mediflow-archive-generation': randomUUID() })).status, 409);
+    assert.equal((await send(visit.patientId, { ...input, entry: visit.entry })).status, 400);
+    assert.equal((await send(visit.patientId, { ...input, profile: { diagnoses: await seal([]) } })).status, 400);
+    assert.deepEqual(snapshot(visit.patientId), before);
+});
+
+test('il client Web sbloccato prepara e rilegge la scheda dalla rotta paziente', async t => {
+    const { db: client } = await import('./db.ts');
+    const { GET } = await import('../app/api/patients/[id]/route.ts');
+    const visit = await draft();
+    const id = visit.patientId;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        assert.equal(url, '/api/patients/' + id);
+        const request = syntheticWebClientRequest('http://127.0.0.1' + url);
+        http.headers = request.headers;
+        return GET(request, { params: Promise.resolve({ id }) });
+    });
+    await assert.rejects(() => client.prepareVisitCommit(visit), /bloccata/);
+    client.setKey(master);
+    try {
+        visit.items.push({ id: randomUUID(), kind: 'exemption', code: 'SYN-WEB', description: 'Verifica sintetica', startDate: '2026-02-01', catalogUpdatedAt: date });
+        db.insert(exemptions).values({ code: 'SYN-WEB', description: 'Verifica sintetica', updatedAt: new Date(date) }).run();
+        const command = await client.prepareVisitCommit(visit);
+        assert.equal((await send(id, command)).status, 200);
+        const read = await client.patients.get(id);
+        assert.deepEqual(read?.exemptions, ['PRE', 'SYN-WEB']);
+        assert.deepEqual(read?.diagnoses, [legacyDiagnosis]);
+        assert.equal(read?.exemptionDetails?.[0].sourceEntryId, visit.entryAttempt);
+        await assert.rejects(() => client.prepareVisitCommit(visit), /cambiato/);
+    } finally { client.setKey(null); }
+});
+
+test('il contratto rifiuta risultati calcolati dal chiamante, campi estranei e id riusati', async () => {
+    const input: VisitCommit = await prepare(await draft());
+    assert.equal(visitCommitSchema.safeParse({ ...input, entry: { ...input.entry, content: 'ENC:a:b' } }).success, false);
+    const item = { kind: 'scale', id: randomUUID(), scaleId: 'adl', answers: {}, ...input.entry };
+    assert.equal(visitCommitSchema.safeParse({ ...input, items: [item] }).success, false);
+    const valid = { kind: 'scale', id: randomUUID(), scaleId: 'adl', answers: {}, title: input.entry.title, content: input.entry.content, metadata: input.entry.metadata };
+    for (const items of [[{ ...valid, score: 2 }], [valid, valid], [{ ...valid, id: input.entryAttempt }]]) {
+        assert.equal(visitCommitSchema.safeParse({ ...input, items }).success, false);
+    }
+});

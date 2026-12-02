@@ -1,3 +1,4 @@
+import { removeVisitColumnsFromFixture } from './visit-schema.test-support.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -18,7 +19,9 @@ const canonical = new Map([
 ]);
 for (const version of [4, 5, 6, 9, 10]) {
     function predecessor() {
-        const db = new Database(':memory:'); initializeSqliteSchema(db); db.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
+        const db = new Database(':memory:'); initializeSqliteSchema(db);
+        removeVisitColumnsFromFixture(db);
+        db.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         for (const column of ['proposer_ref', 'mandate_ref', 'model_provider']) db.exec(`ALTER TABLE audit_events DROP COLUMN ${column}`);
         for (const sql of RETIRED_FEATURE_TABLES_SQL) db.exec(sql);
         if (version < 9) db.exec('DROP TABLE portable_import_origins');
@@ -54,7 +57,9 @@ for (const version of [4, 5, 6, 9, 10]) {
 }
 test('false predecessor stamps cannot hide later or missing terminal ledgers', () => {
     for (const mutation of ['v4-with-v5-ledger', 'v5-with-v6-ledger', 'v5-missing-v5-ledger']) {
-        const db = new Database(':memory:'); initializeSqliteSchema(db); db.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
+        const db = new Database(':memory:'); initializeSqliteSchema(db);
+        removeVisitColumnsFromFixture(db);
+        db.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates');
         try {
             if (mutation !== 'v5-with-v6-ledger') db.exec('DROP TABLE ambulatory_destructive_commands');
             if (mutation === 'v5-missing-v5-ledger') db.exec('DROP TABLE therapy_status_commands');
@@ -67,6 +72,7 @@ test('false predecessor stamps cannot hide later or missing terminal ledgers', (
 test('failure after the new v6 DDL rolls back the predecessor ledger, account bytes and stamp', () => {
     const root = mkdtempSync(join(process.env.MEDIFLOW_DATA_DIR!, 'canonical5-rollback-')), file = join(root, 'medical.db');
     const original = openVersionedSqliteDatabase(file);
+    removeVisitColumnsFromFixture(original);
     for (const column of ['identifier_type', 'identifier_history', 'birth_date_precision', 'birth_year', 'allergies']) original.exec(`ALTER TABLE patients DROP COLUMN ${column}`);
     original.exec('ALTER TABLE entries DROP COLUMN recorded_by');
     original.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations; DROP TABLE agent_cassettes; DROP TABLE agent_clients; DROP TABLE agent_pairing_requests; DROP TABLE agent_mandates; DROP TABLE portable_import_origins; DROP TABLE ambulatory_destructive_commands; PRAGMA user_version=5;');

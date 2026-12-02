@@ -61,7 +61,7 @@ function sameEntryCreate(existing: typeof entries.$inferSelect, values: typeof e
         && existing.deletedAt === null;
 }
 
-function entryOperator(tx: Tx, audit: RequiredAuditContext): string | null {
+export function entryOperator(tx: Tx, audit: RequiredAuditContext): string | null {
     if (audit.actorType !== 'user') return null;
     const operator = tx.select({ displayName: users.displayName, username: users.username }).from(users)
         .where(eq(users.id, audit.actorRef)).get();

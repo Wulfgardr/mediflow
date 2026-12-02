@@ -167,7 +167,7 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
     const allergyCipher = await encryptData([{ substance: 'Amoxicillina sintetica', reaction: 'Orticaria sintetica', severity: 'moderate' }], masterKey);
     insertRow(db, 'patients', {
         id: 'w7-patient', first_name: 'Synthetic', last_name: 'Roundtrip', tax_code: 'SYNTHETIC-W7', birth_date: -631_152_000,
-        ...(await sealed('patients', ['address', 'phone', 'caregiver', 'exemptions', 'diagnoses', 'status_reason', 'notes', 'ai_summary', 'document_insights', 'archive_reason', 'archive_note', 'deletion_reason'])),
+        ...(await sealed('patients', ['address', 'phone', 'caregiver', 'exemptions', 'exemption_details', 'diagnoses', 'status_reason', 'notes', 'ai_summary', 'document_insights', 'archive_reason', 'archive_note', 'deletion_reason'])),
         allergies: `ENC:${allergyCipher.iv}:${allergyCipher.data}`,
         monitoring_profile: 'synthetic-monitoring', is_adi: 1, is_archived: 1, deleted_at: now - 10, version: 7,
         ambulatory_id: 'w7-amb-primary', created_at: now, updated_at: now + 2,
@@ -179,6 +179,10 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
         id: 'w7-entry', patient_id: 'w7-patient', type: 'note', date: now + 3,
         ...(await sealed('entries', ['title', 'content', 'metadata', 'attachments', 'deletion_reason'])),
         setting: 'ambulatorio', deleted_at: now + 4, version: 4, created_at: now + 3, updated_at: now + 4,
+    });
+    insertRow(db, 'entries', {
+        id: 'w7-assessment', patient_id: 'w7-patient', source_entry_id: 'w7-entry', type: 'scale', date: now + 3,
+        title: await seal('assessment.title'), content: await seal('assessment.content'),
     });
     for (const version of [2, 3]) {
         const eventId = `w7-diary-correction-${version}`;
@@ -195,13 +199,13 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
             corrected_at: now + version + 1, corrected_by: 'Ada Sintetica' });
     }
     insertRow(db, 'therapies', {
-        id: 'w7-therapy', patient_id: 'w7-patient', drug_name: 'Farmaco sintetico', dosage: '1 unita', status: 'stopped',
+        id: 'w7-therapy', source_entry_id: 'w7-entry', patient_id: 'w7-patient', drug_name: 'Farmaco sintetico', dosage: '1 unita', status: 'stopped',
         start_date: now + 5, end_date: now + 6, motivation: await seal('therapies.motivation'), deletion_reason: await seal('therapies.deletion_reason'),
         active_principle: 'Principio sintetico', diagnosis_code: 'SYN', diagnosis_name: 'Condizione sintetica', aic: 'W7AIC', atc: 'W7ATC',
         version: 5, created_at: now + 5, updated_at: now + 6, deleted_at: now + 6,
     });
     insertRow(db, 'prosthetic_prescriptions', {
-        id: 'w7-prosthetic', patient_id: 'w7-patient', prescribed_at: now + 7, status: 'completed', category: 'standard', iso_code: 'SYN-ISO',
+        id: 'w7-prosthetic', source_entry_id: 'w7-entry', patient_id: 'w7-patient', prescribed_at: now + 7, status: 'completed', category: 'standard', iso_code: 'SYN-ISO',
         ...(await sealed('prosthetic_prescriptions', ['description', 'measures', 'clinical_reason', 'regional_prescription_id', 'supplier', 'collaudo_outcome', 'document_refs', 'notes'])),
         collaudo_at: now + 8, source: 'manual', version: 2, created_at: now + 7, updated_at: now + 8,
     });

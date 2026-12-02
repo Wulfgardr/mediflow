@@ -4,6 +4,7 @@
     "phone",
     "caregiver",
     "exemptions",
+    "exemptionDetails",
     "diagnoses",
     "allergies",
     "statusReason",
