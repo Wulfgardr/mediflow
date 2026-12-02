@@ -40,6 +40,8 @@ Per guidare una postazione sintetica dalla riga di comando, vedi il [banco di co
 
 Il job `repository-guards` esegue `npm run check:test-selection`. Per la suite unit, il controllo segue `test:unit` in `package.json` fino a `scripts/run-unit-suite.mjs` e richiede la chiamata `npm run test:unit` nel job `web-core` di `.github/workflows/web-core.yml`, sulle PR e sui push a `main`.
 
+Lo stesso job esegue `npm run check:formal-coverage` senza avviare TLC. Se cambi un file elencato in una mappa di `docs/formal/`, riesamina la corrispondenza tra modello e codice prima di aggiornare le impronte nella stessa PR.
+
 Per i documenti parti da questi comandi:
 
 ```bash
