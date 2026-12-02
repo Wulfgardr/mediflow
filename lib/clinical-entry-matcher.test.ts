@@ -175,6 +175,9 @@ for (const [quote, contexts] of [
     ['Possibile BPCO', ['suspected']],
     ['Nega limitazione del respiro', ['negated']],
     ['Non si esclude limitazione del respiro', ['suspected']],
+    ['Nega asma. Riferisce limitazione del respiro', ['mentioned']],
+    ['Nega asma però riferisce limitazione del respiro', ['mentioned']],
+    ['Limitazione del respiro?', ['suspected']],
     ['Nega asma, ma BPCO nota. Possibile BPCO', ['mentioned', 'suspected']],
 ] as const) {
     test(`la proposta conserva il contesto delle menzioni nella citazione «${quote}»`, () => {
