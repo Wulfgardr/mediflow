@@ -42,7 +42,7 @@ export const SCHEDULED_BACKUP_RUNTIME_ROSTER = Object.freeze([
   ['lib/reference-data/prosthetics-import-options.ts', '65140db5ea1d443573f9c7badbdd20ec0b2d0daa25bff5f364bf8f2b06418c50'],
   ['lib/reference-data/prosthetics-snapshot.ts', 'a32dbdc57e1991eccd9a28324718fb280cde9364e015e7694e7d1522bb638b94'],
   ['lib/attachment-path.ts', '845962ee6c8ea23479ee58090d48ddc77d20bd5364ca3d5fd2d5c5de0c8183bd'],
-  ['lib/reference-data/prosthetics-catalog-contract.ts', '2ad9638759dd09ee76aea62bf4d53986d13ad818e38aeefb97b2b415f875318d'],
+  ['lib/reference-data/prosthetics-catalog-contract.ts', '7273b57dab13704a918cd75884e574fac7755f1c757ab0ddd91cc1ec7f27d41c'],
 ].map(([file, sha256, passive]) => Object.freeze({ path: file, sha256, passive: passive === true })));
 
 // Import closure from lock-pinned better-sqlite3 12.6.2, bindings 1.5.0 and
