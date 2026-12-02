@@ -117,7 +117,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
     const { pin, setPin } = pinEntry;
     const [dragging, setDragging] = useState(false);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
-    const pinError = pinEntry.error ?? pinSubmitError;
+    const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
     // The ambulatory scope of the local reference, resolved like the server does (selected, else default).
     const scope = useRef('predefinito-non-letto');
     const resolveScope = useCallback(async () => {

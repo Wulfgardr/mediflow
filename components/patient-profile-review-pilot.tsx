@@ -61,7 +61,7 @@ export function PatientProfileNotesReview({ patientId, mode }: Readonly<{ patien
     const { pin, setPin } = pinEntry;
     const [attempt, setAttempt] = useState(0);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
-    const pinError = pinEntry.error ?? pinSubmitError;
+    const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
     const generation = useRef(0);
     const pending = useRef<AbortController | null>(null);
     const activeReview = useRef<Prepared | null>(null);

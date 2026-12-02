@@ -1751,6 +1751,11 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(masterKey: masterKey)
         await MainActor.run { model.newEntryTitle = "Synthetic draft" }
+        for invalid in ["012345678", "AbC!09", "１２３４"] {
+            await model.changePin(currentPin: "Archivio09", newPin: invalid)
+            let message = await model.errorMessage
+            XCTAssertEqual(message, "Il PIN richiede da 4 a 8 cifre.")
+        }
         await model.changePin(currentPin: "1357", newPin: "1357")
         let calls = await source.pinChangeCalls
         let connection = await model.clinicalWorkspaceConnection

@@ -78,7 +78,7 @@ export function createWebAmbulatoryDestructiveService(options: {
 
         async execute(request: Request, access: WebAmbulatoryAccess, input: unknown): Promise<Reply> {
             if (!commandObject(input, ['reference', 'pin']) || typeof input.reference !== 'string' || !/^[a-f0-9]{64}$/u.test(input.reference)
-                || typeof input.pin !== 'string' || !isStoredConfirmationPin(input.pin)) return reply(400, 'AMBULATORY_COMMAND_INPUT_INVALID');
+                || !isStoredConfirmationPin(input.pin)) return reply(400, 'AMBULATORY_COMMAND_INPUT_INVALID');
             const reference = input.reference, { session, generation } = access;
             const entry = prepared.get(reference);
             if (!entry) return reply(409, 'AMBULATORY_COMMAND_UNKNOWN');

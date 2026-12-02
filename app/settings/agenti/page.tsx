@@ -68,9 +68,9 @@ export default function AgentSettingsPage() {
     const localKitPinEntry = useConfirmationPin('numeric');
     const { pin: localKitPin, setPin: setLocalKitPin } = localKitPinEntry;
     const [localKitPinSubmitError, setLocalKitPinSubmitError] = useState<string | null>(null);
-    const pinError = pinEntry.error ?? pinSubmitError;
-    const approvalPinError = approvalPinEntry.error ?? approvalPinSubmitError;
-    const localKitPinError = localKitPinEntry.error ?? localKitPinSubmitError;
+    const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
+    const approvalPinError = approvalPinEntry.valid ? null : approvalPinEntry.error ?? approvalPinSubmitError;
+    const localKitPinError = localKitPinEntry.valid ? null : localKitPinEntry.error ?? localKitPinSubmitError;
     async function run(action: () => Promise<void>, clearPins = true) {
         setBusy(true); setError(null); setPinSubmitError(null); setApprovalPinSubmitError(null); setLocalKitPinSubmitError(null);
         try { await action(); } catch (failure) {
