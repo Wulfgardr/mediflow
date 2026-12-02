@@ -12,7 +12,7 @@ npm run --silent test:ui:cli -- \
   --out "$PROVE" --file e2e/ui-cli/web-091.jsonl
 ```
 
-[La sequenza della candidata 0.9.1](../e2e/ui-cli/web-091.jsonl) configura e sblocca l’archivio di prova con passphrase e PIN sintetici. Crea Adele Collaudo dalla UI, la cerca e apre la scheda. Aggiunge un documento di testo, attende la conferma di salvataggio, apre l’originale e ne verifica il contenuto. Torna al riepilogo e scrive una bozza. Restringe la vista da 1320 a 390 px, apre **Altro** e usa **In arrivo**. Torna alla bozza, ripristina 1320 px, chiude il compositore e riapre la bozza via tastiera verificando lo stesso testo. Sulla candidata, usa il percorso e lo SHA della relativa build. Le etichette appartengono alla build eseguita. Dopo una variazione della UI, usa `discover` per aggiornare le azioni.
+[La sequenza della candidata 0.9.1](../e2e/ui-cli/web-091.jsonl) configura e sblocca l’archivio di prova con passphrase e PIN sintetici. Crea Adele Collaudo dalla UI, la cerca e apre la scheda. Aggiunge un documento di testo, attende la conferma di salvataggio, apre l’originale e ne verifica il contenuto. Torna al riepilogo e scrive una bozza. Restringe la vista da 1320 a 390 px, apre **Altro** e usa **Da decidere**. Torna alla bozza, ripristina 1320 px, chiude il compositore e riapre la bozza via tastiera verificando lo stesso testo. Sulla candidata, usa il percorso e lo SHA della relativa build. Le etichette appartengono alla build eseguita. Dopo una variazione della UI, usa `discover` per aggiornare le azioni.
 
 Per guidare il banco dal terminale, ometti `--file` e invia singole righe come queste. Per riprodurre la sequenza via pipe, passa le stesse righe a stdin.
 

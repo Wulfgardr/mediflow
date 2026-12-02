@@ -172,6 +172,17 @@ jobs:
           })) console.log(`${key}=${value}`);
           NODE
 
+      - name: Run Web UI CLI script
+        if: matrix.shard == 1 || matrix.shard == 3
+        env:
+          UI_CLI_SCRIPT: ${{ matrix.shard == 1 && 'e2e/ui-cli/web-diary-revisions.jsonl' || 'e2e/ui-cli/web-091.jsonl' }}
+        run: |
+          cli_temp="$(mktemp -d "${RUNNER_TEMP}/mediflow-ui-cli.XXXXXX")"
+          trap 'rm -rf -- "$cli_temp"' EXIT
+          export TMPDIR="$cli_temp"
+          npm run test:ui:cli -- --build "$E2E_ISOLATED_STANDALONE_DIR" --revision "$GITHUB_SHA" \
+            --out "$cli_temp" --file "$UI_CLI_SCRIPT"
+
       - name: Seed ephemeral e2e database
         run: |
           # @Codex: satisfy the canonical synthetic-fixture preconditions before seeding.
