@@ -83,7 +83,7 @@ function mobileStripItems(pathname: string): Array<{ item: SettingsNavItem; chil
         { item: SETTINGS_OVERVIEW, child: false },
         ...SETTINGS_SECTIONS.flatMap(section => [
             { item: section as SettingsNavItem, child: false },
-            ...(section.children && section.children.some(child => isSettingsItemActive(child, pathname))
+            ...(section.children && isSettingsSectionOpen(section, pathname)
                 ? section.children.map(item => ({ item, child: true }))
                 : []),
         ]),
