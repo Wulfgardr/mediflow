@@ -12,7 +12,7 @@ passo solo.
 
 | Passaggio | Codice |
 | --- | --- |
-| Ammissione (sessione, archivio, autorità al deposito e agente) | `admittedCassette` in `lib/agent-visit-application.ts` e `agentCassetteReviewBlock` in `lib/agent-cassette-store.ts` |
+| Ammissione (sessione, archivio, autorità al deposito e agente) | `admittedCassette` in `lib/agent-visit-application.ts` e `agentCassetteReviewStatus` in `lib/agent-cassette-store.ts` |
 | Voce ancora da decidere, ripetizione con ricevuta | `decideAgentVisitItem`, ricerca di `agent.item.applied` e `agent.item.discarded` |
 | Una sola scheda per visita | `visitRecipients` in `decideAgentVisitItem` e `commitAgentVisit` |
 | Chiusura applicata o decisa | `visitDecisionState`, `closeDecidedVisit` |
