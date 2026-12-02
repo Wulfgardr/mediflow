@@ -2,7 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
+import { bootstrapUnlockedSession, lockAllTabsAndSignIn, openUnlockedDocument } from './utils';
 import { liveSyntheticTracks, syntheticMicrophone, syntheticPatient } from './local-voice-utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
 import { randomSyntheticTaxCode } from '../lib/patient-identity.test-support';
@@ -104,6 +104,12 @@ test('dalla scheda: registro una visita a due voci, pausa, ripresa, fine, rilegg
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeFocused();
     await capture(info, page, '2-registrazione-pronta.png');
+    const external: string[] = [];
+    const origin = new URL(page.url()).origin;
+    page.on('request', request => {
+        if (new URL(request.url()).origin !== origin) external.push(request.url());
+    });
+    page.on('websocket', socket => external.push(socket.url()));
     await recordUntilReview(page, recorder, true);
     expect(service().state.session?.subject).toBe(`paziente:${patientId}`);
     expect(Math.abs(dominantFrequency(service().samples(), 16_000) - TONE_HZ)).toBeLessThan(15);
@@ -126,6 +132,7 @@ test('dalla scheda: registro una visita a due voci, pausa, ripresa, fine, rilegg
     await expect(editor).toContainText('Paziente: Bene, prendo il Ramipril ogni mattina.');
     await expect.poll(() => service().state.session).toBeNull();
     await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
+    expect(external).toEqual([]);
     expect(await page.evaluate(async (id) => (await fetch(`/api/entries?patientId=${id}`)).json(), patientId)).toEqual([]);
     await capture(info, page, '4-testo-nella-nota.png');
 
@@ -221,47 +228,31 @@ test('il testo di un altro paziente o di un’altra prima visita non viene prepa
     await openUnlockedDocument(page, `/patients/${first}/modules?voce=nuova`, pin);
     await recordUntilReview(page, page.getByTestId('local-voice-recorder'), false);
 
+    const other = await context.newPage();
+    await openUnlockedDocument(other, `/patients/${first}/modules?voce=nuova`, pin);
+    await expect(other.getByTestId('local-voice-foreign')).toBeVisible();
+    await expect(other.getByTestId('local-voice-review')).toHaveCount(0);
+    await other.close();
+
     await openUnlockedDocument(page, `/patients/${second}/modules?voce=nuova`, pin);
     const recorder = page.getByTestId('local-voice-recorder');
-    await expect(recorder.getByTestId('local-voice-foreign')).toContainText('C’è da rivedere la registrazione di un altro paziente.');
-    await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
-    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toHaveCount(0);
-    await expect(page.getByText('Buongiorno, come va la pressione')).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText('');
-    await capture(info, page, '11-registrazione-di-un-altro-paziente.png');
-    await recorder.getByRole('link', { name: 'Apri la sua scheda' }).click();
-    await expect(page).toHaveURL(new RegExp(`/patients/${first}/modules\\?voce=nuova#registrazione$`));
-    await expect(page.getByTestId('local-voice-review')).toBeVisible();
-
-    service().state.subjectOverride = `paziente:${second}`;
-    await openUnlockedDocument(page, `/patients/${first}/modules?voce=nuova`, pin);
-    await expect(page.getByTestId('local-voice-foreign')).toContainText('C’è da rivedere la registrazione di un altro paziente.');
-    await expect(page.getByTestId('local-voice-review')).toHaveCount(0);
-    await expect(page.getByText('Buongiorno, come va la pressione')).toHaveCount(0);
-    service().state.subjectOverride = null;
-    await openUnlockedDocument(page, `/patients/${first}/modules?voce=nuova`, pin);
-    await expect(page.getByTestId('local-voice-review')).toBeVisible();
-    await page.getByTestId('local-voice-recorder').getByRole('button', { name: 'Scarta' }).click();
-    await page.getByRole('button', { name: 'Scarta', exact: true }).last().click();
+    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect.poll(() => service().state.session).toBeNull();
+    expect(service().state.blocks).toEqual([]);
+    await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText('');
+    await capture(info, page, '11-cambio-paziente.png');
 
     await openUnlockedDocument(page, '/patients/new', pin);
-    await recordUntilReview(page, page.getByTestId('local-voice-recorder'), false);
-    const other = await context.newPage();
-    await syntheticMicrophone(other, { tone: TONE_HZ });
-    await openUnlockedDocument(other, '/patients/new', pin);
-    const elsewhere = other.getByTestId('local-voice-recorder');
-    await expect(elsewhere.getByTestId('local-voice-foreign')).toContainText('C’è da rivedere la registrazione di una prima visita aperta altrove.');
-    await expect(elsewhere.getByTestId('local-voice-review')).toHaveCount(0);
-    await expect(other.getByTestId('dossier-group')).toHaveCount(0);
-    await capture(info, other, '12-prima-visita-di-un-altra-bozza.png');
-    await elsewhere.getByRole('button', { name: 'Scarta quella registrazione' }).click();
-    await other.getByRole('button', { name: 'Scarta', exact: true }).last().click();
+    await recordUntilReview(page, recorder, false);
+    await lockAllTabsAndSignIn(page, pin);
+    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect.poll(() => service().state.session).toBeNull();
-    await expect(elsewhere.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
+    await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
+    await capture(info, page, '12-blocco-sessione.png');
 });
 
-test('pausa, ricarico e riprendo: tutto l’audio dopo la ripresa arriva al servizio', async ({ page }, info) => {
+test('ricaricare una scheda in pausa chiude la visita precedente', async ({ page }, info) => {
     test.setTimeout(120_000);
     await startService();
     await syntheticMicrophone(page, { tone: TONE_HZ });
@@ -273,25 +264,11 @@ test('pausa, ricarico e riprendo: tutto l’audio dopo la ripresa arriva al serv
     await expect.poll(() => service().state.blocks.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     await recorder.getByRole('button', { name: 'Pausa' }).click();
     await expect(recorder.getByTestId('local-voice-indicator')).toContainText('In pausa');
-    const beforePause = service().state.blocks.length;
-
     await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
-    await expect(recorder.getByTestId('local-voice-indicator')).toContainText('In pausa');
-    const sent: Array<{ sequence: number; repeated: boolean }> = [];
-    page.on('response', async (response) => {
-        if (!response.url().includes('/audio?') || response.status() !== 202) return;
-        const body = await response.json().catch(() => null) as { sequence?: number; repeated?: boolean } | null;
-        if (body && typeof body.sequence === 'number') sent.push({ sequence: body.sequence, repeated: body.repeated === true });
-    });
-    await recorder.getByRole('button', { name: 'Riprendi' }).click();
-    await expect(recorder.getByTestId('local-voice-indicator')).toContainText('In registrazione', { timeout: 15_000 });
-    await expect.poll(() => service().state.blocks.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(beforePause + 5);
-    await recorder.getByRole('button', { name: 'Pausa' }).click();
-    await expect(recorder.getByTestId('local-voice-indicator')).toContainText('In pausa');
-    await expect.poll(() => sent.length).toBe(service().state.blocks.length - beforePause);
-    expect(sent.filter((item) => item.repeated)).toEqual([]);
-    expect(sent[0].sequence).toBe(beforePause);
-    await capture(info, page, '13-ripresa-dopo-il-ricarico.png');
+    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
+    await expect.poll(() => service().state.session).toBeNull();
+    expect(service().state.blocks).toEqual([]);
+    await capture(info, page, '13-ricarico-dopo-pausa.png');
 });
 
 test('lascio la nuova voce mentre il microfono si apre: nessun microfono resta aperto e nessuna sessione nasce', async ({ page }, info) => {

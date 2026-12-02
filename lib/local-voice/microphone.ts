@@ -49,6 +49,8 @@ export async function openMicrophone(onBlock: (pcm: Uint8Array) => void): Promis
         async close() {
             if (closed) return;
             closed = true;
+            flushed?.();
+            flushed = null;
             stream.getTracks().forEach((track) => track.stop());
             source.disconnect();
             capture.port.onmessage = null;

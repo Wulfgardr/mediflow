@@ -1,3 +1,5 @@
+import type { VoiceVisit } from './visit';
+import { prepareVoiceModelText } from './model-text';
 import { LocalVoiceError, localVoiceClient, localVoiceEndpointFromEnv, type LocalVoiceEndpoint, type LocalVoiceSnapshot } from './client.mjs';
 
 export type LocalVoiceMode = 'visit' | 'dictation';
@@ -11,7 +13,7 @@ export type LocalVoicePageSnapshot = Pick<LocalVoiceSnapshot, 'id' | 'subject' |
 export type LocalVoiceReply = { status: number; body: unknown };
 
 type Client = ReturnType<typeof localVoiceClient>;
-type Owner = { user: string; subject: string; next: number; queue: Promise<unknown> };
+type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; queue: Promise<unknown> };
 
 const SUBJECT = /^(paziente|prima-visita):[A-Za-z0-9-]{8,64}$/u;
 const SESSION = /^[a-f0-9]{32}$/u;
@@ -22,8 +24,8 @@ export function localVoiceSubject(value: unknown): string | null {
     return typeof value === 'string' && SUBJECT.test(value) ? value : null;
 }
 
-function foreignOf(owner: Owner | undefined, user: string, subject: string): LocalVoiceForeign {
-    if (!owner || owner.user !== user) return { kind: 'other-user' };
+function foreignOf(owner: Owner | undefined, caller: VoiceVisit, subject: string): LocalVoiceForeign {
+    if (!owner || owner.caller.session !== caller.session) return { kind: 'other-user' };
     const patient = /^paziente:(.+)$/u.exec(subject);
     return patient ? { kind: 'patient', subject, patientId: patient[1] } : { kind: 'first-visit', subject };
 }
@@ -59,8 +61,8 @@ function failure(error: unknown): LocalVoiceReply {
  * The only path from a page to the local voice service (ADR 0204): the page never talks to it.
  * A transcript reaches a page only for the user who started the session and for the subject it was started for.
  */
-export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, platform = process.platform, client = localVoiceClient }: {
-    endpoint?: () => LocalVoiceEndpoint | null; platform?: NodeJS.Platform; client?: (endpoint: LocalVoiceEndpoint) => Client;
+export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, platform = process.platform, client = localVoiceClient, leaseMs = 300_000 }: {
+    leaseMs?: number; endpoint?: () => LocalVoiceEndpoint | null; platform?: NodeJS.Platform; client?: (endpoint: LocalVoiceEndpoint) => Client;
 } = {}) {
     const owners = new Map<string, Owner>();
     let creationQueue: Promise<unknown> = Promise.resolve();
@@ -68,17 +70,27 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
         const target = endpoint();
         return target ? client(target) : null;
     };
-    const owned = (id: unknown, user: string, subject: unknown): Owner | null => {
+    const owned = (id: unknown, caller: VoiceVisit, subject: unknown): Owner | null => {
         if (typeof id !== 'string' || !SESSION.test(id)) return null;
         const owner = owners.get(id);
-        return owner && owner.user === user && owner.subject === localVoiceSubject(subject) ? owner : null;
+        if (owner && !owner.deleting && owner.caller.session === caller.session && owner.caller.visit === caller.visit && owner.subject === localVoiceSubject(subject)) {
+            owner.lease.refresh();
+            return owner;
+        }
+        return null;
     };
-    const matching = (owner: Owner, snapshot: LocalVoiceSnapshot): LocalVoiceReply => snapshot.subject === owner.subject
+    const revoke = (id: string, owner: Owner) => {
+        if (owners.get(id) === owner) owners.delete(id);
+        for (const block of owner.blocks) block.fill(0);
+        owner.blocks.clear();
+    };
+    const matching = (id: string, owner: Owner, snapshot: LocalVoiceSnapshot): LocalVoiceReply => owners.get(id) === owner
+        && snapshot.id === id && snapshot.subject === owner.subject
         ? { status: 200, body: pageSnapshot(snapshot, owner.next) }
         : { status: 409, body: { error: 'subject-mismatch' } };
 
     return {
-        async status(user: string, subject: unknown): Promise<LocalVoiceReply> {
+        async status(caller: VoiceVisit, subject: unknown): Promise<LocalVoiceReply> {
             const expected = localVoiceSubject(subject);
             if (!expected) return { status: 400, body: { error: 'subject' } };
             const voice = connect();
@@ -89,13 +101,13 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             const current = status.session;
             const owner = current ? owners.get(current.id) : undefined;
             if (!current || !owner) return { status: 200, body: { availability, session: null } };
-            const own = owner?.user === user && owner.subject === expected && current.subject === expected;
+            const own = owner.caller.session === caller.session && owner.caller.visit === caller.visit && owner.subject === expected && current.subject === expected;
             return { status: 200, body: { availability, session: own
                 ? { id: current.id, state: current.state, own: true }
-                : { id: owner?.user === user ? current.id : null, state: current.state, own: false, foreign: foreignOf(owner, user, current.subject) } } };
+                : { id: owner.caller.session === caller.session && owner.subject.startsWith('prima-visita:') ? current.id : null, state: current.state, own: false, foreign: foreignOf(owner, caller, owner.subject) } } };
         },
 
-        async create(user: string, input: { subject?: unknown; mode?: unknown; vocabulary?: unknown }): Promise<LocalVoiceReply> {
+        async create(caller: VoiceVisit, input: { subject?: unknown; mode?: unknown; vocabulary?: unknown }): Promise<LocalVoiceReply> {
             const subject = localVoiceSubject(input.subject);
             const mode: LocalVoiceMode | null = input.mode === 'visit' || input.mode === 'dictation' ? input.mode : null;
             if (!subject || !mode) return { status: 400, body: { error: 'request' } };
@@ -113,45 +125,66 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                     await voice.discard(created.id).catch(() => undefined);
                     throw new LocalVoiceError('subject-mismatch', 409);
                 }
-                const owner: Owner = { user, subject, next: 0, queue: Promise.resolve() };
+                const lease = setTimeout(() => {
+                    const current = owners.get(created.id);
+                    if (!current || current.lease !== lease) return;
+                    revoke(created.id, current);
+                    void voice.discard(created.id).catch(() => undefined);
+                }, leaseMs);
+                lease.unref();
+                const owner: Owner = { deleting: false, caller, lease, subject, blocks: new Set(), next: 0, queue: Promise.resolve() };
                 owners.set(created.id, owner);
                 return { voice, id: created.id, owner };
             });
             creationQueue = registered.catch(() => undefined);
             try {
                 const { voice, id, owner } = await registered;
-                return matching(owner, await voice.command(id, 'start'));
+                try {
+                    const reply = matching(id, owner, await voice.command(id, 'start'));
+                    if (reply.status === 200) return reply;
+                    throw new LocalVoiceError('subject-mismatch', 409);
+                } catch (error) {
+                    revoke(id, owner);
+                    clearTimeout(owner.lease);
+                    await voice.discard(id).catch(() => undefined);
+                    throw error;
+                }
             } catch (error) { return failure(error); }
         },
 
-        async snapshot(user: string, id: unknown, subject: unknown): Promise<LocalVoiceReply> {
-            const owner = owned(id, user, subject);
+        async snapshot(caller: VoiceVisit, id: unknown, subject: unknown): Promise<LocalVoiceReply> {
+            const owner = owned(id, caller, subject);
             if (!owner) return { status: 404, body: { error: 'session-not-found' } };
             const voice = connect();
             if (!voice) return { status: 503, body: { error: 'off' } };
-            try { return matching(owner, await voice.get(id as string)); } catch (error) { return failure(error); }
+            try { return matching(id as string, owner, await voice.get(id as string)); } catch (error) { return failure(error); }
         },
 
-        async command(user: string, id: unknown, subject: unknown, command: unknown): Promise<LocalVoiceReply> {
-            const owner = owned(id, user, subject);
+        async command(caller: VoiceVisit, id: unknown, subject: unknown, command: unknown): Promise<LocalVoiceReply> {
+            const owner = owned(id, caller, subject);
             if (!owner) return { status: 404, body: { error: 'session-not-found' } };
             if (command !== 'pause' && command !== 'resume' && command !== 'stop') return { status: 400, body: { error: 'request' } };
             const voice = connect();
             if (!voice) return { status: 503, body: { error: 'off' } };
-            const run = owner.queue.then(() => voice.command(id as string, command));
+            const run = owner.queue.then(() => {
+                if (owners.get(id as string) !== owner) throw new LocalVoiceError('session-not-found', 404);
+                return voice.command(id as string, command);
+            });
             owner.queue = run.catch(() => undefined);
-            try { return matching(owner, await run); } catch (error) { return failure(error); }
+            try { return matching(id as string, owner, await run); } catch (error) { return failure(error); }
         },
 
         /** Blocks reach the service once each and in the page's order; a repeated block is acknowledged, not resent. */
-        async audio(user: string, id: unknown, subject: unknown, sequence: unknown, pcm: Uint8Array): Promise<LocalVoiceReply> {
-            const owner = owned(id, user, subject);
+        async audio(caller: VoiceVisit, id: unknown, subject: unknown, sequence: unknown, pcm: Uint8Array): Promise<LocalVoiceReply> {
+            const owner = owned(id, caller, subject);
             if (!owner) return { status: 404, body: { error: 'session-not-found' } };
             const seq = typeof sequence === 'string' && /^(0|[1-9][0-9]{0,8})$/u.test(sequence) ? Number(sequence) : null;
             if (seq === null || pcm.byteLength === 0 || pcm.byteLength % 2 !== 0) return { status: 400, body: { error: 'request' } };
             const voice = connect();
             if (!voice) return { status: 503, body: { error: 'off' } };
+            owner.blocks.add(pcm);
             const run = owner.queue.then(async (): Promise<LocalVoiceReply> => {
+                if (owners.get(id as string) !== owner) return { status: 404, body: { error: 'session-not-found' } };
                 if (seq < owner.next) return { status: 202, body: { sequence: seq, repeated: true, expected: owner.next } };
                 if (seq > owner.next) return { status: 409, body: { error: 'out-of-order', expected: owner.next } };
                 await voice.audio(id as string, pcm);
@@ -160,18 +193,44 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             });
             owner.queue = run.catch(() => undefined);
             try { return await run; } catch (error) { return failure(error); }
+            finally { owner.blocks.delete(pcm); pcm.fill(0); }
         },
 
-        async discard(user: string, id: unknown, subject: unknown): Promise<LocalVoiceReply> {
-            const owner = owned(id, user, subject);
+        async prepareModel(caller: VoiceVisit, id: string, subject: unknown, consent: unknown, reviewedSha256: unknown): Promise<LocalVoiceReply> {
+            const owner = owned(id, caller, subject);
             if (!owner) return { status: 404, body: { error: 'session-not-found' } };
+            if (consent !== id) return { status: 403, body: { error: 'visit-consent-required' } };
             const voice = connect();
             if (!voice) return { status: 503, body: { error: 'off' } };
             try {
-                await voice.discard(id as string);
-                owners.delete(id as string);
-                return { status: 204, body: null };
+                const snapshot = await voice.get(id);
+                const reply = matching(id, owner, snapshot);
+                if (reply.status !== 200) return reply;
+                if (!snapshot.review?.text.trim()) return { status: 409, body: { error: 'review-required' } };
+                return prepareVoiceModelText(snapshot.review.text, reviewedSha256);
             } catch (error) { return failure(error); }
+        },
+
+        async discard(caller: VoiceVisit, id: string, subject: unknown, foreignFirstVisit = false): Promise<LocalVoiceReply> {
+            const candidate = owners.get(id);
+            const owner = foreignFirstVisit && candidate && !candidate.deleting && candidate.caller.session === caller.session && candidate.subject === subject
+                && candidate.subject.startsWith('prima-visita:') ? candidate : owned(id, caller, subject);
+            if (!owner) return { status: 404, body: { error: 'session-not-found' } };
+            const voice = connect();
+            if (!voice) return { status: 503, body: { error: 'off' } };
+            const deleting = { ...owner, deleting: true };
+            revoke(id, owner);
+            owners.set(id, deleting);
+            try {
+                const discarded = await voice.discard(id);
+                revoke(id, deleting);
+                clearTimeout(owner.lease);
+                return discarded ? { status: 204, body: null } : { status: 404, body: { error: 'session-not-found' } };
+            } catch (error) {
+                await owner.queue;
+                if (owners.get(id) === deleting) owners.set(id, { ...owner });
+                return failure(error);
+            }
         },
     };
 }
