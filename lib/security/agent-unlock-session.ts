@@ -14,14 +14,13 @@ function rememberUnlock(ref: string, sessionId: string, controlId: string): Unlo
     if (existing) return existing.sessionId === sessionId && existing.controlId === controlId ? existing : null;
     const port = mintResourcePort(session.projection);
     if (!port) return null;
-    try {
-        if (!registerPrivateResource(port, () => { unlocks.delete(ref); })) return null;
-        const unlock = { sessionId, controlId, confirmed: false, sharedGestures: new Set<string>() };
-        unlocks.set(ref, unlock);
-        return unlock;
-    } finally {
+    if (!registerPrivateResource(port, () => { unlocks.delete(ref); })) {
         releaseResourcePort(port);
+        return null;
     }
+    const unlock = { sessionId, controlId, confirmed: false, sharedGestures: new Set<string>() };
+    unlocks.set(ref, unlock);
+    return unlock;
 }
 
 export function beginAgentUnlock(sessionId: string, controlId: string): string | null {

@@ -1,5 +1,5 @@
 import 'server-only';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { dbServer } from '../db-server';
 import { ambulatories, users } from '../schema';
@@ -11,17 +11,18 @@ import { isCurrentServerSession, type PairedNativeBinding } from './current-sess
 import type { ServerSession } from './server-session';
 import { presentedWebSessionProof, webSessionProofBindings } from './web-session-proof';
 import { resolve, type WebSessionProjection } from './web-auth-lifecycle-owner-adapter';
-import { bootstrapWebAuthControl, webAuthControlIdFromRequest, webAuthSessionIdFromRequest } from './web-auth-control-transport';
+import { bootstrapWebAuthControl, retireWebAuthControlForLock, webAuthControlIdFromRequest, webAuthSessionIdFromRequest } from './web-auth-control-transport';
 import { completeExactWebP3Logout } from './web-auth-logout-server';
 
 export const FIRST_AMBULATORY_OPERATION = 'first-ambulatory.create.v1';
 export const BOOTSTRAP_REFERENCE_HEADER = 'x-mediflow-bootstrap-reference';
+const PREPARATION_LIFETIME_MS = 120_000;
 const GENERATION_HEADER = 'x-mediflow-archive-generation';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type Draft = { operation: typeof FIRST_AMBULATORY_OPERATION; id: string; name: string; address: string | null; description: string | null };
 type Flow = { draft: Draft; native: ServerSession; binding: PairedNativeBinding; request: Request;
-    generation: string; origin: string; controlId: string; createdAt: number; expiresAt: number; webId: string | null };
+    generation: string; origin: string; controlId: string; createdAt: number; expiresAt: number; webId: string | null; expiryTimer: NodeJS.Timeout };
 type Reply = { status: number; value: Record<string, unknown> };
 const denied = (status = 403, code = 'BOOTSTRAP_DENIED'): Reply => ({ status, value: { code } });
 
@@ -47,6 +48,21 @@ function draft(value: unknown): Draft | null {
 export function createAmbulatoryBootstrapService(options: { now?: () => number } = {}) {
     const now = options.now ?? Date.now;
     const flows = new Map<string, Flow>();
+    function forget(reference: string, flow: Flow) {
+        clearInterval(flow.expiryTimer);
+        flows.delete(reference);
+    }
+    function releaseAbandoned(reference: string, flow: Flow, at: number) {
+        if (at < flow.expiresAt || !webSessionProofBindings.controlAvailable(flow.controlId, null)) return;
+        const current = bootstrapWebAuthControl(flow.controlId);
+        if (!current) return;
+        if (current.controlId === flow.controlId) {
+            const receipt = retireWebAuthControlForLock(null, Object.freeze({ controlId: flow.controlId,
+                ifMatch: current.etag, idempotencyKey: randomUUID() }));
+            if (receipt?.outcome !== 'completed') return;
+        }
+        forget(reference, flow);
+    }
     function peer(tx: Tx, flow: Pick<Flow, 'native' | 'binding' | 'request' | 'generation'>): Reply | null {
         assertArchiveGeneration(tx, flow.generation);
         const denial = revalidatePairedCommitAuthority(tx, { request: flow.request, session: flow.native,
@@ -89,6 +105,10 @@ export function createAmbulatoryBootstrapService(options: { now?: () => number }
         begin(request: Request, native: ServerSession, binding: PairedNativeBinding, input: unknown) {
             const payload = draft(input);
             if (!payload) return { ...denied(400, 'BOOTSTRAP_INPUT_INVALID'), control: null };
+            if (flows.size >= 128) {
+                const at = now();
+                for (const [reference, flow] of flows) releaseAbandoned(reference, flow, at);
+            }
             if (flows.size >= 128) return { ...denied(503, 'BOOTSTRAP_CAPACITY'), control: null };
             const generation = archiveGenerationForSession(native);
             if (!generation || request.headers.get(GENERATION_HEADER) !== generation) return { ...denied(409, 'ARCHIVE_REPLACED'), control: null };
@@ -98,9 +118,11 @@ export function createAmbulatoryBootstrapService(options: { now?: () => number }
             const control = bootstrapWebAuthControl(null);
             if (!control) return { ...denied(503), control: null };
             const reference = randomBytes(32).toString('hex');
-            const expiresAt = createdAt + 120_000;
-            flows.set(reference, { draft: payload, native, binding, request, generation, origin: request.headers.get('origin')!,
-                controlId: control.controlId, createdAt, expiresAt, webId: null });
+            const expiresAt = createdAt + PREPARATION_LIFETIME_MS;
+            const expiryTimer = setInterval(() => releaseAbandoned(reference, flow, now()), PREPARATION_LIFETIME_MS).unref();
+            const flow: Flow = { draft: payload, native, binding, request, generation, origin: request.headers.get('origin')!,
+                controlId: control.controlId, createdAt, expiresAt, webId: null, expiryTimer };
+            flows.set(reference, flow);
             return { status: 200, value: { operation: FIRST_AMBULATORY_OPERATION, contractVersion: 1,
                 reference, archiveGeneration: generation, expiresAt }, control };
         },
@@ -145,7 +167,7 @@ export function createAmbulatoryBootstrapService(options: { now?: () => number }
                 || resolution.projection.createdAt < flow.createdAt) return new Response(null, { status: 401 });
             const result = await completeExactWebP3Logout({ name: 'mediflow_session', value: id },
                 { name: 'mediflow_auth_control', value: controlId }, request);
-            if (result.status === 204) flows.delete(request.headers.get(BOOTSTRAP_REFERENCE_HEADER)!);
+            if (result.status === 204) forget(request.headers.get(BOOTSTRAP_REFERENCE_HEADER)!, flow);
             return result;
         },
     };
