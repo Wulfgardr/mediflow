@@ -3,6 +3,13 @@ export const PROSTHETICS_MAX_BYTES = 2 * 1024 * 1024;
 export const PROSTHETICS_MAX_ROWS = 20_000;
 export const PROSTHETICS_COLUMNS = ['codice_sistema', 'codice', 'descrizione', 'versione', 'fonte', 'ambito', 'data_inizio', 'data_fine'] as const;
 export const PROSTHETICS_CONTRACT = 'prosthetics-csv-v1';
+export const PROSTHETICS_WRITE_REFUSALS = Object.freeze({
+    CATALOG_REQUIRED: 'Carica un prontuario protesico con fonte dichiarata nei Repertori prima di registrare prescrizioni di ausili.',
+    CATALOG_REVISION_CONFLICT: 'Il repertorio è cambiato: scegli nuovamente la voce.',
+    ENTRY_NOT_FOUND: 'Voce non disponibile.',
+    SOURCE_NOT_FOUND: 'Provenienza della voce non disponibile.',
+    SOURCE_CHANGED: 'Provenienza della voce incoerente.',
+});
 export const PROSTHETICS_TEMPLATE = `${PROSTHETICS_COLUMNS.join(',')}\r\nCodifica dimostrativa,DEMO-001,"Ausilio inventato, non prescrivibile",esempio-1,Fonte sintetica,Dimostrazione,,\r\n`;
 export type ProstheticsRow = {
     codeSystem: string; code: string; description: string; version: string;

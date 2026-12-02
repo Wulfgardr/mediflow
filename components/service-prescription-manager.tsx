@@ -27,6 +27,7 @@ import {
     type ServicePrescriptionStatus,
 } from '@/lib/db';
 import { notifyDbChange, useLiveQuery, useLiveQueryState } from '@/lib/live-query';
+import { writeFailureMessage } from '@/lib/write-failure-message';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { Badge } from '@/components/ui/badge';
@@ -282,6 +283,7 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
         }
 
         setIsSaving(true);
+        let prescriptionSaved = false;
         try {
             const prescriptionId = crypto.randomUUID();
             await db.servicePrescriptions.add({
@@ -308,6 +310,7 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                 createdAt: new Date(),
                 updatedAt: new Date(),
             });
+            prescriptionSaved = true;
 
             const itemDrafts = parseItemDrafts(form.itemsText, form.serviceName);
             const inheritedServiceCode = itemDrafts.length === 1 ? optionalValue(form.serviceCode) : undefined;
@@ -341,7 +344,9 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
             setForm(emptyForm());
             setIsFormOpen(false);
         } catch (submitError) {
-            setError(submitError instanceof Error ? submitError.message : 'Salvataggio non riuscito.');
+            setError(prescriptionSaved
+                ? 'Prestazione registrata senza tutte le voci richieste. Controllala nell’elenco prima di riprovare.'
+                : writeFailureMessage(submitError, 'Prestazione non salvata. Controlla i dati e riprova.'));
         } finally {
             setIsSaving(false);
         }
