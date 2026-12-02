@@ -12,13 +12,14 @@ import { renderEmissionPlan, type EmissionUnit, type EmissionPlan } from './emis
 
 export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedactionRunner>[0];
 export type PreparedContent = object;
+export type PlaceholderFieldPolicy = Readonly<{ roles: ReadonlySet<PlaceholderRole>; singleValue: boolean }>;
 export type PreparedContentRead = Readonly<{
     payloadSha256: string; payloadBytes: number; payload: string;
     content: Readonly<Record<string, unknown>>;
     entityCounts: Readonly<Record<string, number>>;
     redactionIdentity: RedactionRuntimeIdentity | null;
     assertNoClearIdentifiers(text: string): void;
-    restoreText(text: string, allowedRoles?: ReadonlySet<PlaceholderRole>): string;
+    restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
 }>;
 type Slot = { unit: EmissionUnit; start: number; end: number };
 type Batch = { text: string; slots: Slot[] };
@@ -122,7 +123,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
             }
         }
     }
-    function restoreText(text: string, allowedRoles?: ReadonlySet<PlaceholderRole>): string {
+    function restoreText(text: string, policy?: PlaceholderFieldPolicy): string {
         guard();
         if (typeof text !== 'string') return fail();
         assertNoClearIdentifiers(text);
@@ -134,11 +135,11 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
         const restored = text.replace(PLACEHOLDER_PATTERN, placeholder => {
             let resolved: ReturnType<typeof session.resolve>;
             try { resolved = session.resolve(placeholder); } catch { return fail(); }
-            if (allowedRoles && !allowedRoles.has(resolved.role)) return fail();
+            if (policy && !policy.roles.has(resolved.role)) return fail();
             used += 1;
             return resolved.value;
         });
-        if (used === 0 || (allowedRoles && used !== 1)) return fail();
+        if (used === 0 || (policy?.singleValue && used !== 1)) return fail();
         return restored;
     }
     const ready = (async (): Promise<PreparedContent> => {

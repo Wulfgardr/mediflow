@@ -4,7 +4,8 @@ import { test, mock } from 'node:test';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mockOrdinaryModule } from './ordinary-module.test-support.ts';
-import { createSmartImportOrdinaryTaskProfile } from './ordinary-task-profile';
+import { createDocumentSynthesisOrdinaryTaskProfile, createSmartImportOrdinaryTaskProfile } from './ordinary-task-profile';
+import { captureDocumentSynthesisSourceSet } from '../ai-providers/fabric/document-synthesis-source-set-contract';
 
 const NEURAL: readonly (readonly [string, 'person' | 'organization'])[] = [['Bea Riva', 'person'], ['Ugo Lenti', 'person'], ['Ospedale Demo', 'organization']];
 mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports: {
@@ -201,5 +202,54 @@ test('a provider field accepts its facility and rejects a patient or a date', as
         const patient = token(read.payload, '', 'PAZ');
         assert.doesNotThrow(() => read.parseOutput(output(date, 'Sintesi', { provider: facility })));
         for (const swapped of [patient, date]) assert.throws(() => read.parseOutput(output(date, 'Sintesi', { provider: swapped })));
+    } finally { await job.close(); }
+});
+
+test('Smart Import restores both provider roles and accepts only one date and one request reference', async () => {
+    const reference = 'RIF-DEMO-X';
+    const job = createOrdinaryPreparation(profile(`${SENTINEL} Riferimento ${reference}.`), configuration, undefined,
+        { ...known, identifiers: [reference] });
+    try {
+        const read = readPreparedOrdinaryProfile(await job.ready);
+        const facility = token(read.payload, 'presso ', 'ORG');
+        const doctor = token(read.payload, 'con ', 'PER');
+        const date = token(read.payload, 'ecografia prescritta il ', 'GG');
+        const id = token(read.payload, 'Riferimento ', 'ID');
+        const fields = { provider: `${facility} con ${doctor}`, requestReference: id };
+        const result = read.parseOutput(output(date, 'Sintesi', fields));
+        assert.ok('servicePrescriptions' in result);
+        const [service] = result.servicePrescriptions;
+        assert.equal(service.provider, 'Ospedale Demo con Ugo Lenti');
+        assert.equal(service.prescribedAt, '02/03/2026');
+        assert.equal(service.requestReference, reference);
+        for (const wire of [output(`${date} / ${date}`, 'Sintesi', fields),
+            output(date, 'Sintesi', { ...fields, requestReference: `${id} / ${id}` }),
+            output(date, 'Sintesi', { ...fields, provider: `${facility} con ${id}` })]) {
+            assert.throws(() => read.parseOutput(wire), /ordinary_preparation_invalid/u);
+        }
+    } finally { await job.close(); }
+});
+
+test('Document Synthesis restores the facility and clinician in the prescription and its citation', async () => {
+    const provider = 'Ospedale Demo con Ugo Lenti';
+    const sourceText = `Ecografia presso ${provider}.`;
+    const captured = captureDocumentSynthesisSourceSet({ sources: [{ documentSourceRef: 'doc-synthetic', documentRevision: BigInt(1),
+        documentFreshnessEpoch: BigInt(1), sourceText }], sourceSetEpoch: BigInt(1), revocationGeneration: BigInt(1) });
+    assert.equal(captured.status, 'available');
+    const job = createOrdinaryPreparation(createDocumentSynthesisOrdinaryTaskProfile(captured.sourceSet), configuration);
+    try {
+        const read = readPreparedOrdinaryProfile(await job.ready);
+        const pair = `${token(read.payload, 'presso ', 'ORG')} con ${token(read.payload, 'con ', 'PER')}`;
+        const result = read.parseOutput(JSON.stringify({
+            schemaVersion: 'mediflow.document-synthesis.provider-envelope.v2',
+            output: { schemaVersion: 'mediflow.ai.extract.v1', task: 'document_synthesis', summary: 'Ecografia',
+                data: { qualityLevel: 'green', medications: [], diagnoses: [], problemStatements: [], therapyCandidates: [],
+                    servicePrescriptions: [{ serviceName: 'Ecografia', confidence: 'high', evidence: 'Ecografia', provider: pair }] } },
+            citations: [{ label: 'S1', quote: `Ecografia presso ${pair}.` }],
+            claims: ['summary', 'data.qualityLevel', 'data.servicePrescriptions[0]'].map(claimPath => ({ claimPath, labels: ['S1'] })),
+        }));
+        assert.ok('citations' in result);
+        assert.equal(result.output.data.servicePrescriptions[0].provider, provider);
+        assert.equal(result.citations[0].quote, sourceText);
     } finally { await job.close(); }
 });
