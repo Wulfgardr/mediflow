@@ -334,7 +334,7 @@
     .overview .context > .contextRows, .overview .middle > .activity { gap: var(--record-tray-inset); }
     :global([data-record-tray='diario']) .overview .middle { padding: 0; background: none; box-shadow: none; }
     :global([data-folder-section='quadro']) :is(.overview > .middle, .overview > .side) {
-        max-height: max(320px, calc(100dvh - 212px));
+        max-height: max(320px, calc(100dvh - var(--record-column-reserve, 212px)));
         overflow-y: auto;
     }
     .diaryTools[data-reading='true'] {
@@ -355,7 +355,7 @@
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) .stable { grid-column: 1; grid-row: 1; }
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) .context { grid-column: 3; grid-row: 1; }
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) :is(.middle, .side > .stable, .side > .context) {
-        max-height: max(320px, calc(100dvh - 212px));
+        max-height: max(320px, calc(100dvh - var(--record-column-reserve, 212px)));
         overflow-y: auto;
     }
 }

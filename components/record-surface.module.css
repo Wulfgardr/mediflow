@@ -50,6 +50,11 @@
   .pageHeader > .pageActions { margin-top: -31px; }
 }
 
+@media (min-width: 1001px) and (max-height: 700px) {
+  .page:has(> [data-page-frame]:first-child) { padding-top: 39px; }
+  .pageHeader > .pageActions { margin-top: -20px; }
+}
+
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
