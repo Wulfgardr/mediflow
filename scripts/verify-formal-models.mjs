@@ -325,7 +325,14 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
     checkModel(jar, outputDir, 'archive-maintenance', 'ArchiveMaintenance', [
         ['Drain = TRUE', 'Drain = FALSE', 'Exclusive'],
         ['Fence = TRUE', 'Fence = FALSE', 'BoundWrite'],
-    ], ['NoDraining', 'NoReplacement', 'NoStaleDenial']);
+        ['RequireAbsent = TRUE', 'RequireAbsent = FALSE', 'ProtectedLease'],
+    ], ['NoDraining', 'NoReplacement', 'NoStaleDenial', 'NoSwapAfterRetirement']);
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'archive-lease-retirement', file: 'lib/sqlite-maintenance-admission.test.ts',
+        title: 'an inconclusive PID probe preserves the lease and refuses maintenance',
+        source: 'lib/sqlite-maintenance-admission.mjs', anchor: "if (state === 'absent')", replacement: "if (state !== 'present')",
+        assertion: 'uncertain owner must block maintenance',
+    });
     checkRuntimePair(outputDir, dataDir, {
         name: 'archive-maintenance', file: 'lib/sqlite-maintenance-admission.test.ts',
         title: 'physical replacement drains both participants and rejects the old generation at commit',

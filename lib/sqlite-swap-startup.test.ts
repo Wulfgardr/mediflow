@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runWithSqliteMaintenance } from './sqlite-maintenance-admission.mjs';
 import { openVersionedSqliteDatabase } from './sqlite-schema-open';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -307,7 +308,7 @@ const killedCloser = `
 `;
 
 for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1'], ['0.9.0', 'e0012acb98e4e19b4f28b70e00fce7611927262e']]) {
-    test(`after a gate left by a killed Web process is retired the ${release} admission still opens the archive`, t => {
+    test(`after retiring the gate and lease of a killed Web process the ${release} admission still opens the archive`, async t => {
         const f = fixture(t);
         const killed = spawnSync(process.execPath, ['--input-type=module', '-e', killedCloser], {
             cwd: repo, encoding: 'utf8', timeout: 60_000, env: { ...process.env, MEDIFLOW_DATA_DIR: f.data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' },
@@ -317,6 +318,9 @@ for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36
         const reopened = run(f, web);
         assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr);
         assert.equal(fs.existsSync(f.target + '.maintenance-admission/gate'), false);
+        const leases = path.join(f.target + '.maintenance-admission', 'leases');
+        assert.equal(fs.readdirSync(leases).length, 1);
+        await runWithSqliteMaintenance(f.target, {}, () => assert.deepEqual(fs.readdirSync(leases), []));
         const result = run(f, rollback, { EARLIER_ADMISSION: earlierAdmission(t, revision) });
         assert.equal(result.status, 0, `rollback to ${release} after a retired gate must open the archive: ${result.stdout}`);
         assert.deepEqual(outcome(result), { value: 'Archive A' });
