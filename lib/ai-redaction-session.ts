@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { types } from 'node:util';
-import { evaluateEgress } from './ai-egress-gate';
+import { egressIdentifierSpans } from './ai-egress-gate';
 import type { RedactionEntityType } from './redaction-contracts';
+import { clinicalExpressionRanges, insideClinicalExpression } from './redaction-clinical-expressions';
 import { localIdentifierSpans } from './redaction-identifier-spans';
-import { ANCHOR_SPREAD_DAYS, birthDateDays, clinicalDateDay, dayFromOffset, followsBirthCue, formatDay, inClinicalWindow, isoDay, nameWords, offsetFromAnchor, registryNameWords, writtenDateDay } from './redaction-date-offsets';
+import { ANCHOR_SPREAD_DAYS, birthDateDays, clinicalDateDay, dayFromOffset, followsBirthCue, formatDay, inClinicalWindow, nameWords, offsetFromAnchor, registryNameWords, writtenDateDay } from './redaction-date-offsets';
 
 export type RedactionSessionEntity = Readonly<{
     type: RedactionEntityType;
@@ -44,6 +45,11 @@ export type PlaceholderRole = NamedRole | 'GG';
 export const PLACEHOLDER_PATTERN = /\[\[MF_(?:(PAZ|PER|DAT|NAS|TEL|IND|CF|EML|ORG|ID|ALT)([1-9][0-9]{0,3})|GG(\+0|[+-][1-9][0-9]{0,4}))_([a-z2-7]{8})\]\]/gu;
 const DATE_OFFSET_PLACEHOLDER = /^\[\[MF_GG(\+0|[+-][1-9][0-9]{0,4})_([a-z2-7]{8})\]\]$/u;
 export const RESERVED_PLACEHOLDER_NAMESPACE = /\[\[\s*MF|MF_(?:PAZ|PER|DAT|NAS|TEL|IND|CF|EML|ORG|ID|ALT)\s*[0-9]|MF_GG\s*[+-]/iu;
+export function hasPlaceholderSyntax(text: string): boolean {
+    const normalized = text.normalize('NFKC').replace(/\p{Cf}/gu, '');
+    return RESERVED_PLACEHOLDER_NAMESPACE.test(normalized) || /\[\[|\]\]|(?:PAZ|PER|DAT|NAS|TEL|IND|CF|EML|ORG|ID|ALT|GG)[+-]?\d+_[a-z2-7]{8}\b/iu.test(normalized);
+}
+
 export type ResolvedPlaceholder = Readonly<{ role: PlaceholderRole; value: string }>;
 type Span = { start: number; end: number; type: RedactionEntityType };
 type PreparedSpan = Readonly<{ start: number; end: number; type: RedactionEntityType; replacement: string }>;
@@ -67,10 +73,6 @@ function allocateLiveNonce(): string {
             return nonce;
         }
     }
-}
-
-function escapeRegex(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function splitsSurrogate(text: string, offset: number): boolean {
@@ -166,14 +168,10 @@ function validate(input: RedactionSessionInput): Span[] {
 }
 
 
-function layerOneSpanType(token: string): RedactionEntityType {
-    if (/^\{\{CF(?:_CANDIDATO)?_/.test(token)) return 'tax_id';
-    if (token.startsWith('{{DATA_NASCITA_')) return 'date';
-    if (token.startsWith('{{PERSONA_')) return 'person';
-    if (token.startsWith('{{TELEFONO_')) return 'phone';
-    if (token.startsWith('{{EMAIL_')) return 'email';
-    return 'identifier';
-}
+const layerOneTypes: Readonly<Record<string, RedactionEntityType>> = {
+    codice_fiscale: 'tax_id', codice_fiscale_candidate: 'tax_id', birth_date: 'date',
+    known_name: 'person', phone: 'phone', email: 'email',
+};
 
 function mergeSpans(text: string, spans: Span[]): Span[] {
     spans.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -218,7 +216,7 @@ function withoutNeuralDatesAroundClinicalDates(text: string, neural: Span[], loc
 }
 
 export function createRedactionSession(): Readonly<{
-    prepare: (input: RedactionSessionInput) => PreparedRedaction;
+    prepare: (input: RedactionSessionInput, origin?: 'neural' | 'declared') => PreparedRedaction;
     resolve: (placeholder: string) => ResolvedPlaceholder;
     close: () => void;
 }> {
@@ -245,40 +243,24 @@ export function createRedactionSession(): Readonly<{
         return Object.freeze({ role: 'GG', value: rawByOffset.get(Number(offset[1])) ?? formatDay(day) });
     };
     return Object.freeze({
-        prepare(rawInput: RedactionSessionInput): PreparedRedaction {
+        prepare(rawInput: RedactionSessionInput, origin: 'neural' | 'declared' = 'neural'): PreparedRedaction {
             assertOpen();
             if (preparations.size >= 64) throw new Error('Redaction preparation budget exceeded');
             const input = snapshot(rawInput);
-            const neural = validate(input);
-            const spans: Span[] = [];
-            const layerOne = evaluateEgress({
-                text: input.text, lane: 'clinical',
-                knownIdentifiers: input.knownIdentifiers ? {
-                    names: input.knownIdentifiers.names ? [...input.knownIdentifiers.names] : undefined,
-                    birthDates: input.knownIdentifiers.birthDates ? [...input.knownIdentifiers.birthDates] : undefined,
-                    identifiers: input.knownIdentifiers.identifiers ? [...input.knownIdentifiers.identifiers] : undefined,
-                } : undefined,
-            });
-            for (const [token, value] of layerOne.rehydrationMap ?? []) {
-                if (!value) continue;
-                const pattern = new RegExp(`(?=(${escapeRegex(value)}))`, 'giu');
-                for (const match of input.text.matchAll(pattern)) {
-                    spans.push({ start: match.index, end: match.index + match[1].length, type: layerOneSpanType(token) });
-                }
-            }
+            const detections = validate(input);
+            const registryWords = registryNameWords(input.knownIdentifiers?.names);
+            const clinical = origin === 'neural' && detections.length ? clinicalExpressionRanges(input.text) : [];
+            const neural = detections.filter(span => !insideClinicalExpression(span, clinical)
+                || nameWords(input.text.slice(span.start, span.end)).some(word => registryWords.has(word)));
+            const spans: Span[] = egressIdentifierSpans(input).map(({ start, end, entity }) =>
+                ({ start, end, type: layerOneTypes[entity] ?? 'identifier' }));
             spans.push(...localIdentifierSpans(input.text));
             for (const match of input.text.matchAll(/\b(?:luogo|indirizzo|residenza|domicilio)\s*:\s*([^\r\n;]+?)(?=\.(?:\s|$)|;|\r?\n|$)/giu)) {
                 const start = match.index + match[0].lastIndexOf(match[1]);
                 spans.push({ start, end: start + match[1].length, type: 'address' });
             }
             const birthDays = birthDateDays(input.knownIdentifiers?.birthDates);
-            for (const day of birthDays) {
-                for (const match of input.text.matchAll(new RegExp(`(?<![0-9])${isoDay(day)}(?![0-9])`, 'gu'))) {
-                    spans.push({ start: match.index, end: match.index + match[0].length, type: 'date' });
-                }
-            }
             const merged = mergeSpans(input.text, [...withoutNeuralDatesAroundClinicalDates(input.text, neural, spans), ...spans]);
-            const registryWords = registryNameWords(input.knownIdentifiers?.names);
             const dates = new Map(merged.map(span => {
                 const raw = input.text.slice(span.start, span.end);
                 const day = clinicalDateDay(raw);
@@ -306,7 +288,7 @@ export function createRedactionSession(): Readonly<{
                 if (token && birth && DATE_OFFSET_PLACEHOLDER.test(token)) throw new Error('Redaction birth date already offset');
                 if (!token && day !== null && !birth && anchor !== undefined && reference !== undefined && inClinicalWindow(day, reference)) {
                     const offset = offsetFromAnchor(day, anchor);
-                    if (offset !== null) {
+                    if (offset !== null && (!rawByOffset.has(offset) || rawByOffset.get(offset) === raw)) {
                         token = `[[MF_GG${offset < 0 ? '-' : '+'}${Math.abs(offset)}_${nonce}]]`;
                         tokensByValue.set(raw, token);
                         if (!rawByOffset.has(offset)) rawByOffset.set(offset, raw);

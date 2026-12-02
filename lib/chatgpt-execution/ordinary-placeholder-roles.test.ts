@@ -25,7 +25,7 @@ const configuration = { pythonExecutable: '/synthetic/python', workerPath: '/syn
 const known = { names: ['Ada Sintetica'], birthDates: ['17/04/1972'] };
 const SENTINEL = 'Ada Sintetica, CF RSSMRA80A01H501U, nata il 17/04/1972, tel. 347 123 4567, ada.sintetica@example.invalid, indirizzo: Via Fittizia 3. '
     + 'Accompagnata dalla figlia Bea Riva. Visita del 12/03/2026 presso Ospedale Demo con Ugo Lenti; ecografia prescritta il 02/03/2026. Ada Sintetica riferisce dolore.';
-const IDENTITIES = ['Ada Sintetica', 'RSSMRA80A01H501U', '17/04/1972', '347 123 4567', 'ada.sintetica@example.invalid', 'Via Fittizia', 'Bea Riva', 'Ugo Lenti', 'Ospedale Demo', '12/03/2026', '02/03/2026'];
+const IDENTITIES = ['Ada Sintetica', 'RSSMRA80A01H501U', '17/04/1972', '347 123 4567', 'ada.sintetica@example.invalid', 'Via Fittizia 3', 'Bea Riva', 'Ugo Lenti', 'Ospedale Demo', '12/03/2026', '02/03/2026'];
 
 function projection(content = SENTINEL) {
     return { schemaVersion: 'mediflow.smart-import.projection.v1', capability: 'smart_import', patientRef: 'patient_synthetic', selectionEpoch: 1, patientRevision: 1, sourceRevision: 1,
@@ -160,4 +160,46 @@ test('I6: the anchor does not follow from the payload bytes and the birth date n
         } finally { await job.close(); }
     }
     assert.ok(offsets.size > 1);
+});
+
+test('a damaged marker or two tokens in a single date field invalidate the response', async () => {
+    const { job, read } = await prepared();
+    try {
+        const date = token(read.payload, 'ecografia prescritta il ', 'GG');
+        const patient = token(read.payload, '', 'PAZ');
+        for (const wire of [output(`${date} ${date}`), output(date, patient.replace('MF_', 'MX_')),
+            output(date, `[${patient}]`), output(date, patient.replace('MF_', 'ＭＦ＿'))]) {
+            assert.throws(() => read.parseOutput(wire));
+        }
+    } finally { await job.close(); }
+});
+
+test('an identifier in a structural source reference prevents issuing the outbound payload', async () => {
+    const value = projection('Testo sintetico.');
+    const unsafe = { ...value, sources: [{ ...value.sources[0], id: 'RSSMRA80A01H501U' }] };
+    const task = createSmartImportOrdinaryTaskProfile({ projection: unsafe, generatedAt: value.capturedAt });
+    const job = createOrdinaryPreparation(task, configuration, undefined, known);
+    try { await assert.rejects(job.ready, /ordinary_preparation_invalid/u); } finally { await job.close(); }
+});
+
+test('clear identity from the registry or neural preparation cannot be substituted for an issued marker', async () => {
+    const { job, read } = await prepared();
+    try {
+        const patient = token(read.payload, '', 'PAZ');
+        const date = token(read.payload, 'ecografia prescritta il ', 'GG');
+        for (const raw of IDENTITIES) {
+            assert.throws(() => read.parseOutput(output(date, `${patient} con ${raw}`)), raw);
+        }
+    } finally { await job.close(); }
+});
+
+test('a provider field accepts its facility and rejects a patient or a date', async () => {
+    const { job, read } = await prepared();
+    try {
+        const date = token(read.payload, 'ecografia prescritta il ', 'GG');
+        const facility = token(read.payload, 'presso ', 'ORG');
+        const patient = token(read.payload, '', 'PAZ');
+        assert.doesNotThrow(() => read.parseOutput(output(date, 'Sintesi', { provider: facility })));
+        for (const swapped of [patient, date]) assert.throws(() => read.parseOutput(output(date, 'Sintesi', { provider: swapped })));
+    } finally { await job.close(); }
 });
