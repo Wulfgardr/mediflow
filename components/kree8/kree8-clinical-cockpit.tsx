@@ -58,17 +58,21 @@ import type {
 import styles from './kree8-clinical-cockpit-shell.module.css';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 
-const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea));
-const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea));
-const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea));
-const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea));
-const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea));
-const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea));
-const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea));
-const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea));
-const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea));
-const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea));
-const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter));
+function AreaLoading() {
+  return <p role="status">Caricamento…</p>;
+}
+
+const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea), { loading: AreaLoading });
+const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea), { loading: AreaLoading });
+const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea), { loading: AreaLoading });
+const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea), { loading: AreaLoading });
+const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea), { loading: AreaLoading });
+const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea), { loading: AreaLoading });
+const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea), { loading: AreaLoading });
+const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea), { loading: AreaLoading });
+const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea), { loading: AreaLoading });
+const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea), { loading: AreaLoading });
+const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter), { loading: () => null });
 
 export { AREA_ID_VALUES };
 export type { AreaId };
@@ -686,7 +690,7 @@ export function Kree8ClinicalCockpit({
                 ))}
               </nav>
             ) : null}
-            <Suspense fallback={<p role="status">Caricamento…</p>}>
+            <Suspense fallback={<AreaLoading />}>
               <div ref={focusAreaContent} className={styles.focusContent}>
                 <AreaContent
                   setFilter={setFilter}
