@@ -182,6 +182,14 @@ cells.push({ route: 'v1/network/patients/[id]/attachments', method: 'POST', tabl
     fields: ['name', 'path', 'data'], body: () => ({ name: sealed, path: sealed, data: sealed, size: 1, type: 'text/plain' }) });
 
 for (const table of ['service_prescriptions', 'service_prescription_items'] as const) {
+    cells.push({ route: 'v1/network/service-prescriptions/complete', method: 'POST', table,
+        fields: encryptedFields[table], body: () => ({}), legacyRefusal: true,
+        wire: (_, value, field, id) => {
+            const parent = { id: id.patient + '-atomic', patientId: id.patient, prescribedAt: when, serviceName: sealed };
+            const item = { id: parent.id + '-1', prescriptionId: parent.id, ordinal: 1, serviceName: sealed };
+            return table === 'service_prescriptions' ? { ...parent, [field]: value, items: [item] }
+                : { ...parent, items: [{ ...item, [field]: value }] };
+        } });
     cells.push({ route: 'service-prescription-sets', method: 'POST', table, fields: encryptedFields[table], body: () => ({}),
         wire: (_, value, field, id) => {
             const patientId = id.patient;
@@ -248,6 +256,7 @@ const routeModules: Record<string, () => Record<Method, Route>> = {
     'v1/network/prosthetic-prescriptions/[id]': () => load('../app/api/v1/network/prosthetic-prescriptions/[id]/route.ts'),
     'v1/network/service-prescription-items': () => load('../app/api/v1/network/service-prescription-items/route.ts'),
     'v1/network/service-prescription-items/[id]': () => load('../app/api/v1/network/service-prescription-items/[id]/route.ts'),
+    'v1/network/service-prescriptions/complete': () => load('../app/api/v1/network/service-prescriptions/complete/route.ts'),
     'v1/network/service-prescriptions': () => load('../app/api/v1/network/service-prescriptions/route.ts'),
     'v1/network/service-prescriptions/[id]': () => load('../app/api/v1/network/service-prescriptions/[id]/route.ts'),
     'v1/patients': () => load('../app/api/v1/patients/route.ts'),

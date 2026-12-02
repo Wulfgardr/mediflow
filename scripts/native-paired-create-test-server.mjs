@@ -1,3 +1,4 @@
+import { allowsNetworkIngress } from '../lib/security/network-ingress-policy.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -47,6 +48,7 @@ const server = createServer(async (req, res) => {
             res.end(JSON.stringify(Object.fromEntries(rows.map(row => [row.action, row.count]))));
             return;
         }
+        if (!allowsNetworkIngress(req.method, url.pathname)) { res.writeHead(403).end(); return; }
         const route = domains.get(url.pathname)?.[req.method];
         if (!route) { res.writeHead(404).end(); return; }
         const chunks = [];
