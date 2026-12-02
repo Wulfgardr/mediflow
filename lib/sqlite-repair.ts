@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { captureHostTerritorialPacks, preserveHostTerritorialPacks } from './territorial-pack-store';
+import { localOperationHistoryStamp } from './local-operation/journal-snapshot';
 import fs from 'fs';
 import path from 'path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -107,6 +108,11 @@ function assertIntegrity(file: string): void {
             throw new SqliteSwapRecoveryRequiredError();
         }
     } finally { db.close(); }
+}
+
+function sealedLocalOperationHistory(file: string) {
+    const db = new Database(file, { readonly: true, fileMustExist: true });
+    try { return localOperationHistoryStamp(db); } finally { db.close(); }
 }
 
 function sealSnapshot(file: string, foreignKeys: 'clean' | 'as-found' = 'clean'): void {
@@ -444,6 +450,8 @@ export async function replaceSqliteDatabase(options: ReplaceSqliteDatabaseOption
             }
             sealSnapshot(original);
             sealSnapshot(staging);
+            const history = sealedLocalOperationHistory(original);
+            if (history !== null && sealedLocalOperationHistory(staging) !== history) throw new Error('local_operation_history_mismatch');
             if (backupPath) {
                 const backup = path.resolve(backupPath);
                 if (backup === target || backup === path.resolve(sourcePath) || backup.startsWith(dir + path.sep)) throw new SqliteSwapRecoveryRequiredError();
