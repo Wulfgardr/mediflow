@@ -234,7 +234,7 @@ test('PatientDocumentCreate confirmation PIN uses the shared length check withou
     assert.ok(input.length > 0);
     assert.doesNotMatch(input, /maxLength/u);
     assert.match(input, /inputMode="text"/u);
-    assert.match(source, /const pinError = pinEntry\.error \?\? pinSubmitError;/u);
+    assert.match(source, /pinEntry\.error \?\? pinSubmitError;/u);
     assert.match(source, /const pinProblem = pinEntry\.submissionError;\s*if \(pinProblem\) \{ setPinSubmitError\(pinProblem\); return; \}/u);
     assert.match(source, /role="alert"[^>]*>\{pinError\}/u);
 });

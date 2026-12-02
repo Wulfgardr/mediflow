@@ -29,8 +29,7 @@ export async function POST(request: Request) {
             deadline: performance.now() + 2000, sensitive: true,
         }).catch(() => null);
         const pin = (payload as { pin?: unknown } | null)?.pin;
-        if (!payload || Object.keys(payload).join(',') !== 'pin' || typeof pin !== 'string'
-            || !isStoredConfirmationPin(pin)) return reply({ code: 'PIN_INVALID' }, 400);
+        if (!payload || Object.keys(payload).join(',') !== 'pin' || !isStoredConfirmationPin(pin)) return reply({ code: 'PIN_INVALID' }, 400);
 
         const verified = await verifyHostCredentials({ username: access.session.username, pin });
         if (verified.kind !== 'verified' || verified.account.id !== access.session.userId) {

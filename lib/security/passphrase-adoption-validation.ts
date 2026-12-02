@@ -6,7 +6,6 @@ const WRAPPED_MASTER_KEY_BYTES = 12 + 32 + 16;
 const SALT_BYTES = 16;
 const VERIFIER_BYTES = 32;
 
-
 /** What the browser sends to move an account from its PIN to a passphrase (ADR 0143). */
 export type PassphraseAdoptionPayload = {
     currentPin: string;
