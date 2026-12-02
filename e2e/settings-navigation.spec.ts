@@ -81,3 +81,33 @@ test('Fabric: titolo del piano unico e titoli interni secondo la scala di sezion
         })).toEqual({ size: 12, weight: '600', spacing: 0.6, caps: 'all-small-caps' });
     }
 });
+
+test('Impostazioni: ogni sezione si scarica quando il medico la indica o la raggiunge da tastiera', async ({ page, baseURL }) => {
+    if (process.env.MF085_SYNTHETIC_E2E !== '1' || !baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Runtime sintetico isolato richiesto');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
+    await bootstrapUnlockedSession(page, '1234');
+    const sections: string[] = [];
+    page.on('request', request => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith('/settings/') && request.resourceType() === 'fetch') sections.push(pathname);
+    });
+    await openUnlockedDocument(page, '/settings');
+    await expect(page.getByTestId('settings-overview-section')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(sections).toEqual([]);
+
+    await page.getByTestId('settings-nav-profilo').hover();
+    await expect.poll(() => sections).toContain('/settings/profilo');
+    expect(new Set(sections)).toEqual(new Set(['/settings/profilo']));
+
+    await page.getByTestId('settings-nav-aspetto').focus();
+    await expect.poll(() => sections).toContain('/settings/aspetto');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/settings\/aspetto$/u);
+    await expect(page.getByTestId('settings-nav-aspetto')).toHaveAttribute('aria-current', 'page');
+
+    await page.getByTestId('settings-nav-ai-governance').click();
+    await expect(page).toHaveURL(/\/settings\/ai\/governance$/u);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+});
