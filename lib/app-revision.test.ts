@@ -32,7 +32,7 @@ function servedRevision(cwd: string, environment: Record<string, string>) {
         .flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key] as string]]));
     const result = spawnSync(process.execPath, [...process.execArgv, '--input-type=module', '-e',
         `const m = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(JSON.stringify(m.getPublicAppRevisionSummary()));`],
-    { cwd, env: { ...inherited, ...environment }, encoding: 'utf8' });
+    { cwd, env: { ...inherited, NODE_ENV: 'production', ...environment }, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout) as { revision: string; sourceFingerprint: string; fingerprint: string };
 }
