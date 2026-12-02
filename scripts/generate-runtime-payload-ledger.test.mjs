@@ -488,6 +488,13 @@ test('sealed standalone serves the negotiated bytes only for immutable Next asse
   const ranged = await request({ ...brHeaders, Range: 'bytes=0-4' }, '/chunks/sample.css');
   assert.equal(ranged.status, 206);
   assert.deepEqual(ranged.body, full.body.subarray(0, 5));
+  const unsatisfied = await request({ ...brHeaders, Range: 'bytes=999999999-' }, '/chunks/sample.css');
+  assert.equal(unsatisfied.status, 416);
+  assert.equal(unsatisfied.headers['content-range'], 'bytes */' + full.body.length);
+  assert.equal(unsatisfied.headers['content-encoding'], undefined);
+  const mismatch = await request({ ...brHeaders, 'If-Match': '"different"' });
+  assert.equal(mismatch.status, 412);
+  assert.equal(mismatch.headers['cache-control'], 'no-store');
   const refused = await request({ 'Accept-Encoding': '*;q=0' });
   assert.equal(refused.status, 406);
   assert.equal(refused.headers['cache-control'], 'no-store');
