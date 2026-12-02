@@ -197,7 +197,7 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
         },
     });
     let tree = mounted.render();
-    assert.equal(inputById(tree, 'new-pin').props.placeholder, EXPECTED_DIGITS_MESSAGE);
+    assert.equal(inputById(tree, 'new-pin').props.placeholder, 'da 4 a 8 cifre');
     assert.equal(inputById(tree, 'current-pin').props.inputMode, 'text');
     assert.equal(inputById(tree, 'new-pin').props.inputMode, 'numeric');
     assert.equal(inputById(tree, 'confirm-pin').props.inputMode, 'numeric');

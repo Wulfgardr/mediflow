@@ -1,6 +1,6 @@
 'use client';
 
-import { isValidNumericPin, PIN_DIGITS_ONLY_MESSAGE } from '@/lib/security/pin-input';
+import { isValidNumericPin, PIN_DIGIT_RANGE } from '@/lib/security/pin-input';
 import { useState } from 'react';
 import { identifierError } from '@/lib/patient-identity';
 import { checkPassphrase } from '@/lib/security/unlock-credential';
@@ -132,7 +132,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <div className={styles.stack}>
                     <header className={styles.heading}>
                         <h1>Proteggi l’accesso</h1>
-                        <p id="setup-pin-help">Per aprire l’archivio scegli una passphrase da 15 a 128 caratteri. Per confermare le operazioni usa un PIN separato. {PIN_DIGITS_ONLY_MESSAGE}</p>
+                        <p id="setup-pin-help">Per aprire l’archivio scegli una passphrase da 15 a 128 caratteri. Per confermare le operazioni scegli un PIN {PIN_DIGIT_RANGE}.</p>
                     </header>
                     <div className={styles.fields}>
                         <div className={styles.field}>
