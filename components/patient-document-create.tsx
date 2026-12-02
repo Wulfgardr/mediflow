@@ -285,7 +285,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                 return;
             }
             if (previewed.status !== 200) { setPin(''); await readReceipt(commandId, token, EXPIRED); return; }
-            const executed = await requestPatientDocument({ operation: 'execute', commandId, pin }, token.controller.signal);
+            const executed = await requestPatientDocument({ operation: 'execute', commandId, pin }, token.controller.signal, pinEntry.headers);
             setPin('');
             if (executed.status === 200) await settle(parsePatientDocumentReceipt(executed.body), commandId, token);
             else await readReceipt(commandId, token, 'PIN non confermato o lavorazione scaduta.');

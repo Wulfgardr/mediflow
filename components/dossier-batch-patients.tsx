@@ -113,7 +113,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
         try {
             const response = await requestPatientDocument({
                 operation: 'batch-confirm', batchId: value.batchId, fingerprint: value.fingerprint, pin,
-            }, signal);
+            }, signal, pinEntry.headers);
             if (response.status !== 200 || response.body?.status !== 'confirmed') {
                 setNotice('PIN o conferma non validi. Rivedi l’elenco per riprovare.');
                 return;
