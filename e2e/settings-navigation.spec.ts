@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
 
-const firstView = ['/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/ai/funzioni', '/settings/avanzate'];
+const firstView = ['/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/avanzate'];
 const advanced = ['/settings/repertori', '/settings/conservazione', '/settings/ai/modelli', '/settings/ai/funzioni#functions-advanced-title', '/settings/ai/governance',
     '/settings/compliance', '/settings/diagnostica', '/settings/sviluppo', '/settings/zona-pericolo'];
 const capturesDirectory = process.env.SETTINGS_NAVIGATION_SCREENSHOTS;
@@ -81,13 +81,13 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await expect(content.locator('a[href="/settings"]', { hasText: 'Torna alle impostazioni' })).toHaveCount(1);
         await sidebar.locator('a[href="/settings/ambulatories"]:visible').click();
         const ambulatoryHeading = await content.getByRole('heading', { name: 'Ambulatori', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
-        await sidebar.locator('a[href="/settings/ai/funzioni"]:visible').click();
+        await sidebar.locator('a[href="/settings/intelligenza"]:visible').click();
         await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Intelligenza e riservatezza');
         if (width < 1024) {
-            for (const child of ['/settings/ai/fabric', '/settings/ai/chatgpt', '/settings/agenti']) await expect(sidebar.locator(`a[href="${child}"]:visible`)).toHaveCount(1);
+            for (const child of ['/settings/ai/chatgpt', '/settings/agenti']) await expect(sidebar.locator(`a[href="${child}"]:visible`)).toHaveCount(1);
             await capture('sezioni-intelligenza', theme);
         }
-        const functionsHeading = await content.getByRole('heading', { name: 'Funzioni cliniche', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
+        const functionsHeading = await content.getByRole('heading', { name: 'Intelligenza e riservatezza', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         expect(functionsHeading).toEqual(ambulatoryHeading);
         await expect(content.getByText('Intelligenza locale', { exact: true })).toHaveCount(0);
 
@@ -124,9 +124,9 @@ test('Fabric: titolo del piano unico e titoli interni secondo la scala di sezion
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
     await bootstrapUnlockedSession(page, '1234');
     await page.getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByTestId('settings-nav-toggle-ai-funzioni').click();
-    await page.locator('a[href="/settings/ai/fabric"]:visible').first().click();
+    await page.locator('a[href="/settings/intelligenza"]:visible').first().click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await page.getByText('Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro', { exact: true }).click();
     for (const name of ['Sintesi, importazione e revisione del trattamento', 'Lettura dei documenti']) {
         const heading = page.getByRole('heading', { level: 3, name, exact: true });
         await expect(heading).toBeVisible();

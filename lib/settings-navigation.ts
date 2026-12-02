@@ -60,19 +60,13 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
         keywords: ['tema', 'tema chiaro', 'tema scuro', 'scuro', 'come il sistema', 'riduci movimento', 'movimento', 'accessibilità', 'privacy mode', 'offuscamento', 'lettura'],
     },
     {
-        id: 'ai-funzioni',
-        href: '/settings/ai/funzioni',
+        id: 'intelligenza',
+        href: '/settings/intelligenza',
         label: 'Intelligenza e riservatezza',
-        description: 'Quali funzioni usare e con quale modello',
-        keywords: ['intelligenza', 'intelligenza artificiale', 'ai', 'ia', 'funzioni cliniche', 'spegnere l’intelligenza', 'spegnere l\'intelligenza', 'spegnere una funzione', 'kill switch', 'interruttore', 'patient insight', 'quadro paziente', 'document synthesis', 'sintesi dei documenti', 'smart import', 'importazione assistita', 'treatment reasoning', 'budget insight', 'ocr'],
+        description: 'Chi fa cosa, quali funzioni usare e se qualche dato esce dal Mac',
+        keywords: ['intelligenza', 'intelligenza artificiale', 'ai', 'ia', 'funzioni cliniche', 'spegnere l’intelligenza', 'spegnere l\'intelligenza', 'spegnere una funzione', 'kill switch', 'interruttore', 'patient insight', 'quadro paziente', 'document synthesis', 'sintesi dei documenti', 'smart import', 'importazione assistita', 'treatment reasoning', 'budget insight', 'ocr',
+            'riservatezza', 'chi fa cosa', 'esce dal mac', 'uscita dati', 'egress', 'fabric', 'intelligence fabric', 'capability', 'capacità ai', 'venue', 'dove gira', 'connettori', 'connessioni', 'provenienza', 'daemon locale', 'home base', 'registro capability', 'provider', 'dettagli tecnici'],
         children: [
-            {
-                id: 'ai-fabric',
-                href: '/settings/ai/fabric',
-                label: 'Stato e dettagli tecnici',
-                description: 'Dove gira ogni funzione, connessioni e uscita dei dati',
-                keywords: ['fabric', 'intelligence fabric', 'capability', 'capacità ai', 'venue', 'dove gira', 'chi fa cosa', 'esce dal mac', 'connettori', 'connessioni', 'egress', 'uscita dati', 'provenienza', 'daemon locale', 'home base', 'registro capability', 'provider'],
-            },
             {
                 id: 'ai-chatgpt',
                 href: '/settings/ai/chatgpt',

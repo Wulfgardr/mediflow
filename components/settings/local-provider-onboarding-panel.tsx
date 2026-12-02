@@ -95,7 +95,7 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
         {needsResume && <p className="text-sm">Riprendere legge soltanto lo stato attuale. Un nuovo comando richiede una conferma separata.</p>}
         {status?.receipt && !busy && <details><summary>Ricevuta del collegamento · versione {status.version}</summary><code className="break-all">{status.receipt}</code></details>}
         {functions && <div className="space-y-2">
-            <p>Stato delle funzioni riletto. <a href="/settings/ai/funzioni" className="underline">Apri Funzioni</a> per controllarne le abilitazioni.</p>
+            <p>Stato delle funzioni riletto. <a href="/settings/intelligenza#chi-fa-cosa" className="underline">Apri Funzioni</a> per controllarne le abilitazioni.</p>
             <ul className="space-y-2">{functions.functions.filter(row => row.provider === 'Ollama').map(row => <li key={row.id}>
                 <strong>{FUNCTION_META[row.id].title}: {FUNCTION_STATE_LABELS[row.state]}</strong><p>{row.reason}</p>
             </li>)}</ul>

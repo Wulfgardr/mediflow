@@ -11,7 +11,7 @@ test('function configuration is authenticated, complete and distinguishes failed
     expect((await request.get('/api/system/function-status')).status()).toBe(401);
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     await page.route('**/api/system/function-status', route => route.fulfill({ status: 503, json: { error: 'synthetic_unavailable' } }));
-    await openUnlockedDocument(page, '/settings/ai/fabric');
+    await openUnlockedDocument(page, '/settings/intelligenza#dettagli-tecnici');
     const panel = page.getByTestId('function-status-panel');
     await expect(panel.getByRole('alert')).toContainText('non significa che le funzioni siano spente');
     await expect(panel.locator('[data-testid^="function-state-"]')).toHaveCount(0);

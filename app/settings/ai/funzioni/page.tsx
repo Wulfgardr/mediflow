@@ -5,6 +5,7 @@ import { INSIGHT_LIMITS } from '@/lib/insight-parameters-contract';
 import { FunctionPreferencesPanel } from '@/components/function-models/function-preferences-panel';
 import { useState } from 'react';
 import Link from 'next/link';
+import { SettingsSectionLink } from '@/components/settings/settings-section-link';
 
 // WUL-297 Funzioni cliniche AI: moved from the monolithic settings page.
 
@@ -49,6 +50,10 @@ export default function SettingsAiFunctionsPage() {
                 title="Funzioni cliniche"
                 description="Scegli quali funzioni usare nella cartella."
             />
+            <aside className={styles.notice} aria-label="Intelligenza e riservatezza" data-testid="functions-overview-link">
+                <p>Per accendere o spegnere le funzioni e sapere se qualche dato esce dal Mac, usa Intelligenza e riservatezza.</p>
+                <SettingsSectionLink href="/settings/intelligenza" className="underline">Apri Intelligenza e riservatezza</SettingsSectionLink>
+            </aside>
             <p className={styles.distinction}>Le preferenze richiedono anteprima e conferma; i parametri avanzati si salvano separatamente.</p>
 
             {/* per-proposal access stays separate from local model preferences. */}

@@ -42,7 +42,7 @@ export function FunctionModelPicker({ picker }: { picker: ReturnType<typeof useF
     const recoveryStatus = blockingStatus ?? (needsRefresh && !view.error ? 'Rileggi i modelli prima di preparare la proposta.' : null);
     if (functionId === 'treatment_reasoning') return <div className={styles.picker}><p>{TREATMENT_REASONING_UNAVAILABLE_LABEL}</p><p>{TREATMENT_REASONING_UNAVAILABLE_REASON}</p></div>;
     if (f && !f.enabled && !view.remote) return <div className={styles.picker} data-testid={`model-picker-${functionId}`}>
-        <p role="status">Funzione spenta nelle impostazioni. <a href="/settings/ai/funzioni">Apri le funzioni cliniche</a></p>
+        <p role="status">Funzione spenta nelle impostazioni. <a href="/settings/intelligenza#chi-fa-cosa">Apri le funzioni cliniche</a></p>
     </div>;
     return <div className={styles.picker} data-testid={`model-picker-${functionId}`}>
         <div className={styles.summary}>

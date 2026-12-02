@@ -64,10 +64,10 @@ test('page and existing account card provide explicit local navigation without p
     const page = source('app/settings/ai/chatgpt/page.tsx');
     const card = source('components/settings/chatgpt-account-card.tsx');
     const panel = source('components/settings/chatgpt-synthesis-panel.tsx');
-    assert.match(page, /<Link href="\/settings\/ai\/fabric" prefetch=\{false\}/);
+    assert.match(page, /<Link href="\/settings\/intelligenza" prefetch=\{false\}/);
     assert.match(card, /<Link href="\/settings\/ai\/chatgpt" prefetch=\{false\}/);
     assert.match(panel, /<Link href="\/settings\/ai\/modelli" prefetch=\{false\}/);
-    assert.ok(exactRouteExists('fabric') && exactRouteExists('modelli'));
+    assert.ok(source('app/settings/intelligenza/page.tsx').length > 0 && exactRouteExists('modelli'));
 });
 function exactRouteExists(name: string): boolean {
     return source(`app/settings/ai/${name}/page.tsx`).length > 0;
