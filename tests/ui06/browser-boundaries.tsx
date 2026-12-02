@@ -20,7 +20,7 @@ export function useSecurity() {
     return { isLocked };
 }
 export function FixturePrivacy({ children }: { children: ReactNode; intensity?: string }) { return <>{children}</>; }
-export function FixtureLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) { return <a {...props} />; }
+export function FixtureLink({ prefetch: _prefetch, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { prefetch?: boolean | 'auto' | null }) { return <a {...props} />; }
 export function usePathname() { return window.location.pathname; }
 export function useParams() { return { id: 'ui06-patient' }; }
 export function useSearchParams() { return new URLSearchParams(window.location.search); }
