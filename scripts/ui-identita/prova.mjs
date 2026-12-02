@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -33,22 +34,43 @@ const env = {
   MF_BANCO_LOCAL_ONLY: '1',
   MF_BANCO_ARTIFACTS: path.join(scratch, 'prove'),
 };
-const banco = action => spawnSync(process.execPath, ['scripts/ui-identita/banco.mjs', action], { cwd: root, env, stdio: 'inherit' });
+const banco = 'scripts/ui-identita/banco.mjs';
+const options = { cwd: root, env, stdio: 'inherit' };
+const controller = new AbortController();
+const { signal } = controller;
+const interrupt = () => controller.abort(new Error('Prova del banco interrotta'));
+
+async function run(args) {
+  signal.throwIfAborted();
+  const child = spawn(process.execPath, args, options);
+  const terminate = () => child.kill('SIGTERM');
+  signal.addEventListener('abort', terminate, { once: true });
+  try {
+    const [exitCode] = await once(child, 'close');
+    signal.throwIfAborted();
+    return exitCode ?? 1;
+  } finally {
+    signal.removeEventListener('abort', terminate);
+  }
+}
 
 let code = 1;
+process.on('SIGINT', interrupt);
+process.on('SIGTERM', interrupt);
 try {
-  const started = banco('start');
-  if (started.status !== 0) throw new Error(`banco non avviato; log in ${env.MEDIFLOW_DATA_DIR}`);
+  const started = await run([banco, 'start']);
+  if (started !== 0) throw new Error(`banco non avviato; log in ${env.MEDIFLOW_DATA_DIR}`);
   const { referenceId } = JSON.parse(readFileSync(path.join(env.MEDIFLOW_DATA_DIR, 'reference.json'), 'utf8'));
   for (const route of ['/', '/?area=incarico', '/settings', `/patients/${referenceId}/modules`, `/patients/${referenceId}/entries/new`]) {
-    await fetch(`http://127.0.0.1:${httpPort}${route}`).then(response => response.arrayBuffer());
+    await fetch(`http://127.0.0.1:${httpPort}${route}`, { signal }).then(response => response.arrayBuffer());
   }
-  const playwright = spawnSync(process.execPath, [path.join(root, 'node_modules/@playwright/test/cli.js'), 'test', '-c', 'scripts/ui-identita/playwright.config.ts', 'web-regression'], { cwd: root, env, stdio: 'inherit' });
-  code = playwright.status ?? 1;
+  code = await run([path.join(root, 'node_modules/@playwright/test/cli.js'), 'test', '-c', 'scripts/ui-identita/playwright.config.ts', 'web-regression']);
 } catch (error) {
   console.error(error.message);
 } finally {
-  const stopped = banco('stop');
+  const stopped = spawnSync(process.execPath, [banco, 'stop'], options);
+  process.off('SIGINT', interrupt);
+  process.off('SIGTERM', interrupt);
   if (stopped.status !== 0) code = code || 1;
   console.log(`Banco e risultati: ${scratch}`);
 }

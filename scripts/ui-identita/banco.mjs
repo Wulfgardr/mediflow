@@ -22,8 +22,8 @@ const statePath = `${data}/banco-state.json`;
 const read = () => fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath)) : {};
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-export async function request(route, { method = 'GET', headers = {}, body } = {}) {
-  const response = await fetch(`${httpURL}${route}`, { method, headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+export async function request(route, { method = 'GET', headers = {}, body, signal } = {}) {
+  const response = await fetch(`${httpURL}${route}`, { method, signal, headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const text = await response.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
   if (!response.ok) throw new Error(`${method} ${route}: ${response.status} ${text.slice(0, 800)}`);
@@ -47,8 +47,18 @@ async function free(port) {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '0.0.0.0', resolve); });
   await new Promise(r => server.close(r));
 }
-async function stop() {
-  const state = read();
+const distTarget = path.join(data, 'next-output');
+function distRelative(port) {
+  if (!Number.isInteger(port)) throw new Error('Porta del banco non valida');
+  return `node_modules/.cache/mf-ui-identita-${port}-${createHash('sha256').update(data).digest('hex').slice(0, 8)}`;
+}
+function removeDistIncludes(relative) {
+  const tsconfig = path.join(root, 'tsconfig.json');
+  const current = fs.readFileSync(tsconfig, 'utf8');
+  const cleaned = current.replace(new RegExp(`,\\n\\s*"${RegExp.escape(relative)}/(?:dev/)?types/\\*\\*/\\*\\.ts"`, 'g'), '');
+  if (cleaned !== current) fs.writeFileSync(tsconfig, cleaned);
+}
+async function stop(state = read()) {
   for (const pid of [state.proxyPid, state.nextPid]) if (pid && alive(pid)) {
     const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
     if (!command.includes(root) && !command.includes('next-server')) throw new Error(`PID ${pid} non riconosciuto: arresto rifiutato`);
@@ -56,6 +66,15 @@ async function stop() {
     for (let n = 0; n < 40 && alive(pid); n++) await sleep(250);
     if (alive(pid)) throw new Error(`PID ${pid} ancora attivo`);
   }
+  const relative = distRelative(state.httpPort ?? httpPort);
+  const link = path.join(root, relative);
+  const entry = fs.lstatSync(link, { throwIfNoEntry: false });
+  if (entry) {
+    if (!entry.isSymbolicLink() || fs.readlinkSync(link) !== distTarget) throw new Error('Dist link occupato da altro banco');
+    fs.unlinkSync(link);
+    removeDistIncludes(relative);
+  }
+  fs.rmSync(statePath, { force: true });
   console.log(JSON.stringify({ stopped: true, data }));
 }
 async function start() {
@@ -63,38 +82,58 @@ async function start() {
   if (!process.version.startsWith('v24.')) throw new Error(`Richiesto Node 24: ${process.version}`);
   const previous = read();
   if (alive(previous.nextPid) && alive(previous.proxyPid)) { await seedReference(); return status(); }
-  if (alive(previous.nextPid) || alive(previous.proxyPid)) await stop();
+  if (previous.nextPid || previous.proxyPid) await stop(previous);
   await free(httpPort); await free(tlsPort);
   const localOnly = process.env.MF_BANCO_LOCAL_ONLY === '1';
   const ip = localOnly ? '127.0.0.1' : execFileSync('ifconfig', { encoding: 'utf8' }).match(/inet (10\.211\.55\.\d+)/)?.[1];
   if (!ip) throw new Error('IP Parallels non trovato');
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(`${data}/SYNTHETIC_ONLY`, 'Archivio sintetico creato dal banco UI 2026-11-07\n');
-  const distTarget = `${data}/next-output`;
-  const distRelative = `node_modules/.cache/mf-ui-identita-${httpPort}-${createHash('sha256').update(data).digest('hex').slice(0, 8)}`;
-  const distLink = `${root}/${distRelative}`;
-  fs.mkdirSync(`${root}/node_modules/.cache`, { recursive: true });
+  const relative = distRelative(httpPort);
+  const link = path.join(root, relative);
+  fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.mkdirSync(distTarget, { recursive: true });
-  if (!fs.existsSync(distLink)) fs.symlinkSync(distTarget, distLink, 'dir');
-  if (fs.realpathSync(distLink) !== fs.realpathSync(distTarget)) throw new Error('Dist link occupato da altro banco');
-  const env = { ...process.env, MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', MEDIFLOW_NEXT_DIST_DIR: distRelative, NEXT_TELEMETRY_DISABLED: '1', NODE_PATH: `${root}/node_modules` };
+  fs.symlinkSync(distTarget, link, 'dir');
+  const state = { data, ip, httpPort, tlsPort };
+  const controller = new AbortController();
+  const interrupt = () => controller.abort(new Error('Avvio del banco interrotto'));
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
+  try {
+    await startServices(state, relative, localOnly, controller.signal);
+    controller.signal.throwIfAborted();
+    return await status();
+  } catch (error) {
+    await stop(state);
+    throw error;
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
+  }
+}
+async function startServices(state, relative, localOnly, signal) {
+  const { ip } = state;
+  const env = { ...process.env, MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', MEDIFLOW_NEXT_DIST_DIR: relative, NEXT_TELEMETRY_DISABLED: '1', NODE_PATH: `${root}/node_modules` };
   if (!fs.existsSync(`${data}/medical.db`)) execFileSync(process.execPath, ['scripts/run-strip-types.mjs', 'scripts/seed-performance-baseline.mjs', '--data-dir', data, '--patients', '40', '--entries-per-patient', '0', '--observations-per-patient', '0', '--documents-per-patient', '0'], { cwd: root, env, stdio: ['ignore', fs.openSync(`${data}/seed.log`, 'a'), 'inherit'] });
   if (!fs.existsSync(`${data}/local-api-token`)) fs.writeFileSync(`${data}/local-api-token`, randomBytes(32).toString('hex'), { mode: 0o600 });
   if (!fs.existsSync(`${data}/local-api.crt`)) execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-keyout', `${data}/local-api.key`, '-out', `${data}/local-api.crt`, '-subj', '/CN=MediFlow Synthetic UI', '-addext', `subjectAltName=DNS:localhost,IP:127.0.0.1,IP:${ip}`], { stdio: 'ignore' });
   fs.chmodSync(`${data}/local-api.key`, 0o600);
-  const state = { data, ip, httpPort, tlsPort, nextPid: spawnOwned([`${root}/node_modules/next/dist/bin/next`, 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(httpPort)], env, 'next.log') };
+  state.nextPid = spawnOwned([`${root}/node_modules/next/dist/bin/next`, 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(httpPort)], env, 'next.log');
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
   let ready = false;
-  for (let n = 0; n < 300; n++) { try { await request('/api/auth/check'); ready = true; break; } catch {} await sleep(1000); }
+  for (let n = 0; n < 300; n++) {
+    signal.throwIfAborted();
+    try { await request('/api/auth/check', { signal }); ready = true; break; } catch {}
+    await sleep(1000);
+  }
   if (!ready) throw new Error('Next non pronto: consultare next.log');
-  const tsconfig = `${root}/tsconfig.json`;
-  fs.writeFileSync(tsconfig, fs.readFileSync(tsconfig, 'utf8').replace(/,\n\s*"(?:\/Volumes\/Vision\/mf-ui-identita-20261107-scratch\/|\.next-visual-ui-identita\/|node_modules\/\.cache\/mf-ui-identita(?:-[0-9a-f-]+)?\/)[^"]+"/g, ''));
+  removeDistIncludes(relative);
   const headers = { Authorization: `Bearer ${fs.readFileSync(`${data}/local-api-token`, 'utf8').trim()}` };
   await request('/api/settings/network.mode', { method: 'PUT', headers, body: { value: 'network-home-base' } });
   state.proxyPid = spawnOwned([`${root}/scripts/local-api-tls-proxy.mjs`], { ...env, MEDIFLOW_TLS_CERT_PATH: `${data}/local-api.crt`, MEDIFLOW_TLS_KEY_PATH: `${data}/local-api.key`, MEDIFLOW_TLS_PORT: String(tlsPort), MEDIFLOW_TLS_BIND_HOST: localOnly ? '127.0.0.1' : '0.0.0.0', MEDIFLOW_TLS_NETWORK_MODE: 'network-home-base', MEDIFLOW_HTTP_TARGET: httpURL }, 'proxy.log');
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
   await seedReference();
-  await sleep(500); return status();
+  await sleep(500);
 }
 async function seal(value, key) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
