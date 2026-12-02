@@ -967,6 +967,17 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return true
     }
 
+    private struct PinPolicy: Decodable {
+        let minLength: Int
+        let maxLength: Int
+
+        static let current: Self? = {
+            guard let url = Bundle.module.url(forResource: "confirmation-pin", withExtension: "json"),
+                  let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }()
+    }
+
     func changePin(currentPin: String, newPin: String) async {
         guard let masterKey else {
             errorMessage = "Cifratura non disponibile: riaccedi con il PIN operatore prima di cambiarlo."
@@ -980,8 +991,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             errorMessage = "Inserisci il PIN attuale."
             return
         }
-        guard (4...8).contains(newPin.count) else {
-            errorMessage = "Il nuovo PIN deve avere tra 4 e 8 caratteri."
+        guard let policy = PinPolicy.current else {
+            errorMessage = "Formato del PIN non disponibile. Riapri l’app e riprova."
+            return
+        }
+        guard (policy.minLength...policy.maxLength).contains(newPin.utf8.count),
+              newPin.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            errorMessage = "Il PIN richiede da \(policy.minLength) a \(policy.maxLength) cifre."
             return
         }
         guard newPin != currentPin else {

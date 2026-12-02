@@ -142,7 +142,7 @@ for (const input of inputs) {
         assert.equal(submitted[beforeCount], pin);
         assert.equal(await field.inputValue(), pin);
       }
-      assert.equal(await field.getAttribute('inputmode'), 'text');
+      assert.equal(await field.getAttribute('inputmode'), input.name.startsWith('onboarding-') ? 'numeric' : 'text');
       // Browser-native constraints on another field must still block the form, including Enter.
       await page.locator('#fixture').evaluate(form => {
         const email = document.createElement('input');

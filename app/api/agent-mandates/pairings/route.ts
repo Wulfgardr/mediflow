@@ -1,3 +1,4 @@
+import { acceptsAgentConfirmationPin } from '@/lib/security/pin-input';
 import { requireAgentSettingsSession } from '@/lib/security/agent-settings-session';
 import { verifyHostCredentials } from '@/lib/security/host-credential-verification';
 import { createAgentPairingStore } from '@/lib/agent-pairing-store';
@@ -25,7 +26,7 @@ export async function POST(request: Request): Promise<Response> {
         if (Object.keys(body).sort().join(',') !== (renewable ? 'code,mandateRef,pin,renewOnUnlock,requestId' : 'code,mandateRef,requestId'))
             return reply({ code: 'INVALID_INPUT' }, 400);
         if (renewable) {
-            if (typeof body.pin !== 'string' || !/^[0-9]{4,8}$/u.test(body.pin)) return reply({ code: 'INVALID_INPUT' }, 400);
+            if (!acceptsAgentConfirmationPin(body.pin, request.headers)) return reply({ code: 'INVALID_INPUT' }, 400);
             const verified = await verifyHostCredentials({ username: current.session.username, pin: body.pin });
             if (verified.kind !== 'verified' || verified.account.id !== current.session.userId)
                 return reply({ code: 'PAIRING_APPROVAL_DENIED' }, 403);

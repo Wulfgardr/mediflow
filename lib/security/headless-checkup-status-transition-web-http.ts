@@ -1,3 +1,4 @@
+import { isStoredConfirmationPin } from './pin-input';
 import 'server-only';
 
 import { types } from 'node:util';
@@ -142,8 +143,7 @@ export function createHeadlessCheckupStatusTransitionWebHttpHandlersV1(sources: 
       const input = await json(request, ['targetStatus', 'expectedRevision', 'candidatePin', 'uiBindingRef']);
       if (!route || !input || (input.targetStatus !== 'completed' && input.targetStatus !== 'cancelled')
         || !Number.isSafeInteger(input.expectedRevision) || (input.expectedRevision as number) < 1
-        || typeof input.candidatePin !== 'string' || input.candidatePin.length < 4
-        || input.candidatePin.length > 8 || typeof input.uiBindingRef !== 'string'
+        || !isStoredConfirmationPin(input.candidatePin) || typeof input.uiBindingRef !== 'string'
         || !UI_BINDING.test(input.uiBindingRef)) return failure('invalid_input', 400);
       try { const result = receipt(await sources.confirm(Object.freeze({ expectedPatientId: route.patientId,
         proposalRef: route.proposalRef, targetStatus: input.targetStatus,

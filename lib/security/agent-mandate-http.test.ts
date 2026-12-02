@@ -116,6 +116,22 @@ test('a passphrase or non-digit PIN fails before verification without consuming 
     assert.equal(createAgentMandateStore(database).read(input.id), null);
 });
 
+test('an explicitly confirmed historical PIN still authorizes a mandate with the original archive hash', async () => {
+    const historicalPin = 'Archivio-' + '7'.repeat(55);
+    const original = database.prepare('SELECT password_hash FROM users WHERE id=?').get(actor) as { password_hash: string };
+    const replace = database.prepare('UPDATE users SET password_hash=? WHERE id=?');
+    replace.run(await bcrypt.hash(historicalPin, 4), actor);
+    try {
+        const mandate = await candidate();
+        const headers = { 'x-mediflow-legacy-pin': 'confirmed' };
+        assert.equal((await post(mandate, { pin: historicalPin.slice(0, -1), headers })).status, 403);
+        assert.equal(createAgentMandateStore(database).read(mandate.id), null);
+        const response = await post(mandate, { pin: historicalPin, headers });
+        assert.equal(response.status, 201);
+        assert.equal(createAgentMandateStore(database).read(mandate.id)?.id, mandate.id);
+    } finally { replace.run(original.password_hash, actor); }
+});
+
 test('session retirement during PIN verification cannot publish a new mandate', async () => {
     const input = await candidate(); revokeDuringPin = true;
     try { assert.equal((await post(input)).status, 403); assert.equal(createAgentMandateStore(database).read(input.id), null); }

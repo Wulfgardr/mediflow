@@ -59,7 +59,7 @@ test('enrolls only after same current Web admin and PIN, returning no authority 
 });
 
 test('denies invalid input, non-admin context, PIN mismatch, and session drift before persistence', async () => {
-  for (const candidate of [null, '123', '123456789']) {
+  for (const candidate of [null, '123', '9'.repeat(65)]) {
     let acquired = 0;
     await assert.rejects(createHeadlessCheckupActiveRoleEnrollmentService(sources({
       resolveCurrentWebAdmin: async () => { acquired++; return session(); },

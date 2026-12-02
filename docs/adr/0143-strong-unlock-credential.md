@@ -309,3 +309,9 @@ PBKDF2 usa CommonCrypto; le piattaforme senza CommonCrypto conservano il
 percorso Crypto già presente. I test con trasporto simulato e la prova HTTPS
 isolata host/client non sostituiscono la verifica delle app su Mac, iPhone e
 iPad, né dichiarano qualificazione clinica o disponibilità su hardware non provato.
+
+### Formato del PIN di conferma
+
+Al primo avvio e al cambio del PIN, il Web e il server accettano da 4 a 8 cifre, compresi gli zeri iniziali. Anche l’app Apple usa questi limiti quando cambia il PIN.
+
+Gli archivi configurati con il precedente primo avvio possono avere un PIN da 4 a 64 caratteri. Le conferme verificano il valore originale, comprese lettere e spazi. Nei campi Web che segnalano un formato precedente, il medico seleziona «È il PIN del mio archivio precedente» e poi conferma l’operazione. Se modifica il testo, deve ripetere la scelta. L’aggiornamento conserva hash, chiavi e modalità di accesso dell’archivio. Negli archivi con passphrase lo sblocco continua a richiedere la passphrase.

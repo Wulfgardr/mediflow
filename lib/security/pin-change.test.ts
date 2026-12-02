@@ -21,7 +21,7 @@ if (!globalThis.crypto) {
 
 test('validatePinChangeInput rejects missing current pin, weak new pin and reuse', () => {
     assert.equal(validatePinChangeInput('', '5678'), 'Inserisci il PIN attuale.');
-    assert.match(validatePinChangeInput('1234', '12') ?? '', /tra 4 e 8 caratteri/);
+    assert.match(validatePinChangeInput('1234', '12') ?? '', /da 4 a 8 cifre/);
     assert.equal(validatePinChangeInput('1234', '1234'), 'Il nuovo PIN deve essere diverso dal PIN attuale.');
     assert.equal(validatePinChangeInput('1234', '5678'), null);
 });
