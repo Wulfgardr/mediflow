@@ -15,7 +15,8 @@
       "scripts/intelligent-host-mcp-stdio.mjs",
       "scripts/run-scheduled-backup.mjs",
       "scripts/local-api-tls-proxy.mjs",
-      "scripts/restore-recovery-backup.ts"
+      "scripts/restore-recovery-backup.ts",
+      "scripts/verify-reset-previous.ts"
     ]
   },
   "classifications": {
@@ -2109,6 +2110,17 @@
       ],
       "count": 1,
       "classification": "agent-visit-application"
+    },
+    {
+      "file": "scripts/verify-reset-previous.ts",
+      "target": "lib/sqlite-maintenance-admission.mjs",
+      "capability": "server:lib/sqlite-maintenance-admission.mjs",
+      "form": "import",
+      "symbols": [
+        "openAdmittedSqlite"
+      ],
+      "count": 1,
+      "classification": "runtime-entry"
     }
   ],
   "opaqueLoaders": [
@@ -2116,7 +2128,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "require-base",
       "expression": "createRequire(path.join(layout.web, 'package.json'))",
-      "sourceSha256": "61bfc1298e7eadc129daeb9731034022e0597a307d76a02e11d9b5245657cee8",
+      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
       "count": 1,
       "reason": "Staging resolves only the shared better-sqlite3 dependency in the selected Web payload and enforces its physical package confinement. This exact source digest is required."
     },
@@ -2124,7 +2136,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "require-base",
       "expression": "createRequire(path.join(ROOT, 'package.json'))",
-      "sourceSha256": "61bfc1298e7eadc129daeb9731034022e0597a307d76a02e11d9b5245657cee8",
+      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
       "count": 1,
       "reason": "Build-only closure tracing resolves the installed Next tracer and TypeScript from the repository package root. This exact source digest is required."
     },
@@ -2156,7 +2168,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "dynamic",
       "expression": "import(pathToFileURL(launcher).href)",
-      "sourceSha256": "61bfc1298e7eadc129daeb9731034022e0597a307d76a02e11d9b5245657cee8",
+      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
       "count": 1,
       "reason": "Existing staging verifier imports the generated launcher from its selected runtime payload. This exact source digest is required."
     },

@@ -33,16 +33,21 @@ function receiptDetail(receipt: ResetReceipt): string {
     return parts.join(' ');
 }
 
-function ReceiptState({ receipt, onDiscard, discarding }: { receipt: ResetReceipt; onDiscard: (receipt: ResetReceipt) => void; discarding: boolean }) {
+function ReceiptState({ receipt, onDiscard, discarding, needsVerification }: { receipt: ResetReceipt; onDiscard: (receipt: ResetReceipt) => void; discarding: boolean; needsVerification: boolean }) {
     const detail = receiptDetail(receipt);
     const discard = receipt.previousArchive.retained && (receipt.outcome === 'completed' || receipt.outcome === 'aborted')
         ? { label: discarding ? 'Eliminazione in corso...' : 'Elimina la copia precedente', onClick: () => onDiscard(receipt) } : undefined;
+    const verification = discard && needsVerification && <div role="alert" className="mt-2">
+        <p>La copia è conservata. Prima di eliminarla, verifica che la credenziale attuale apra tutte le note e gli allegati.</p>
+        <p>Apri il terminale nella cartella di MediFlow sul computer dell’archivio ed esegui <code>node scripts/run-strip-types.mjs scripts/verify-reset-previous.ts {receipt.id}</code>. Se la verifica riesce, ripeti l’eliminazione entro dieci minuti.</p>
+    </div>;
     if (receipt.outcome === 'completed') return <div role="status" data-reset-outcome="completed" className="py-4">
         <p className="type-strong">Ripristino completato</p>
         <p className="mt-2 type-meta text-muted">{detail}</p>
+        {verification}
         {discard && <button type="button" className="mf-button-text" onClick={discard.onClick} disabled={discarding}>{discard.label}</button>}
     </div>;
-    if (receipt.outcome === 'aborted') return <div data-reset-outcome="aborted"><ViewState state="unavailable" title="Ripristino annullato, archivio precedente intatto" detail={detail} action={discarding ? undefined : discard} /></div>;
+    if (receipt.outcome === 'aborted') return <div data-reset-outcome="aborted"><ViewState state="unavailable" title="Ripristino annullato, archivio precedente intatto" detail={detail} action={discarding ? undefined : discard} />{verification}</div>;
     if (receipt.outcome === 'in_progress') return <div data-reset-outcome="in_progress"><ViewState state="loading" title="Ripristino in corso" detail={detail} /></div>;
     return <div data-reset-outcome="undetermined"><ViewState state="error" title="Esito del ripristino non determinabile. Conserva la cartella dati e la cartella del giornale accanto all’archivio." detail={detail} /></div>;
 }
@@ -55,6 +60,7 @@ export default function SettingsDangerZonePage() {
     const confirm = useConfirm();
     const confirmed = confirmText.trim().toUpperCase() === RESET_CONFIRM_KEYWORD;
     const [receipts, setReceipts] = useState<ResetReceipt[] | null>(null);
+    const [verificationId, setVerificationId] = useState<string | null>(null);
     const [discarding, setDiscarding] = useState<string | null>(null);
 
     const loadReceipts = useCallback(async () => {
@@ -70,7 +76,7 @@ export default function SettingsDangerZonePage() {
         if (discarding) return;
         const { confirmed: proceed } = await confirm({
             title: 'Eliminare la copia dell’archivio precedente?',
-            message: 'La copia contiene gli account e le chiavi di prima del ripristino. Dopo l’eliminazione le note e gli allegati scritti prima del ripristino non saranno più leggibili.',
+            message: 'Con la copia eliminerai gli account e le chiavi che conservava prima del ripristino.',
             confirmLabel: 'Elimina la copia',
             tone: 'danger',
         });
@@ -78,7 +84,11 @@ export default function SettingsDangerZonePage() {
         setDiscarding(receipt.id);
         try {
             const res = await fetch('/api/auth/reset/previous', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: receipt.id }) });
-            if (!res.ok) showToast({ tone: 'error', title: 'Copia non eliminata' });
+            if (!res.ok) {
+                const refusal = res.status === 409 ? await res.json().catch(() => null) : null;
+                if (refusal?.code === 'RESET_READABILITY_REQUIRED') setVerificationId(receipt.id);
+                else showToast({ tone: 'error', title: 'Copia non eliminata' });
+            }
         } catch { showToast({ tone: 'error', title: 'Copia non eliminata' }); }
         finally { setDiscarding(null); await loadReceipts(); }
     };
@@ -126,7 +136,7 @@ export default function SettingsDangerZonePage() {
                     <input type="text" value={confirmText} onChange={e => setConfirmText(e.target.value)} placeholder="Digita qui la parola richiesta"
                         autoComplete="off" spellCheck={false} data-testid="danger-zone-confirm-input" className={SETTINGS_INPUT_CLASS} readOnly={isResetting} />
                 </label>
-                {shownReceipts.map(receipt => <ReceiptState key={receipt.id} receipt={receipt} onDiscard={discardPrevious} discarding={discarding === receipt.id} />)}
+                {shownReceipts.map(receipt => <ReceiptState key={receipt.id} receipt={receipt} onDiscard={discardPrevious} discarding={discarding === receipt.id} needsVerification={verificationId === receipt.id} />)}
                 {resetOutcome && <div>
                     <ViewState state="error" title={resetOutcome === 'sessions_unconfirmed' ? 'Reset eseguito, ma la chiusura delle sessioni non è stata confermata.' : 'Esito del reset non confermato. Verifica l’accesso prima di procedere.'} />
                     <Link href="/settings/accesso" className={SETTINGS_SECONDARY_BUTTON_CLASS}>Accesso</Link>

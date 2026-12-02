@@ -11,7 +11,7 @@ export { privateDatabaseDependency } from './build-input-metadata.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SEEDS = ['scripts/mediflow-headless-supervisor.mjs', 'scripts/intelligent-host-mcp-stdio.mjs', 'scripts/local-ui-mcp-stdio.mjs', 'scripts/local-ui-web-navigation.mjs',
-  'scripts/node-runtime-contract.mjs', 'scripts/register-strip-types-loader.mjs', 'scripts/run-strip-types.mjs'];
+  'scripts/node-runtime-contract.mjs', 'scripts/register-strip-types-loader.mjs', 'scripts/run-strip-types.mjs', 'scripts/verify-reset-previous.ts'];
 const TOKEN = '__MEDIFLOW_HEADLESS_ROSTER_SHA256__';
 const PREFIX = 'Resources/WebRuntime/HeadlessRuntime/';
 const WRAPPER = `/* @Codex: same guarded loader in the parent and exact MCP child. */

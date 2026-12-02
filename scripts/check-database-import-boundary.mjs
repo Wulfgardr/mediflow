@@ -11,7 +11,7 @@ const ROOTS = ['app', 'lib', 'components', 'hooks', 'packages'];
 export const DATABASE_SCOPE = Object.freeze({ roots: ROOTS, entries: [
     'scripts/source-runtime.mjs', 'scripts/mediflow-headless-supervisor.mjs',
     'scripts/intelligent-host-mcp-stdio.mjs', 'scripts/run-scheduled-backup.mjs',
-    'scripts/local-api-tls-proxy.mjs', 'scripts/restore-recovery-backup.ts',
+    'scripts/local-api-tls-proxy.mjs', 'scripts/restore-recovery-backup.ts', 'scripts/verify-reset-previous.ts',
 ] });
 const CONNECTION_EXPORTS = new Map([
     ['lib/db-server.ts', null],

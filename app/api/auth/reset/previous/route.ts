@@ -3,7 +3,7 @@ import { openDbServer } from '@/lib/db-server';
 import { requireSession, unauthorizedResponse, forbiddenResponse } from '@/lib/security/server-auth';
 import { isWebAdminSession } from '@/lib/security/server-auth-policy';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
-import { discardPreviousArchive } from '@/lib/security/account-reset-journal';
+import { discardPreviousArchive, PreviousArchiveNeedsVerification } from '@/lib/security/account-reset-journal';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +17,16 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null) as { id?: unknown } | null;
     const id = typeof body?.id === 'string' ? body.id : '';
     let receipt;
-    try { receipt = discardPreviousArchive(openDbServer(), id); }
-    catch { receipt = null; }
+    try {
+        const generation = request.headers.get('x-mediflow-archive-generation') ?? undefined;
+        receipt = discardPreviousArchive(openDbServer(), id, session.userId, generation);
+    } catch (error) {
+        if (error instanceof PreviousArchiveNeedsVerification) {
+            return NextResponse.json({ code: 'RESET_READABILITY_REQUIRED', error: 'Prima di eliminare la copia, verifica che i dati cifrati si aprano con la credenziale attuale.' },
+                { status: 409, headers: { 'Cache-Control': 'no-store' } });
+        }
+        receipt = null;
+    }
     return receipt
         ? NextResponse.json({ receipt }, { headers: { 'Cache-Control': 'no-store' } })
         : NextResponse.json({ error: 'Copia non eliminata: non corrisponde alla ricevuta o il reset non è concluso.' },
