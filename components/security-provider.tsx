@@ -212,12 +212,14 @@ export function SecurityProvider({ children }: { children: React.ReactNode }) {
         const shared = typeof BroadcastChannel === 'undefined' ? null : createTabKeyShare<User>(new BroadcastChannel('mediflow.tab-key.v2'), {
             currentBinding: clientTabAuthorityBinding,
             recipient: documentProofDigest,
-            offer: recipient => requestTabAccess({ offer: recipient }),
-            async accept() {
-                if (!await requestTabAccess({ accept: true })) return null;
+            offer: (recipient, requestId) => requestTabAccess({ offer: recipient, requestId }),
+            async accept(requestId) {
+                const delivery = await requestTabAccess({ accept: requestId });
+                if (!delivery) return null;
                 const result = await checkAuthHealthRequest({ fresh: true });
-                return result.response.ok && result.controlState === 'accepted' && result.payload?.status === 'ok' && result.payload.hasSession === true
-                    ? clientTabAuthorityBinding() : null;
+                const binding = clientTabAuthorityBinding();
+                return binding && result.response.ok && result.controlState === 'accepted' && result.payload?.status === 'ok' && result.payload.hasSession === true
+                    ? { binding, delivery } : null;
             },
             reconcile: () => { void checkAuthStatus(setLocalUiLeaseRequired); },
         });
