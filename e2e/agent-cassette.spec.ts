@@ -52,3 +52,65 @@ test('a cookie-free agent deposits encrypted text while the doctor is idle-locke
         expect((await agent.storageState()).cookies).toEqual([]);
     } finally { await agent.dispose(); }
 });
+
+test('a background reread keeps the batch available and preserves a new chart choice', async ({ page, isolatedRuntime, playwright }) => {
+    test.setTimeout(120000);
+    const agent = await playwright.request.newContext({ baseURL: isolatedRuntime.url });
+    const rereadStarted = Promise.withResolvers<void>();
+    const resumeReread = Promise.withResolvers<void>();
+    try {
+        const { mandate, token } = await pairSyntheticVisitAgent(page, agent, ['visita.apri', 'visita.nota', 'visita.chiudi']);
+        const knownCode = 'RSSMRA80A01H501U';
+        const created = await page.evaluate(async taxCode => {
+            const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica', taxCode, address: '', phone: '', diagnoses: [] }) });
+            return response.status;
+        }, knownCode);
+        expect(created).toBe(201);
+        const deposit = async (fiscalCode: string, text: string) => {
+            const visitId = randomUUID(), itemId = randomUUID();
+            const seal = (id: string, kind: 'anchor' | 'note', value: object) => {
+                const bytes = new TextEncoder().encode(JSON.stringify(value));
+                return { envelope: sealAgentItemNode(mandate.publicKey, { mandateRef: mandate.id, visitId, itemId: id, kind }, bytes), byteLength: bytes.length };
+            };
+            const send = async (data: object) => {
+                const response = await agent.post('/api/agent/v1/visits', { headers: { Authorization: 'Bearer ' + token }, data: { visitId, ...data } });
+                expect(response.status()).toBe(201);
+            };
+            await send({ operation: 'visita.apri', anchor: seal(visitId, 'anchor', { fiscalCode }).envelope });
+            await send({ operation: 'visita.nota', expectedRevision: 1, item: { id: itemId, kind: 'note', ...seal(itemId, 'note', { text }), documentHash: null } });
+            await send({ operation: 'visita.chiudi', expectedRevision: 2 });
+            return visitId;
+        };
+        for (let index = 1; index <= 20; index++) await deposit(knownCode, 'Visita sintetica ' + index);
+        const newVisit = await deposit('RSSMRA85T10A562S', 'Nota sintetica per una nuova scheda');
+        await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere' }).click();
+        await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+        await expect(page.getByText('20 visite pronte', { exact: false })).toBeVisible();
+        const batch = page.getByRole('button', { name: 'Applica tutte le visite senza dubbi', exact: true });
+        const chart = page.getByRole('region', { name: 'Visita ' + newVisit, exact: true });
+        const keep = chart.getByRole('button', { name: 'Tieni', exact: true });
+        await expect(batch).toBeEnabled();
+        await expect(keep).toBeEnabled();
+        await page.route(url => url.pathname === '/api/agent-mandates/incoming' && url.search === '', async route => {
+            if (route.request().method() === 'GET') {
+                rereadStarted.resolve();
+                await resumeReread.promise;
+            }
+            await route.continue();
+        });
+        await rereadStarted.promise;
+        const canApply = await batch.isEnabled();
+        expect.soft(canApply, 'the batch stays enabled while the automatic read is held').toBe(true);
+        if (await keep.isEnabled()) await keep.click();
+        const staged = chart.getByText('Da tenere', { exact: true });
+        expect.soft(await staged.isVisible(), 'the new chart choice is visible before the read finishes').toBe(true);
+        if (canApply) await batch.click();
+        resumeReread.resolve();
+        if (canApply) await expect(page.getByText('20 applicate, 1 resta', { exact: true })).toBeVisible();
+        await expect.soft(staged).toBeVisible({ timeout: 2000 });
+    } finally {
+        resumeReread.resolve();
+        await agent.dispose();
+    }
+});
