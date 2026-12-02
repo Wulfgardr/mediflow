@@ -5,7 +5,8 @@ const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
 
 export const PIN_PASSPHRASE_MESSAGE = 'Sembra la passphrase: qui serve il PIN di conferma.';
 export const PIN_LENGTH_MESSAGE = `Il PIN ha tra ${SECURITY_CONFIG.PIN_MIN_LENGTH} e ${SECURITY_CONFIG.PIN_MAX_LENGTH} caratteri.`;
-export const PIN_DIGITS_ONLY_MESSAGE = `Il PIN richiede da ${SECURITY_CONFIG.PIN_MIN_LENGTH} a ${SECURITY_CONFIG.PIN_MAX_LENGTH} cifre.`;
+export const PIN_DIGIT_RANGE = `da ${SECURITY_CONFIG.PIN_MIN_LENGTH} a ${SECURITY_CONFIG.PIN_MAX_LENGTH} cifre`;
+export const PIN_DIGITS_ONLY_MESSAGE = `Il PIN richiede ${PIN_DIGIT_RANGE}.`;
 
 export function isValidConfirmationPin(value: string): boolean {
     return value.length >= SECURITY_CONFIG.PIN_MIN_LENGTH && value.length <= SECURITY_CONFIG.PIN_MAX_LENGTH && !CONTROL_CHAR.test(value);

@@ -169,7 +169,7 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
           </ol>
           <p>Rivedi la proposta dell’assistente prima di confermare: la conferma con il PIN modifica lo stato del checkup. Non è un controllo del computer.</p>
           <p role="status" aria-live="polite" aria-atomic="true">{message}</p>
-          <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Abilitazione e revoca richiedono il PIN di almeno 4 caratteri.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
+          <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Inserisci il PIN per abilitare o revocare la gestione.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
           <label htmlFor={pinId} className="mf-field-label">Reinserisci il PIN per autorizzare</label>
           <input id={pinId} className="mf-input mf-input-sm w-full" type="password" inputMode="text"
             autoComplete="current-password" aria-invalid={Boolean(pinError)} aria-describedby={`${pinId}-reason`} value={pin} onChange={(event) => setPin(event.target.value)} />
