@@ -314,13 +314,17 @@ public struct AppleFoundationMobileRootView: View {
     #if os(iOS)
     private var mobileClinicalSidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("MediFlow").inkVoice(21).padding(16)
-            ForEach([ClinicalWorkspaceSection.patients, .agenda, .diary, .repertori, .analytics, .scales]) { item in
-                sidebarButton(item)
-                    .padding(.horizontal, 12)
-                    .background(item == section ? PlatformColors.selection : .clear)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("MediFlow").inkVoice(21).padding(16)
+                    ForEach(ClinicalWorkspaceSection.clinicalSections) { item in
+                        sidebarButton(item)
+                            .padding(.horizontal, 12)
+                            .background(item == section ? PlatformColors.selection : .clear)
+                    }
+                }
             }
-            Spacer(minLength: 16)
+            .scrollBounceBehavior(.basedOnSize)
             sidebarButton(.settings).padding(.horizontal, 12)
                 .background(section == .settings ? PlatformColors.selection : .clear)
             Button {
@@ -336,7 +340,7 @@ public struct AppleFoundationMobileRootView: View {
             .accessibilityIdentifier("clinical-workspace-lock-button")
         }
         .padding(.vertical, 12)
-        .mobileClinicalIsland(glass: true)
+        .mobileClinicalIsland()
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
         .background(PlatformColors.groupedBackground)
@@ -554,14 +558,7 @@ public struct AppleFoundationMobileRootView: View {
                 .padding(20)
                 .background(PlatformColors.chartCardSurface)
                 .accessibilityIdentifier("apple-foundation-overview-view")
-        case .repertori:
-            // Catalogue browsing is a macOS surface for now; mobile reaches the
-            // same data through the therapy and exemption pickers.
-            EmptyView()
-        case .host:
-            // Host administration belongs to the machine that holds the archive.
-            // A paired iPhone is not that machine, so this section is never
-            // offered here; the case exists only to keep the switch exhaustive.
+        case .repertori, .host:
             EmptyView()
         case .runtime:
             ScrollView {

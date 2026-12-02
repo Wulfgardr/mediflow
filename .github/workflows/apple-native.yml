@@ -286,8 +286,6 @@ jobs:
     if: ${{ needs.changes.outputs.apple == 'true' && github.event_name != 'pull_request' }}
     name: ui-tests (${{ matrix.idiom }})
     runs-on: macos-15
-    # @Codex: la gamba iPad esegue solo i quattro contratti che su iPhone si
-    # auto-saltano; la suite completa resta sulla gamba iPhone.
     strategy:
       fail-fast: false
       matrix:
@@ -340,6 +338,7 @@ jobs:
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testScaleRequiresSelectedPatientAndCanCancel
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testScaleFormSubmitsAndAppearsInDiary
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testIPadKeepsTheOpenChartAcrossRotation
+              -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testEveryIPadSidebarEntryOpensAReadableSurface
             )
           fi
           xcodebuild test \
@@ -375,7 +374,7 @@ jobs:
             ${{ runner.temp }}/xcuitest-${{ matrix.idiom }}.log
           if-no-files-found: error
           retention-days: 7
-      - name: Verify the four iPad contracts ran without skips
+      - name: Verify the iPad contracts ran without skips
         if: ${{ !cancelled() && matrix.idiom == 'iPad' }}
         run: scripts/assert-ipad-ui-contracts.sh "${RUNNER_TEMP}/xcuitest-iPad.log"
 

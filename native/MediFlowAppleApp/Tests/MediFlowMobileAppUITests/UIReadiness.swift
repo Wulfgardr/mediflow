@@ -1,5 +1,11 @@
 import XCTest
 
+extension XCUIApplication {
+    var navigationBarOverflowButton: XCUIElement {
+        buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", "OverflowBarButtonItem")).firstMatch
+    }
+}
+
 extension XCTestCase {
     func waitForUIReady(_ element: XCUIElement, in app: XCUIApplication,
                         timeout: TimeInterval = 30,

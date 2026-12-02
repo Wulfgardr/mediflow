@@ -21,6 +21,7 @@ REQUIRED_TESTS=(
   "testAccessibilityDynamicTypeUsesSinglePatientColumnOnIPad"
   "testIPadListColumnFollowsTheContainerAcrossRotation"
   "testIPadKeepsTheOpenChartAcrossRotation"
+  "testEveryIPadSidebarEntryOpensAReadableSurface"
 )
 
 suite="MediFlowMobileAppUITests.MediFlowMobileAppUITests"
