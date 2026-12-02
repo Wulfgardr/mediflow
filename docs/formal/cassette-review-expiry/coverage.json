@@ -10,7 +10,7 @@
     "lib/agent-visit-application-contract.ts": "fd1fa2b6c12721123f344afb6609d5eac3ea411eaa143cf78ad5533dfb5245d1",
     "lib/agent-visit-application.test.ts": "7df88c06a4bd07e9ffcf11ebd447419ebad518605fccb941a096edcb40025c0e",
     "lib/agent-visit-application.ts": "fbf2b3a8374b3a319a4faabd106ee81279d248cc528e518598595f07668387a3",
-    "lib/security/agent-channel.ts": "236c4f8bd007d104e6323bea9ad941281e7cc3d99825e1921e4d6172cc5c1a04"
+    "lib/security/agent-channel.ts": "afbc3fd2be4acfb1b730e4ea194fe0de40bc8e0a0958721f4cb265a8be7f904b"
   },
-  "filesSha256": "c48f0e98cc9d028420bbfc9eef26f6a8d5ac23ab1e22f40f9de7b408d036717f"
+  "filesSha256": "8a0a334c32b45c3021acf9d835b6a1c4b772bc0bf1bb75edc8eaa090af179cce"
 }

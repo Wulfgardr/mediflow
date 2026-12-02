@@ -1,21 +1,6 @@
-import { z } from 'zod';
 import { parseStrictJson } from '../bounded-request-body';
-import { alias, MAX_FACTS, MAX_REFINEMENTS, MAX_REPORTERS, proposalType, reporterRole, type ClinicalProjection } from './release-contract';
-
-const routing = z.discriminatedUnion('disposition', [
-    z.strictObject({ disposition: z.literal('patient_fact'), section: z.enum(['history', 'findings', 'assessment', 'plan']) }),
-    z.strictObject({ disposition: z.enum(['tangent', 'third_party', 'interruption', 'phone_call']) }),
-]);
-export type DraftRouting = z.infer<typeof routing>;
-
-export const returnProposal = z.strictObject({
-    version: z.literal(1), type: proposalType, action: z.enum(['refine', 'finish']),
-    draftRevision: z.int().min(0).max(MAX_REFINEMENTS),
-    patient: alias, source: alias, revision: alias,
-    items: z.array(z.strictObject({ fact: alias, routing,
-        reporters: z.array(z.strictObject({ role: reporterRole, alias })).max(MAX_REPORTERS),
-    })).max(MAX_FACTS),
-});
+import { returnProposal, MAX_REFINEMENTS, type ClinicalProjection } from '../../packages/aip/src/desktop-chat-channel';
+export { returnProposal, type DraftRouting } from '../../packages/aip/src/desktop-chat-channel';
 
 function withinReferenceDepth(wire: string) {
     let depth = 0;

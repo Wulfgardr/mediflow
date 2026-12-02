@@ -64,6 +64,7 @@ function openRequest(scope: Scope, authority: Authority, tabCurrent: () => boole
     let phase: 'new' | 'preparing' | 'preview' | 'confirmed' | 'delivered' | 'closed' = 'new';
     let packet: ReturnType<typeof project> | null = null;
     let draftRevision = 0;
+    const isolated = new Set<number>();
     let confirmBy = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -129,12 +130,16 @@ function openRequest(scope: Scope, authority: Authority, tabCurrent: () => boole
         const expectedRevision = draftRevision;
         const validated = validateReturnReferences(wire, packet.projection, expectedRevision);
         if (!validated || !current('delivered', packet.sourceRevision) || draftRevision !== expectedRevision) return null;
+        if (validated.routing.some((item, index) => isolated.has(index) && item.disposition === 'patient_fact')) return null;
         const patientFacts: (LocalFact & { section: Extract<DraftRouting, { disposition: 'patient_fact' }>['section'] })[] = [];
         const excluded: { factId: string; reason: Exclude<DraftRouting['disposition'], 'patient_fact'> }[] = [];
         validated.routing.forEach((routing, index) => {
             const fact = packet!.originals[index];
             if (routing.disposition === 'patient_fact') patientFacts.push({ ...structuredClone(fact), section: routing.section });
-            else excluded.push({ factId: fact.factId, reason: routing.disposition });
+            else {
+                if (routing.disposition !== 'tangent') isolated.add(index);
+                excluded.push({ factId: fact.factId, reason: routing.disposition });
+            }
         });
         const draft = { type: scope.returnType, action: validated.action, draftRevision: ++draftRevision,
             selection: scope.selection, sourceId: scope.sourceId, sourceRevision: packet.sourceRevision, patientFacts, excluded };
@@ -207,6 +212,7 @@ export function openDesktopChatTab(session: WebSessionProjection, tabId: string,
             requests.set(recipient.host, entry);
             return Object.freeze({ web: entry.web, port: entry.port });
         },
+        isCurrent: current,
         recordWebActivity() {
             if (!current()) return false;
             armIdle();

@@ -192,7 +192,10 @@ test('visit refinements replace the previous selection and isolate tangents and 
         assert.equal(b.port.consume(), null);
     }
     const finish = JSON.stringify({ ...a, action: 'finish', draftRevision: 4 });
-    assert.equal(b.web.resolveReturn(finish)?.patientFacts.length, 3);
+    assert.equal(b.web.resolveReturn(finish), null);
+    const isolatedFinish = JSON.stringify({ ...a, action: 'finish', draftRevision: 4, items: a.items.map((item, index) =>
+        index === 1 ? { ...item, routing: { disposition: 'phone_call' } } : item) });
+    assert.deepEqual(b.web.resolveReturn(isolatedFinish)?.patientFacts.map(item => item.factId), [ids[0], ids[2]]);
     assert.equal(b.web.resolveReturn(finish), null);
     const c = f.bind(claude, { returnType: 'therapy' });
     const once = proposal(await deliver(c));
