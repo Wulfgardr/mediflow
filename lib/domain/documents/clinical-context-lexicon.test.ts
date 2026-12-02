@@ -379,3 +379,65 @@ test('Finale 04 Stoppata', t => {
 test('Finale 15 Parente con suffisso', t => {
     prepared(t, 'Il nipotello assume ' + dose, therapy(), false);
 });
+
+const personalDiagnosis = 'ipertensione arteriosa essenziale';
+const diagnosis: PreparedFactInput = { kind: 'diagnosis', quote: personalDiagnosis, values: { description: personalDiagnosis } };
+const creatinine: PreparedFactInput = { kind: 'observation', quote: 'Creatinina 1 mg/dL', values: { display: 'Creatinina', value: '1', unit: 'mg/dL' } };
+
+for (const [name, body, proposal, reason] of [
+    ['sospensione abbreviata dopo la dose', `${dose} (sosp. dal 15 ottobre)`, therapy(), 'suspension'],
+    ['anamnesi personale negativa abbreviata', `Anamnesi pers. neg. per ${personalDiagnosis}`, diagnosis, 'negation'],
+    ['titolo di sospensione senza due punti', `TERAPIA SOSPESA\n${dose}`, therapy(), 'suspension'],
+    ['stato di sospensione dopo i due punti', `Terapia: sospesa\n${dose}`, therapy(), 'suspension'],
+    ['prelievo del convivente sulla stessa riga', `Prelievo del convivente, risultato: ${creatinine.quote}`, creatinine, 'family'],
+    ['prelievo del convivente con il risultato a capo', `Prelievo del convivente, risultato:\n${creatinine.quote}`, creatinine, 'family'],
+] as const) {
+    test(`Revisione del Dossier: ${name}`, t => {
+        const [fact] = prepared(t, body, proposal, false);
+        assert.equal(fact.values.contextReview, reason);
+    });
+}
+
+test('Revisione del Dossier: restano eleggibili i dati personali affermati', t => {
+    prepared(t, `Terapia in atto: ${dose}`, therapy(), true);
+    prepared(t, `Anamnesi pers. positiva per ${personalDiagnosis}`, diagnosis, true);
+    prepared(t, `Prelievo del paziente, risultato:\n${creatinine.quote}`, creatinine, true);
+});
+
+test('le intestazioni di sospensione valgono per la lista e conservano le dosi nel testo originale', t => {
+    for (const heading of ['TERAPIA SOSPESA', 'Terapia: sospesa', '  Terapia :  sospesa']) {
+        const list = `${heading}\r\nAtenololo 50 mg\r\n${dose}`;
+        const therapies = parser(list).filter(fact => fact.kind === 'therapy');
+        assert.deepEqual(therapies.map(f => [f.values.drugName, f.values.status, f.evidence?.excerpt]),
+            [['Atenololo', 'suspended', 'Atenololo 50 mg'], ['Ramipril', 'suspended', dose]]);
+        prepared(t, list, therapy(dose, { status: 'suspended' }), true);
+        for (const boundary of ['\r\n', 'TERAPIA IN ATTO\r\n', 'Terapia in atto:\r\n']) {
+            const body = `${heading}\r\nAtenololo 50 mg\r\n${boundary}${dose}`;
+            prepared(t, body, therapy(), true);
+            assert.equal(parser(body).some(f => f.values.drugName === 'Ramipril' && f.values.status === 'suspended'), false);
+        }
+    }
+});
+
+test('la punteggiatura delimita il contesto della diagnosi e del convivente', t => {
+    const body = `Anamnesi pers. neg. per asma. Diagnosi: ${personalDiagnosis}`;
+    prepared(t, body, diagnosis, true);
+    prepared(t, `Prelievo del convivente, risultato:\nAzotemia 30 mg/dL\nEsami del paziente:\n${creatinine.quote}`, creatinine, true);
+    prepared(t, `Farmaco precedente sosp. dal 15 ottobre. Il paziente assume ${dose}`, therapy(), true);
+});
+
+test('un sottotitolo non attribuisce al paziente i dati del familiare', t => {
+    prepared(t, `Terapie sospese:\nFarmaci\n${dose}`, therapy(), false);
+    prepared(t, `Terapie del convivente:\nTERAPIA IN ATTO\n${dose}`, therapy(), false);
+    prepared(t, `Terapie del convivente:\nTERAPIA SOSPESA\n${dose}`, therapy(dose, { status: 'suspended' }), false);
+});
+
+test('il parser conserva negazione e soggetto nelle proposte con codice', t => {
+    icd(t, 'Anamnesi pers. neg. per ICD-10 I10 ipertensione essenziale', 'I10', false);
+    icd(t, 'Anamnesi pers. positiva per ICD-10 I10 ipertensione essenziale', 'I10', true);
+    for (const [subject, expected] of [['convivente', false], ['paziente', true]] as const) {
+        const [fact] = parser(`Prelievo del ${subject}, risultato:\nCreatinina 1 mg/dL 0,7-1,2`).filter(f => f.kind === 'observation');
+        assert.equal(fact?.values.display, 'Creatinina');
+        assert.equal(preparedFactEligible(fact, exemptionCodes), expected);
+    }
+});
