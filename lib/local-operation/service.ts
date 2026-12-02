@@ -60,7 +60,10 @@ export function createLocalOperationService(ports: LocalOperationPorts) {
         for (const [operationId, origin] of tracked) {
             try { origin.assertCurrent(); } catch { tracked.delete(operationId); continue; }
             const current = record(operationId);
-            if (current.state === 'confirmed') continue;
+            if (current.state === 'confirmed') {
+                tracked.delete(operationId);
+                continue;
+            }
             const context = ports.currentContext();
             if (!context || context.installationId !== current.installationId || context.archiveGeneration !== current.archiveGeneration) continue;
             const enabled = territorialAllows(ports.currentTerritory(), current.territory);
@@ -181,6 +184,7 @@ export function createLocalOperationService(ports: LocalOperationPorts) {
         const confirmed = save(pending, { state: 'confirmed', reason: null, resumeState: null }, () => check(capability), 'territorial');
         for (const [handle, binding] of capabilities) if (binding.operationId === current.operationId) capabilities.delete(handle);
         approvals.delete(current.operationId);
+        tracked.delete(current.operationId);
         return confirmed;
     }
     async function acceptReceipt(capability: LocalCapability, ctx: AdapterContext, raw: unknown) {

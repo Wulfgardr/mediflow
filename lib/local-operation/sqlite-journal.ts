@@ -1,27 +1,76 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { requireTerritorialPack } from '../territorial-pack-store.ts';
-import { LocalOperationError, recordSchema, type LocalOperationJournal, type LocalOperationRecord } from './contract.ts';
+import { digestSchema, LocalOperationError, recordSchema, type LocalOperationJournal, type LocalOperationRecord } from './contract.ts';
+import { checkedSeal, completedHistory, type JournalCipher } from './completed-history.ts';
 
-export const LOCAL_OPERATION_JOURNAL_KEY = 'localOperationJournal.v1';
-const journalSchema = z.object({ schema: z.literal('mediflow.local-operation.journal.v1'), records: z.array(recordSchema).max(1000) }).strict();
+import { LOCAL_OPERATION_JOURNAL_KEY } from './journal-snapshot.ts';
 
-/** The host supplies the current archive connection and encryption. No keys, public refs or reusable authority are persisted. */
-export function createSqliteLocalOperationJournal(db: Database.Database, ports: {
-    seal(plaintext: string): string;
-    open(ciphertext: string): string;
+export { LOCAL_OPERATION_JOURNAL_KEY };
+const recordsSchema = z.array(recordSchema).max(1000);
+const legacySchema = z.object({ schema: z.literal('mediflow.local-operation.journal.v1'), records: recordsSchema }).strict();
+const currentSchema = z.object({ schema: z.literal('mediflow.local-operation.journal.v2'), records: recordsSchema,
+    completed: digestSchema.nullable(), original: digestSchema.nullable() }).strict();
+const journalSchema = z.discriminatedUnion('schema', [legacySchema, currentSchema]);
+type Current = z.infer<typeof currentSchema>;
+
+export function createSqliteLocalOperationJournal(db: Database.Database, ports: JournalCipher & {
     actor(): { operatorId: string; sourceSurface: 'native' | 'web' };
     recordConfirmed?(record: LocalOperationRecord): void;
 }): LocalOperationJournal {
-    function readAll() {
-        const row = db.prepare('SELECT value FROM settings WHERE key=?').get(LOCAL_OPERATION_JOURNAL_KEY) as { value: string } | undefined;
-        if (!row) return [];
-        try {
-            const records = journalSchema.parse(JSON.parse(ports.open(row.value))).records;
-            if (new Set(records.map(record => record.operationId)).size !== records.length) throw new Error();
-            return records;
-        } catch { throw new LocalOperationError('corrupt'); }
+    const history = completedHistory(db, ports);
+    const envelope = () => db.prepare('SELECT value FROM settings WHERE key=?').pluck().get(LOCAL_OPERATION_JOURNAL_KEY);
+    function load() {
+        const sealed = envelope();
+        const value = sealed === undefined ? null : journalSchema.parse(JSON.parse(ports.open(sealed as string)));
+        if (value && new Set(value.records.map(item => item.operationId)).size !== value.records.length) throw new LocalOperationError('corrupt');
+        const indexed = Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='local_operation_history' AND type='table'").get());
+        if (indexed !== (value?.schema === 'mediflow.local-operation.journal.v2')
+            || (indexed && value?.records.some(item => item.state === 'confirmed'))) throw new LocalOperationError('corrupt');
+        return value;
+    }
+    function audit(subjectType: 'agent_operation' | 'settings', subject: string, at: number, metadata: object) {
+        const actor = ports.actor();
+        if (!actor.operatorId || !['native', 'web'].includes(actor.sourceSurface)) throw new LocalOperationError('denied');
+        const eventId = randomUUID();
+        const eventType = subjectType === 'settings' ? 'settings.updated' : 'local_operation.changed';
+        const written = db.prepare(`INSERT INTO audit_events
+            (event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+            VALUES (?,1,?,?,'success','user',?,?,?,?,?)`)
+            .run(eventId, eventType, Math.floor(at / 1000), actor.operatorId, subjectType, subject, actor.sourceSurface, JSON.stringify(metadata));
+        if (written.changes !== 1 || !db.prepare('SELECT 1 FROM audit_events WHERE event_id=?').get(eventId)) throw new LocalOperationError('storage_unavailable');
+    }
+    function write(value: Current) {
+        const sealed = checkedSeal(ports, JSON.stringify(currentSchema.parse(value)));
+        const changed = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+            .run(LOCAL_OPERATION_JOURNAL_KEY, sealed);
+        if (changed.changes !== 1 || envelope() !== sealed) throw new LocalOperationError('storage_unavailable');
+    }
+    function migrate(value: ReturnType<typeof load>, at: number): Current {
+        if (value?.schema === 'mediflow.local-operation.journal.v2') return value;
+        history.initialize();
+        const result: Current = { schema: 'mediflow.local-operation.journal.v2', records: [], completed: null, original: null };
+        if (value) {
+            result.original = history.preserveOriginal(envelope() as string);
+            for (const record of value.records) {
+                if (record.state === 'confirmed') result.completed = history.append(result.completed, record);
+                else result.records.push(record);
+            }
+            write(result);
+            if (!isDeepStrictEqual(load(), result) || value.records.some(record => record.state === 'confirmed'
+                && !isDeepStrictEqual(history.find(result.completed, record.operationId), record))) throw new LocalOperationError('storage_unavailable');
+            audit('settings', LOCAL_OPERATION_JOURNAL_KEY, at, { resourceVersion: 2, flags: ['journal:migrated'] });
+        }
+        return result;
+    }
+    function readStored<T>(action: () => T) {
+        try { return action(); }
+        catch (error) {
+            if (error instanceof LocalOperationError) throw error;
+            throw new LocalOperationError('corrupt');
+        }
     }
     function mutate(input: LocalOperationRecord, expectedRevision: number, assertCurrent: () => void, lane: 'core' | 'territorial') {
         const record = recordSchema.parse(input);
@@ -29,30 +78,24 @@ export function createSqliteLocalOperationJournal(db: Database.Database, ports: 
             return db.transaction(() => {
                 assertCurrent();
                 if (lane === 'territorial') requireTerritorialPack(db, record.territory);
-                const records = readAll();
+                const journal = migrate(readStored(load), record.updatedAt);
+                const records = journal.records;
                 const index = records.findIndex(item => item.operationId === record.operationId);
-                const previous = index < 0 ? null : records[index]!;
-                if ((previous?.revision ?? 0) !== expectedRevision || record.revision !== expectedRevision + 1) throw new LocalOperationError('conflict');
+                const previous = records[index];
+                if (readStored(() => history.find(journal.completed, record.operationId))
+                    || (previous?.revision ?? 0) !== expectedRevision || record.revision !== expectedRevision + 1) throw new LocalOperationError('conflict');
                 if (!previous && records.some(item => item.patientId === record.patientId && item.practiceId === record.practiceId
-                    && item.procedureId === record.procedureId && item.state !== 'confirmed')) throw new LocalOperationError('conflict');
+                    && item.procedureId === record.procedureId)) throw new LocalOperationError('conflict');
                 if (previous && ['patientId', 'practiceId', 'procedureId', 'territory', 'installationId', 'archiveGeneration'].some(key => previous[key as keyof LocalOperationRecord] !== record[key as keyof LocalOperationRecord])) throw new LocalOperationError('conflict');
-                if (record.state === 'confirmed' && previous?.state !== 'confirmed') ports.recordConfirmed?.(record);
-                if (index < 0) records.push(record); else records[index] = record;
-                const plaintext = JSON.stringify(journalSchema.parse({ schema: 'mediflow.local-operation.journal.v1', records }));
-                const ciphertext = ports.seal(plaintext);
-                if (!ciphertext || ciphertext === plaintext || ports.open(ciphertext) !== plaintext) throw new LocalOperationError('storage_unavailable');
-                const changed = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(LOCAL_OPERATION_JOURNAL_KEY, ciphertext);
-                if (changed.changes !== 1 || (db.prepare('SELECT value FROM settings WHERE key=?').get(LOCAL_OPERATION_JOURNAL_KEY) as { value: string })?.value !== ciphertext) throw new LocalOperationError('storage_unavailable');
-                const actor = ports.actor();
-                if (!actor.operatorId || !['native', 'web'].includes(actor.sourceSurface)) throw new LocalOperationError('denied');
-                const eventId = randomUUID();
-                const metadata = JSON.stringify({ resourceVersion: record.revision, flags: [`state:${record.state}`, `lane:${lane}`] });
-                const audit = db.prepare(`INSERT INTO audit_events
-                    (event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
-                    VALUES (?,1,'local_operation.changed',?,'success','user',?,'agent_operation',?,?,?)`)
-                    .run(eventId, Math.floor(record.updatedAt / 1000), actor.operatorId, record.operationId, actor.sourceSurface, metadata);
-                if (audit.changes !== 1 || !(db.prepare('SELECT 1 FROM audit_events WHERE event_id=?').get(eventId))) throw new LocalOperationError('storage_unavailable');
-                return structuredClone(record);
+                if (record.state === 'confirmed') {
+                    ports.recordConfirmed?.(record);
+                    journal.completed = history.append(journal.completed, record);
+                    if (index >= 0) records.splice(index, 1);
+                } else if (index < 0) records.push(record);
+                else records[index] = record;
+                write(journal);
+                audit('agent_operation', record.operationId, record.updatedAt, { resourceVersion: record.revision, flags: [`state:${record.state}`, `lane:${lane}`] });
+                return record;
             }).immediate();
         } catch (error) {
             if (error instanceof LocalOperationError) throw error;
@@ -60,7 +103,13 @@ export function createSqliteLocalOperationJournal(db: Database.Database, ports: 
         }
     }
     return Object.freeze({
-        read(operationId: string) { return structuredClone(readAll().find(record => record.operationId === operationId) ?? null); },
+        read(operationId: string) {
+            return readStored(() => db.transaction(() => {
+                const journal = load();
+                return journal?.records.find(item => item.operationId === operationId)
+                    ?? (journal?.schema === 'mediflow.local-operation.journal.v2' ? history.find(journal.completed, operationId) : null);
+            })());
+        },
         create(record: LocalOperationRecord, assertCurrent: () => void) { return mutate(record, 0, assertCurrent, 'territorial'); },
         save: mutate,
     });
