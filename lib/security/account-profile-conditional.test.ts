@@ -2,7 +2,7 @@ import { syntheticWebClientRequest as localRequest } from './loopback-ingress-te
 /* ADR 0155. Real SQLite, real paired admission and a real Web setup session;
    only the HTTP cookie adapter is synthetic, as in the currentness suites. */
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +34,7 @@ const setupRoute = load('../../app/api/auth/setup/route.ts') as typeof import('.
 const URL = 'http://127.0.0.1/api/auth/profile';
 const SCOPE = 'synthetic-profile-scope';
 const WEB_USERNAME = ['synthetic', 'profile', 'web'].join('-');
-const WEB_PASSWORD = createHash('sha256').update(`${WEB_USERNAME}-setup`).digest('hex').slice(0, 16);
+const WEB_PIN = String(randomInt(10_000_000, 100_000_000));
 const NATIVE_DISPLAY_NAME = 'Dott.ssa Iniziale';
 const NATIVE_AMBULATORY_NAME = 'Studio Iniziale';
 
@@ -71,7 +71,7 @@ async function createWebSession(): Promise<{ userId: string; generation: string 
             'idempotency-key': randomUUID(),
         },
         body: JSON.stringify({
-            username: WEB_USERNAME, password: WEB_PASSWORD,
+            username: WEB_USERNAME, password: WEB_PIN,
             encryptedMasterKey: 'synthetic-wrapped-key', salt: 'synthetic-salt',
             displayName: 'Dott. Web', ambulatoryName: 'Studio Web',
         }),
