@@ -26,3 +26,11 @@ Il modello [therapy-status](../therapy-status/README.md) descrive il controller 
 ## Richiesta sostituita da un'altra scheda (WUL-990)
 
 Il modello omette la propagazione del marker fra schede. Quando una scheda segue una richiesta propria e il marker condiviso ne contiene un'altra, il controller adotta la nuova con `replaced: true` e una ricevuta applicata produce la revisione, non «registrato». Le condizioni di `TruthfulRead` per mostrare «registrato» restano le stesse e diventano solo più strette. Il caso è provato in `lib/therapy-status-command-confirmation.test.ts` e nel percorso a due schede di `e2e/therapy-status-confirmation.spec.ts`.
+
+## Reinvio della creazione da app abbinata (WUL-1029)
+
+Il controllo di copertura include il writer condiviso. La modifica riguarda
+la creazione, prima degli aggiornamenti descritti da questo modello. Il
+nucleo del comando durevole conserva controllo di versione, audit e ricevuta
+nella transazione esistente. Il reinvio di creazione è provato a parte nei
+[test SQLite](../../../lib/therapy-required-audit.test.ts).

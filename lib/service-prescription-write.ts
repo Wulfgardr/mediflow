@@ -807,6 +807,83 @@ export async function deleteHostServicePrescriptionItem(context: HostContext & {
     }, { behavior: 'immediate' });
 }
 
+type CompletePrescriptionResult = MutationResponse
+    | { status: 200; value: { id: string; version: number; idempotent: true } };
+
+function samePrescriptionCreate(existing: Record<string, unknown>, values: Record<string, unknown>): boolean {
+    const { createdAt, updatedAt, ...requested } = values;
+    return Object.entries(requested).every(([key, value]) => value instanceof Date
+        ? (existing[key] as Date | null)?.getTime() === Math.floor(value.getTime() / 1000) * 1000
+        : (existing[key] ?? null) === (value ?? null));
+}
+
+export async function createCompleteNetworkServicePrescription(
+    context: NetworkPatientContext, rawBody: Record<string, unknown>,
+): Promise<CompletePrescriptionResult> {
+    const parentUnsealed = firstUnsealedField('service_prescriptions', rawBody);
+    if (parentUnsealed) return unsealedPrescriptionRefusal(parentUnsealed);
+    const parent = servicePrescriptionCreateSchema.safeParse({ ...rawBody, patientId: context.patientId });
+    const inputItems = rawBody.items;
+    if (!parent.success || !parent.data.id || !Array.isArray(inputItems) || !inputItems.length || inputItems.length > 500) {
+        return badRequest('Payload non valido');
+    }
+    const normalized = normalizeServicePrescriptionCreate(parent.data);
+    if (!normalized.ok) return badRequest(normalized.error);
+    const items: { body: ServicePrescriptionItemCreatePayload; values: typeof servicePrescriptionItems.$inferInsert }[] = [];
+    const ids = new Set([normalized.values.id]);
+    for (const [index, raw] of inputItems.entries()) {
+        const parsed = servicePrescriptionItemCreateSchema.safeParse(raw);
+        if (!parsed.success || !parsed.data.id || ids.has(parsed.data.id)
+            || parsed.data.prescriptionId !== normalized.values.id || parsed.data.ordinal !== index + 1) {
+            return badRequest('Payload non valido');
+        }
+        const unsealed = firstUnsealedField('service_prescription_items', raw);
+        if (unsealed) return unsealedPrescriptionRefusal(unsealed);
+        const item = normalizeServicePrescriptionItemCreate(parsed.data, { patientId: context.patientId });
+        if (!item.ok) return badRequest(item.error);
+        ids.add(parsed.data.id);
+        items.push({ body: parsed.data, values: item.values });
+    }
+    const authorizeCommit = await prepareNetworkPatientCommitGuard(context, NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY);
+    try {
+        return dbServer.transaction((tx): CompletePrescriptionResult => {
+            const denial = authorizeCommit(tx);
+            if (denial) return denial;
+            if (!activeParentExists(tx, context.patientId) || !patientIsInScope(tx, context.patientId, context.scopeAmbulatoryId)) {
+                return { status: 404, value: { error: 'Not found' } };
+            }
+            const id = normalized.values.id;
+            const existing = tx.select().from(servicePrescriptions).where(eq(servicePrescriptions.id, id)).get();
+            if (existing) {
+                const rows = tx.select().from(servicePrescriptionItems).where(eq(servicePrescriptionItems.prescriptionId, id)).all();
+                const receipt = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
+                    eq(auditEvents.actorRef, context.session.userId), eq(auditEvents.sourceSurface, 'native'),
+                    eq(auditEvents.eventType, 'service.prescription.created'), eq(auditEvents.outcome, 'success'),
+                    eq(auditEvents.subjectType, 'service_prescription'), eq(auditEvents.subjectRef, id),
+                )).get();
+                const metadata = parseRedactedMetadata(receipt?.metadata ?? null);
+                if (metadata?.changedFields?.includes('items') && metadata.flags?.includes(`paired-client:${context.pairedClient.clientId}`)
+                    && samePrescriptionCreate(existing, normalized.values) && rows.length === items.length
+                    && items.every(({ values }) => rows.some(row => row.id === values.id && samePrescriptionCreate(row, values)))) {
+                    return { status: 200, value: { id, version: 1, idempotent: true } };
+                }
+                return { status: 409, value: { error: 'Prescription ID already exists' } };
+            }
+            const inserted = tx.insert(servicePrescriptions).values(normalized.values).run();
+            if (inserted.changes !== 1) throw new Error('Service prescription create did not write exactly one row');
+            writeAuditEventInTransaction(tx, serviceAuditInput(context, 'network', 'service.prescription.created', 'service_prescription', normalized.values.id,
+                { changedFields: listChangedFields(rawBody, ['id']), resourceVersion: 1 }));
+            for (const { body } of items) {
+                refusedUnlessCreated(createServicePrescriptionItemInTransaction(tx, context, body, 'network', null));
+            }
+            return { status: 201, value: { id, version: 1 } };
+        }, { behavior: 'immediate' });
+    } catch (error) {
+        if (error instanceof ServicePrescriptionSetRefused) return error.response;
+        throw error;
+    }
+}
+
 export async function createNetworkScopedServicePrescription(context: NetworkPatientContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescriptions', rawBody);
     if (unsealed) return unsealedPrescriptionRefusal(unsealed);

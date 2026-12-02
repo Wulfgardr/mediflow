@@ -13,6 +13,7 @@ export const NETWORK_THERAPY_WRITE_CAPABILITY = 'network.replica.write-therapies
 type NetworkTherapyMutationResponse =
     | { status: 200; value: { success: true } }
     | { status: 201; value: { id: string; version: number } }
+    | { status: 200; value: { id: string; version: number; idempotent: true } }
     | { status: 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type NetworkTherapyMutationContext = NetworkWriteContext & { patientId: string };
 type NetworkTherapyUpdateContext = NetworkTherapyMutationContext & { therapyId: string };

@@ -1343,3 +1343,11 @@ di `e2e/therapy-status-confirmation.spec.ts`.
 ## Raccordo WUL-992: riferimenti in ingresso nelle ricostruzioni
 
 `lib/sqlite-schema.ts` controlla, prima di ricostruire `attachments` e `physician_review_attestations`, che nessuna tabella estranea vi faccia riferimento; altrimenti l'aggiornamento si ferma con `SqliteForeignInboundReferenceError` e l'archivio resta com'era. Lo stesso controllo condiviso di `lib/sqlite-inbound-reference-guard.ts` vale per `agent_mandates` e, nella sola rilevazione, per `observations`. Transizioni, CAS, ledger, ricevute e audit non cambiano. È aggiornato il solo digest di `lib/sqlite-schema.ts`; la prova è in `lib/sqlite-inbound-reference-guard.test.ts`.
+
+## Reinvio della creazione da app abbinata (WUL-1029)
+
+Il [modello di creazione](paired-create/PairedTherapyCreate.tla) segue un solo ID, con due dispositivi e due contenuti già cifrati. `Submit` invia la richiesta. `Handle` rappresenta la transazione SQLite IMMEDIATE di `createTherapyOperationInTransaction`, che controlla l’autorità, registra terapia ed audit insieme, oppure confronta la riga e la ricevuta esistenti. `Deny` rappresenta il rifiuto dell’autorità al commit. `Finish` ammette la perdita della risposta anche dopo il commit. `Edit` porta la riga oltre la versione di creazione.
+
+`npm run verify:formal-models` verifica che un reinvio ammesso, a parità di dispositivo e contenuto, confermi la versione 1 con un solo evento di creazione. Esplora anche il conflitto dopo una modifica. Tre mutanti rifiutano il reinvio identico, confermano una bozza estranea o riscrivono l’audit. Due testimoni raggiungono la conferma dopo la perdita del 201 e il conflitto sulla versione successiva.
+
+Il modello assume lo stesso paziente, operatore ed archivio. I valori del contenuto rappresentano il confronto dei campi normalizzati e della ricevuta. Il comando `native/MediFlowMac/test-paired-replay.sh` esercita la cifratura e la durata della bozza in memoria con il client Swift e le rotte Web su SQLite. Il modello ADR 0156 in questa directory parte invece da una terapia già creata e copre i cambi di stato.

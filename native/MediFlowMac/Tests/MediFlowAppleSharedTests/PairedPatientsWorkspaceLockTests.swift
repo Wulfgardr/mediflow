@@ -265,6 +265,7 @@ final class LockReadTransport: @unchecked Sendable {
     private var expectations: [String: XCTestExpectation] = [:]
     private var paths: [String] = [] // request metadata only, never headers or bodies.
     var requestPaths: [String] { lock.withLock { paths } }
+    var intercept: (@Sendable (LockReadURLProtocol) -> Bool)?
     private var patientsFail = false
     var failPatients: Bool {
         get { lock.withLock { patientsFail } }
@@ -284,6 +285,7 @@ final class LockReadTransport: @unchecked Sendable {
             return value
         }
         if let started { started.fulfill(); return }
+        if intercept?(request) == true { return }
         if path == LockReadFixture.patients, failPatients {
             request.client?.urlProtocol(request, didFailWithError: URLError(.notConnectedToInternet))
         } else { respond(request) }
