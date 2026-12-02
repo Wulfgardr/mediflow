@@ -254,7 +254,7 @@ for (const kind of ['read', 'post'] as const) {
 
 test('versione non ammessa arriva alla vista e viene cancellata alla rilettura', async () => {
     const f = fixture(); await f.controller.refresh();
-    const versionMismatch = { serverVersion: '0.41.0', supportedVersions: '0.32.x, 0.33.3, 0.34.2, 0.40.4' };
+    const versionMismatch = { serverVersion: '0.39.0', supportedVersions: '0.32.x, 0.33.3, 0.34.2, 0.40.4' };
     f.handle(call => call.init.method === 'POST'
         ? Response.json({ error: 'provider_version_unsupported', versionMismatch }, { status: 409 }) : undefined);
     await f.controller.activate();

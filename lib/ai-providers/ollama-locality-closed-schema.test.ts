@@ -94,7 +94,25 @@ test('i marker remoti noti restano negati come modello non locale anche con lo s
         (error) => error instanceof OllamaLocalityError && error.code === 'model_not_local');
 });
 
-for (const version of ['0.40.17', '0.40.19', '0.40.25', '0.40.180', '0.40.16000']) test(`la patch futura ${version} con lo schema noto passa, con un campo nuovo no`, async (t) => {
+for (const selection of ['matching', 'different', 'missing', 'ambiguous'] as const) test(`show manifests must identify the catalog digest: ${selection}`, async (t) => {
+    const responses = clone(REAL['0.40.18']);
+    const digest = first(responses.tags.models).digest;
+    const selected = { digest: `sha256:${digest}`, selected: true };
+    const other = { digest: `sha256:${'0'.repeat(64)}`, selected: false };
+    responses.show.manifests = [
+        { ...selected, selected: selection === 'matching' || selection === 'ambiguous' },
+        { ...other, selected: selection === 'different' || selection === 'ambiguous' },
+    ];
+    const calls = serve(t, '0.40.18', responses);
+    const attest = attestLocalOllamaModel('http://127.0.0.1:11434', MODEL);
+    if (selection === 'matching') assert.equal((await attest).digest, digest);
+    else {
+        await assert.rejects(attest, (error) => error instanceof OllamaLocalityError && error.code === 'model_not_local');
+        assert.equal(calls.length, 3);
+    }
+});
+
+for (const version of ['0.40.17', '0.40.19', '0.40.25', '0.40.180', '0.40.16000', '0.41.0', '0.42.7', '1.0.0', '1.40.18', '2.7.3']) test(`la versione ${version} con lo schema noto passa, con un campo nuovo no`, async (t) => {
     serve(t, version, REAL['0.40.18']);
     assert.equal((await attestLocalOllamaModel('http://127.0.0.1:11434', MODEL)).serverVersion, version);
     t.mock.restoreAll();
@@ -103,7 +121,7 @@ for (const version of ['0.40.17', '0.40.19', '0.40.25', '0.40.180', '0.40.16000'
     await assert.rejects(attestLocalOllamaModel('http://127.0.0.1:11434', MODEL), deniedFor(version, 'show', 'cloud_route'));
 });
 
-for (const version of ['0.40.15', '0.40.7', '0.41.0', '0.40.18-rc0', '0.40.18+build', '0.40.016', '0.40.18\n', '1.40.18', '0.40.']) test(`la versione fuori intervallo ${version} resta negata prima delle risposte`, async (t) => {
+for (const version of ['0.40.15', '0.40.7', '0.39.99', '0.40.18-rc0', '0.40.18+build', '0.40.016', '0.40.18\n', '0.40.', '01.0.0', '1.00.0', '2.4.01', '0.32.05', '0.32.5-rc0', '0.32.5+build', '1.0.0\u0000', '0.32.5\n', '1.0.0\n', '1.0.0-beta', '1.0.0+build']) test(`la versione fuori intervallo ${version} resta negata prima delle risposte`, async (t) => {
     const calls = serve(t, version, REAL['0.40.18']);
     await assert.rejects(attestLocalOllamaModel('http://127.0.0.1:11434', MODEL), (error) => {
         assert.ok(error instanceof OllamaLocalityError);
