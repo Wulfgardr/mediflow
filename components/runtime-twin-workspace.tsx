@@ -71,8 +71,20 @@ export function useWorkspaceCrumb(href: string | undefined, label: string | unde
   useWorkspaceRegistration(useContext(WorkspaceCrumbContext), crumb);
 }
 
-function revealActiveRecord(node: HTMLAnchorElement | null) {
-  node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+function revealRecordTab(tab: HTMLElement) {
+  const bar = tab.parentElement;
+  if (!bar) return;
+  const inset = parseFloat(getComputedStyle(bar).scrollPaddingInlineStart) || 0;
+  const barBox = bar.getBoundingClientRect();
+  const tabBox = tab.getBoundingClientRect();
+  if (tabBox.left < barBox.left + inset) bar.scrollLeft -= barBox.left + inset - tabBox.left;
+  else if (tabBox.right > barBox.right - inset) bar.scrollLeft += Math.min(tabBox.right - barBox.right + inset, tabBox.left - barBox.left - inset);
+}
+
+function keepActiveRecordInView(tab: HTMLSpanElement) {
+  const observer = new ResizeObserver(() => revealRecordTab(tab));
+  for (const node of [tab.parentElement, ...(tab.parentElement?.children ?? [])]) if (node) observer.observe(node);
+  return () => observer.disconnect();
 }
 
 export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
@@ -171,8 +183,8 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           {!unifiedShell ? railToggle : null}
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
             <Link prefetch={false} className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
-            {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId}>
-              <Link prefetch={false} href={`/patients/${patient.id}/modules`} ref={patient.id === patientId ? revealActiveRecord : undefined} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
+            {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
+              <Link prefetch={false} href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
               {patient.id === patientId ? pageCrumbLink : null}
               {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
                 : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></button>}
