@@ -1,3 +1,4 @@
+import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import type * as React from 'react';
 import {
@@ -617,9 +618,7 @@ function patientMatchesSearch(patient: Kree8Patient, query: string): boolean {
 }
 
 function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.DateTimeFormat): Kree8Patient {
-  const firstName = patient.firstName?.trim() || '';
-  const lastName = patient.lastName?.trim() || '';
-  const name = [lastName, firstName].filter(Boolean).join(' ') || 'Paziente senza nome';
+  const name = patientDisplayName(patient) || 'Paziente senza nome';
   const diagnoses = parseDiagnosisLabels(patient.diagnoses);
   const isArchived = Boolean(patient.isArchived);
   const isAdi = Boolean(patient.isAdi);

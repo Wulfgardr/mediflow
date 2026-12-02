@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLiveQueryState } from '@/lib/live-query';
 import { readCockpitRows } from '@/components/kree8/cockpit-read-snapshot';
@@ -131,7 +132,7 @@ function ScaleRunner({ patientId, scaleId }: { patientId: string; scaleId: strin
             <div className={styles.screen}><Kree8WorkspaceShell
                 parent={{ href: `/patients/${patientId}/scales`, label: 'Scale cliniche' }}
                 title="Scala non disponibile"
-                patientLabel={patient ? `${patient.lastName} ${patient.firstName}` : undefined}
+                patientLabel={patient ? patientDisplayName(patient) : undefined}
                 navItems={[]}
             >
                 {/* a retirement notice is clinical content, not optional header copy. */}
@@ -144,7 +145,7 @@ function ScaleRunner({ patientId, scaleId }: { patientId: string; scaleId: strin
         );
     }
 
-    const patientLabel = draftPatient ? `${draftPatient.lastName} ${draftPatient.firstName}` : patient ? `${patient.lastName} ${patient.firstName}` : undefined;
+    const patientLabel = draftPatient ? patientDisplayName(draftPatient) : patient ? patientDisplayName(patient) : undefined;
 
     return (
         <div className={styles.screen}><Kree8WorkspaceShell

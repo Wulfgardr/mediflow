@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
@@ -293,7 +294,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
 
             return <section key={visit.cassette.id} className={surface.tray} data-record-tray="in-arrivo" aria-label={'Visita ' + visit.cassette.id}>
                 <h2 className={surface.zoneTitle}>
-                    {hasPatientName && review.patient ? `${review.patient.lastName} ${review.patient.firstName}` : fiscalCode ?? 'Identità da confermare'}
+                    {hasPatientName && review.patient ? patientDisplayName(review.patient) : fiscalCode ?? 'Identità da confermare'}
                 </h2>
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>

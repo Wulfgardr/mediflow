@@ -2,7 +2,7 @@
 
 /** Display candidates only. The authenticated selection endpoint owns membership and authority. */
 export type SmartImportAmbulatoryChoice = Readonly<{ ambulatoryId: string; name: string; address: string; version: number }>;
-export type SmartImportContextProposal = Readonly<{ patientId: string; patientName: string; patientVersion: number;
+export type SmartImportContextProposal = Readonly<{ patientId: string; firstName: string; lastName: string; patientVersion: number;
     ambulatories: readonly SmartImportAmbulatoryChoice[] }>;
 export type SmartImportContextProposalBrowserAdapterErrorCode = 'context_missing' | 'context_unavailable'
     | 'response_invalid' | 'session_unavailable';
@@ -52,7 +52,7 @@ export function createSmartImportContextProposalBrowserAdapter(sources: Readonly
                 choices.push(Object.freeze({ ambulatoryId: row.id, name: row.name.trim(),
                     address: typeof row.address === 'string' ? row.address.trim() : '', version: row.version as number }));
             }
-            return Object.freeze({ patientId, patientName: `${patient.firstName.trim()} ${patient.lastName.trim()}`,
+            return Object.freeze({ patientId, firstName: patient.firstName.trim(), lastName: patient.lastName.trim(),
                 patientVersion: patient.version as number, ambulatories: Object.freeze(choices) });
         },
     });

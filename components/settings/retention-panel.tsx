@@ -3,6 +3,7 @@
 // ADR 0178: conservazione dei fascicoli. Profilo dal pacchetto territoriale,
 // finestre del titolare, elenco da rivedere, blocchi e scarto confermato.
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import styles from '@/components/settings/maintenance-pages.module.css';
@@ -122,10 +123,10 @@ export function RetentionPanel() {
 
     const patientName = useCallback((id: string) => {
         const patient = patients.get(id);
-        return patient ? `${patient.lastName} ${patient.firstName}`.trim() : 'Scheda non leggibile in questa sessione';
+        return patient ? patientDisplayName(patient) : 'Scheda non leggibile in questa sessione';
     }, [patients]);
     const sortedPatients = useMemo(() => [...patients.values()]
-        .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'it')), [patients]);
+        .sort((a, b) => patientDisplayName(a).localeCompare(patientDisplayName(b), 'it')), [patients]);
 
     const fail = (code: string) => showToast({ tone: 'error', title: ERROR_COPY[code] ?? 'Operazione non riuscita.' });
 
@@ -300,7 +301,7 @@ export function RetentionPanel() {
                     <label><span>Paziente</span>
                         <select className={SETTINGS_INPUT_CLASS} value={holdPatientId} onChange={event => setHoldPatientId(event.target.value)} disabled={busy} data-testid="retention-hold-patient">
                             <option value="">Scegli il paziente</option>
-                            {sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.lastName} {patient.firstName}</option>)}
+                            {sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patientDisplayName(patient)}</option>)}
                         </select>
                     </label>
                     <label><span>Documento</span>

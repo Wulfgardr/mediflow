@@ -129,8 +129,8 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     FakeJsPDF.pageHeight = 140;
 
     const patient = {
-        firstName: 'Giulia',
-        lastName: 'Bianchi',
+        firstName: 'GIULIA',
+        lastName: 'bianchi',
         taxCode: 'BNCGLI80A41H501T',
         address: 'Via Roma 1',
         phone: '3331234567',
@@ -237,6 +237,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
 
     const doc = await renderReport(patient, diaryEntries, lastScales, therapies, observations);
 
+    assert.ok(doc.texts.includes('Bianchi Giulia'));
     assert.match(doc.savedFilename ?? '', /^Report_Bianchi_Giulia_\d{4}-\d{2}-\d{2}\.pdf$/);
     assert.ok(doc.pageCount > 1, 'expected report pagination to add at least one page');
     assert.ok(doc.texts.includes('Diagnosi ICD'));

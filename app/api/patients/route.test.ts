@@ -31,7 +31,7 @@ function issue(index: number): Owner.WebSessionProjection {
     if (resolution.status !== 'active') throw new Error('Synthetic physical session unavailable');
     return resolution.projection;
 }
-const input = (id: string) => ({ id, firstName: 'Ada', lastName: 'Sintetica', taxCode: 'RSSMRA80A01H501U',
+const input = (id: string) => ({ id, firstName: 'GIUSÈPPE', lastName: 'DeLuca', taxCode: 'RSSMRA80A01H501U',
     address: 'ENC:synthetic:opaque', phone: 'ENC:synthetic:opaque', allergies: 'ENC:c3ludGhldGlj:YWxsZXJneQ==', ambulatoryId: 'synthetic-B' });
 const fencedHeaders = (preview: PatientCreatePreviewContext) => ({
     'Content-Type': 'application/json', 'X-MediFlow-Patient-Create-Mode': 'fixed-preview-v1',
@@ -157,6 +157,16 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
         assert.match(preview.nonce, /^[a-f0-9]{64}$/u); assert(preview.expiresAt > Date.now());
         assert.deepEqual(rows('patients'), []); assert.deepEqual(rows('patients_to_ambulatories'), []);
         assert.equal(state.audit.length, 0); assert.equal(state.authReads, 1);
+    });
+    await t.test('new names are formatted without rewriting an existing patient row', async st => {
+        st.after(reset());
+        database.insert(patients).values({ id: 'legacy', firstName: 'MARIA', lastName: 'DE LUCA', taxCode: 'LEGACY', version: 7 }).run();
+        const readLegacy = () => sql.prepare("SELECT * FROM patients WHERE id='legacy'").get();
+        const before = readLegacy();
+        assert.equal((await post('new')).status, 201);
+        assert.deepEqual(sql.prepare("SELECT first_name, last_name FROM patients WHERE id='new'").get(),
+            { first_name: 'Giusèppe', last_name: 'DeLuca' });
+        assert.deepEqual(readLegacy(), before);
     });
     await t.test('captured A then cookie B: fenced POST ignores cookie/body B and persists BOTH SQL rows in A', async st => {
         st.after(reset()); const preview = await capture(); const reads = state.cookieReads; state.cookie = 'synthetic-B';

@@ -1,5 +1,5 @@
 import { randomSyntheticTaxCode, syntheticTaxCode } from './patient-identity.test-support.ts';
-import { inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
+import { formatPatientNamePart, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { patientSchema } from './schemas';
@@ -67,4 +67,29 @@ test('una scheda nuova parte dal codice fiscale; un record esistente senza codic
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: '' }).identifierType, 'none');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'STP0300010000123' }).identifierType, 'stp');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'X', identifierType: 'other' }).identifierType, 'other');
+});
+
+test('formatPatientNamePart formats uniformly cased fields and preserves curated spelling', () => {
+    const cases = [
+        ['di stefano', 'Di Stefano'], ['DE LUCA', 'De Luca'], ['del colle', 'Del Colle'],
+        ['DELLA VALLE', 'Della Valle'], ["D'ANGELO", "D'Angelo"], ["l'abbate", "L'Abbate"],
+        ['d’angelo', 'D’Angelo'], ['oʼneill', 'OʼNeill'], ['ROSSI-BIANCHI', 'Rossi-Bianchi'],
+        ['ANNE‑MARIE', 'Anne‑Marie'], ['MARIA DE LOS ANGELES', 'Maria De Los Angeles'],
+        ['NICOLÒ', 'Nicolò'], ['giusèppe', 'Giusèppe'], ['E\u0301LISE', 'E\u0301lise'],
+        ['ΑΛΕΞΑΝΔΡΟΣ', 'Αλεξανδρος'], ['李明', '李明'],
+        ['McDonald', 'McDonald'], ['DeLuca', 'DeLuca'], ["d'Angelo", "d'Angelo"],
+        ['de la Cruz', 'de la Cruz'], ['JO McDonald', 'JO McDonald'],
+        ['  DE  LUCA  ', '  De  Luca  '], ['', ''], ['   ', '   '],
+        ['ENC:AAAA:BBBB', 'ENC:AAAA:BBBB'], ['ENC2:AAAA:BBBB', 'ENC2:AAAA:BBBB'],
+        ['[LOCKED DATA]', '[LOCKED DATA]'], ['ßeta', 'Sseta'],
+    ];
+    for (const [source, expected] of cases) {
+        assert.equal(formatPatientNamePart(source), expected, source);
+        assert.equal(formatPatientNamePart(expected), expected, expected);
+    }
+    const patient = Object.freeze({ firstName: 'MARIA DE LOS ANGELES', lastName: 'DeLuca' });
+    assert.equal(patientDisplayName(patient), 'DeLuca Maria De Los Angeles');
+    assert.equal(patientDisplayName(patient, 'given-first'), 'Maria De Los Angeles DeLuca');
+    assert.equal(patientDisplayName({ firstName: null, lastName: 'ROSSI' }), 'Rossi');
+    assert.equal(patientDisplayName({}), '');
 });

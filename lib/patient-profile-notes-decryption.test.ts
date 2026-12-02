@@ -37,7 +37,7 @@ test('review decrypts exact ENC bytes and separates explicit null, empty text an
 
 test('review recipient uses the same key and refuses unreadable names or locked placeholders', async () => {
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-    const cipher = await encryptData('Ada', key);
+    const cipher = await encryptData('ADA', key);
     const recipient = { firstName: `ENC:${cipher.iv}:${cipher.data}`, lastName: 'Sintetica' };
     db.setKey(key);
     try {

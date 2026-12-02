@@ -1,3 +1,22 @@
+import { isEncryptedFieldValue, isLockedDataPlaceholder } from './locked-field-guard';
+
+export function formatPatientNamePart(value: string): string {
+    const lower = value.toLowerCase();
+    if ((value !== lower && value !== value.toUpperCase()) || isEncryptedFieldValue(value) || isLockedDataPlaceholder(value)) return value;
+    return lower.replace(/(^|[\s.'’ʼ\p{Pd}])(\p{L})/gu, (_, separator: string, letter: string) => {
+        const [initial, ...rest] = letter.toUpperCase();
+        return separator + initial + rest.join('').toLowerCase();
+    });
+}
+
+export function patientDisplayName(
+    patient: { firstName?: string | null; lastName?: string | null },
+    order: 'family-first' | 'given-first' = 'family-first',
+): string {
+    const parts = order === 'family-first' ? [patient.lastName, patient.firstName] : [patient.firstName, patient.lastName];
+    return parts.map(part => formatPatientNamePart(part?.trim() ?? '')).filter(Boolean).join(' ');
+}
+
 export const PATIENT_IDENTIFIER_DUPLICATE = {
     code: 'PATIENT_IDENTIFIER_DUPLICATE',
     error: 'Un altro paziente di questo ambulatorio ha già lo stesso identificativo. Apri la scheda esistente prima di proseguire.',

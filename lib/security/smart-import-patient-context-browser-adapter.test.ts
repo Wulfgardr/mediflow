@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSmartImportContextProposalBrowserAdapter } from './smart-import-patient-context-browser-adapter.ts';
-const patient = { id: 'synthetic', firstName: 'Alice', lastName: 'Esempio', version: 1 };
+const patient = { id: 'synthetic', firstName: 'ALICE', lastName: 'Esempio', version: 1 };
 const ambulatory = { id: 'north', name: 'Ambulatorio Nord', version: 1 };
 test('named choices are frozen display candidates and no default is selected', async () => {
     const calls: string[] = []; const adapter = createSmartImportContextProposalBrowserAdapter({ fetch: async (url, init) => {
         calls.push(String(url)); assert.equal(init?.method, 'GET'); return Response.json(String(url).includes('/patients/') ? patient : [{ ...ambulatory, isDefault: true }]);
     } });
-    const result = await adapter.read('synthetic'); assert.equal(result.patientName, 'Alice Esempio');
+    const result = await adapter.read('synthetic'); assert.equal(result.firstName, 'ALICE'); assert.equal(result.lastName, 'Esempio');
     assert.equal(Object.isFrozen(result), true); assert.equal(Object.isFrozen(result.ambulatories[0]), true);
     assert.equal('ambulatoryId' in result, false); assert.deepEqual(calls, ['/api/patients/synthetic', '/api/ambulatories']);
 });

@@ -7,6 +7,7 @@
  * un'estrazione preparata (ADR 0176) è un file scelto dal medico, verificato sul testo locale.
  */
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
@@ -136,7 +137,7 @@ function groupTitle(key: string, sources: DossierDraftGroup['sources']): string 
 }
 
 function patientLabel(patient: DossierPatient): string {
-    return `${patient.lastName} ${patient.firstName} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate}` : ''}`;
+    return `${patientDisplayName(patient)} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate}` : ''}`;
 }
 
 function describeExtraction(record: Pick<DossierRecord, 'extraction'>): string {

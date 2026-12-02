@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 /* only preview metadata fetch; patient writes use the existing encrypted client. */
 import Link from 'next/link';
@@ -221,7 +222,7 @@ function ActivePatientBulkImport({ operatorId, initialAmbulatoryCookie }: {
                                 <tr key={row.row} role="row" data-testid={`patient-bulk-preview-row-${row.row}`}>
                                     <td role="cell" data-label="Riga">{row.row}<small className={styles.muted}>Linea {row.line}</small></td>
                                     <td role="cell" data-label="Anagrafica">
-                                        <PrivacyBlur>{row.cells[0]} {row.cells[1]}</PrivacyBlur>
+                                        <PrivacyBlur>{patientDisplayName({ firstName: row.cells[0], lastName: row.cells[1] }, 'given-first')}</PrivacyBlur>
                                         <details className={styles.disclosure}>
                                             <summary>Altri dati riga {row.row}</summary>
                                             <dl><dt>Data di nascita</dt><dd><PrivacyBlur>{row.cells[3] || 'Assente'}</PrivacyBlur></dd>
