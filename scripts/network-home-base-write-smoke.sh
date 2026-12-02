@@ -28,7 +28,7 @@ prepare_workspace() {
   rm -rf "$WORKSPACE_DIR"
   mkdir -p "$WORKSPACE_DIR"
 
-  for entry in app components lib public drizzle packages; do
+  for entry in app components lib public drizzle packages scripts; do
     if [[ -e "$ROOT_DIR/$entry" ]]; then
       cp -R "$ROOT_DIR/$entry" "$WORKSPACE_DIR/$entry"
     fi

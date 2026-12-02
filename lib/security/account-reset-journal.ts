@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { archiveEnvelopes, readabilityFingerprint, readabilityScope, verifiesReadability, type ReadabilityReceipt } from './account-reset-readability';
 import { assertDurableDirectory } from '../sqlite-durability.mjs';
 import { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } from '../archive-generation';
 import { ACCOUNT_RESET_RECEIPT_PREFIX } from '../backup-restore-receipt-contract';
@@ -278,16 +279,36 @@ export function resetAccountsDurably(db: Database.Database, options: { onPhaseFo
     }
 }
 
+export class PreviousArchiveNeedsVerification extends Error {}
+
+function requireReadableArchive(db: Database.Database, dir: string, id: string, previousSha: string, actorId?: string) {
+    const hash = readabilityFingerprint();
+    for (const envelope of archiveEnvelopes(db)) hash.add(envelope);
+    const fingerprint = hash.finish();
+    if (fingerprint === null) return;
+    if (actorId) {
+        const scope = readabilityScope(db, actorId, id, previousSha, fingerprint);
+        const proof = readRecord<ReadabilityReceipt>(path.join(dir, 'readable.json'));
+        if (verifiesReadability(db, proof, scope)) return;
+    }
+    throw new PreviousArchiveNeedsVerification();
+}
+
 /** Explicit confirmation: removes the copy of the archive kept by a finished reset, after checking its digest. */
-export function discardPreviousArchive(db: Database.Database, id: string): AccountResetReceipt | null {
+export function discardPreviousArchive(db: Database.Database, id: string, actorId?: string, expectedGeneration?: string): AccountResetReceipt | null {
     if (!ID.test(id)) return null;
-    const dir = path.join(journalRoot(db), id);
-    const receipt = describe(db, dir, id);
-    if (receipt.outcome !== 'completed' && receipt.outcome !== 'aborted') return null;
-    const previous = path.join(dir, 'previous.db');
-    if (!receipt.previousArchive.retained || !receipt.previousArchive.sha256 || sha256File(previous) !== receipt.previousArchive.sha256) return null;
-    if (!regularFile(path.join(dir, 'discarded.json'))) writeDurable(path.join(dir, 'discarded.json'), { version: 1, discardedAt: new Date().toISOString() });
-    fs.unlinkSync(previous);
-    syncDirectory(dir);
-    return describe(db, dir, id);
+    return db.transaction(() => {
+        const generation = readSqliteArchiveGeneration(db);
+        if (expectedGeneration && generation !== expectedGeneration) return null;
+        const dir = path.join(journalRoot(db), id);
+        const receipt = describe(db, dir, id);
+        if (receipt.outcome !== 'completed' && receipt.outcome !== 'aborted') return null;
+        const previous = path.join(dir, 'previous.db');
+        if (!receipt.previousArchive.retained || !receipt.previousArchive.sha256 || sha256File(previous) !== receipt.previousArchive.sha256) return null;
+        requireReadableArchive(db, dir, id, receipt.previousArchive.sha256, actorId);
+        if (!regularFile(path.join(dir, 'discarded.json'))) writeDurable(path.join(dir, 'discarded.json'), { version: 1, discardedAt: new Date().toISOString() });
+        fs.unlinkSync(previous);
+        syncDirectory(dir);
+        return describe(db, dir, id);
+    }).immediate();
 }

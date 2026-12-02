@@ -1,0 +1,40 @@
+openapi: 3.1.0
+info:
+  title: MediFlow Web account reset
+  version: 1.0.0
+paths:
+  /api/auth/reset/previous:
+    post:
+      operationId: discardPreviousArchive
+      description: Requires the current local Web administrator session and archive generation. The host checks any required signed readability receipt from the local reset journal.
+      parameters:
+        - in: header
+          name: X-MediFlow-Archive-Generation
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The previous copy was discarded and its durable journal records the confirmation.
+        '401':
+          description: A current session is required.
+        '403':
+          description: Local Web administrator access is required.
+        '409':
+          description: The copy is preserved. RESET_READABILITY_REQUIRED requests a fresh local verification. ARCHIVE_REPLACED requests a reload. A mismatched or unfinished reset also refuses the discard.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [RESET_READABILITY_REQUIRED, ARCHIVE_REPLACED] }
