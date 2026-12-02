@@ -133,7 +133,8 @@ async function expectPatientHeaderCommands(page: Page, header: Locator, patientI
   await expect(actions).toHaveAttribute('aria-expanded', 'false');
   await expectHeaderCommands(header, voiceServiceDeclared());
   await expect(header.getByRole('link')).toHaveCount(voiceServiceDeclared() ? 2 : 1);
-  await expect(header.getByRole('button')).toHaveCount(2);
+  await expect(header.getByRole('button')).toHaveCount(3);
+  await expect(header.getByRole('button', { name: /^Copia codice fiscale / })).toHaveCount(1);
   await expect(header.getByRole('button', { name: 'Prescrivi', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
   for (const [control, background] of [[primary, '--lume-accent'], [actions, '--lume-surface-field']] as const) {
     const material = await control.evaluate((element, variable) => {

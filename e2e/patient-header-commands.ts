@@ -10,7 +10,8 @@ export const headerCommands = (header: Locator) => header.locator('a:visible,but
 
 export async function expectHeaderCommands(header: Locator, voice: boolean) {
     await expect.poll(() => headerCommands(header).evaluateAll((elements) => elements
-        .map((element) => element.getAttribute('aria-label') ?? element.textContent?.trim() ?? ''))).toEqual(headerCommandNames(voice));
+        .map((element) => element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '')
+        .filter((name) => !name.startsWith('Copia codice fiscale ')))).toEqual(headerCommandNames(voice));
     await expect(header.getByRole('link', { name: 'Registra la visita', exact: true })).toHaveCount(voice ? 1 : 0);
 }
 

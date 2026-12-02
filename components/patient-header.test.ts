@@ -34,6 +34,14 @@ test('patient header shows only explicit identity, preserves allergy text and yi
  const header=page.getByTestId('lume-scheda-header');
  await expect(header).toContainText('Femminile');await expect(header).toContainText('17/04/1958');await expect(header).toContainText('68 anni');
  await expect(header.locator('.type-code')).toHaveText('SYNTHETIC-HEADER-2026');
+ const copy=header.getByRole('button',{name:'Copia codice fiscale SYNTHETIC-HEADER-2026',exact:true});
+ await expect(copy).toContainText('CF');await expect(header.getByText('68 anni')).not.toContainText('SYNTHETIC-HEADER-2026');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(text:string)=>{(window as unknown as {copied:string}).copied=text;}}}));
+ await copy.click();await expect(header.getByRole('status')).toHaveText('Copiato');
+ assert.equal(await page.evaluate(()=>(window as unknown as {copied:string}).copied),'SYNTHETIC-HEADER-2026');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('negato'))}}));
+ await copy.click();await expect(header.getByRole('status')).toHaveText('Copia non riuscita');
+ await expect(header.getByRole('status')).toHaveText('',{timeout:4000});
  await expect(header.getByRole('list',{name:'Allergie'}).getByRole('listitem')).toHaveCount(2);
  await expect(header.getByRole('list',{name:'Allergie'})).toContainText('▲');
  await expect(header.locator('.mf-button-primary')).toHaveCount(1);

@@ -108,7 +108,7 @@
 
 @media (min-width: 1001px) {
   .patientCanvas .patientHeader, :global(html[data-twin-composition='stream']) .patientCanvas .patientHeader {
-    position: relative; max-width: none; margin: 0; padding: 39px 24px 16px; align-items: flex-start;
+    position: relative; max-width: none; margin: 0; padding: 50px 24px 16px; align-items: flex-start;
   }
   :global(html[data-twin-composition='stream']) .patientCanvas[data-writing='true'] .patientHeader,
   .patientCanvas[data-writing='true'] .patientHeader {
@@ -122,8 +122,16 @@
     padding: 18px 15px 14px;
   }
   .patientCanvas .readingPane { max-width: none; }
-  .patientCanvas .actions { position: relative; margin-top: -20px; }
+  .patientCanvas .actions { position: relative; margin-top: -31px; }
   .patientCanvas .actions :is(a, button):not([role='menuitem']) { min-height: 36px; height: 36px; }
   .patientCanvas .actions :is(a,button):not([role='menuitem'],[aria-label='Azioni']) { padding-inline: 14px; }
   .patientCanvas .actions button[aria-label='Azioni'] { padding: 0; width: 36px; }
+}
+
+@media (min-width: 1001px) and (max-height: 700px) {
+  .patientCanvas { --record-column-reserve: 192px; }
+  .patientCanvas .patientHeader, :global(html[data-twin-composition='stream']) .patientCanvas .patientHeader { padding-block: 39px 4px; }
+  .patientCanvas .actions { margin-top: -20px; }
+  .patientCanvas:not([data-writing='true']) .patientBody[data-folder-section='quadro'],
+  :global(html[data-twin-composition='stream']) .patientCanvas:not([data-writing='true']) .patientBody[data-folder-section='quadro'] { padding-top: 10px; }
 }
