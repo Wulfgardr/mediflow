@@ -240,6 +240,7 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(Object.fromEntries(Object.entries(actual).map(([id, value]) => [id, value.files])), {
     'npm:test:launcher-helpers': ['scripts/launcher-helpers.test.mjs', 'scripts/windows-system-command.test.mjs'],
     'npm:test:release-usage': ['scripts/check-release-usage.test.mjs'],
+    'npm:test:formal-coverage': ['scripts/check-formal-coverage.test.mjs'],
     'npm:test:usage-dashboard': ['scripts/build-usage-dashboard.test.mjs', 'scripts/assisted-development-disclosure.test.mjs', 'scripts/collect-development-usage.test.mjs'],
     'npm:test:database-import-boundary': ['scripts/check-database-import-boundary.test.mjs'],
     'npm:test:fabric-generative-runtime-crosswalk': ['scripts/check-fabric-generative-runtime-crosswalk.test.mjs'],
@@ -261,6 +262,7 @@ test('required npm script bodies and CI bindings select the actual independent e
   for (const suite of Object.values(actual)) assert.deepEqual(suite.errors, []);
   assert.deepEqual(actual[suiteId].binding.matrix.os, ['ubuntu-22.04', 'windows-latest', 'macos-latest']);
   assert.equal(actual[suiteId].binding.shell, null);
+  assert.deepEqual(actual['npm:test:formal-coverage'].binding.commands, ['check:formal-coverage', 'test:formal-coverage']);
   assert.deepEqual(actual['npm:test:usage-dashboard'].binding.commands, ['test:usage-dashboard', 'check:usage-dashboard']);
   assert.deepEqual(actual['npm:test:new-comments'].binding.commands, ['test:new-comments', 'check:new-comments']);
   assert.deepEqual(actual['npm:test:use-effect-ratchet'].binding.commands, ['test:use-effect-ratchet', 'check:use-effect-ratchet']);
