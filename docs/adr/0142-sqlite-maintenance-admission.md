@@ -26,14 +26,14 @@ runner Node, associa al target canonico la directory
 `medical.db.maintenance-admission`. `protocol.json` contiene versione e target;
 `leases/<uuid>.json` contiene le registrazioni; `intent.json` rappresenta una
 richiesta di manutenzione. La directory `gate` serializza le modifiche brevi.
-Il PID nei record è informativo: non conferisce autorità di recupero.
+I processi che partecipano condividono il filesystem locale e lo stesso spazio dei PID.
 
 `openAdmittedSqlite` registra e sincronizza un lease prima del costruttore nativo.
 Un intent presente o residui dello swap impediscono l'apertura. Il lease dura
 fino alla chiusura verificata della connessione: `close()` chiude prima SQLite,
 poi rimuove esclusivamente il proprio record sotto il gate. Una chiusura
-fallita, un'apertura nativa incerta o una perdita dell'identità del record
-mantengono il blocco della manutenzione; non vengono dedotti da timeout o PID.
+fallita o un'apertura nativa incerta mantengono il lease finché il processo
+può ancora detenere la connessione. Un record di identità incerta blocca la manutenzione.
 
 `runWithSqliteMaintenance` pubblica un intent sotto lo stesso gate usato dalle
 ammissioni. Da quel punto nessuna nuova connessione partecipante può aprirsi;
@@ -42,13 +42,13 @@ raggiunta soltanto dopo il drain di tutti i lease registrati entro una deadline
 monotona. La deadline limita l'attesa dei lease: zero lease osservati sotto
 gate dopo la pubblicazione dell'intent costituiscono un drain riuscito anche
 oltre la deadline. Un `preflight` facoltativo gira sotto esclusione prima che l'operazione
-sia considerata iniziata: se rifiuta, l'intent verificato si rimuove e nulla è cambiato
+sia considerata iniziata: se rifiuta, l'intent verificato si rimuove e i dati dell'archivio restano intatti
 (il ripristino dal backup di recupero ci ricontrolla la destinazione, ARCH-05).
 Timeout prima della callback non tocca il database e consente di
 annullare soltanto l'intent verificato di quella stessa invocazione.
-Il polling dei lease avviene senza acquisire il gate; una lettura apparentemente
-vuota richiede la verifica finale di layout, intent e lease sotto gate prima
-di autorizzare la manutenzione.
+Mentre attende le chiusure, il proprietario conta i file senza prendere il gate.
+Quando la directory appare vuota o scade il tempo, riprende il gate e verifica
+l'intent e tutti i lease prima di entrare in manutenzione.
 
 Ammissione sincrona, chiusura asincrona e manutenzione usano lo stesso budget
 predefinito di 5 secondi. Un timeout esplicito resta vincolante; la scadenza
@@ -74,16 +74,9 @@ guard dei comandi review restano invariati.
 
 Versione o target discordi, file inattesi, record malformati, link, identità
 perduta, gate interrotto e sincronizzazione non verificata producono
-`SQLITE_MAINTENANCE_HOLD`. Non si elimina un lease o intent perché è vecchio,
-perché il PID non risponde o perché una scansione appare vuota; l'unica
-eccezione, con prova dello swap, è descritta in WUL-1021 più sotto. Un crash può
-quindi richiedere una riconciliazione offline: è un residuo operativo da
-risolvere attraverso il proprietario, non un invito a cancellare i marker.
-
-Il modulo non implementa un comando di pulizia automatica. Il successivo owner
-dovrà verificare l'uscita dei processi posseduti e l'identità/generazione dei
-record prima di qualsiasi riconciliazione. Un segnale inviato, IPC disconnesso,
-`child.killed`, mtime o PID riusato non dimostrano la chiusura di SQLite.
+`SQLITE_MAINTENANCE_HOLD`. L'età del record, un segnale inviato e la chiusura
+del canale IPC non provano che il processo sia terminato. Ogni ritiro segue
+le condizioni specifiche per gate, lease o intent descritte qui sotto.
 Un'installazione aggiornata deve prima fermare i vecchi processi non partecipanti:
 assenza di lease non dimostra che un vecchio runner non stia operando.
 
@@ -91,7 +84,7 @@ assenza di lease non dimostra che un vecchio runner non stia operando.
 
 Un arresto può interrompere la chiusura dopo la pubblicazione di `gate/owner.json`
 e prima del `finally` che rimuove il gate. Lo standalone di produzione resta
-allora senza accesso all'archivio, anche se SQLite è integro. Per questo solo
+allora senza accesso all'archivio, anche se SQLite è integro. Per questo
 mutex breve si ammette il recupero quando il record è completo, ha versione,
 UUID e target canonici e `process.kill(pid, 0)` restituisce esattamente `ESRCH`.
 Un processo vivo, un errore di permesso, un PID riusato o un record ambiguo
@@ -131,13 +124,33 @@ sono identici e il secondo è anche quello di un acquirente vivo. Non si
 ritira: l'apertura resta ferma e il medico legge che una manutenzione non è
 conclusa. Un tecnico la rimuove a MediFlow chiuso.
 
-Non si eliminano lease o intent e non si deduce un drain da un PID terminato.
-Un lease rimasto dopo il crash continua a impedire la manutenzione; un intent,
-un residuo di swap o una scrittura incompleta del protocollo resta HOLD. Il
-recupero del gate consente una nuova ammissione ordinaria, non autorizza snapshot,
-swap o replay di operazioni. Le directory ritirate restano evidenza locale del
-protocollo; non contengono dati clinici. La prova copre morte del processo e
-concorrenza sul filesystem locale, non perdita di alimentazione o storage remoto.
+Il ritiro del gate permette a un nuovo processo di aprire l'archivio. I lease
+e l'intent restano al loro posto. Le directory ritirate conservano soltanto
+evidenze del protocollo sul filesystem locale.
+
+### Lease di un processo terminato durante l’uso dell’archivio (WUL-1042)
+
+Dopo un arresto forzato può restare il lease di una connessione Web. Il
+ripristino da backup di recupero e la sostituzione tramite repair chiedono
+l'esclusiva all'archivio. Quando pubblica il proprio intent,
+`runWithSqliteMaintenance` controlla sotto il gate tutti i record. Per
+ritirare un lease devono coincidere versione, target canonico e UUID del nome
+del file. Il record deve avere i campi previsti, un ruolo valido e un PID
+intero tra 1 e 2147483647.
+
+Se `process.kill(pid, 0)` restituisce `ESRCH`, il kernel ha già rilasciato
+gli handle di quel processo. Il proprietario della manutenzione elimina il
+lease e sincronizza la directory `leases`. Se un processo termina durante
+l'attesa, il controllo finale alla scadenza può ritirarne il lease nello
+stesso tentativo. La callback parte solo dopo la verifica sotto il gate di
+ogni registrazione. Il ritiro conserva il formato della 0.9.0 e non crea file.
+
+Un PID ancora presente, anche se riutilizzato da un altro processo, mantiene
+la registrazione. Alla scadenza il comando di recupero segnala che il
+PID registrato risulta ancora attivo. Un errore di permesso o un record
+incompleto mantiene il blocco e il comando segnala che il processo non è
+verificabile. Il recupero sincrono di uno swap all'avvio continua a richiedere
+che la directory dei lease sia già vuota.
 
 ### Intent di uno swap interrotto da un processo terminato (WUL-1021)
 

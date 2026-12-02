@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 export class SqliteMaintenanceHoldError extends Error {
   readonly code: 'SQLITE_MAINTENANCE_HOLD';
   readonly reason: string;
+  readonly participantMessage?: string;
   constructor(reason?: string);
 }
 
