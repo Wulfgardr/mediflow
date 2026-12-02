@@ -8,7 +8,7 @@ import { readDocumentSynthesisPromptSources } from '../ai-providers/fabric/docum
 import { scanJsonObject } from '../ai-json-lexical';
 import { renderEmissionPlan } from '../ai-preparation/emission-plan';
 import { createContentPreparation, readPreparedContent, isPreparedContentCurrent, type PreparationRunnerConfiguration, type PreparedContent } from '../ai-preparation/preparation-core';
-import { readOrdinaryTaskProfile, ordinaryTextPath, ordinaryTextRoles, ordinaryCanonicalTextBounds, type OrdinaryTaskProfile, type OrdinaryTaskOutput } from './ordinary-task-profile';
+import { readOrdinaryTaskProfile, ordinaryTextPath, ordinaryPlaceholderPolicy, ordinaryCanonicalTextBounds, type OrdinaryTaskProfile, type OrdinaryTaskOutput } from './ordinary-task-profile';
 
 export type OrdinaryRunnerConfiguration = PreparationRunnerConfiguration;
 export type PreparedOrdinaryProfile = object;
@@ -82,7 +82,7 @@ export function createOrdinaryPreparation(profile: OrdinaryTaskProfile, configur
                 if (!hasPlaceholderSyntax(literal.value)) continue;
                 if (literal.key || !ordinaryTextPath(profile, literal.path)) return fail();
                 let value: string;
-                try { value = prepared.restoreText(literal.value, ordinaryTextRoles(profile, literal.path)); } catch { return fail(); }
+                try { value = prepared.restoreText(literal.value, ordinaryPlaceholderPolicy(profile, literal.path)); } catch { return fail(); }
                 restored += text.slice(cursor, literal.start) + JSON.stringify(value);
                 cursor = literal.end;
                 if (restored.length > 262_144) return fail();
