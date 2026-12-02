@@ -357,14 +357,23 @@ static int spawn_with_late_writer(pid_t *pid, const char *path, const posix_spaw
 #undef posix_spawn
 int main(int argc, char **argv) {
     if (argc == 5 && !strcmp(argv[1], "--child")) {
-        const char *payload = getenv("MFT_READY_PAYLOAD"), *linger = getenv("MFT_CHILD_LINGER_MS");
-        if (!payload || !linger) return 77;
+        const char *payload = getenv("MFT_READY_PAYLOAD"), *lifetime = getenv("MFT_CHILD_LIFETIME");
+        if (!payload || !lifetime) return 77;
         if (write_all(4, payload, strlen(payload))) return 78;
-        (void)usleep((useconds_t)atoi(linger) * 1000);
+        if (!strcmp(lifetime, "wait-for-stop")) {
+            if (close(4)) return 78;
+            alarm(10);
+            for (;;) pause();
+        }
+        if (!strcmp(lifetime, "read-stdin")) {
+            char byte;
+            return read(STDIN_FILENO, &byte, 1) == 1 && byte == 'R' ? 0 : 78;
+        }
+        (void)usleep((useconds_t)atoi(lifetime) * 1000);
         return 0;
     }
     if (argc != 7 || strcmp(argv[1], "--supervise")) return 90;
-    if (setenv("MFT_READY_PAYLOAD", argv[3], 1) || setenv("MFT_CHILD_LINGER_MS", argv[4], 1)) return 94;
+    if (setenv("MFT_READY_PAYLOAD", argv[3], 1) || setenv("MFT_CHILD_LIFETIME", argv[4], 1)) return 94;
     holder_microseconds = (useconds_t)atoi(argv[5]) * 1000;
     reap_before_poll = !strcmp(argv[6], "reap-first");
     int pair[2];
@@ -384,14 +393,14 @@ int main(int argc, char **argv) {
 `;
 const readinessNonce = '0123456789abcdef0123456789abcdef';
 const readinessFrames = (result, ...frames) => new RegExp(`^RESULT ${result}\\n${frames.map((frame, index) => `MFM1 ${readinessNonce} ${index + 1} ${frame}\\n`).join('')}$`, 'u');
-function readinessCase(name, args, expected, runs) {
+function readinessCase(name, args, expected, runs = 1, input) {
     test(`exact supervise excerpt: ${name}`, { skip: process.platform !== 'darwin', timeout: 120_000 }, () => {
         assert.notEqual(process.getuid?.(), 0, 'nonprivileged Mac only; never sudo');
         const root = realpathSync(mkdtempSync(join(tmpdir(), 'mfmac-readiness-')));
         chmodSync(root, 0o700); mkdirSync(join(root, 'tmp'), { mode: 0o700 }); mkdirSync(join(root, 'runtime'), { mode: 0o700 });
         const env = { NODE_ENV: 'test', HOME: root, TMPDIR: join(root, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' };
-        const command = (binary, commandArgs) => {
-            const result = spawnSync(binary, commandArgs, { cwd: root, env, shell: false, timeout: 30_000, maxBuffer: 32_768, encoding: 'utf8' });
+        const command = (binary, commandArgs, stdin) => {
+            const result = spawnSync(binary, commandArgs, { cwd: root, env, input: stdin, shell: false, timeout: 30_000, maxBuffer: 32_768, encoding: 'utf8' });
             assert.ifError(result.error); assert.equal(result.signal, null);
             return result;
         };
@@ -404,7 +413,7 @@ function readinessCase(name, args, expected, runs) {
                 '-isysroot', sdk, '-mmacosx-version-min=13.0', c, '-o', binary]);
             assert.equal(compiled.status, 0, compiled.stderr);
             for (let i = 0; i < runs; i++) {
-                const observed = command(binary, ['--supervise', root, ...args]);
+                const observed = command(binary, ['--supervise', root, ...args], input);
                 assert.equal(observed.status, 0, observed.stderr);
                 assert.match(observed.stdout, expected);
             }
@@ -421,3 +430,17 @@ readinessCase('a readiness pipe still open past the startup deadline is refused,
     ['R', '0', '8000', 'reap-first'], readinessFrames(78, 'ERROR 4 0', 'STOP 0 0'), 1);
 readinessCase('an R seen by the poll turn without EOF is never started, even after the child exits',
     ['R', '150', '8000', 'poll-first'], readinessFrames(78, 'ERROR 4 0', 'STOP 0 0'), 1);
+const refusedAfterExit = readinessFrames(78, 'ERROR 4 0', 'STOP 0 0');
+const refusedWhileRunning = readinessFrames(78, 'ERROR 4 3', 'STOP -(?:15|9) 3');
+readinessCase('accepts a single R followed by EOF after child exit',
+    ['R', '0', '0', 'reap-first'], readinessFrames(0, 'START [1-9][0-9]* 0', 'STOP 0 0'));
+for (const payload of ['F', 'X', 'RF']) {
+    readinessCase(`rejects ${payload} on the readiness pipe after child exit`,
+        [payload, '0', '0', 'reap-first'], refusedAfterExit);
+    readinessCase(`rejects ${payload} on the readiness pipe while the child is alive`,
+        [payload, 'wait-for-stop', '0', 'poll-first'], refusedWhileRunning);
+}
+readinessCase('rejects a child that exits without writing to the readiness pipe',
+    ['', '0', '0', 'reap-first'], refusedAfterExit);
+readinessCase('rejects an R sent by another process on stdin when the readiness pipe is empty',
+    ['', 'read-stdin', '0', 'reap-first'], refusedAfterExit, 1, 'R');
