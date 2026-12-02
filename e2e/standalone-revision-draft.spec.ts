@@ -16,12 +16,13 @@ test('uno standalone avviato senza MEDIFLOW_APP_* non ricarica la pagina al prim
     await destination.fill('/bozza-sintetica-non-salvata');
     await page.getByLabel('Orario', { exact: true }).fill('04:30');
 
-    const revision = await page.waitForResponse(response => new URL(response.url()).pathname === '/api/system/revision', { timeout: 30_000 });
-    expect(await page.locator('meta[name="mediflow-app-fingerprint"]').getAttribute('content')).toBe((await revision.json()).fingerprint);
+    await page.waitForResponse(response => new URL(response.url()).pathname === '/api/system/revision', { timeout: 30_000 });
     await expect(page.waitForEvent('framenavigated', { timeout: 3_000 })).rejects.toThrow();
 
     expect(await page.evaluate(() => (window as Window & { draftDocument?: true }).draftDocument === true)).toBe(true);
     await expect(destination).toHaveValue('/bozza-sintetica-non-salvata');
     await expect(page.getByLabel('Orario', { exact: true })).toHaveValue('04:30');
     await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeHidden();
+    const served = await page.evaluate(() => fetch('/api/system/revision', { cache: 'no-store' }).then(response => response.json() as Promise<{ fingerprint: string }>));
+    expect(await page.locator('meta[name="mediflow-app-fingerprint"]').getAttribute('content')).toBe(served.fingerprint);
 });
