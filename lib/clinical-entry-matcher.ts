@@ -34,6 +34,7 @@ function matchAt(text: string, words: Words, start: number, index: ClinicalEntry
 
 const suspectedCue = /\b(?:non si esclude|non esclus[oa]|da escludere|sospett[oa]|possibile|probabile)\b/u;
 const negatedCue = /\b(?:no|non|nega|negat[oa]|esclus[oa]|senza|assenza di)\b/u;
+const contextBoundary = /[.,;:!?\n]|\b(?:ma|per[oò]|tuttavia)(?![\p{L}\p{M}\p{N}])/u;
 
 function mentionContext(text: string, words: Words, start: number, span: TextSpan): Mention['context'] {
     if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(0, span.start))) return 'suspected';
@@ -41,7 +42,7 @@ function mentionContext(text: string, words: Words, start: number, span: TextSpa
     const context: string[] = [];
     for (let i = start - 1; i >= Math.max(0, start - 3); i--) {
         const token = words[i];
-        if (/[.,;:!?\n]/u.test(text.slice(token.end, nextStart)) || /^(ma|pero|tuttavia)$/u.test(token.word)) break;
+        if (contextBoundary.test(text.slice(token.end, nextStart)) || contextBoundary.test(token.word)) break;
         context.unshift(token.word);
         nextStart = token.start;
     }
@@ -52,9 +53,12 @@ function mentionContext(text: string, words: Words, start: number, span: TextSpa
 }
 
 function evidenceContext(text: string, words: Words, quote: string, span: TextSpan): Mention['context'] {
-    const opening = quote.trimStart().toLowerCase();
-    if (opening.search(suspectedCue) === 0) return 'suspected';
-    if (opening.search(negatedCue) === 0) return 'negated';
+    const evidence = quote.trim().toLowerCase();
+    const phrase = evidence.replace(/[.!?;:]+$/u, '');
+    if (!contextBoundary.test(phrase)) {
+        if (evidence.endsWith('?') || phrase.search(suspectedCue) === 0) return 'suspected';
+        if (phrase.search(negatedCue) === 0) return 'negated';
+    }
     return mentionContext(text, words, words.findIndex(word => word.end > span.start), span);
 }
 
