@@ -1,5 +1,5 @@
 import { restrictNewPrivateDirectory } from '../scripts/windows-private-directory.mjs';
-import { assertAmbulatoryCommandPredecessorRecoverySchema } from './ambulatory-destructive-command-recovery-schema';
+import { assertAmbulatoryCommandPredecessorRecoverySchema, isRecoveryPredecessorVersion } from './ambulatory-destructive-command-recovery-schema';
 import { captureAmbulatoryCommands, preserveAmbulatoryCommands } from './ambulatory-destructive-command-backup';
 import { captureTherapyStatusCommands, preserveTherapyStatusCommands } from './therapy-status-command-backup';
 import fs from 'node:fs';
@@ -24,10 +24,11 @@ function quote(identifier: string): string { return '"' + identifier.replaceAll(
 function validateCandidate(file: string, prepareReplacement = false): Database.Database {
     const probe = new Database(file, { readonly: true, fileMustExist: true });
     try {
-        if (![3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, CURRENT_SQLITE_SCHEMA_VERSION].includes(Number(probe.pragma('user_version', { simple: true })))) refuse('archive_schema_unsupported');
+        const version = Number(probe.pragma('user_version', { simple: true }));
+        if (version !== CURRENT_SQLITE_SCHEMA_VERSION && !isRecoveryPredecessorVersion(version)) refuse('archive_schema_unsupported');
         if (probe.pragma('integrity_check', { simple: true }) !== 'ok'
             || (probe.pragma('foreign_key_check') as unknown[]).length !== 0) refuse('archive_inconsistent');
-        if (probe.pragma('user_version', { simple: true }) !== CURRENT_SQLITE_SCHEMA_VERSION) assertAmbulatoryCommandPredecessorRecoverySchema(probe);
+        if (version !== CURRENT_SQLITE_SCHEMA_VERSION) assertAmbulatoryCommandPredecessorRecoverySchema(probe);
     } finally { probe.close(); }
     const candidate = openVersionedSqliteDatabase(file, undefined, { prepareReplacement });
     try { validateRecoveryAuditSchema(candidate); captureTherapyStatusCommands(candidate); captureAmbulatoryCommands(candidate); return candidate; }

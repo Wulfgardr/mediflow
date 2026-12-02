@@ -233,5 +233,6 @@
       "entry_revisions_entry_version_idx": "CREATE UNIQUE INDEX entry_revisions_entry_version_idx ON entry_revisions(entry_id, version)"
     },
     "tables": {"ambulatories":{"length":2,"rows":{"1":[9,[[7,1795937280]]]}},"audit_events":{"length":2,"rows":{"1":[16,[[0,"8878f6da-d80a-460e-b665-597ba46b8a7b"],[3,1795937280],[12,1795937280]]]}},"entries":{"length":2,"rows":{"1":[15,[[5,1795937280]]]}},"patients":{"length":4,"rows":{"3":[32,[[14,1795937280],[15,1795937280]]]}}}
-  }
+  },
+  "18": {"parent": 17, "schema": {"agent_mandates": "CREATE TABLE agent_mandates (\n        id TEXT PRIMARY KEY NOT NULL,\n        actor_ref TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        archive_generation TEXT NOT NULL,\n        operations TEXT NOT NULL,\n        provider TEXT NOT NULL CHECK (provider IN ('openai', 'anthropic', 'local')),\n        allows_clinical_egress INTEGER NOT NULL CHECK (allows_clinical_egress IN (0,1)),\n        public_key TEXT NOT NULL,\n        wrapped_private_key TEXT NOT NULL CHECK (wrapped_private_key GLOB 'ENC:*'),\n        created_at INTEGER NOT NULL,\n        expires_at INTEGER NOT NULL CHECK (expires_at > created_at AND expires_at <= created_at + 86400000),\n        revoked_at INTEGER,\n        CHECK (provider != 'local' OR allows_clinical_egress = 0),\n        CHECK (revoked_at IS NULL OR revoked_at >= created_at)\n    )"}, "tables": {}}
 }

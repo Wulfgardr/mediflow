@@ -408,8 +408,18 @@ function assertCollectionReferences(
         }
     }
 
+    let visitPatients: Map<unknown, unknown> | undefined;
     for (const collection of patientDependentCollections) {
         for (const item of payload[collection] ?? []) {
+            if ((collection === 'entries' || collection === 'therapies' || collection === 'prostheticPrescriptions') && item.sourceEntryId != null) {
+                if (!visitPatients) {
+                    visitPatients = new Map();
+                    for (const entry of payload.entries ?? []) if (entry.sourceEntryId == null) visitPatients.set(entry.id, entry.patientId);
+                }
+                if (typeof item.sourceEntryId !== 'string' || visitPatients.get(item.sourceEntryId) !== item.patientId) {
+                    throw new BackupArtifactError('invalid-patient-link', 'Collegamento alla visita di origine non valido.');
+                }
+            }
             if (typeof item.patientId !== 'string' || !patientIds.has(item.patientId)) {
                 throw new BackupArtifactError(
                     'invalid-manifest',

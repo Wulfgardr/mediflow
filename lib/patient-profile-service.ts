@@ -146,7 +146,7 @@ function projectDetail(patient: PatientRecord): PatientProfileView {
     };
 }
 
-function queryPatientProfile(query: PatientProfileQuery): PatientProfileView | null {
+function queryPatientProfile(query: PatientProfileQuery, visitDetails = false): PatientProfileView | null {
     if (query.operation !== PATIENT_PROFILE_READ_OPERATION.id) throw new Error('Unsupported patient profile query');
     const condition = and(eq(patients.id, query.patientId), activePatients());
     const patient = query.scope.kind === 'ambulatory'
@@ -154,7 +154,10 @@ function queryPatientProfile(query: PatientProfileQuery): PatientProfileView | n
             .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
             .where(and(condition, eq(patientsToAmbulatories.ambulatoryId, query.scope.ambulatoryId))).get()?.patient
         : dbServer.select().from(patients).where(condition).get();
-    return patient ? projectDetail(patient) : null;
+    if (!patient) return null;
+    const profile = projectDetail(patient);
+    if (visitDetails && patient.exemptionDetails) profile.exemptionDetails = patient.exemptionDetails;
+    return profile;
 }
 
 export async function readPatientProfile(input: PatientProfileReadInput): Promise<PatientProfileReadResult> {
@@ -163,7 +166,7 @@ export async function readPatientProfile(input: PatientProfileReadInput): Promis
             operation: PATIENT_PROFILE_READ_OPERATION.id, actor: admitted.actor, purpose: admitted.purpose,
             patientId, scope: admitted.scope,
         } : null;
-        const snapshot = query ? queryPatientProfile(query) : null;
+        const snapshot = query ? queryPatientProfile(query, input.projection === 'web') : null;
         const scopeAmbulatoryId = admitted.scope.kind === 'ambulatory' ? admitted.scope.ambulatoryId : null;
         if (input.projection === 'api-v1' && snapshot) {
             const profile = { ...snapshot };
