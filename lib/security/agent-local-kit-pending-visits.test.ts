@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
 import { AGENT_OPERATIONS } from '../agent-mandate-contract';
 import { agentBase64 } from '../agent-cassette-crypto';
 import { sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
@@ -60,9 +61,11 @@ test('a visit deposited by the connected kit stays applicable after the first co
     const pending = await depositClosedNote(connection.bearerToken, publicKey);
     const kit = createAgentLocalKitStore(database);
     database.prepare('DELETE FROM settings WHERE key=?').run('agent.localKitPatientReferenceKey');
-    const installed: string[] = [];
-    kit.patientReference('RSSMRA80A01H501U', fixture.session.userId, generation, secret => { installed.push(secret); });
-    assert.equal(installed.length, 1);
+    const kitPath = mkdtempSync(join(directory, 'kit-'));
+    restrictNewPrivateDirectory(kitPath);
+    const status = kit.saveKitPath(kitPath, fixture.session.userId, generation);
+    kit.exportContext({ patient: {}, diagnoses: [], therapies: [], exemptions: [], allergies: [], observations: [], recentNotes: [], openCheckups: [] },
+        'RSSMRA80A01H501U', fixture.session.userId, generation, status);
     assert.equal(kit.status(fixture.session.userId).agentRef, connection.agentRef);
     const receipt = applyAgentVisit(request, fixture.session, { ...pending, expectedVersion: version() });
     assert.equal(receipt.status, 'applied');

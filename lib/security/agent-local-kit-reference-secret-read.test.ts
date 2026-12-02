@@ -26,7 +26,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 } });
 const { dbServer, openDbServer } = load('../db-server.ts') as typeof import('../db-server.ts');
 const database = openDbServer();
-const { createAgentLocalKitStore, LOCAL_KIT_PATIENT_REFERENCE_KEY_SETTING_KEY } = load('../agent-local-kit-store.ts') as typeof import('../agent-local-kit-store.ts');
+const { createAgentLocalKitStore, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY } = load('../agent-local-kit-store.ts') as typeof import('../agent-local-kit-store.ts');
 const { readSqliteArchiveGeneration } = load('../archive-generation.ts') as typeof import('../archive-generation.ts');
 const settingByKey = load('../../app/api/settings/[key]/route.ts') as typeof import('../../app/api/settings/[key]/route.ts');
 const settingsCollection = load('../../app/api/settings/route.ts') as Record<string, unknown>;
@@ -41,10 +41,12 @@ test('the patient reference secret is never returned by a settings read after th
         provider: 'openai', allowsClinicalEgress: true, publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) },
     actor, readSqliteArchiveGeneration(database));
     const secret = connection.patientReferenceKey;
-    assert.equal((database.prepare('SELECT value FROM settings WHERE key=?').get(LOCAL_KIT_PATIENT_REFERENCE_KEY_SETTING_KEY) as { value: string }).value, secret);
+    const settings = database.prepare('SELECT key,value FROM settings').all() as Array<{ key: string; value: string }>;
+    assert.match(settings.find(row => row.key === LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY)!.value, /^v2:[a-f0-9]{64}$/u);
+    assert.ok(settings.every(row => !row.value.includes(secret)));
 
-    const direct = await settingByKey.GET(new Request('http://127.0.0.1/api/settings/' + LOCAL_KIT_PATIENT_REFERENCE_KEY_SETTING_KEY),
-        { params: Promise.resolve({ key: LOCAL_KIT_PATIENT_REFERENCE_KEY_SETTING_KEY }) });
+    const direct = await settingByKey.GET(new Request('http://127.0.0.1/api/settings/' + LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY),
+        { params: Promise.resolve({ key: LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY }) });
     assert.equal(direct.status, 404);
     assert.equal((await direct.text()).includes(secret), false);
 

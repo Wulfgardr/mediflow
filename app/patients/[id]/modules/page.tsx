@@ -673,7 +673,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 db.therapies.query({ patientId: id }).toArray(),
                 db.observations.query({ patientId: id }).toArray(),
             ]);
-            const payload = await buildAgentPatientContextPayload({
+            const payload = buildAgentPatientContextPayload({
                 patient,
                 entries: nonScaleEntries,
                 therapies: contextTherapies,

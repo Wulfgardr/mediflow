@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,7 @@ const kitRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-fake-kit-'));
 const kitDir = path.join(kitRoot, 'mf-ambulatorio-kit');
 const credsDir = path.join(kitDir, '.agente');
 fs.mkdirSync(kitDir, { mode: 0o700 });
+restrictNewPrivateDirectory(kitDir);
 fs.writeFileSync(
     path.join(kitDir, 'deposito.json'),
     JSON.stringify({
@@ -141,7 +143,7 @@ test('rejects nonexistent kit path and symlink kit path without creating mandate
     const beforeCalls = pinCalls;
     const missing = path.join(kitRoot, 'missing-kit');
     const symlinkKit = path.join(kitRoot, 'symlink-kit');
-    fs.symlinkSync(kitDir, symlinkKit);
+    fs.symlinkSync(kitDir, symlinkKit, 'junction');
 
     for (const badPath of [missing, symlinkKit]) {
         const putRes = await fetch(origin, { method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ kitPath: badPath }) });
@@ -179,6 +181,7 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.equal(receipt.status, 'connected');
     const otherKit = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-other-kit-'));
     fs.chmodSync(otherKit, 0o700);
+    restrictNewPrivateDirectory(otherKit);
     fs.writeFileSync(path.join(otherKit, 'deposito.json'), JSON.stringify({ credenziali: path.join(otherKit, '.agente'), agente: null }), { mode: 0o600 });
     const moveRes = await fetch(origin, { method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ kitPath: otherKit }) });
     assert.equal(moveRes.status, 409);

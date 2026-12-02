@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import os from 'node:os';
@@ -22,6 +23,7 @@ const kitRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-fake-ctx-kit-'))
 const kitDir = path.join(kitRoot, 'mf-ambulatorio-kit');
 const credsDir = path.join(kitDir, '.agente');
 fs.mkdirSync(kitDir, { mode: 0o700 });
+restrictNewPrivateDirectory(kitDir);
 fs.writeFileSync(
     path.join(kitDir, 'deposito.json'),
     JSON.stringify({
@@ -127,9 +129,9 @@ const kitReference = (taxCode: string, secret = kitSecret()) =>
     createHmac('sha256', Buffer.from(secret, 'hex')).update(taxCode).digest('hex');
 const contextFiles = () => (fs.existsSync(contextDir) ? fs.readdirSync(contextDir).filter(name => name.endsWith('.json')) : []);
 
-function sampleContextPayload(taxCode = 'RSSMRA80A01H501U') {
+function sampleContextPayload() {
     return {
-        patient: { taxCodeLast4: taxCode.slice(-4) },
+        patient: {},
         diagnoses: [{ description: 'Ipertensione arteriosa', code: 'BA00', system: 'ICD-11' }],
         therapies: [{ drugName: 'Ramipril 5 mg', dosage: '1 cp al mattino', status: 'active' }],
         exemptions: [{ code: '031' }],
@@ -148,7 +150,7 @@ function syntheticIdentity(taxCode: string) {
 }
 
 function contextRequest(taxCode = 'RSSMRA80A01H501U') {
-    return { context: sampleContextPayload(taxCode), identity: syntheticIdentity(taxCode) };
+    return { context: sampleContextPayload(), sourceTaxCode: taxCode, identity: syntheticIdentity(taxCode) };
 }
 
 async function postContext(request: unknown) {
@@ -164,7 +166,7 @@ async function disconnectKit() {
     assert.equal(response.status, 200);
 }
 
-async function requestKitConnection() {
+async function requestKitConnection(kitPath = kitDir) {
     const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
     return fetch(`${origin}/kit`, {
@@ -172,7 +174,7 @@ async function requestKitConnection() {
         headers: mutationHeaders(),
         body: JSON.stringify({
             pin,
-            kitPath: kitDir,
+            kitPath,
             mandate: {
                 id: randomUUID(),
                 durationMs: 86400000,
@@ -272,7 +274,8 @@ test('exports audited patient context when kit is active, rolls back file on aud
     assert.equal(exportedText.includes(reference), false);
     const exported = JSON.parse(exportedText);
     assert.equal(exported.status, 'exported');
-    assert.equal(exported.taxCodeLast4, '501U');
+    assert.deepEqual(Object.keys(exported).sort(), ['expiresAt', 'exportedAt', 'status']);
+    assert.doesNotMatch(exportedText, /501U/i);
 
     const contextFile = path.join(contextDir, `${reference}.json`);
     assert.equal(fs.existsSync(contextFile), true);
@@ -288,7 +291,8 @@ test('exports audited patient context when kit is active, rolls back file on aud
     assert.equal(listText.includes('Ipertensione'), false);
     const listed = JSON.parse(listText);
     assert.equal(listed.count, 1);
-    assert.equal(listed.items[0].taxCodeLast4, '501U');
+    assert.deepEqual(listed.items, [{ exportedAt: exported.exportedAt, expiresAt: exported.expiresAt }]);
+    assert.doesNotMatch(listText, /501U/i);
 
     const deleteRes = await fetch(`${origin}/context`, {
         method: 'DELETE',
@@ -363,7 +367,7 @@ const kitPatient: Patient = {
     allergies: [{ substance: 'FANS', reaction: 'riferita al telefono 347 123 4567' }],
 };
 
-const identityValues = [kitPatient.firstName, kitPatient.lastName, KIT_PATIENT_TAX_CODE, kitPatient.address, kitPatient.phone, kitPatient.caregiver!];
+const identityValues = ['taxCodeLast4', KIT_PATIENT_TAX_CODE.slice(-4), kitPatient.firstName, kitPatient.lastName, KIT_PATIENT_TAX_CODE, kitPatient.address, kitPatient.phone, kitPatient.caregiver!];
 const compact = (value: string) => value.toLowerCase().replace(/[\s,.\-+/]/gu, '');
 
 async function exportThroughClient(patient: Patient) {
@@ -375,9 +379,9 @@ async function exportThroughClient(patient: Patient) {
                 + 'abita in via dei tigli sintetici, 12. Ricovero dal 12/10/2026, ramipril sospeso.</p>',
             createdAt: now, updatedAt: now },
         { id: 'k2', patientId: patient.id, date: now, type: 'note' as const, title: 'Telefonata',
-            content: 'Sinteticoni Ermenegilda richiama al 3471234567. Ritira i farmaci gualtiero  provasintetica, consegna in via dei tigli  sintetici 12.', createdAt: now, updatedAt: now },
+            content: 'Promemoria CF finale 205x. Sinteticoni Ermenegilda richiama al 3471234567. Ritira i farmaci gualtiero  provasintetica, consegna in via dei tigli  sintetici 12.', createdAt: now, updatedAt: now },
     ];
-    const payload = await buildAgentPatientContextPayload({
+    const payload = buildAgentPatientContextPayload({
         patient,
         entries,
         therapies: [{ id: 'kt1', patientId: patient.id, drugName: 'Ramipril 5 mg', dosage: '1 cp, lo prepara Gualtiero Provasintetica', status: 'active', startDate: now, createdAt: now }],
@@ -418,7 +422,6 @@ test('Invia a Codex: identity written in notes and free-text fields never reache
     assert.equal(onDisk.schema, 'mediflow.agent_patient_context.v2');
     assert.deepEqual(Object.keys(onDisk).sort(), ['allergies', 'diagnoses', 'exemptions', 'expiresAt', 'exportedAt', 'observations', 'openCheckups', 'patient', 'recentNotes', 'schema', 'therapies']);
     assert.equal(onDisk.patient.cfHash, kitReference(KIT_PATIENT_TAX_CODE));
-    assert.equal(onDisk.patient.taxCodeLast4, '205X');
     assert.match(onDisk.recentNotes[0].text, /\[\[MF_PAZ[0-9]+_[a-z2-7]{8}\]\]/u);
     assert.match(onDisk.recentNotes[0].text, /Ricovero dal 12\/10\/2026, ramipril sospeso\./u);
     assert.equal(onDisk.diagnoses[0].code, 'BA00');
@@ -431,13 +434,15 @@ test('Invia a Codex: identity written in notes and free-text fields never reache
 test('Invia a Codex: a context whose identity does not match it, or that brings its own reference, is refused and nothing is written', async () => {
     await connectKit();
     const request = contextRequest('VRDLGI75B12F205X');
-    const mismatched = { ...request, identity: { ...request.identity, taxCode: 'RSSMRA80A01H501U' } };
+    const mismatched = { ...request, identity: { ...request.identity, taxCode: 'SNTRMN80A41F205X' } };
     assert.equal((await postContext(mismatched)).status, 400);
     assert.equal((await postContext(request.context)).status, 400);
     const ownReference = { ...request, context: { ...request.context, patient: { ...request.context.patient, cfHash: plainSha256('VRDLGI75B12F205X') } } };
     assert.equal((await postContext(ownReference)).status, 400);
     const withBirthYear = { ...request, context: { ...request.context, patient: { ...request.context.patient, birthYear: 1975 } } };
     assert.equal((await postContext(withBirthYear)).status, 400);
+    const withSuffix = { ...request, context: { ...request.context, patient: { taxCodeLast4: '205X' } } };
+    assert.equal((await postContext(withSuffix)).status, 400);
     assert.deepEqual(contextFiles(), []);
 });
 
@@ -446,7 +451,7 @@ test('Invia a Codex: the kit file, its name and the audit carry the keyed refere
     observeArchiveGeneration(readSqliteArchiveGeneration(database));
     const secret = kitSecret();
     assert.match(secret, /^[a-f0-9]{64}$/u);
-    assert.equal(fs.statSync(referenceFile).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(referenceFile).mode & 0o777, 0o600);
     const sha = plainSha256(KIT_PATIENT_TAX_CODE);
     const reference = kitReference(KIT_PATIENT_TAX_CODE, secret);
     assert.notEqual(reference, sha);
@@ -455,7 +460,7 @@ test('Invia a Codex: the kit file, its name and the audit carry the keyed refere
     assert.deepEqual(contextFiles(), [`${reference}.json`]);
     const bytes = fs.readFileSync(path.join(contextDir, `${reference}.json`), 'utf8');
     assert.equal(bytes.includes(sha), false);
-    assert.deepEqual(Object.keys(JSON.parse(bytes).patient).sort(), ['cfHash', 'taxCodeLast4']);
+    assert.deepEqual(Object.keys(JSON.parse(bytes).patient).sort(), ['cfHash']);
 
     assert.equal((await exportThroughClient({ ...kitPatient, taxCode: ` ${KIT_PATIENT_TAX_CODE.toLowerCase()} ` })).result.ok, true);
     assert.deepEqual(contextFiles(), [`${reference}.json`]);
@@ -466,7 +471,7 @@ test('Invia a Codex: the kit file, its name and the audit carry the keyed refere
     assert.equal(everyAuditRow.includes(sha), false);
 });
 
-const storedSecret = () => (database.prepare('SELECT value FROM settings WHERE key=?').get('agent.localKitPatientReferenceKey') as { value: string } | undefined)?.value;
+const storedSalt = () => (database.prepare('SELECT value FROM settings WHERE key=?').get('agent.localKitPatientReferenceKey') as { value: string } | undefined)?.value;
 const exportedAudits = () => (database.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type='agent.context.exported'").get() as { n: number }).n;
 
 async function connectedKitWithoutSecret() {
@@ -482,25 +487,70 @@ test('Invia a Codex: a kit connected before the secret existed gets it on the fi
     const agentRef = await connectedKitWithoutSecret();
     const { result } = await exportThroughClient(kitPatient);
     assert.equal(result.ok, true);
-    const secret = storedSecret() ?? '';
+    const secret = kitSecret();
     assert.match(secret, /^[a-f0-9]{64}$/u);
-    assert.equal(kitSecret(), secret);
-    assert.equal(fs.statSync(referenceFile).mode & 0o777, 0o600);
+    assert.match(storedSalt() ?? '', /^v2:[a-f0-9]{64}$/u);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(referenceFile).mode & 0o777, 0o600);
     assert.deepEqual(contextFiles(), [`${kitReference(KIT_PATIENT_TAX_CODE, secret)}.json`]);
     assert.equal(fs.existsSync(path.join(contextDir, `${plainSha256(KIT_PATIENT_TAX_CODE)}.json`)), false);
     assert.equal(createAgentLocalKitStore(database).status(actor).agentRef, agentRef);
     assert.equal((await exportThroughClient(kitPatient)).result.ok, true);
-    assert.equal(storedSecret(), secret);
+    assert.equal(kitSecret(), secret);
     fs.rmSync(path.join(contextDir, `${kitReference(KIT_PATIENT_TAX_CODE, secret)}.json`));
+});
+
+test('an earlier kit manifest clears contexts containing a suffix before publishing v2', async () => {
+    await connectKit();
+    const secret = kitSecret();
+    const old = kitReference('RSSMRA80A01H501U');
+    const obsoleteFile = path.join(contextDir, old + '.json');
+    fs.writeFileSync(referenceFile, JSON.stringify({ segreto: secret }));
+    fs.mkdirSync(contextDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(obsoleteFile, JSON.stringify({
+        schema: 'mediflow.agent_patient_context.v2', patient: { cfHash: old, taxCodeLast4: '501U' },
+        exportedAt: Date.now(), expiresAt: Date.now() + 3600000,
+    }), { mode: 0o600 });
+    assert.equal((await (await fetch(origin + '/context')).json()).count, 0);
+    assert.equal((await postContext(contextRequest(KIT_PATIENT_TAX_CODE))).status, 201);
+    assert.deepEqual(contextFiles(), [kitReference(KIT_PATIENT_TAX_CODE) + '.json']);
+    assert.equal(kitSecret(), secret);
+});
+
+test('an export bound to a previous registration cannot install a key or publish in its kit', async () => {
+    await connectKit();
+    const store = createAgentLocalKitStore(database);
+    const previous = store.status(actor);
+    await connectKit();
+    const activeSecret = kitSecret();
+    const auditsBefore = exportedAudits();
+    const draft = buildAgentPatientContextPayload({ patient: kitPatient, entries: [], therapies: [], observations: [], checkups: [], exemptionCodes: [] });
+    assert.ok(draft);
+    assert.throws(() => store.exportContext(draft.context, draft.sourceTaxCode, actor, readSqliteArchiveGeneration(database), previous));
+    assert.deepEqual(contextFiles(), []);
+    assert.equal(kitSecret(), activeSecret);
+    assert.equal(exportedAudits(), auditsBefore);
 });
 
 test('Invia a Codex: two concurrent first exports create one secret', async () => {
     await connectedKitWithoutSecret();
-    const responses = await Promise.all([postContext(contextRequest('RSSMRA80A01H501U')), postContext(contextRequest('VRDLGI75B12F205X'))]);
+    const patients = [
+        { cf: 'RSSMRA80A01H501U', diagnosis: 'Diagnosi sintetica A' },
+        { cf: 'VRDLGI75B12H501U', diagnosis: 'Diagnosi sintetica B' },
+    ];
+    const responses = await Promise.all(patients.map(({ cf, diagnosis }) => {
+        const request = contextRequest(cf);
+        request.context.diagnoses[0].description = diagnosis;
+        return postContext(request);
+    }));
     assert.deepEqual(responses.map(response => response.status), [201, 201]);
-    const secret = storedSecret() ?? '';
-    assert.equal(kitSecret(), secret);
-    assert.deepEqual(contextFiles().sort(), [kitReference('RSSMRA80A01H501U', secret), kitReference('VRDLGI75B12F205X', secret)].map(name => `${name}.json`).sort());
+    const secret = kitSecret();
+    assert.match(storedSalt() ?? '', /^v2:[a-f0-9]{64}$/u);
+    assert.deepEqual(contextFiles().sort(), patients.map(({ cf }) => kitReference(cf, secret) + '.json').sort());
+    for (const { cf, diagnosis } of patients) {
+        const bytes = fs.readFileSync(path.join(contextDir, kitReference(cf, secret) + '.json'), 'utf8');
+        assert.equal(JSON.parse(bytes).diagnoses[0].description, diagnosis);
+        assert.doesNotMatch(bytes, /501U|taxCodeLast4/i);
+    }
     fs.rmSync(contextDir, { recursive: true, force: true });
 });
 
@@ -511,15 +561,15 @@ test('Invia a Codex: if the secret cannot be written in the kit, no secret is ke
         const auditsBefore = exportedAudits();
         const { result } = await exportThroughClient(kitPatient);
         assert.deepEqual(result, { ok: false, code: 'LOCAL_KIT_RECONNECT' });
-        assert.equal(storedSecret(), undefined);
+        assert.equal(storedSalt(), undefined);
         assert.deepEqual(contextFiles(), []);
         assert.equal(exportedAudits(), auditsBefore);
     } finally {
         fs.rmSync(referenceFile, { recursive: true, force: true });
     }
     assert.equal((await exportThroughClient(kitPatient)).result.ok, true);
-    const secret = storedSecret() ?? '';
-    assert.equal(kitSecret(), secret);
+    const secret = kitSecret();
+    assert.match(storedSalt() ?? '', /^v2:[a-f0-9]{64}$/u);
     assert.deepEqual(contextFiles(), [`${kitReference(KIT_PATIENT_TAX_CODE, secret)}.json`]);
     fs.rmSync(path.join(contextDir, `${kitReference(KIT_PATIENT_TAX_CODE, secret)}.json`));
 });
@@ -534,7 +584,7 @@ test('Invia a Codex: disconnecting and reconnecting the kit changes the secret a
     await disconnectKit();
     assert.equal(fs.existsSync(referenceFile), false);
     assert.deepEqual(contextFiles(), []);
-    assert.equal(storedSecret(), undefined);
+    assert.equal(storedSalt(), undefined);
 
     await connectKit();
     observeArchiveGeneration(readSqliteArchiveGeneration(database));
@@ -549,16 +599,38 @@ test('Invia a Codex: disconnecting and reconnecting the kit changes the secret a
     assert.deepEqual(contextFiles(), []);
 });
 
+test('a second kit resolves the same patient to a different file', async () => {
+    await connectKit();
+    assert.equal((await postContext(contextRequest(KIT_PATIENT_TAX_CODE))).status, 201);
+    const [firstFile] = contextFiles();
+    await disconnectKit();
+
+    const otherKit = fs.mkdtempSync(path.join(kitRoot, 'other-kit-'));
+    restrictNewPrivateDirectory(otherKit);
+    fs.writeFileSync(path.join(otherKit, 'deposito.json'), '{}', { mode: 0o600 });
+    assert.equal((await requestKitConnection(otherKit)).status, 201);
+    try {
+        assert.equal((await postContext(contextRequest(KIT_PATIENT_TAX_CODE))).status, 201);
+        const key = JSON.parse(fs.readFileSync(path.join(otherKit, 'riferimento-pazienti.json'), 'utf8')).segreto;
+        const secondFile = kitReference(KIT_PATIENT_TAX_CODE, key) + '.json';
+        assert.deepEqual(fs.readdirSync(path.join(otherKit, LOCAL_KIT_CONTEXT_DIR_NAME)), [secondFile]);
+        assert.notEqual(firstFile, secondFile);
+        assert.deepEqual(contextFiles(), []);
+    } finally {
+        await disconnectKit();
+    }
+});
+
 function countCompleteClearAudits() {
     return database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.context.cleared' AND subject_ref='all' AND actor_ref=?")
         .pluck().get(actor);
 }
 
 async function exportContextForCleanup(taxCode: string) {
-    const body = await contextRequest(taxCode);
+    const body = contextRequest(taxCode);
     const response = await fetch(`${origin}/context`, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(body) });
     assert.equal(response.status, 201);
-    const file = path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME, `${body.context.patient.cfHash}.json`);
+    const file = path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME, `${kitReference(taxCode)}.json`);
     assert.equal(fs.existsSync(file), true);
     return file;
 }
@@ -643,6 +715,8 @@ test('disconnect revokes access and clears contexts despite a broken manifest, t
         assert.equal(first.status, 200);
         assert.deepEqual(result, { status: 'disconnected', cleanupPending: true });
         assert.equal(fs.existsSync(file), false);
+        assert.equal(fs.existsSync(referenceFile), false);
+        assert.equal(storedSalt(), undefined);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), true);
         assert.equal(store.status(actor).cleanupPending, true, 'the store must retain pending cleanup after revocation');
         const read = await fetch(`${origin}/kit`);
