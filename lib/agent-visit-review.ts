@@ -6,7 +6,7 @@ import { cassetteItems } from './agent-cassette-contract';
 import { agentBytes } from './agent-cassette-crypto';
 import { openAgentVisit, type OpenedAgentVisit } from './agent-cassette-client';
 import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentStructuredKind, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
-    type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewBlock } from './agent-visit-application-contract';
+    type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
 import { collectDossierTaxCodes, excludedProfessionalCode } from './domain/documents/dossier-import';
 import { reviewAgentFact } from './agent-visit-facts';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
@@ -16,9 +16,9 @@ import { agentVisitPdfText, type AgentVisitPdf } from './agent-visit-pdf-text';
 import { readEncryptedList, UNREADABLE_LIST } from './encrypted-list';
 
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
-export type AgentVisitReview = { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
+export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
-    itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[]; reviewBlock?: AgentCassetteReviewBlock };
+    itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
 export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName'>;
 type NewAgentPatientReview = {
@@ -84,7 +84,6 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const patient = matches.length === 1 && !matches[0].isArchived ? matches[0] : null;
     const closed = row.status === 'closed';
     if (!closed) blockers.push('Il deposito della visita non è concluso.');
-    if (row.reviewBlock === 'agent_revoked') blockers.push('L’accesso dell’agente che ha depositato la visita è stato revocato.');
     if (row.reviewBlock === 'deposit_unverified') blockers.push('Non è stato possibile verificare l’autorizzazione al deposito.');
     const createsPatient = !matches.length && Boolean(ambulatoryId);
     if (!validCf && !createsPatient) blockers.push('Controlla il codice fiscale della visita.');
@@ -194,7 +193,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
         }
     }
-    return { visit, patient, newPatient, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, ...(row.reviewBlock ? { reviewBlock: row.reviewBlock } : {}) };
+    return { visit, patient, newPatient, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected };
 }
 export async function reopenReviewedAgentItems(review: AgentVisitReview, row: IncomingAgentCassette): Promise<AgentVisitReview['visit']['items'] | null> {
     const visit = await openAgentVisit(row);

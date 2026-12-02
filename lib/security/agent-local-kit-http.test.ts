@@ -6,7 +6,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import test from 'node:test';
-import { agentCassetteReviewBlock, createAgentCassetteStore, readAgentCassette } from '../agent-cassette-store';
+import { agentCassetteReviewStatus, createAgentCassetteStore, readAgentCassette } from '../agent-cassette-store';
 import { sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
 import { createAgentLocalKitHttp } from './agent-local-kit-http';
 import { createAgentLocalKitStore } from '../agent-local-kit-store';
@@ -219,7 +219,7 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     }).immediate();
     const closed = readAgentCassette(database, visitId, actor);
     assert.ok(closed);
-    assert.equal(agentCassetteReviewBlock(database, closed), undefined);
+    assert.deepEqual(agentCassetteReviewStatus(database, closed), {});
 
     const registrationStore = createAgentRegistrationStore(database);
     const generation = readSqliteArchiveGeneration(database);
@@ -230,7 +230,7 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.match(renewed.token, /^mfa_[A-Za-z0-9_-]{43}$/u);
 
     assert.equal(database.transaction(() => registrationStore.principal(renewed.token)).immediate()?.mandateRef, renewed.mandateRef);
-    assert.equal(agentCassetteReviewBlock(database, closed), undefined, 'renewal preserves clinical review of a completed deposit');
+    assert.deepEqual(agentCassetteReviewStatus(database, closed), {}, 'renewal preserves clinical review of a completed deposit');
     const initialCredentialActive = database.transaction(() => Boolean(createAgentPairingStore(database).principal(access.token))).immediate();
     assert.equal(initialCredentialActive, false, 'renewal retires the initial deposit credential');
 

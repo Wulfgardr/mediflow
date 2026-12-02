@@ -99,7 +99,9 @@ function verifyCassetteModels(jar, outputDir, dataDir) {
         ['RequireCurrentForReview = FALSE', 'RequireCurrentForReview = TRUE', 'ExplicitReviewSurvives'],
         ['CheckReviewAuthority = TRUE', 'CheckReviewAuthority = FALSE', 'QualifiedReviewOnly'],
         ['CheckDepositTerm = TRUE', 'CheckDepositTerm = FALSE', 'NoExpiredDeposit'],
-    ], ['NoExpiredReviewWitness', 'NoRevokedDenialWitness', 'NoLiveDepositWitness']);
+        ['RequireActiveForReview = FALSE', 'RequireActiveForReview = TRUE', 'DisconnectedReviewSurvives'],
+        ['CheckDepositAgent = TRUE', 'CheckDepositAgent = FALSE', 'NoRevokedDeposit'],
+    ], ['NoExpiredReviewWitness', 'NoDisconnectedReviewWitness', 'NoLiveDepositWitness']);
     checkModel(jar, outputDir, 'cassette-deposit-revision', 'CassetteDepositRevision', [
         ['Increment = 1', 'Increment = 2', 'OneRevisionPerItem'],
         ['CheckRevision = TRUE', 'CheckRevision = FALSE', 'StaleDeliveryInert'],
@@ -110,6 +112,10 @@ function verifyCassetteModels(jar, outputDir, dataDir) {
             title: 'natural expiry preserves explicit review of a closed deposit without restoring agent writes',
             anchor: '|| cassette.modifiedAt >= mandate.expiresAt', replacement: '|| cassette.modifiedAt >= mandate.expiresAt || Date.now() >= mandate.expiresAt',
             assertion: 'explicit physician review survives natural expiry' },
+        { name: 'cassette-review-disconnect', file: 'lib/agent-visit-application.test.ts',
+            title: 'disconnect preserves physician review of completed initial and renewed deposits',
+            anchor: 'client.revokedAt !== null && closed.at > client.revokedAt', replacement: 'client.revokedAt !== null',
+            assertion: 'explicit physician review survives disconnect' },
         { name: 'cassette-deposit-revision', file: 'lib/agent-cassette-store.test.ts',
             title: 'queued deliveries conserve revision, deposited items and audit across close',
             anchor: 'items_ciphertext=?,revision=revision+1', replacement: 'items_ciphertext=?,revision=revision+2',

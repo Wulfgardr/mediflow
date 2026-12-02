@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { readAuthenticatedWebSession } from '@/lib/security/server-auth';
 import { createAgentIncomingReader } from '@/lib/security/agent-incoming-reader';
 import { hasAttestedLoopbackIngress } from '@/lib/security/loopback-ingress.mjs';
-import { agentCassetteReviewBlock, readAgentCassette, readAgentCassetteIndex } from '@/lib/agent-cassette-store';
+import { agentCassetteReviewStatus, readAgentCassette, readAgentCassetteIndex } from '@/lib/agent-cassette-store';
 import { applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, AgentApplicationDenied } from '@/lib/agent-visit-application';
 import { isTrustedWebMutationRequest } from '@/lib/security/request-transport';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -16,7 +16,7 @@ export const GET = createAgentIncomingReader({
     cassette: (actorRef, id) => {
         const database = openDbServer();
         const row = readAgentCassette(database, id, actorRef);
-        return row && { ...row, reviewBlock: agentCassetteReviewBlock(database, row), appliedItemIds: agentAppliedItemIds(id), discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id) };
+        return row && { ...row, ...agentCassetteReviewStatus(database, row), appliedItemIds: agentAppliedItemIds(id), discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id) };
     },
 });
 

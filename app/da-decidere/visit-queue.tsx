@@ -299,6 +299,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, applicationErrors, 
                     <span className={status.pill}>{status.label}</span>
                     {hasPatientName && fiscalCode ? <span className="lume-code">{fiscalCode}</span> : null}
                     <span>Depositata {formatDepositTime(visit.cassette.depositedAt)}</span>
+                    {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
                     {review.patient ? (
                         <Link href={`/patients/${review.patient.id}/modules`} className={surface.islandAction}>Apri scheda</Link>
