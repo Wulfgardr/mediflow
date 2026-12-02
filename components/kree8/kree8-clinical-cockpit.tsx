@@ -253,10 +253,16 @@ export function Kree8ClinicalCockpit({
   const territorialPacks = useTerritorialPacks();
   const territorialHandoff = isReview || territorialPacks.lombardy;
   const operatorName = operatorNameProp || (isReview ? 'Review design' : 'Sessione locale');
-  const [area, setArea] = useState<AreaId>(() => (isReview ? 'turno' : initialArea));
+  const [localArea, setLocalArea] = useState<AreaId | null>(isReview ? 'turno' : null);
+  const [previousRouteArea, setPreviousRouteArea] = useState(initialArea);
+  if (previousRouteArea !== initialArea) {
+    setPreviousRouteArea(initialArea);
+    setLocalArea(null);
+  }
+  const area = localArea ?? initialArea;
   useRuntimeWorkspaceArea(isReview ? null : area);
   const [areaFocusRequest, setAreaFocusRequest] = useState(0);
-  const previousRouteArea = useRef(initialArea);
+  const lastFocusedView = useRef({ area, request: areaFocusRequest });
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [patientSearchFocusSignal, setPatientSearchFocusSignal] = useState(0);
   const [commandCenterMode, setCommandCenterMode] = useState<CommandCenterMode>(null);
@@ -293,18 +299,6 @@ export function Kree8ClinicalCockpit({
     isReview ? REVIEW_PATIENT_LIST[0]?.id : initialPatientId
   ));
 
-  /* Next keeps the cockpit mounted when only the query changes. */
-  useEffect(() => {
-    if (!isReview && previousRouteArea.current !== initialArea) {
-      // Our own URL reflection already changed area and placed focus.
-      // Only navigation to another area schedules a new heading focus request.
-      if (area !== initialArea) {
-        setArea(initialArea);
-        setAreaFocusRequest((current) => current + 1);
-      }
-    }
-    previousRouteArea.current = initialArea;
-  }, [area, initialArea, isReview, proposal]);
   useEffect(() => {
     if (!isReview && initialPatientId) setSelectedPatientId(initialPatientId);
   }, [initialPatientId, isReview, proposal]);
@@ -327,15 +321,19 @@ export function Kree8ClinicalCockpit({
   /* ogni CTA interna termina sul titolo semantico della nuova area.
      La ricerca conserva invece il proprio target di focus dedicato. */
   const openArea = useCallback((nextArea: AreaId, focusDestination = true) => {
-    setArea(nextArea);
-    // preserve the originating area for Back from the patient folder.
-    if (!(proposal && !isReview && nextArea === 'scheda')) updateLocation({ area: nextArea });
-    if (focusDestination) setAreaFocusRequest((current) => current + 1);
-  }, [isReview, proposal, updateLocation]);
+    if (isReview || window.location.pathname !== '/' || (proposal && nextArea === 'scheda')) {
+      setLocalArea(nextArea);
+    } else {
+      setLocalArea(null);
+      updateLocation({ area: nextArea });
+    }
+    if (focusDestination && nextArea === area) setAreaFocusRequest(current => current + 1);
+  }, [area, isReview, proposal, updateLocation]);
 
   const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
-    if (!content || areaFocusRequest === 0) return;
+    if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
     const frame = window.requestAnimationFrame(() => {
+      lastFocusedView.current = { area, request: areaFocusRequest };
       const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
       if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
       const active = document.activeElement;
@@ -348,7 +346,7 @@ export function Kree8ClinicalCockpit({
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [areaFocusRequest]);
+  }, [area, areaFocusRequest]);
 
   /* owner unico dei soli comandi globali della shell. K1 conserva / e
      j/k nella worklist; i target editabili e modificatori non standard restano
