@@ -19,8 +19,13 @@ function withDirectory(check: (directory: string) => void): void {
 }
 
 test('property: first installation accepts unrelated runtime files and leaves them intact', () => {
-    const siblings = fc.subarray(['.DS_Store', 'local-api-token', 'local-web-backend.pid',
-        'local-api-tls-proxy.pid', 'runtime-status.json'], { minLength: 1 });
+    const runtimeFiles = fc.subarray(['.DS_Store', 'local-api-token', 'local-web-backend.pid',
+        'local-api-tls-proxy.pid', 'runtime-status.json']);
+    const prefixedFiles = fc.uniqueArray(fc.tuple(
+        fc.constantFrom('', '.notes-', '-backup-', '-wal.', '-journal.', '.swap-recovery.', '.schema-original-v', '.bak-', '-mj-'),
+        fc.nat(),
+    ).map(([stem, id]) => `${databaseName}${stem}${id}.txt`), { minLength: 1, maxLength: 5 });
+    const siblings = fc.tuple(runtimeFiles, prefixedFiles).map(([runtime, prefixed]) => [...runtime, ...prefixed]);
     fc.assert(fc.property(siblings, (names) => withDirectory((directory) => {
         for (const name of names) fs.writeFileSync(path.join(directory, name), payload);
         const database = openVersionedSqliteDatabase(path.join(directory, databaseName));
@@ -34,8 +39,12 @@ test('property: first installation accepts unrelated runtime files and leaves th
 });
 
 test('property: archive remnants block first installation without changing the directory', () => {
-    const remnants = fc.subarray(['medical.db-wal', 'medical.db-shm', 'medical.db.swap-recovery',
-        'medical.db.schema-original-v1-11111111-1111-4111-8111-111111111111.db'], { minLength: 1 });
+    const original = fc.tuple(fc.nat(), fc.uuid()).map(([version, id]) => `medical.db.schema-original-v${version}-${id}.db`);
+    const remnants = fc.uniqueArray(fc.oneof(
+        fc.constantFrom('medical.db-wal', 'medical.db-shm', 'medical.db-journal', 'medical.db.swap-recovery',
+            'medical.db.maintenance-admission', 'medical.db.reset-journal', 'medical.db.old-4321-0', 'medical.db.repair-tmp-boot-4321'),
+        original,
+    ), { minLength: 1, maxLength: 5 });
     fc.assert(fc.property(remnants, (names) => withDirectory((directory) => {
         for (const name of names) fs.writeFileSync(path.join(directory, name), payload);
         assert.throws(() => openVersionedSqliteDatabase(path.join(directory, databaseName)),
