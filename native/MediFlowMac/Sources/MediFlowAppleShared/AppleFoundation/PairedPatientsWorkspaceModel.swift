@@ -430,8 +430,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }()
     private var newEntryDraftId = UUID().uuidString
     private var diaryCreateRetry = PairedCreateRetry<DiaryCreateIntent, HomeBaseEntryCreatePayload>()
-    private var therapyCreateRetry = PairedCreateRetry<HomeBaseTherapyCreatePayload, HomeBaseTherapyCreatePayload>()
-    private var serviceCreateRetry = PairedCreateRetry<HomeBaseServicePrescriptionCreatePayload, HomeBaseServicePrescriptionCreatePayload>()
+    private var therapyCreateRetry = PairedCreateRetry<TherapyCreateIntent, HomeBaseTherapyCreatePayload>()
+    private var serviceCreateRetry = PairedCreateRetry<ServiceCreateIntent, HomeBaseServicePrescriptionCreatePayload>()
     private var newTherapyDrugCatalogTask: Task<Void, Never>?
     private var editTherapyDrugCatalogTask: Task<Void, Never>?
     private var exemptionCatalogTask: Task<Void, Never>?
@@ -2714,6 +2714,41 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
+    private struct TherapyCreateIntent: Equatable {
+        let drugName: String
+        let aic: String?
+        let atc: String?
+        let activePrinciple: String?
+        let diagnosisCode: String?
+        let diagnosisName: String?
+        let dosage: String
+        let status: String
+        let startDate: Date
+        let endDate: Date?
+        let motivation: String?
+    }
+
+    private struct ServiceCreateIntent: Equatable {
+        let serviceName: String
+        let items: [ServicePrescriptionItemDraft]
+        let prescribedAt: Date
+        let status: String
+        let category: String
+        let priority: String?
+        let codeSystem: String?
+        let serviceCode: String?
+        let clinicalQuestion: String?
+        let provider: String?
+        let scheduledAt: Date?
+        let performedAt: Date?
+        let reportReceivedAt: Date?
+        let outcomeNote: String?
+        let requestReference: String?
+        let source: String
+        let documentRefs: String?
+        let notes: String?
+    }
+
     private struct DiaryCreateIntent: Equatable {
         let type: String
         let title: String?
@@ -3047,30 +3082,25 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             errorMessage = "Apri prima un paziente con sessione paired online."
             return
         }
-        let drugName = newTherapyDrugName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let aic = newTherapyAIC.trimmedOrNil
-        let atc = newTherapyATC.trimmedOrNil
-        let activePrinciple = newTherapyActivePrinciple.trimmedOrNil
-        let dosage = newTherapyDosage.trimmingCharacters(in: .whitespacesAndNewlines)
-        let motivation = newTherapyMotivation.trimmedOrNil
-        let endDate = newTherapyHasEndDate ? newTherapyEndDate : nil
-        let diagnosisCode = newTherapyDiagnosisCode.trimmedOrNil
-        let diagnosisName = therapyDiagnosisName(forCode: diagnosisCode)
         let scope = ambulatoryId.trimmedOrNil
         let draftID = therapyCreateRetry.id
-        @MainActor func payload(motivation: String?) -> HomeBaseTherapyCreatePayload {
-            HomeBaseTherapyCreatePayload(id: draftID, drugName: drugName, aic: aic, atc: atc,
-                activePrinciple: activePrinciple, diagnosisCode: diagnosisCode, diagnosisName: diagnosisName,
-                dosage: dosage, status: newTherapyStatus.rawValue, startDate: newTherapyStartDate,
-                endDate: endDate, motivation: motivation)
-        }
-        let intent = payload(motivation: motivation)
+        let diagnosisCode = newTherapyDiagnosisCode.trimmedOrNil
+        let intent = TherapyCreateIntent(drugName: newTherapyDrugName.trimmingCharacters(in: .whitespacesAndNewlines),
+            aic: newTherapyAIC.trimmedOrNil, atc: newTherapyATC.trimmedOrNil,
+            activePrinciple: newTherapyActivePrinciple.trimmedOrNil, diagnosisCode: diagnosisCode,
+            diagnosisName: therapyDiagnosisName(forCode: diagnosisCode),
+            dosage: newTherapyDosage.trimmingCharacters(in: .whitespacesAndNewlines), status: newTherapyStatus.rawValue,
+            startDate: newTherapyStartDate, endDate: newTherapyHasEndDate ? newTherapyEndDate : nil,
+            motivation: newTherapyMotivation.trimmedOrNil)
         await runTask {
             let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
                 sessionCookie: sessionCookie, ambulatoryId: scope)
             try validate()
             let persisted = try self.therapyCreateRetry.prepare(intent) {
-                try payload(motivation: self.sealField(motivation))
+                HomeBaseTherapyCreatePayload(id: draftID, drugName: intent.drugName, aic: intent.aic, atc: intent.atc,
+                    activePrinciple: intent.activePrinciple, diagnosisCode: intent.diagnosisCode, diagnosisName: intent.diagnosisName,
+                    dosage: intent.dosage, status: intent.status, startDate: intent.startDate,
+                    endDate: intent.endDate, motivation: try self.sealField(intent.motivation))
             }
             _ = try await self.makeClient().createTherapy(patientId: patientId, payload: persisted,
                 credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)
@@ -3601,61 +3631,75 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             return
         }
         let serviceName = newServiceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let itemDrafts = ServicePrescriptionParsing.parseItemDrafts(newServiceItemsText, fallbackName: serviceName)
-        let inheritedCode = itemDrafts.count == 1 ? newServiceCode.trimmedOrNil : nil
         let scope = ambulatoryId.trimmedOrNil
         let parentId = serviceCreateRetry.id
-        @MainActor func payload(seal: @MainActor (String?) throws -> String?) throws -> HomeBaseServicePrescriptionCreatePayload {
-            let items = try itemDrafts.enumerated().map { index, draft in
-                HomeBaseServicePrescriptionItemCreatePayload(
-                    id: parentId + "-\(index + 1)",
-                    prescriptionId: parentId,
-                    serviceName: try seal(draft.serviceName) ?? "",
-                    ordinal: index + 1,
-                    status: self.newServiceStatus.rawValue,
-                    category: self.newServiceCategory.rawValue,
-                    codeSystem: self.newServiceCodeSystem.trimmedOrNil,
-                    serviceCode: ServicePrescriptionParsing.childServiceCode(
-                        for: draft,
-                        inheritedServiceCode: inheritedCode
-                    ),
-                    matchStatus: draft.serviceCode == nil ? "unmatched" : "manual",
-                    scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
-                    performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
-                    reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                    outcomeNote: try seal(self.newServiceOutcomeNote.trimmedOrNil)
-                )
-            }
-            return HomeBaseServicePrescriptionCreatePayload(
-                id: parentId,
-                patientId: patientId,
-                prescribedAt: self.newServicePrescribedAt,
-                serviceName: try seal(serviceName) ?? "",
-                status: self.newServiceStatus.rawValue,
-                category: self.newServiceCategory.rawValue,
-                priority: self.newServicePriority.rawValue,
-                codeSystem: self.newServiceCodeSystem.trimmedOrNil,
-                serviceCode: self.newServiceCode.trimmedOrNil,
-                clinicalQuestion: try seal(self.newServiceClinicalQuestion.trimmedOrNil),
-                provider: try seal(self.newServiceProvider.trimmedOrNil),
-                scheduledAt: self.newServiceHasScheduledAt ? self.newServiceScheduledAt : nil,
-                performedAt: self.newServiceHasPerformedAt ? self.newServicePerformedAt : nil,
-                reportReceivedAt: self.newServiceHasReportReceivedAt ? self.newServiceReportReceivedAt : nil,
-                outcomeNote: try seal(self.newServiceOutcomeNote.trimmedOrNil),
-                requestReference: try seal(self.newServiceRequestReference.trimmedOrNil),
-                source: self.newServiceSource.rawValue,
-                documentRefs: try seal(self.newServiceDocumentRefs.trimmedOrNil),
-                notes: try seal(self.newServiceNotes.trimmedOrNil),
-                items: items
-            )
-        }
+        let intent = ServiceCreateIntent(
+            serviceName: serviceName,
+            items: ServicePrescriptionParsing.parseItemDrafts(newServiceItemsText, fallbackName: serviceName),
+            prescribedAt: newServicePrescribedAt,
+            status: newServiceStatus.rawValue,
+            category: newServiceCategory.rawValue,
+            priority: newServicePriority.rawValue,
+            codeSystem: newServiceCodeSystem.trimmedOrNil,
+            serviceCode: newServiceCode.trimmedOrNil,
+            clinicalQuestion: newServiceClinicalQuestion.trimmedOrNil,
+            provider: newServiceProvider.trimmedOrNil,
+            scheduledAt: newServiceHasScheduledAt ? newServiceScheduledAt : nil,
+            performedAt: newServiceHasPerformedAt ? newServicePerformedAt : nil,
+            reportReceivedAt: newServiceHasReportReceivedAt ? newServiceReportReceivedAt : nil,
+            outcomeNote: newServiceOutcomeNote.trimmedOrNil,
+            requestReference: newServiceRequestReference.trimmedOrNil,
+            source: newServiceSource.rawValue,
+            documentRefs: newServiceDocumentRefs.trimmedOrNil,
+            notes: newServiceNotes.trimmedOrNil
+        )
         await runTask {
             let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
                 sessionCookie: sessionCookie, ambulatoryId: scope)
             try validate()
-            let intent = try payload(seal: { $0 })
             let prepared = try self.serviceCreateRetry.prepare(intent) {
-                try payload(seal: self.sealField)
+                let items = try intent.items.enumerated().map { index, draft in
+                    HomeBaseServicePrescriptionItemCreatePayload(
+                        id: parentId + "-\(index + 1)",
+                        prescriptionId: parentId,
+                        serviceName: try self.sealField(draft.serviceName) ?? "",
+                        ordinal: index + 1,
+                        status: intent.status,
+                        category: intent.category,
+                        codeSystem: intent.codeSystem,
+                        serviceCode: ServicePrescriptionParsing.childServiceCode(
+                            for: draft,
+                            inheritedServiceCode: intent.items.count == 1 ? intent.serviceCode : nil
+                        ),
+                        matchStatus: draft.serviceCode == nil ? "unmatched" : "manual",
+                        scheduledAt: intent.scheduledAt,
+                        performedAt: intent.performedAt,
+                        reportReceivedAt: intent.reportReceivedAt,
+                        outcomeNote: try self.sealField(intent.outcomeNote)
+                    )
+                }
+                return HomeBaseServicePrescriptionCreatePayload(
+                    id: parentId,
+                    patientId: patientId,
+                    prescribedAt: intent.prescribedAt,
+                    serviceName: try self.sealField(intent.serviceName) ?? "",
+                    status: intent.status,
+                    category: intent.category,
+                    priority: intent.priority,
+                    codeSystem: intent.codeSystem,
+                    serviceCode: intent.serviceCode,
+                    clinicalQuestion: try self.sealField(intent.clinicalQuestion),
+                    provider: try self.sealField(intent.provider),
+                    scheduledAt: intent.scheduledAt,
+                    performedAt: intent.performedAt,
+                    reportReceivedAt: intent.reportReceivedAt,
+                    outcomeNote: try self.sealField(intent.outcomeNote),
+                    requestReference: try self.sealField(intent.requestReference),
+                    source: intent.source,
+                    documentRefs: try self.sealField(intent.documentRefs),
+                    notes: try self.sealField(intent.notes),
+                    items: items
+                )
             }
             let created = try await self.makeClient().createServicePrescription(payload: prepared,
                 credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)

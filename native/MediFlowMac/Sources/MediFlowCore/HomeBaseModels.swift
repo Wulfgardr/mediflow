@@ -1357,7 +1357,7 @@ public struct HomeBasePatientRestorePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseTherapyCreatePayload: Encodable, Sendable, Equatable {
+public struct HomeBaseTherapyCreatePayload: Encodable, Sendable {
     public let id: String?
     public let drugName: String
     public let aic: String?
@@ -1617,7 +1617,7 @@ public struct HomeBaseObservationUpdatePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseServicePrescriptionCreatePayload: Encodable, Sendable, Equatable {
+public struct HomeBaseServicePrescriptionCreatePayload: Encodable, Sendable {
     public let id: String?
     public let patientId: String
     public let prescribedAt: Date
@@ -1725,7 +1725,7 @@ public struct HomeBaseServicePrescriptionUpdatePayload: Encodable, Sendable {
     }
 }
 
-public struct HomeBaseServicePrescriptionItemCreatePayload: Encodable, Sendable, Equatable {
+public struct HomeBaseServicePrescriptionItemCreatePayload: Encodable, Sendable {
     public let id: String?
     public let prescriptionId: String
     public let ordinal: Int?
