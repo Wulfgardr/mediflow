@@ -22,6 +22,12 @@ export const CURRENT_SQLITE_SCHEMA_VERSION = 18;
 // helper writes; sqlite-schema-open.test.ts reserves with the JSON and opens here.
 const reservation = { applicationId: 1296451154, userVersion: 0 };
 
+const ARCHIVE_ARTIFACT_SUFFIXES = new Set([
+    '-wal', '-shm', '-journal', '.swap-recovery', '.maintenance-admission', '.maintenance-retired', '.reset-journal',
+]);
+const ARCHIVE_COPY_SUFFIX = /^(?:\.schema-original-v\d+-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.db|\.bak-\d{8}-\d{9})(?:-wal|-shm|-journal)?$/u;
+const SQLITE_SUPER_JOURNAL_SUFFIX = /^-mj(?:[0-9a-f]{8}|[0-9a-f]{6}9[0-9a-f]{2})$/u;
+
 export class SqliteSchemaRecoveryRequiredError extends Error {
     readonly code = 'SQLITE_SCHEMA_RECOVERY_REQUIRED';
     constructor(readonly reason: string) {
@@ -31,6 +37,18 @@ export class SqliteSchemaRecoveryRequiredError extends Error {
 }
 
 function deny(reason: string): never { throw new SqliteSchemaRecoveryRequiredError(reason); }
+
+function findArchiveArtifact(databasePath: string): string | undefined {
+    const base = path.basename(databasePath);
+    const foldedBase = base.toLowerCase();
+    return fs.readdirSync(path.dirname(databasePath)).find(name => {
+        if (name === base) return true;
+        if (name.slice(0, base.length).toLowerCase() !== foldedBase) return false;
+        const suffix = name.slice(base.length).toLowerCase();
+        return ARCHIVE_ARTIFACT_SUFFIXES.has(suffix) || ARCHIVE_COPY_SUFFIX.test(suffix)
+            || SQLITE_SUPER_JOURNAL_SUFFIX.test(suffix) || suffix.startsWith('.old-') || suffix.startsWith('.repair-tmp');
+    });
+}
 
 // POSIX close() releases every lock this process holds on the inode, SQLite's included,
 // so permissions are fixed by path (chmod opens nothing) and verified with lstat around it.
@@ -81,10 +99,10 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
     try { before = fs.lstatSync(databasePath); }
     catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        // Sidecars, preserved originals or swap artifacts mean a database lived
-        // here; unrelated files (tokens, logs, .DS_Store) do not.
-        const leftovers = fs.readdirSync(path.dirname(databasePath)).filter(name => name.startsWith(path.basename(databasePath)));
-        if (leftovers.length !== 0 && !fs.existsSync(databasePath)) deny('missing database in an existing archive');
+        const artifact = findArchiveArtifact(databasePath);
+        if (artifact !== undefined && !fs.existsSync(databasePath)) {
+            deny(`missing database in an existing archive (${JSON.stringify(artifact)})`);
+        }
         // Another first-start worker may have won after lstat. It must finish
         // its own admission; this process never promotes its empty file.
         try {
