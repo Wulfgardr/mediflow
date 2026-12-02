@@ -1026,6 +1026,9 @@
 }
 .pageChrome { padding: 24px var(--ink-plane-inset) 20px; border-bottom: 1px solid var(--k8-line); }
 @media (min-width: 1001px) {
-  .pageChrome { padding: 39px 24px 16px; }
+  .pageChrome { padding: 50px 24px 16px; }
   .pageChrome ~ :is(.sectionRail, .workspaceBody) { --ink-plane-inset: 24px; }
+}
+@media (min-width: 1001px) and (max-height: 700px) {
+  .pageChrome { padding-top: 39px; }
 }

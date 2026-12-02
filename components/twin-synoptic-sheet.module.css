@@ -152,10 +152,10 @@
 .overview .therapies td:first-child small { display: inline; margin-inline-start: 8px; letter-spacing: .02em; }
 .rowStatus { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
 .overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; }
-.overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); }
-.overview .measures tr { grid-template-columns: minmax(0, 1fr) auto auto; }
-.overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; }
-.overview .measures td.trendCell { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); white-space: nowrap; }
+.overview .measures tr { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto; }
+.overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.overview .measures td.trendCell { grid-column: 2; grid-row: 1 / span 2; align-self: center; min-width: 0; overflow: hidden; }
 .overview .measures tr[data-trend] td:nth-child(2) small {
     position: absolute;
     width: 1px;
@@ -334,7 +334,7 @@
     .overview .context > .contextRows, .overview .middle > .activity { gap: var(--record-tray-inset); }
     :global([data-record-tray='diario']) .overview .middle { padding: 0; background: none; box-shadow: none; }
     :global([data-folder-section='quadro']) :is(.overview > .middle, .overview > .side) {
-        max-height: max(320px, calc(100dvh - 212px));
+        max-height: max(320px, calc(100dvh - var(--record-column-reserve, 212px)));
         overflow-y: auto;
     }
     .diaryTools[data-reading='true'] {
@@ -355,7 +355,7 @@
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) .stable { grid-column: 1; grid-row: 1; }
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) .context { grid-column: 3; grid-row: 1; }
     :global([data-folder-section='quadro']) .sheet:not([data-writing]) :is(.middle, .side > .stable, .side > .context) {
-        max-height: max(320px, calc(100dvh - 212px));
+        max-height: max(320px, calc(100dvh - var(--record-column-reserve, 212px)));
         overflow-y: auto;
     }
 }
