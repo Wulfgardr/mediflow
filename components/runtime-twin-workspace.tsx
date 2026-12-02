@@ -57,10 +57,10 @@ export function useRuntimeWorkspaceCommand(handler: CommandHandler) {
   return publish !== null && handler !== null;
 }
 
-type RecordCrumb = { id: string; label: string; proposals?: number };
+type RecordCrumb = { id: string; proposals?: number };
 const RecordCrumbContext = createContext<((value: RecordCrumb | null) => void) | null>(null);
-export function useRecordCrumb(id: string | undefined, label: string, proposals?: number) {
-  const crumb = useMemo(() => id ? { id, label, proposals } : null, [id, label, proposals]);
+export function useRecordCrumb(id: string | undefined, proposals?: number) {
+  const crumb = useMemo(() => id ? { id, proposals } : null, [id, proposals]);
   useWorkspaceRegistration(useContext(RecordCrumbContext), crumb);
 }
 
@@ -172,7 +172,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
             <Link prefetch={false} className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
             {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId}>
-              <Link prefetch={false} href={`/patients/${patient.id}/modules`} ref={patient.id === patientId ? revealActiveRecord : undefined} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span>{currentRecord && patient.id === patientId ? <span className={styles.recordWhen} aria-hidden="true">{currentRecord.label}</span> : null}<DraftMarker patientId={patient.id} /></Link>
+              <Link prefetch={false} href={`/patients/${patient.id}/modules`} ref={patient.id === patientId ? revealActiveRecord : undefined} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
               {patient.id === patientId ? pageCrumbLink : null}
               {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
                 : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></button>}
@@ -269,10 +269,17 @@ function watchRecordWidth(notify: () => void) {
 const serverRecordWidth = () => false;
 const patientTabLabels: Record<string, string> = { '#quadro': 'Riepilogo', '#parametri': 'Parametri', '#follow-up': 'Controlli' };
 
-export function RuntimeTwinPatientNavigation({ items, active, lastVisit }: {
+function elapsedSince(date: Date, today: Date) {
+  const civilDay = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
+  const days = Math.round((civilDay(today) - civilDay(date)) / 86_400_000);
+  return days <= 0 ? 'oggi' : days === 1 ? 'ieri' : `${days} giorni fa`;
+}
+
+export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }: {
   items: readonly { href: string; label: string; meta?: string }[];
   active: string;
   lastVisit?: { date: Date; author?: string };
+  today?: Date;
 }) {
   const wide = useSyncExternalStore(watchRecordWidth, desktopRecord, serverRecordWidth);
   const patientPrimaryDestinations = wide ? widePatientDestinations : compactPatientDestinations;
@@ -290,6 +297,6 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit }: {
           aria-current={active === item.href.slice(1) ? 'location' : undefined}><span>{item.label}</span>{item.meta !== undefined ? <small>{item.meta}</small> : null}</a>)}
       </PatientSheetMenu>
     </div>
-    {lastVisit ? <small className={styles.lastVisit}>Ultima visita <time dateTime={lastVisit.date.toISOString()}>{lastVisit.date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}</time>{lastVisit.author ? <> · <PrivacyBlur>{lastVisit.author}</PrivacyBlur></> : null}</small> : null}
+    {lastVisit ? <small className={styles.lastVisit}>Ultima visita <time dateTime={lastVisit.date.toISOString()}>{lastVisit.date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}</time>{today ? <> · <span>{elapsedSince(lastVisit.date, today)}</span></> : null}{lastVisit.author ? <> · <PrivacyBlur>{lastVisit.author}</PrivacyBlur></> : null}</small> : null}
   </nav>;
 }

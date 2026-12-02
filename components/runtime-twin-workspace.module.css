@@ -10,20 +10,28 @@
 .workarea { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 16px; background: var(--lume-surface-focal); overflow: hidden; box-shadow: 0 18px 44px -26px color-mix(in srgb, var(--lume-ink) 45%, transparent); }
 .workspaceBar { height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--twin-border); }
 .iconButton { flex: none; width: var(--lume-control-height); height: var(--lume-control-height); display: grid; place-items: center; border-radius: var(--lume-radius-control); color: var(--lume-ink-muted); }
-.openRecords { display: flex; min-width: 0; gap: 4px; align-self: stretch; align-items: center; overflow-x: auto; flex: 1; }
+.openRecords { display: flex; min-width: 0; gap: 6px; align-self: stretch; align-items: center; overflow-x: auto; flex: 1; padding-inline: 2px; scrollbar-width: none; scroll-padding-inline: 24px; overscroll-behavior-x: contain; }
+@property --open-records-fade-start { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --open-records-fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes open-records-edges { from { --open-records-fade-start: 0px; --open-records-fade-end: 24px; } to { --open-records-fade-start: 24px; --open-records-fade-end: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .openRecords {
+    mask-image: linear-gradient(to right, transparent, #000 var(--open-records-fade-start), #000 calc(100% - var(--open-records-fade-end)), transparent);
+    animation: open-records-edges linear both; animation-timeline: scroll(self inline);
+  }
+}
 .directoryTab { display: inline-flex; align-items: center; min-height: var(--lume-control-height); min-width: var(--lume-control-height); padding: 8px 16px; font-size: 0.75rem; color: var(--lume-ink-muted); }
-.recordTab { display: flex; align-items: center; flex: none; gap: 2px; border: 1px solid var(--lume-record-island-rule); border-radius: var(--lume-radius-control); padding-right: 2px; color: var(--lume-ink-muted); }
+.openRecords > .directoryTab { flex: none; padding: 8px 0 8px 2px; margin-inline-end: 6px; }
+.openRecords > .directoryTab[aria-current] { color: var(--lume-ink); }
+.openRecords:has(.recordTab) > .directoryTab::after { content: ''; width: 1px; height: 16px; margin-inline-start: 12px; background: var(--lume-rule-strong); }
+.recordTab { display: flex; align-items: center; flex: none; gap: 2px; max-width: 240px; border: 1px solid var(--lume-record-island-rule); border-radius: var(--lume-radius-control); padding-right: 2px; color: var(--lume-ink-muted); background: transparent; }
 .recordTab:hover { color: var(--lume-ink); border-color: var(--lume-rule-strong); }
-.recordTab > a:first-child { display: inline-flex; align-items: center; gap: 6px; min-height: calc(var(--lume-control-height) - 2px); min-width: var(--lume-control-height); font-size: 0.75rem; padding: 0 2px 0 12px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recordTab > :last-child { display: grid; place-items: center; width: calc(var(--lume-control-height) - 4px); height: calc(var(--lume-control-height) - 4px); border-radius: calc(var(--lume-radius-control) - 2px); }
+.recordTab > a:first-child { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: calc(var(--lume-control-height) - 2px); padding: 0 6px 0 12px; font: var(--type-record-meta); white-space: nowrap; }
+.recordTab > a:first-child > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recordTab > :last-child { display: grid; place-items: center; flex: none; width: calc(var(--lume-control-height) - 4px); height: calc(var(--lume-control-height) - 4px); border-radius: calc(var(--lume-radius-control) - 2px); }
 .recordTab > :last-child:hover { background: var(--lume-surface-hover); }
 .recordTab[data-active='true'] { color: var(--lume-ink); border-color: var(--lume-rule-strong); background: var(--lume-surface-field); }
-.recordWhen::before { content: '·' / ''; margin-right: 6px; }
-.openRecords > .directoryTab { flex: none; padding: 8px 6px 8px 0; }
-.openRecords:has(.recordTab) { gap: 6px; }
-.recordTab:not([data-active='true']) { flex: 0 1 auto; min-width: 72px; }
-.recordTab:not([data-active='true']) > a:first-child { flex: 1 1 auto; min-width: 0; }
-.recordTab > a:first-child > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recordTab[data-active='true'] > a:first-child { font: var(--type-record-label); }
 .pageCrumb { display: inline-flex; align-items: center; flex: none; min-height: var(--lume-control-height); padding: 8px 6px; font-size: 0.75rem; color: var(--lume-ink-muted); white-space: nowrap; }
 /* preserve the shared toggle's touch target inside the 48px header. */
 .privacy { width: 44px !important; height: 44px !important; min-width: 44px !important; border-radius: var(--lume-radius-control) !important; border: 0 !important; padding: 0 !important; flex: none; }
@@ -80,7 +88,7 @@
 .draftMarker { margin-inline-start: 0.35em; color: var(--lume-accent); }
 
 .account { display: grid; }
-.recordBrand, .railGroup, .recordSearch, .proposalNav, .operator, .initials, .recordWhen, .lastVisit { display: none; }
+.recordBrand, .railGroup, .recordSearch, .proposalNav, .operator, .initials, .lastVisit { display: none; }
 .segment { display: contents; }
 .segment > a { display: inline-flex; align-items: center; gap: 7px; padding: 12px 10px; font-size: 0.8125rem; color: var(--lume-ink-muted); }
 .segment > a[aria-current] { color: var(--lume-ink); box-shadow: inset 0 -2px var(--lume-ink); }
@@ -156,9 +164,9 @@
     gap: 4px; background: var(--record-field); color: var(--record-hint); border: 0;
   }
   .workspace[data-unified-shell='true'] .workspaceBar .openRecords { align-self: stretch; gap: 6px; flex: 0 1 auto; }
-  .workspace[data-unified-shell='true'] .workspaceBar .directoryTab { padding: 0 2px 0 0; min-height: 28px; height: auto; min-width: auto; font: var(--type-record-meta); }
-  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child { padding: 0 2px 0 10px; min-height: 26px; height: auto; min-width: auto; font: var(--type-record-meta); }
-  .workspace[data-unified-shell='true'] .recordTab { color: var(--record-hint); border-color: var(--record-line); background: transparent; }
+  .workspace[data-unified-shell='true'] .workspaceBar .directoryTab { padding: 0 0 0 2px; min-height: 28px; height: auto; min-width: auto; font: var(--type-record-meta); }
+  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child { padding: 0 6px 0 10px; min-height: 26px; height: auto; min-width: 0; }
+  .workspace[data-unified-shell='true'] .recordTab { max-width: 216px; color: var(--record-hint); border-color: var(--record-line); background: transparent; }
   .workspace[data-unified-shell='true'] .recordTab:hover { color: var(--lume-ink); border-color: var(--lume-rule-strong); }
   .workspace[data-unified-shell='true'] .recordTab[data-active='true'] { color: var(--lume-ink); border-color: var(--lume-rule-strong); background: var(--record-soft); }
   .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child { width: 24px; height: 24px; border-radius: calc(var(--lume-radius-control) - 4px); }
@@ -170,9 +178,6 @@
   .workspace[data-unified-shell='true']:has([data-page-frame], [data-runtime-settings]) .workspaceBar { position: absolute; z-index: 3; top: 0; left: 0; max-width: calc(100% - 335px); width: max-content; }
   .workspace[data-unified-shell='true']:has([data-page-frame], [data-runtime-settings]) .workspaceBar { z-index: 1001; }
   .workspace[data-patient-record='true']:has([data-testid='lume-scheda-header'] [role='toolbar'] > :nth-child(4)) .workspaceBar { max-width: calc(100% - 510px); }
-  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child { max-width: none; }
-  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child > span:first-child { max-width: 176px; }
-  .workspace[data-patient-record='true'] .recordWhen { display: inline; flex: none; color: var(--record-hint); }
   .workspace[data-patient-record='true'] .workarea[data-scrolled-record='true'] .workspaceBar { width: 100%; max-width: none; z-index: 6; }
   .workspace[data-patient-record='true'] .workarea[data-scrolled-record='true'] .patientNavigation { top: 36px; }
   .workspace[data-patient-record='true'] .patientNavigation {

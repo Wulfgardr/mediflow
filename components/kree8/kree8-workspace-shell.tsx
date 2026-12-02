@@ -117,12 +117,8 @@ export function Kree8WorkspaceShell({
   const folderMode = isClinical && proposal;
   const visibleFolder = folderMode ? (writing ? 'quadro' : folderSection) : undefined;
   const visit = recordVisit?.reference;
-  const civilDay = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
-  const elapsed = visit && recordVisit ? (civilDay(recordVisit.today) - civilDay(visit.date)) / 86_400_000 : undefined;
-  const breadcrumb = elapsed === undefined ? 'Scheda paziente' : elapsed === 0 ? 'Visita di oggi'
-    : elapsed === 1 ? 'Ritorno dopo un giorno' : `Ritorno dopo ${elapsed} giorni`;
   const titledRecordId = !isClinical && patientLabel ? openPatientRecordId(pathname) ?? undefined : undefined;
-  useRecordCrumb(folderMode ? recordVisit?.id : titledRecordId, folderMode ? breadcrumb : 'Scheda paziente', folderMode ? recordVisit?.proposals : undefined);
+  useRecordCrumb(folderMode ? recordVisit?.id : titledRecordId, folderMode ? recordVisit?.proposals : undefined);
   useWorkspaceCrumb(isClinical ? undefined : parent?.href, parent?.label);
 
   /* a patient route may unmount the invoking control before the title
@@ -480,7 +476,7 @@ export function Kree8WorkspaceShell({
           />
         </div>}
 
-        {folderMode ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} /> : renderedNavItems.length > 0 ? (
+        {folderMode ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > 0 ? (
           <nav
             id={`${railId}-nav`}
             className={`${layout.plane} ${styles.sectionRail} ${navGroups ? styles.groupedSectionRail : ''} ${navigationClassName ?? ''}`}
