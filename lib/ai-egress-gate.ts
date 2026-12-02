@@ -1,3 +1,4 @@
+import { birthDateDays, birthDateMentions } from './redaction-date-offsets';
 import { isValidItalianTaxCode } from './patient-identity';
 
 export type EgressGateStatus = 'allowed' | 'closed_pending_redaction_lane' | 'blocked_residual_entities';
@@ -15,9 +16,9 @@ export interface EvaluateEgressInput {
     text: string;
     lane: string;
     knownIdentifiers?: {
-        names?: string[];
-        birthDates?: string[];
-        identifiers?: string[];
+        names?: readonly string[];
+        birthDates?: readonly string[];
+        identifiers?: readonly string[];
     };
 }
 
@@ -28,7 +29,7 @@ export function isEgressGateOpen(): false {
     return false;
 }
 
-const ITALIAN_TAX_CODE_REGEX = /\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/gi;
+const ITALIAN_TAX_CODE_REGEX = /(?<![\p{L}\p{N}])[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z](?![\p{L}\p{N}])/giu;
 const NRE_REGION_CODES = new Set([
     '010', '020', '030', '041', '042', '050', '060', '070', '080', '090',
     '100', '110', '120', '130', '140', '150', '160', '170', '180', '190', '200',
@@ -47,30 +48,14 @@ const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])[/.\-](?:0[1-9]|1[0-2])[/.\-](?:19|
 
 export const isValidItalianTaxCodeChecksum = isValidItalianTaxCode;
 
-export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
-    const rehydrationMap = new Map<string, string>();
-    const entityCounts: EgressEntityCounts = {};
-    const tokensByEntity = new Map<string, Map<string, string>>();
-    let redactedText = input.text;
+type IdentifierMatch = { start: number; end: number; entity: string };
 
+export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 'knownIdentifiers'>): IdentifierMatch[] {
+    const matches: IdentifierMatch[] = [];
     const redact = (entity: string, pattern: RegExp, predicate?: (value: string) => boolean) => {
-        redactedText = redactedText.replace(pattern, (value) => {
-            if (predicate && !predicate(value)) return value;
-            const normalized = value.toLocaleUpperCase('it-IT');
-            let tokens = tokensByEntity.get(entity);
-            if (!tokens) {
-                tokens = new Map<string, string>();
-                tokensByEntity.set(entity, tokens);
-            }
-            let token = tokens.get(normalized);
-            if (!token) {
-                token = `{{${tokenLabel(entity)}_${tokens.size + 1}}}`;
-                tokens.set(normalized, token);
-                rehydrationMap.set(token, value);
-            }
-            entityCounts[entity] = (entityCounts[entity] ?? 0) + 1;
-            return token;
-        });
+        for (const match of input.text.matchAll(pattern)) {
+            if (!predicate || predicate(match[0])) matches.push({ start: match.index, end: match.index + match[0].length, entity });
+        }
     };
 
     redact('patient_identifier', /\b(?:STP|ENI)\d{13}\b/gi);
@@ -86,6 +71,9 @@ export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
     redact('phone', PHONE_REGEX);
     redact('birth_date', DATE_REGEX);
 
+    for (const match of birthDateMentions(input.text, birthDateDays(input.knownIdentifiers?.birthDates))) {
+        matches.push({ start: match.index, end: match.index + match[0].length, entity: 'birth_date' });
+    }
     for (const date of input.knownIdentifiers?.birthDates ?? []) {
         redactKnownValue('birth_date', date, redact);
     }
@@ -93,6 +81,38 @@ export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
         redactKnownValue('known_name', name, redact);
     }
 
+    const spans: IdentifierMatch[] = [];
+    for (const match of matches.sort((a, b) => a.start - b.start || b.end - a.end)) {
+        const previous = spans.at(-1);
+        if (!previous || match.start >= previous.end) spans.push(match);
+        else if (match.end > previous.end) {
+            previous.end = match.end;
+            previous.entity = 'patient_identifier';
+        }
+    }
+    return spans;
+}
+
+export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
+    const entityCounts: EgressEntityCounts = {};
+    const rehydrationMap = new Map<string, string>();
+    const tokensByEntity = new Map<string, Map<string, string>>();
+    let redactedText = '', cursor = 0;
+    for (const { start, end, entity } of egressIdentifierSpans(input)) {
+        const value = input.text.slice(start, end);
+        const tokens = tokensByEntity.get(entity) ?? new Map<string, string>();
+        if (!tokensByEntity.has(entity)) tokensByEntity.set(entity, tokens);
+        let token = tokens.get(value);
+        if (!token) {
+            token = `{{${tokenLabel(entity)}_${tokens.size + 1}}}`;
+            tokens.set(value, token);
+            rehydrationMap.set(token, value);
+        }
+        entityCounts[entity] = (entityCounts[entity] ?? 0) + 1;
+        redactedText += input.text.slice(cursor, start) + token;
+        cursor = end;
+    }
+    redactedText += input.text.slice(cursor);
     return {
         status: 'closed_pending_redaction_lane',
         redactedText,
@@ -102,11 +122,7 @@ export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
 }
 
 export function rehydrate(text: string, rehydrationMap: ReadonlyMap<string, string>): string {
-    let rehydrated = text;
-    for (const [token, value] of rehydrationMap) {
-        rehydrated = rehydrated.replaceAll(token, value);
-    }
-    return rehydrated;
+    return text.replace(/\{\{[A-Z_]+_[0-9]+\}\}/gu, token => rehydrationMap.get(token) ?? token);
 }
 
 function redactKnownValue(

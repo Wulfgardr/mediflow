@@ -76,17 +76,18 @@ function uncrossedCut(spans: PreparedSpans, from: number, candidate: number): nu
 }
 
 export function createProfilePseudonymizer(): ProfilePseudonymizer {
-    const session = createRedactionSession();
-    const released = new Map<string, string>();
+    let session = createRedactionSession();
+    let lastIdentity: string | undefined;
+    const cache = new Map<string, string>();
     let closed = false;
     const prepareRaw = (input: RedactionSessionInput): PreparedRedaction => {
-        try { return session.prepare(input); } catch { return unavailable(); }
+        try { return session.prepare(input, 'declared'); } catch { return unavailable(); }
     };
     const prepare = (key: string, input: RedactionSessionInput): string => {
-        const cached = released.get(key);
+        const cached = cache.get(key);
         if (cached !== undefined) return cached;
         const text = prepareRaw(input).redactedText;
-        released.set(key, text);
+        cache.set(key, text);
         return text;
     };
     const prepareLong = (text: string, known: NonNullable<RedactionSessionInput['knownIdentifiers']>): string => {
@@ -118,16 +119,23 @@ export function createProfilePseudonymizer(): ProfilePseudonymizer {
         if (value === null || value === '') return value;
         const key = `text\u0000${value}`;
         if (value.length <= PREPARATION_TEXT_LIMIT) return prepare(key, { text: value, entities: [], knownIdentifiers: known });
-        const cached = released.get(key);
+        const cached = cache.get(key);
         if (cached !== undefined) return cached;
         const text = prepareLong(value, known);
-        released.set(key, text);
+        cache.set(key, text);
         return text;
     };
     return Object.freeze({
         project(source: ProfileFields, projection: ProfileProjection): ReleasedProfile {
             if (closed) return unavailable();
             const known = identityKnowledge(source);
+            const identityKey = JSON.stringify(known);
+            if (lastIdentity !== undefined && lastIdentity !== identityKey) {
+                session.close();
+                session = createRedactionSession();
+                cache.clear();
+            }
+            lastIdentity = identityKey;
             const identities = Object.fromEntries((Object.keys(IDENTITY_FIELDS) as IdentityField[])
                 .map(field => [field, identity(field, source[field], known)]));
             if (projection === 'notes') return Object.freeze({ notes: freeText(source.notes, known) });
@@ -137,7 +145,7 @@ export function createProfilePseudonymizer(): ProfilePseudonymizer {
         },
         close(): void {
             closed = true;
-            released.clear();
+            cache.clear();
             session.close();
         },
     });

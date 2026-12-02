@@ -111,3 +111,18 @@ test('rehydrates the exact local payload after deterministic tokenization', () =
     assert.ok(result.rehydrationMap);
     assert.equal(rehydrate(result.redactedText, result.rehydrationMap), text);
 });
+
+test('overlapping known values cannot leave fragments of a longer address or email on the wire', () => {
+    const text = 'Recapito qax@example.invalid, domicilio Via Qax Sintetica 14.';
+    const prepared = evaluateEgress({ text, lane: 'clinical', knownIdentifiers: {
+        identifiers: ['qax', 'Via Qax Sintetica 14'],
+    } });
+    assert.doesNotMatch(prepared.redactedText!, /example|Sintetica|14/iu);
+    assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
+});
+
+test('layer one restores each original spelling and literal replacement characters', () => {
+    const text = 'Qax QAX A$&B';
+    const prepared = evaluateEgress({ text, lane: 'clinical', knownIdentifiers: { names: ['Qax', 'A$&B'] } });
+    assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
+});

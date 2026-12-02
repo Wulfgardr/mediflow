@@ -23,6 +23,16 @@ const clinicalStatement = '(?:e|ed|ma)\\s+(?:(?:non|poi)\\s+)?(?:assum\\p{L}*|es
 const careDepartment = /^(?:\p{L}+(?:logia|iatria)|medicina\b|chirurgia\b|ortopedia\b|terapia intensiva\b|pronto soccorso\b)/iu;
 // A geographic cue owns one clause, never the clinical clause after its delimiter.
 const place = new RegExp(`\\b${placeCue}([^\\r\\n;,.]+?)(?=\\s+(?:(?:con|per|dove|mentre)\\b|${clinicalStatement})|[,;.\\r\\n]|$)`, 'giu');
+const namedWord = String.raw`\p{Lu}[\p{L}\p{M}'’-]*`;
+const namedValue = String.raw`${namedWord}(?:[ \t]+(?:(?:di|de|del|della|dei|degli|da)[ \t]+)?${namedWord})*`;
+const namedEntityCues = [
+    ['person', /(?:[Ff]irma(?:to da|ta da)?|[Dd]ott(?:or(?:essa)?|\.ssa|\.)|[Ss]ignor(?:a|e)?|[Ss]ig\.(?:ra)?)/u],
+    ['organization', /(?:[Oo]spedale|Clinica|[Pp]resso (?:la )?clinica|[Pp]residio [Oo]spedaliero|[Pp]oliambulatorio)/u],
+    ['address', /(?:[Vv]ia|[Vv]iale|[Pp]iazza|[Ll]argo|[Cc]orso)/u],
+] as const;
+const explicitNames = namedEntityCues.map(([type, cue]) => ({
+    type, pattern: new RegExp(String.raw`(?<!\p{L})${cue.source}[: \t]+(${namedValue}${type === 'address' ? String.raw`[, \t]+\d{1,4}(?:\/[\p{L}\d]+)?` : ''})(?![\p{L}\p{M}])`, 'gu'),
+}));
 const placeLabel = /^(?:luogo(?: di nascita)?|comune(?: di nascita)?|indirizzo|residenza|domicilio|provenienza|birthplace|birth place|address|residence)$/iu;
 
 /** Local source-text rules shared by pseudonymization and clinical-card refusal.
@@ -32,6 +42,12 @@ export function localIdentifierSpans(text: string): readonly IdentifierSpan[] {
     const add = (start: number, end: number, type: RedactionEntityType) => {
         if (start < end) spans.push({ start, end, text: text.slice(start, end), type, confidence: 1 });
     };
+    for (const { type, pattern } of explicitNames) {
+        for (const match of text.matchAll(pattern)) {
+            const end = match.index + match[0].length;
+            add(type === 'person' ? end - match[1].length : match.index, end, type);
+        }
+    }
     for (const match of text.matchAll(taxCode)) {
         const compact = match[0].replace(/[ \t\r\n._\-\p{Cf}]/gu, '').toUpperCase();
         // A genuine checksum permits omocodia. OCR candidates may have a broken

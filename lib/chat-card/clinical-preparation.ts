@@ -4,6 +4,7 @@ import { createGlinerRedactionRunner, readGlinerRuntimeObservation } from '../gl
 import type { PreparedContentRead, PreparationRunnerConfiguration } from '../ai-preparation/preparation-core';
 import { clinicalIdentifierSpans, ClinicalRowDenied, type KnownClinicalIdentifiers } from './clinical-identifiers';
 import { clinicalSchema, type ClinicalProfile } from './clinical-profile';
+import { clinicalExpressionRanges, insideClinicalExpression } from '../redaction-clinical-expressions';
 import { isClosedClinicalTerm } from './clinical-terms';
 
 export type ClinicalPreparedRead = Readonly<Pick<PreparedContentRead, 'payloadSha256' | 'payloadBytes' | 'payload' | 'content' | 'redactionIdentity'>>;
@@ -40,7 +41,8 @@ export function createClinicalPreparation(expected: ClinicalProfile, configurati
             for (const section of ['diagnoses', 'noteExcerpts'] as const) for (const [index, row] of expected[section].entries()) {
                 const entities = await runner.extract(row.text, signal);
                 guard();
-                if (clinicalIdentifierSpans(row.text, known).length || entities.some(e => !isClosedClinicalTerm(row.text.slice(e.start, e.end)))) throw new ClinicalRowDenied(section, index + 1);
+                const expressions = clinicalExpressionRanges(row.text);
+                if (clinicalIdentifierSpans(row.text, known).length || entities.some(e => !isClosedClinicalTerm(row.text.slice(e.start, e.end)) && !insideClinicalExpression(e, expressions))) throw new ClinicalRowDenied(section, index + 1);
             }
             const payload = JSON.stringify(expected);
             const entities = await runner.extract(payload, signal);
@@ -57,7 +59,12 @@ export function createClinicalPreparation(expected: ClinicalProfile, configurati
             }
             for (const e of entities) {
                 const range = ranges.find(r => e.start >= r.start && e.end <= r.end);
-                // Only an exact, unescaped term inside a text field can be exempted.
+                if (range) {
+                    const value = expected[range.section][range.row - 1].text;
+                    if (payload.slice(range.start, range.end) === value && insideClinicalExpression({
+                        start: e.start - range.start, end: e.end - range.start, type: e.type,
+                    }, clinicalExpressionRanges(value))) continue;
+                }
                 if (!range || !isClosedClinicalTerm(payload.slice(e.start, e.end))) {
                     if (range) throw new ClinicalRowDenied(range.section, range.row);
                     return fail();

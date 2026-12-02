@@ -105,7 +105,7 @@ export async function measureCb(options: { pythonExecutable?: string; modelDirec
     const sourceFiles = ['scripts/measure-cb-redaction.ts', 'lib/gliner-redaction-runner.ts', 'scripts/gliner-redaction-worker.py',
         'lib/redaction-runtime-identity.ts', 'lib/ai-redaction-session.ts', 'lib/ai-egress-gate.ts',
         'lib/chat-card/clinical-preparation.ts', 'lib/chat-card/clinical-identifiers.ts', 'lib/chat-card/clinical-profile.ts',
-        ...['lib/redaction-identifier-spans.ts'].filter(name => fs.existsSync(path.join(ROOT, name)))];
+        'lib/redaction-identifier-spans.ts', 'lib/redaction-clinical-expressions.ts', 'lib/redaction-date-offsets.ts', 'lib/chat-card/clinical-terms.ts'];
     const sources = Object.fromEntries(sourceFiles.map(name => [name, hash(fs.readFileSync(path.join(ROOT, name)))]));
     const runner = configuration ? createGlinerRedactionRunner(configuration) : null;
     const families: Record<string, { redactor: Counts; clinical: Counts; unproven: number }> = {};

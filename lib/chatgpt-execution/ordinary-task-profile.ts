@@ -240,9 +240,11 @@ export function ordinaryTextPath(profile: OrdinaryTaskProfile, path: readonly (s
 
 const DATE_ROLES: ReadonlySet<PlaceholderRole> = new Set<PlaceholderRole>(['DAT', 'GG']);
 const REFERENCE_ROLES: ReadonlySet<PlaceholderRole> = new Set<PlaceholderRole>(['ID', 'ALT']);
+const SERVICE_FIELD_ROLES = Object.freeze({
+    prescribedAt: DATE_ROLES, requestReference: REFERENCE_ROLES, provider: new Set<PlaceholderRole>(['PER', 'ORG']),
+});
 const FIELD_ROLES: Readonly<Partial<Record<OrdinaryTaskFunctionId, Readonly<Record<string, ReadonlySet<PlaceholderRole>>>>>> = Object.freeze({
-    smart_import: Object.freeze({ prescribedAt: DATE_ROLES, requestReference: REFERENCE_ROLES }),
-    document_synthesis: Object.freeze({ prescribedAt: DATE_ROLES, requestReference: REFERENCE_ROLES }),
+    smart_import: SERVICE_FIELD_ROLES, document_synthesis: SERVICE_FIELD_ROLES,
 });
 
 /** Placeholder roles admitted in a rehydrated text path; undefined admits every role. */
