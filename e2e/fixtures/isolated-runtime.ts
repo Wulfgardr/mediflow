@@ -67,6 +67,8 @@ export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRunti
     const port = await availableLoopbackPort();
     const url = `http://127.0.0.1:${port}`;
     const directory = mkdtempSync(path.join(tmpdir(), 'mediflow-e2e-isolated-'));
+    const home = path.join(directory, 'home');
+    mkdirSync(home, { mode: 0o700 });
     const dataDirectory = path.join(directory, 'data');
     mkdirSync(dataDirectory, { mode: 0o700 });
     expect(readdirSync(dataDirectory)).toEqual([]);
@@ -74,7 +76,10 @@ export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRunti
       mkdirSync(path.join(dataDirectory, 'pm2'), { mode: 0o700 });
       writeFileSync(path.join(dataDirectory, 'pm2/pm2.log'), 'synthetic runtime log', { mode: 0o600 });
     }
-    const environment: NodeJS.ProcessEnv = { ...process.env,
+    const environment: NodeJS.ProcessEnv = {
+      HOME: home, USERPROFILE: home,
+      APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+      TMPDIR: directory, TMP: directory, TEMP: directory, NEXT_TELEMETRY_DISABLED: '1',
       NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(port),
       MEDIFLOW_NEXT_DIST_DIR: contract.distDir,
       MEDIFLOW_DATA_DIR: dataDirectory, MEDIFLOW_E2E_DATA_DIR: dataDirectory,
@@ -82,8 +87,16 @@ export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRunti
     };
     environment.MEDIFLOW_LOCAL_UI_INSTANCE = randomUUID();
     environment.MEDIFLOW_PLUGIN_LOCAL_UI = pluginLocalUiRuntime ? '1' : '0';
-    delete environment.MEDIFLOW_RUNTIME_TWIN;
-    delete environment.NEXT_PUBLIC_MEDIFLOW_RUNTIME_TWIN;
+    for (const key of [
+      'PATH', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'TZ',
+      'MEDIFLOW_APP_REVISION', 'MEDIFLOW_APP_BRANCH', 'MEDIFLOW_APP_WORKTREE_HASH',
+      'MEDIFLOW_APP_SOURCE_FINGERPRINT', 'MEDIFLOW_APP_FINGERPRINT',
+      'MEDIFLOW_LOCAL_VOICE_URL', 'MEDIFLOW_LOCAL_VOICE_SECRET',
+      'MEDIFLOW_VISIT_CONFIRMATION_HELPER', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_SHA256', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_CDHASH',
+      'E2E_USERNAME', 'E2E_DISPLAY_NAME', 'E2E_AMBULATORY_NAME',
+    ]) {
+      if (process.env[key] !== undefined) environment[key] = process.env[key];
+    }
     if (existingPin) {
       const seed = spawnSync(process.execPath, [path.join(repositoryRoot, 'scripts/prepare-e2e-db.mjs')], {
         cwd: repositoryRoot, env: { ...environment, E2E_PIN: existingPin }, stdio: 'ignore', timeout: 30_000,
