@@ -587,7 +587,7 @@
   color: var(--k8-muted) !important;
 }
 
-.shell :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+.shell :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.mf-composite-field > input)),
 .shell :global(select),
 .shell :global(textarea) {
   border: 1px solid var(--k8-control-border) !important;
@@ -597,7 +597,7 @@
   box-shadow: none !important;
 }
 
-.shell :global(input:focus-visible),
+.shell :global(input:focus-visible:not(.mf-composite-field > input)),
 .shell :global(select:focus-visible),
 .shell :global(textarea:focus-visible) {
   outline: 2px solid var(--k8-focus) !important;
