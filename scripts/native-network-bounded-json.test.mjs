@@ -14,6 +14,7 @@ const operations = [
     ['v1/network/patients/[id]/restore', 'POST'],
     ['v1/network/patients/[id]/attachments', 'POST'],
     ['v1/network/ambulatories', 'POST'],
+    ['v1/network/service-prescriptions/complete', 'POST'],
     ['v1/network/ambulatories/[id]', 'PUT'],
     ['v1/network/fse/validate-document', 'POST'],
     ['v1/network/visit-draft', 'POST'],
@@ -68,7 +69,7 @@ function harness(route, { deny = 0, cap, stage = null } = {}) {
         },
     };
     const services = new Set([
-        'postNetworkPairingIntent', 'createNetworkScopedPatient', 'updateNetworkScopedPatient', 'deleteNetworkScopedPatient',
+        'createCompleteNetworkServicePrescription', 'postNetworkPairingIntent', 'createNetworkScopedPatient', 'updateNetworkScopedPatient', 'deleteNetworkScopedPatient',
         'restoreNetworkScopedPatient', 'createNetworkScopedAttachment', 'createNetworkAmbulatory', 'updateNetworkAmbulatory',
         'validateFseDocumentPayload', 'createVisitDraft',
         ...['Entry', 'Therapy', 'Checkup', 'Observation', 'ServicePrescription', 'ServicePrescriptionItem', 'ProstheticPrescription']

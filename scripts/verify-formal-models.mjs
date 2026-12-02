@@ -203,9 +203,9 @@ function withCodeCopy(outputDir, name, verify) {
     }
 }
 
-function checkModel(jar, outputDir, name, module, mutants, witnesses, coverageFile = 'coverage.json') {
+function checkModel(jar, outputDir, name, module, mutants, witnesses, coveragePath = `${name}/coverage.json`) {
     const modelDir = path.join(ROOT, 'docs/formal', name);
-    verifyCoverageHashes(ROOT, `docs/formal/${name}/${coverageFile}`);
+    verifyCoverageHashes(ROOT, `docs/formal/${coveragePath}`);
     const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
     const model = { modelDir, tlaFile: module + '.tla' };
     runTlc(jar, outputDir, name + '-current', { ...model, configText: config });
@@ -259,7 +259,7 @@ function verifyDurableCommands(jar, outputDir, dataDir) {
     checkModel(jar, outputDir, 'local-operation', 'LocalOperation', [
         ['UnsafePreparation = FALSE', 'UnsafePreparation = TRUE', 'NoUnreconciledPreparation'],
         ['UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE', 'NoDispatchBeforeMarker'],
-    ], ['NoAutomaticWitness'], 'reconciliation-coverage.json');
+    ], ['NoAutomaticWitness'], 'local-operation/reconciliation-coverage.json');
     checkTest('local-operation-marker-code-current', 'lib/local-operation/review-regressions.test.ts', 'dispatch unico vincolato a marker');
     checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
 }
@@ -492,6 +492,11 @@ async function main() {
 
     verifyArchiveLifecycle(jar, outputDir, dataDir);
     verifyFirstVisitRecipient(jar, outputDir, dataDir);
+    checkModel(jar, outputDir, 'therapy-status/paired-create', 'PairedTherapyCreate', [
+        ['ConfirmReplay = TRUE', 'ConfirmReplay = FALSE', 'ExactRetryConfirmed'],
+        ['CheckBinding = TRUE', 'CheckBinding = FALSE', 'ReceiptBound'],
+        ['AuditReplay = FALSE', 'AuditReplay = TRUE', 'SingleCreationAudit'],
+    ], ['NoLostCreateReplayed', 'NoChangedVersionConflict'], 'therapy-status/coverage.json');
     verifyDurableCommands(jar, outputDir, dataDir);
     verifyCredentialGeneration(jar, outputDir, dataDir);
     verifyDocumentCreateTuple(jar, outputDir, dataDir);

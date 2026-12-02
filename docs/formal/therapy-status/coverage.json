@@ -1,5 +1,5 @@
 {
-  "syncCommit": "0fcc6010a1864e857e5f3cc0c0d45504b42e63a8",
+  "syncCommit": "ed096db3a1349c0843c4c9700d84c39f802ca1bb",
   "tool": {
     "release": "v1.7.4",
     "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
@@ -35,7 +35,7 @@
     "components/therapy-manager.tsx": "aa98e6c2f42107f636bd83caa634a969f28b8c75e8161388d47be662e377e492",
     "lib/db.ts": "cb8823c31db96f0770a67f92b799c92bc9eda11e3f9a229658ba4d4cc8b029ca",
     "lib/security/client-auth-api.ts": "8aed0c5b2c38112dbfd0aef783aa4fe925c99cafb15fcbe82a25decd637ff304",
-    "lib/therapy-write-operation.ts": "b5ab6116c8bc7812b7fa177b5991841125dcddfcdf007e5abc48642d67fc956c",
+    "lib/therapy-write-operation.ts": "a9a7209294cdf8dc5f74f1c3b8d3eff65ff5b04da108128dc8e96baa98d7dc08",
     "app/api/therapies/[id]/route.ts": "ecc8f661c1f2521e567a6666c4c9da89097ef8da2874281285066b266f6fdcc1",
     "app/api/therapies/route.ts": "dc8641ab6eb1898e6cc66acb912baa8cbeb2a557f2a3d73cbb75c72db63364b1",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
@@ -60,7 +60,10 @@
     "docs/domain/clinical-status-transitions.json": "70233eaac55960b999f25768bb9f8897dcce27197ed99c1a692a2d98a0582f04",
     "lib/recovery-backup-server.ts": "67856f475dda8d5a9b6c1157febabce348d22822387c7a61355f76cb19095803",
     "lib/schema.ts": "a63799addd6217f91f39794a25881376c052b8e2012a115ff129fdd0aec5394b",
-    "lib/backup-artifact.ts": "2f2d0a7dee28672966648baac5f6fd5ec8d1fe36733f0a089a510937b1863954"
+    "lib/backup-artifact.ts": "2f2d0a7dee28672966648baac5f6fd5ec8d1fe36733f0a089a510937b1863954",
+    "lib/network-therapy-write.ts": "2b9de9d50944ad7f4ba30e91c16ac462544fea6da8464b5edeea7c8e8bd2d5ce",
+    "docs/formal/therapy-status/paired-create/PairedTherapyCreate.tla": "5a62d47acd9e7f722641ef537abf9d0ecf237087dd90cfb9e2b1c6a65ef03cd9",
+    "docs/formal/therapy-status/paired-create/MC.cfg": "ba49ecb5f596852b835a35c165df0064ec9257b4e2efc1f25e86dde69cf9c7c6"
   },
   "verificationInputs": [
     "docs/formal/therapy-status/",
@@ -157,5 +160,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "b4fcc9adc9705d76d25bfc0c0b07a7dcbe3523fb11286c0ff99b92d22a025f54"
+  "filesSha256": "635141d4f2df48fff79fd68a19de61a160c9561c49490c7ff4986f62860239b4"
 }
