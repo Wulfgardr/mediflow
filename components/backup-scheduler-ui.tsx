@@ -265,7 +265,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                     </Disclosure>
                 </div>
                 {status && (
-                    <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${status.installed ? 'graphite-chip-tone-success' : 'graphite-chip-tone-muted'}`}>
+                    <span className={`shrink-0 whitespace-nowrap text-xs font-medium px-2.5 py-1 rounded-full border ${status.installed ? 'graphite-chip-tone-success' : 'graphite-chip-tone-muted'}`}>
                         {status.installed === null ? 'Stato non confermato' : status.installed ? 'Installato' : 'Non installato'}
                     </span>
                 )}

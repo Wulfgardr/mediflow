@@ -8,10 +8,12 @@
 .introduction { max-width: 70ch; margin: 4px 6px 10px; font: var(--type-meta); color: var(--lume-ink-muted); }
 .workspace { display: grid; gap: 10px; }
 .section { composes: settingSurface from "./settings-lume.module.css"; }
+.workspace > .section { display: grid; gap: 14px; }
+.workspace > .section > * { margin-block: 0; }
 .scheduleScope { display: contents; }
 .schedule { composes: settingSurface from "./settings-lume.module.css"; }
 .section > p { max-width: 70ch; margin-top: .75rem; font: var(--type-body); overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding-block: 4px; }
 .workspace :global(.mf-section) { min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .workspace :is(button, input:not([type='checkbox']), .fileControl) { min-height: var(--lume-control-height, 44px); }
 .workspace :is(p, code) { overflow-wrap: anywhere; }
@@ -20,7 +22,9 @@
 .fileControl:focus-within { outline: 2px solid var(--lume-accent); outline-offset: 3px; }
 .fileControl:has(input:disabled) { cursor: not-allowed; opacity: .5; }
 @media(max-width:700px) { .actions { align-items: stretch; flex-direction: column; } }
-.scheduler { display: grid; gap: 1rem; min-width: 0; padding-top: 1rem; }
+.scheduler { display: grid; gap: 20px; min-width: 0; padding-top: 12px; }
+.scheduler > div:first-child > div:first-child { display: grid; gap: 6px; }
+.scheduler > .fields { border-top: 1px solid var(--lume-record-island-rule); }
 .fields[hidden] { display: none; }
 .scheduler > div, .scheduler > div > div { min-width: 0; }
 .workspace :global(.mf-alert) { min-width: 0; box-shadow: none; overflow-wrap: anywhere; }

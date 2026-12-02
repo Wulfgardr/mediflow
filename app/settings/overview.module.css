@@ -3,15 +3,16 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    gap: 8px 16px;
-    padding-top: 10px;
+    gap: 16px 24px;
+    padding-top: 14px;
     border-top: 1px solid var(--lume-record-island-rule);
 }
 .row > * { min-width: 0; }
+.row > :first-child { display: grid; align-content: start; gap: 6px; }
 .status { margin: 0; font: var(--type-body); color: var(--lume-ink-muted); }
-.status strong { margin-inline-start: 4px; color: var(--lume-ink); font: var(--type-strong); }
+.status strong { margin-inline-start: 8px; color: var(--lume-ink); font: var(--type-strong); }
 .notice { color: var(--lume-ink-muted); font: var(--type-meta); }
-.actions { display: grid; justify-self: end; gap: 8px; }
+.actions { display: grid; justify-self: end; gap: 12px; }
 .actions > :is(button, a) { white-space: normal; }
 .appearance {
     grid-template-columns: minmax(0, 1fr) auto;
