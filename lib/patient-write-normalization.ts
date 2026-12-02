@@ -1,5 +1,5 @@
 import { isSealedPatientAllergies } from './patient-allergies';
-import { birthError, identifierError, inferLegacyIdentifierType, normalizeIdentifierValue, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
+import { formatPatientNamePart, birthError, identifierError, inferLegacyIdentifierType, normalizeIdentifierValue, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
 import { patients } from '@/lib/schema';
 import { normalizePrimaryAmbulatoryIdInput } from './patient-ambulatory-membership';
 
@@ -123,8 +123,8 @@ export function normalizePatientCreateInput(
         ok: true,
         values: {
             id,
-            firstName: body.firstName as string,
-            lastName: body.lastName as string,
+            firstName: formatPatientNamePart(body.firstName),
+            lastName: formatPatientNamePart(body.lastName),
             taxCode: declaredIdentifier ? identifierType === 'none' ? '' : normalizeIdentifierValue(identifierType, body.taxCode as string) : body.taxCode as string,
             identifierType, birthDatePrecision, birthYear,
             birthDate: birthDate.value,

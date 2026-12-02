@@ -7,7 +7,7 @@ import type { AnyDocDecryptedAttachmentSource } from '@/lib/domain/documents/any
 
 type Sources = Readonly<{ fetch?: typeof fetch; readAttachment?: (attachmentId: string) => Promise<AnyDocDecryptedAttachmentSource | undefined | null> }>;
 export type DocumentSynthesisAmbulatoryChoice = Readonly<{ ambulatoryId: string; name: string; address: string; version: number }>;
-export type DocumentSynthesisContextProposal = Readonly<{ patientId: string; patientName: string; patientVersion: number;
+export type DocumentSynthesisContextProposal = Readonly<{ patientId: string; firstName: string; lastName: string; patientVersion: number;
     ambulatories: readonly DocumentSynthesisAmbulatoryChoice[] }>;
 type Intent = Readonly<{ patientId: string; attachmentId: string; proposal: DocumentSynthesisContextProposal; ambulatory: DocumentSynthesisAmbulatoryChoice }>;
 type ErrorCode = 'confirmation_required' | 'input_invalid' | 'proposal_stale' | 'operation_superseded' | 'choice_required' | 'context_unavailable' | 'session_unavailable';
@@ -71,7 +71,7 @@ export function createDocumentSynthesisReviewBrowserController(sources: Sources 
             seen.add(row.id);
             choices.push(Object.freeze({ ambulatoryId: row.id, name: row.name.trim(), address: typeof row.address === 'string' ? row.address.trim() : '', version: row.version as number }));
         }
-        return Object.freeze({ patientId, patientName: `${patient.firstName.trim()} ${patient.lastName.trim()}`,
+        return Object.freeze({ patientId, firstName: patient.firstName.trim(), lastName: patient.lastName.trim(),
             patientVersion: patient.version as number, ambulatories: Object.freeze(choices) });
     };
     return Object.freeze({
@@ -91,7 +91,7 @@ export function createDocumentSynthesisReviewBrowserController(sources: Sources 
             try {
                 const latest = await readContext(input.patientId, token); current(token);
                 const ambulatory = latest.ambulatories.find((choice) => choice.ambulatoryId === input.ambulatory.ambulatoryId);
-                if (latest.patientVersion !== selectedProposal.patientVersion || latest.patientName !== selectedProposal.patientName
+                if (latest.patientVersion !== selectedProposal.patientVersion || latest.firstName !== selectedProposal.firstName || latest.lastName !== selectedProposal.lastName
                     || !ambulatory || ambulatory.name !== input.ambulatory.name || ambulatory.address !== input.ambulatory.address
                     || ambulatory.version !== input.ambulatory.version) return fail('proposal_stale');
                 await selection.initialize(); current(token);

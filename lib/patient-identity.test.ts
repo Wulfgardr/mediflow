@@ -1,5 +1,5 @@
 import { randomSyntheticTaxCode, syntheticTaxCode } from './patient-identity.test-support.ts';
-import { inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
+import { formatPatientNamePart, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { patientSchema } from './schemas';
@@ -67,4 +67,29 @@ test('una scheda nuova parte dal codice fiscale; un record esistente senza codic
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: '' }).identifierType, 'none');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'STP_TEST_0000169' }).identifierType, 'stp');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'X', identifierType: 'other' }).identifierType, 'other');
+});
+
+test('formatPatientNamePart formats uniformly cased fields and preserves curated spelling', () => {
+    const cases = [
+        ['di nomeqak', 'Di Nomeqak'], ['DE XSET', 'De Xset'], ['del zhill', 'Del Zhill'],
+        ['DELLA ZAREA', 'Della Zarea'], ["D'ZALIAS", "D'Zalias"], ["l'zlabel", "L'Zlabel"],
+        ['d’zalias', 'D’Zalias'], ['oʼzname', 'OʼZname'], ['ZCASE-ZSAMPLE', 'Zcase-Zsample'],
+        ['XTRI‑XQUAD', 'Xtri‑Xquad'], ['XDEMA DE LOS CASOQBZ', 'Xdema De Los Casoqbz'],
+        ['XALPHÀ', 'Xalphà'], ['xfreètxt', 'Xfreètxt'], ['E\u0301MOCK', 'E\u0301mock'],
+        ['ΔΕΙΓΜΑ', 'Δειγμα'], ['示例', '示例'],
+        ['ZcRecord', 'ZcRecord'], ['DeXset', 'DeXset'], ["d'Zalias", "d'Zalias"],
+        ['de la Zbox', 'de la Zbox'], ['XQ ZcRecord', 'XQ ZcRecord'],
+        ['  DE  XSET  ', '  De  Xset  '], ['', ''], ['   ', '   '],
+        ['ENC:AAAA:BBBB', 'ENC:AAAA:BBBB'], ['ENC2:AAAA:BBBB', 'ENC2:AAAA:BBBB'],
+        ['[LOCKED DATA]', '[LOCKED DATA]'], ['ßeta', 'Sseta'],
+    ];
+    for (const [source, expected] of cases) {
+        assert.equal(formatPatientNamePart(source), expected, source);
+        assert.equal(formatPatientNamePart(expected), expected, expected);
+    }
+    const patient = Object.freeze({ firstName: 'XDEMA DE LOS CASOQBZ', lastName: 'DeXset' });
+    assert.equal(patientDisplayName(patient), 'DeXset Xdema De Los Casoqbz');
+    assert.equal(patientDisplayName(patient, 'given-first'), 'Xdema De Los Casoqbz DeXset');
+    assert.equal(patientDisplayName({ firstName: null, lastName: 'ZCASE' }), 'Zcase');
+    assert.equal(patientDisplayName({}), '');
 });

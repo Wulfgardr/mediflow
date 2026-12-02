@@ -1,6 +1,6 @@
 'use client';
 
-import { PatientIdentifierConflictError } from '@/lib/patient-identity';
+import { patientDisplayName, PatientIdentifierConflictError } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import surface from '@/components/record-surface.module.css';
 import styles from './new-patient.module.css';
@@ -124,7 +124,7 @@ export default function NewPatientPage() {
                 if (existing) {
                     const { confirmed } = await confirm({
                         title: 'Scheda già esistente',
-                        message: `Esiste già una scheda con questo identificativo: ${existing.lastName} ${existing.firstName}. Vuoi aprire la scheda esistente invece di crearne una nuova?`,
+                        message: `Esiste già una scheda con questo identificativo: ${patientDisplayName(existing)}. Vuoi aprire la scheda esistente invece di crearne una nuova?`,
                         confirmLabel: 'Apri scheda esistente',
                         cancelLabel: 'Annulla',
                     });
