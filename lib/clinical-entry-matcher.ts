@@ -19,8 +19,9 @@ function matchAt(text: string, words: Words, start: number, index: ClinicalEntry
     let longest: { terms: readonly IndexedTerm[]; end: number } | undefined;
     for (let i = start; i < words.length; i++) {
         const token = words[i];
-        if (i > start && /[.!?;:\n]/u.test(text.slice(words[i - 1].end, token.start))) break;
-        const next = current.children.get(token.word);
+        const part = i === start ? token.word : token.continuation;
+        if (part === null) break;
+        const next = current.children.get(part);
         if (!next) break;
         current = next;
         if (!current.terms.size) continue;
@@ -30,6 +31,9 @@ function matchAt(text: string, words: Words, start: number, index: ClinicalEntry
     }
     return longest;
 }
+
+const suspectedCue = /\b(?:non si esclude|non esclus[oa]|da escludere|sospett[oa]|possibile|probabile)\b/u;
+const negatedCue = /\b(?:no|non|nega|negat[oa]|esclus[oa]|senza|assenza di)\b/u;
 
 function mentionContext(text: string, words: Words, start: number, span: TextSpan): Mention['context'] {
     if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(0, span.start))) return 'suspected';
@@ -42,9 +46,16 @@ function mentionContext(text: string, words: Words, start: number, span: TextSpa
         nextStart = token.start;
     }
     const prefix = context.join(' ');
-    if (/\b(?:non si esclude|non esclus[oa]|da escludere|sospett[oa]|possibile|probabile)\b/u.test(prefix)) return 'suspected';
-    if (/\b(?:no|non|nega|negat[oa]|esclus[oa]|senza|assenza di)\b/u.test(prefix)) return 'negated';
+    if (suspectedCue.test(prefix)) return 'suspected';
+    if (negatedCue.test(prefix)) return 'negated';
     return 'mentioned';
+}
+
+function evidenceContext(text: string, words: Words, quote: string, span: TextSpan): Mention['context'] {
+    const opening = quote.trimStart().toLowerCase();
+    if (opening.search(suspectedCue) === 0) return 'suspected';
+    if (opening.search(negatedCue) === 0) return 'negated';
+    return mentionContext(text, words, words.findIndex(word => word.end > span.start), span);
 }
 
 function collector() {
@@ -67,8 +78,7 @@ function collector() {
     return { record, result: (): ClinicalMatches => ({ candidates: [...candidates.values()], unavailableScales: [...missing.values()] }) };
 }
 
-export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): ClinicalMatches {
-    const words = clinicalWords(text);
+function scanClinicalEntry(text: string, words: Words, index: ClinicalEntryIndex): ClinicalMatches {
     const matches = collector();
     for (let start = 0; start < words.length;) {
         const match = matchAt(text, words, start, index);
@@ -79,6 +89,10 @@ export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): Cli
         start = match.end;
     }
     return matches.result();
+}
+
+export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): ClinicalMatches {
+    return scanClinicalEntry(text, clinicalWords(text), index);
 }
 
 export type ClinicalTermProposal = {
@@ -92,16 +106,24 @@ export type ClinicalTermProposal = {
 export function resolveClinicalEntryProposals(text: string, proposals: readonly ClinicalTermProposal[], index: ClinicalEntryIndex): ClinicalMatches {
     const matches = collector();
     const words = clinicalWords(text);
+    let observed: ClinicalCandidate[] | undefined;
     for (const { category, term, quote, span } of proposals) {
         if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0
             || span.end > text.length || span.end <= span.start || !quote.trim() || text.slice(span.start, span.end) !== quote) continue;
         const proposedWords = clinicalWords(term);
         const match = matchAt(term, proposedWords, 0, index);
         if (!match || match.end !== proposedWords.length) continue;
-        const start = words.findIndex(word => word.end > span.start);
-        const context = mentionContext(text, words, start, span);
         for (const entry of match.terms) {
-            if (entry.category === category) matches.record(entry, { span, context });
+            if (entry.category !== category) continue;
+            observed ??= scanClinicalEntry(text, words, index).candidates;
+            const candidate = entry.code === null ? undefined : observed.find(
+                item => item.category === category && item.catalogId === entry.catalogId);
+            const mentions = candidate?.mentions.filter(mention => mention.span.start >= span.start && mention.span.end <= span.end);
+            if (mentions?.length) {
+                for (const mention of mentions) matches.record(entry, mention);
+            } else {
+                matches.record(entry, { span, context: evidenceContext(text, words, quote, span) });
+            }
         }
     }
     return matches.result();
