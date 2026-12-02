@@ -146,6 +146,14 @@ browser e richiede una sessione server. La **Native API** (`/api/v1/*`) serve i
 client nativi, deve restare versionata e stabile e richiede un token locale,
 trasportato su HTTPS locale tramite TLS proxy.
 
+Quando il medico torna alla lista, il browser rilegge pazienti, controlli e diario
+dal server. Per queste tre liste Web può inviare l’`ETag` dell’ultima risposta.
+Il server verifica la sessione e confronta ambulatorio, generazione dell’archivio,
+revisione dell’applicazione, modifiche SQLite e contenuto della lista. Con un
+`304` il browser riapre il JSON conservato in memoria prima della decifratura.
+Il blocco della sessione o il cambio di ambito scarta le copie. I client che
+omettono `If-None-Match` ricevono il JSON completo.
+
 La **Network API** (`/api/v1/network/*`) esiste operativamente soltanto in
 modalità `network-home-base` e richiede sia il pairing esplicito del dispositivo
 sia una sessione operatore valida. La lettura resta il punto di partenza.
