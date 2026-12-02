@@ -17,7 +17,7 @@ import { ToastProvider } from '@/components/ui/toast-provider';
 
 const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8', '/mockups/scheda']);
 
-const AgentIncomingRunner = dynamic(() => import('@/components/agent-incoming-runner').then(module => module.AgentIncomingRunner), { ssr: false });
+const AgentIncomingRunner = dynamic(() => import('@/components/agent-incoming-runner').then(module => module.AgentIncomingRunner), { ssr: false, loading: () => null });
 
 function SessionAgentIncoming() {
   const { isLocked, unlockCredential, user } = useSecurity();
