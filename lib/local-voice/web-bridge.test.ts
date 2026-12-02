@@ -122,3 +122,45 @@ test('scartare la visita azzera anche il PCM in attesa di un comando', async (t)
     assert.notEqual((await stopping).status, 200);
     assert.equal(service.state.requests.some(request => request.path.endsWith('/audio')), false);
 });
+
+test('un DELETE temporaneamente indisponibile conserva la revisione per la stessa visita', async (t) => {
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret, lines: [{ speaker: 'doctor', text: 'Visita sintetica.' }] });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    let refuse = true;
+    let delayRead = false;
+    const captured = Promise.withResolvers<void>();
+    const deliver = Promise.withResolvers<void>();
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async get(id) {
+            const snapshot = await client.get(id);
+            if (delayRead) { delayRead = false; captured.resolve(); await deliver.promise; }
+            return snapshot;
+        },
+        async discard(id) {
+            if (refuse) { refuse = false; throw new Error('Temporary service failure'); }
+            return client.discard(id);
+        },
+    }) });
+    await bridge.create(first, firstInput);
+    const id = service.state.session!.id;
+    await bridge.snapshot(first, id, firstInput.subject);
+    assert.equal((await bridge.command(first, id, firstInput.subject, 'stop')).status, 200);
+    delayRead = true;
+    const lateRead = bridge.snapshot(first, id, firstInput.subject);
+    await captured.promise;
+    try {
+        assert.equal((await bridge.discard(first, id, firstInput.subject)).status, 502);
+    } finally { deliver.resolve(); }
+    assert.equal((await lateRead).status, 409);
+    assert.equal((await bridge.snapshot(second, id, firstInput.subject)).status, 404);
+    const retry = await bridge.snapshot(first, id, firstInput.subject);
+    assert.equal(retry.status, 200);
+    assert.match(JSON.stringify(retry.body), /Visita sintetica/u);
+    assert.equal((await bridge.discard(first, id, firstInput.subject)).status, 204);
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 404);
+    assert.equal(service.state.session, null);
+});
