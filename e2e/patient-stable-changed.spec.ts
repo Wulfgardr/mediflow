@@ -380,10 +380,12 @@ test('D gemella: un contatto nello stesso giorno si legge come voce, e una lettu
     await expect(changes).toContainText('08/02/2026');
     const twinChanges = changes.locator('[data-change-item]');
     await expect(twinChanges).toHaveCount(13);
-    const visibleChanges = (await Promise.all((await twinChanges.all()).map(geometry)))
-        .filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
+    const twinGeometry = await Promise.all((await twinChanges.all()).map(geometry));
+    const visibleChanges = twinGeometry.filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
     expect(visibleChanges).toBe(13);
-    await test.info().attach('gemella-primo-sguardo', { body: JSON.stringify({ viewport: [1180, 660], visibleChanges }),
+    const spareBelowLastChangePx = Math.min(...twinGeometry.map(item => item.workAreaBottom - item.bottom));
+    expect(spareBelowLastChangePx).toBeGreaterThanOrEqual(12);
+    await test.info().attach('gemella-primo-sguardo', { body: JSON.stringify({ viewport: [1180, 660], visibleChanges, spareBelowLastChangePx }),
         contentType: 'application/json' });
     await expect(stable.getByRole('row').filter({ hasText: 'Analogo 9' })).toContainText('Una compressa al mattino e mezza dopo il pasto della sera');
     const posologyBelowName = await stable.getByRole('row').filter({ hasText: 'Analogo 10' }).getByRole('cell').evaluateAll(cells => {
