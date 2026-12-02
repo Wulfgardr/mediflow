@@ -1,10 +1,10 @@
 'use client';
 
 import { ArrowRight, ArrowUpRight, BrainCircuit, Database, LifeBuoy, Mic, Monitor, Palette, Smartphone } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
+import { SettingsSectionLink } from '@/components/settings/settings-section-link';
 import { DevicePairingPanel, readDevicePairingList } from '@/components/settings/device-pairing-panel';
 import type { DevicePairingList } from '@/lib/network-pairing-offer-contract';
 import { Disclosure } from '@/components/disclosure';
@@ -188,9 +188,9 @@ export default function SettingsPage() {
                                     ? isNetworkLoading ? 'Lettura stato' : 'Stato non disponibile'
                                     : isHomeBase ? 'Disattiva home-base' : 'Abilita home-base'}
                             </button>
-                            <Link href="/settings/diagnostica" className={styles.secondaryAction}>
+                            <SettingsSectionLink href="/settings/diagnostica" className={styles.secondaryAction}>
                                 Apri diagnostica<ArrowUpRight size={16} aria-hidden="true" />
-                            </Link>
+                            </SettingsSectionLink>
                         </div>
                     </div>
                 </section>
@@ -234,11 +234,11 @@ export default function SettingsPage() {
                             <ul className={overviewStyles.list}>
                                 {group.items.filter(item => item.href !== '/settings').map(item => (
                                     <li key={item.id}>
-                                        <Link href={item.href} className={overviewStyles.indexLink}
+                                        <SettingsSectionLink href={item.href} className={overviewStyles.indexLink}
                                             data-testid={`settings-overview-link-${item.id}`} data-tone={item.tone ?? 'default'}>
                                             <span><strong>{item.label}</strong><small>{item.description}</small></span>
                                             <ArrowRight size={16} aria-hidden="true" />
-                                        </Link>
+                                        </SettingsSectionLink>
                                     </li>
                                 ))}
                             </ul>
