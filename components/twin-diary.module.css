@@ -51,7 +51,9 @@
 .readingDiary > .entry { padding-block: 12px; }
 .readingDiary > .entry:first-child { padding-top: 2px; }
 .readingDiary > .entry:last-child { border-bottom: 0; padding-bottom: 0; }
-.readingDiary .patientEntry { grid-template-columns: 48px minmax(0, 1fr); gap: 14px; }
+.readingDiary { grid-template-columns: max-content minmax(0, 1fr); column-gap: 14px; }
+.readingDiary > .entry { grid-column: 1 / -1; }
+.readingDiary .patientEntry { grid-template-columns: subgrid; gap: 0 14px; }
 .readingDiary .patientEntry .header { margin-bottom: 4px; }
 .readingDiary .patientEntry .header > div:last-child:empty { display: none; }
 .readingDiary .entryTitle { margin-bottom: 2px; }
