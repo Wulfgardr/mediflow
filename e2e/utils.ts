@@ -302,9 +302,13 @@ export async function openDocumentActions(page: Page, documentName: string) {
   return page.getByRole('menu', { name: `Azioni documento ${documentName}`, exact: true });
 }
 
-export async function openConnectedAssistants(page: Page): Promise<void> {
-    const toggle = page.getByTestId('settings-nav-toggle-ai-funzioni');
+export async function openSettingsNavChild(page: Page, sectionId: string, childId: string): Promise<void> {
+    const toggle = page.getByTestId(`settings-nav-toggle-${sectionId}`);
     await expect(toggle).toBeVisible();
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-    await page.getByRole('link', { name: 'Assistenti collegati', exact: true }).click();
+    await page.getByTestId(`settings-nav-${childId}`).click();
+}
+
+export async function openConnectedAssistants(page: Page): Promise<void> {
+    await openSettingsNavChild(page, 'ai-funzioni', 'agenti');
 }
