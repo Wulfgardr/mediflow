@@ -83,6 +83,10 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         const ambulatoryHeading = await content.getByRole('heading', { name: 'Ambulatori', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         await sidebar.locator('a[href="/settings/ai/funzioni"]:visible').click();
         await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Intelligenza e riservatezza');
+        if (width < 1024) {
+            for (const child of ['/settings/ai/fabric', '/settings/ai/chatgpt', '/settings/agenti']) await expect(sidebar.locator(`a[href="${child}"]:visible`)).toHaveCount(1);
+            await capture('sezioni-intelligenza', theme);
+        }
         const functionsHeading = await content.getByRole('heading', { name: 'Funzioni cliniche', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         expect(functionsHeading).toEqual(ambulatoryHeading);
         await expect(content.getByText('Intelligenza locale', { exact: true })).toHaveCount(0);
