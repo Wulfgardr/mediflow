@@ -98,7 +98,7 @@ const REVIEWED_UNRELATED_LOADER_DIAGNOSTICS = new Map([
         diagnostics: ['protected-loader-unsupported:*', 'unsupported-expression:*'],
     }],
     ['components/settings/settings-presentation.test-support.ts', {
-        sha256: '7f33fbf51dd6dbeaa4624e09d5760bbe570ae2be4c5a2080a66a014965bc32c4',
+        sha256: 'df3482bff860db7cbee2eb3e472d18fb5713ecbef293daa6a0dfde7dab5096b2',
         diagnostics: ['reserved-loader-identity:*'],
     }],
 ] as const);

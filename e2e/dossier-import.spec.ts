@@ -12,16 +12,17 @@ import { test as isolatedTest } from './fixtures/isolated-runtime';
 import { randomSyntheticTaxCode as syntheticTaxCode, syntheticTaxCode as fixtureTaxCode } from '../lib/patient-identity.test-support.ts';
 
 const PIN = process.env.E2E_PIN || '1234';
+const legacyPin = '0123456789abcdef'.repeat(4);
+const legacyArchive = isolatedTest.extend({ existingPin: legacyPin });
 
-isolatedTest('Dossier senza CF: crea dalla fonte e richiede la conferma al collegamento', async ({ page }) => {
-    isolatedTest.setTimeout(120_000);
-    const pin = '314159';
-    await bootstrapUnlockedSession(page, pin);
+legacyArchive('Dossier senza CF: crea dalla fonte con PIN storico e richiede la conferma al collegamento', async ({ page }) => {
+    legacyArchive.setTimeout(120_000);
+    await bootstrapUnlockedSession(page, legacyPin);
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-no-identifier-'));
     const fileName = 'referto-senza-identificativo.pdf';
     try {
         writeFileSync(path.join(root, fileName), await textPdf(['Referto sintetico', 'Cognome: Inventata', 'Nome: Lucia', 'Data di nascita: 03/02/1980']));
-        await openUnlockedDocument(page, '/patients/import/dossier', pin);
+        await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
         const panel = page.getByTestId('dossier-import');
         await panel.getByTestId('dossier-folder').setInputFiles(root);
         const group = panel.getByTestId('dossier-group');
@@ -38,7 +39,9 @@ isolatedTest('Dossier senza CF: crea dalla fonte e richiede la conferma al colle
         await create.getByLabel('Data di nascita', { exact: true }).fill('1980-02-03');
         await create.getByLabel('Identificativo', { exact: true }).selectOption('none');
         await create.getByRole('button', { name: 'Prosegui alla conferma' }).click();
-        await create.getByLabel('PIN di conferma').fill(pin);
+        await create.getByLabel('PIN di conferma').fill(legacyPin);
+        await expect(create.getByRole('button', { name: 'Conferma creazione con PIN' })).toBeDisabled();
+        await create.getByRole('button', { name: 'È il PIN del mio archivio precedente' }).click();
         await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
         await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible({ timeout: 30_000 });
         await expect(destination).not.toHaveValue('');
@@ -52,7 +55,7 @@ isolatedTest('Dossier senza CF: crea dalla fonte e richiede la conferma al colle
         await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Già in MediFlow: riusato, non duplicato', { timeout: 60_000 });
         expect(await attachmentCount(page, patientId)).toBe(1);
         await page.reload();
-        await unlockIfNeeded(page, pin);
+        await unlockIfNeeded(page, legacyPin);
         await panel.getByTestId('dossier-folder').setInputFiles(root);
         await expect(group).toHaveAttribute('data-identity', 'no_document_cf', { timeout: 60_000 });
         await expect(destination).toHaveValue('');
@@ -61,14 +64,13 @@ isolatedTest('Dossier senza CF: crea dalla fonte e richiede la conferma al colle
     }
 });
 
-isolatedTest('Dossier: un PIN per cinque gruppi, tre schede e due rifiuti motivati', async ({ page, isolatedRuntime }, info) => {
-    isolatedTest.setTimeout(150_000);
-    const pin = '314159';
+legacyArchive('Dossier: un PIN storico per cinque gruppi, tre schede e due rifiuti motivati', async ({ page, isolatedRuntime }, info) => {
+    legacyArchive.setTimeout(150_000);
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-batch-'));
     const codes = [191, 192, 193, 194, 195].map(fixtureTaxCode);
     const invalid = codes[2].slice(0, -1) + (codes[2].endsWith('A') ? 'B' : 'A');
     try {
-        await bootstrapUnlockedSession(page, pin);
+        await bootstrapUnlockedSession(page, legacyPin);
         for (const [index, firstName] of ['Ada', 'Iris', 'Lia', 'Zoe', 'Eva'].entries()) {
             const folder = path.join(root, `Gruppo-${index + 1}`);
             mkdirSync(folder);
@@ -77,7 +79,7 @@ isolatedTest('Dossier: un PIN per cinque gruppi, tre schede e due rifiuti motiva
                 `Codice fiscale paziente: ${index === 2 ? invalid : codes[index]}`,
             ]));
         }
-        await openUnlockedDocument(page, '/patients/import/dossier', pin);
+        await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
         const panel = page.getByTestId('dossier-import');
         await panel.getByTestId('dossier-folder').setInputFiles(root);
         const groups = panel.getByTestId('dossier-group');
@@ -98,7 +100,7 @@ isolatedTest('Dossier: un PIN per cinque gruppi, tre schede e due rifiuti motiva
             await expect(first.getByLabel('Data di nascita')).toHaveValue('1980-01-01');
             await first.getByLabel('Escludi').check();
             await batch.getByRole('button', { name: 'Prosegui alla conferma (4)' }).click();
-            await batch.getByLabel('PIN di conferma').fill(pin);
+            await batch.getByLabel('PIN di conferma').fill(legacyPin);
             await batch.getByRole('button', { name: 'Torna alla revisione' }).click();
             await first.getByLabel('Escludi').uncheck();
             await first.getByLabel('Nome', { exact: true }).fill('Aurora');
@@ -113,7 +115,9 @@ isolatedTest('Dossier: un PIN per cinque gruppi, tre schede e due rifiuti motiva
                     operations.push((request.postDataJSON() as { operation: string }).operation);
                 }
             });
-            await batch.getByLabel('PIN di conferma').fill(pin);
+            await batch.getByLabel('PIN di conferma').fill(legacyPin);
+            await expect(batch.getByRole('button', { name: 'Conferma con PIN (5)' })).toBeDisabled();
+            await batch.getByRole('button', { name: 'È il PIN del mio archivio precedente' }).click();
             await batch.getByRole('button', { name: 'Conferma con PIN (5)' }).click();
             const results = batch.getByTestId('dossier-batch-results');
             await expect(results.getByRole('status')).toHaveText('Create 3, non create 2.', { timeout: 90_000 });
