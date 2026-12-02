@@ -4,8 +4,8 @@
     "docs/formal/local-operation/MC.cfg": "06f928e226df16faeba56c30b642a9b68ca421535883aec585552fac80d15c9f",
     "lib/local-operation/review-regressions.test.ts": "f8aaec6d3fc34840d8d638386b384cfb04150056a4985a9e18bdba36e71067c3",
     "lib/local-operation/service.test.ts": "8e260f009d23ea17c1ddd725d80423bcdd0380c898ff1573609b32882e4f3d11",
-    "lib/local-operation/service.ts": "7ba8c13458679b87df2fe6d4bfc9578d41d35f61b1abf10d9beea079290bdb3c",
-    "lib/local-operation/sqlite-journal.ts": "6a802461c835c773fd213a514b16d9564ce93f493ca1fb7016e95a5119113a9e"
+    "lib/local-operation/service.ts": "17add7e0f559285f03cc96ef422341de34dba1373e6e3581b0c0b804a6f22359",
+    "lib/local-operation/sqlite-journal.ts": "e61171e8a7219cece89a31504c586b0e650dbc91d662f009d3efa444581f3106"
   },
-  "filesSha256": "a160ad8aca811ca6b43fcd0320b556b4a9ddddbad1286ba0586afc4faa1da9a8"
+  "filesSha256": "22d69a2f007cc6b7397806bab4fb1e60759c71bcd114913a827d76f93a03f88c"
 }
