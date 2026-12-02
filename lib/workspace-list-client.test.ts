@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { generateMasterKey } from './security/security';
+
+test('ApiTable reuses only a confirmed representation and retires outstanding reads with their scope', async t => {
+    const cookieStore = new EventTarget();
+    const browser = Object.assign(new EventTarget(), { cookieStore });
+    Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+    const { db } = await import('./db');
+    const { checkAuthHealthRequest } = await import('./security/client-auth-api');
+    const doc = { cookie: 'ambulatory_id=first' };
+    Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+    t.after(() => { db.setKey(null); Reflect.deleteProperty(globalThis, 'document'); Reflect.deleteProperty(globalThis, 'window'); });
+    const tags: (string | null)[] = [];
+    let authority = '"first-session"';
+    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one' }], { headers: { ETag: 'W/"v1"' } });
+    t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
+        if (url === '/api/auth/check') return Response.json({ status: 'ok', archiveGeneration: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+            { headers: { ETag: authority } });
+        assert.equal(init.cache, 'no-store');
+        tags.push(new Headers(init.headers).get('If-None-Match'));
+        return response();
+    });
+    const key = await generateMasterKey();
+    db.setKey(key);
+    await checkAuthHealthRequest();
+    const read = () => db.patients.toArray({ rejectAuthUnavailable: true });
+    const [first] = await read();
+    first.id = 'changed-by-caller';
+    const hit = () => new Response(null, { status: 304, headers: { ETag: 'W/"v1"' } });
+    response = hit;
+    assert.equal((await read())[0].id, 'one');
+    assert.deepEqual(tags, [null, 'W/"v1"']);
+    response = () => new Response(null, { status: 304, headers: { ETag: 'W/"wrong"' } });
+    await assert.rejects(read(), /validator/);
+    await assert.rejects(db.patients.query({ limit: 1 }).toArray(), /validator/);
+    assert.equal(tags.at(-1), null);
+    response = () => new Response(null, { status: 401 });
+    await assert.rejects(read(), /Authenticated list unavailable/);
+    for (const change of ['cookie', 'cookie-event', 'pagehide', 'archive', 'lock', 'authority'] as const) {
+        response = () => Response.json([{ id: 'current' }], { headers: { ETag: 'W/"v1"' } });
+        assert.equal((await read())[0].id, 'current');
+        assert.equal(tags.at(-1), null);
+        const pending = Promise.withResolvers<Response>();
+        response = () => pending.promise;
+        const delayed = read();
+        assert.equal(tags.at(-1), 'W/"v1"');
+        if (change === 'cookie') doc.cookie = 'ambulatory_id=second';
+        if (change === 'cookie-event') {
+            cookieStore.dispatchEvent(Object.assign(new Event('change'), { changed: [{ name: 'ambulatory_id' }], deleted: [] }));
+        }
+        if (change === 'pagehide') browser.dispatchEvent(new Event('pagehide'));
+        if (change === 'archive') browser.dispatchEvent(new Event('mediflow:archive-replaced'));
+        if (change === 'lock') { db.setKey(null); db.setKey(key); }
+        if (change === 'authority') { authority = '"second-session"'; await checkAuthHealthRequest(); }
+        pending.resolve(hit());
+        await assert.rejects(delayed, { name: 'AbortError' });
+    }
+});
