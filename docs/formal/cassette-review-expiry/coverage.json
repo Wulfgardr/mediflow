@@ -4,7 +4,7 @@
     "docs/formal/cassette-review-expiry/MC.cfg": "2fbe331418df21d34d1ff3da187e0655635adbad9d9fcdb22953685af319765d",
     "lib/agent-cassette-queue.ts": "81c79a1770192249508ad5b6b72518ac1bbbca48f75c33e21c836d5f8ec503aa",
     "lib/agent-cassette-store.ts": "6ab48c81b89ede99f45621ce923a9895c9e42db8e054cb5a8cc4d6653fa87d17",
-    "lib/agent-local-kit-store.ts": "908b935bdae8056144a826def27ac6f28489bed228e64ebe8f41e8e64c60e334",
+    "lib/agent-local-kit-store.ts": "eaf1855d7d3986ce87ec448a20c25d6712136d92b6a8f43821abb7440a1cca28",
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
     "lib/agent-registration-store.ts": "bf3482f5b11c7f287151e902a0778d60a2900b190a7c07a5a526d648e0da49a1",
     "lib/agent-visit-application-contract.ts": "fd1fa2b6c12721123f344afb6609d5eac3ea411eaa143cf78ad5533dfb5245d1",
@@ -12,5 +12,5 @@
     "lib/agent-visit-application.ts": "fbf2b3a8374b3a319a4faabd106ee81279d248cc528e518598595f07668387a3",
     "lib/security/agent-channel.ts": "236c4f8bd007d104e6323bea9ad941281e7cc3d99825e1921e4d6172cc5c1a04"
   },
-  "filesSha256": "f1e68049ee84fb63a05c062772720bad1888548b72d651e871acc8592b422635"
+  "filesSha256": "74c855a2c91ddf5f63456aa61275ceea0769830341c7ee7f9388b9e73f1e8d1a"
 }
