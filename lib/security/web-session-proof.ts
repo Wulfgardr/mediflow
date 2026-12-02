@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { LOCAL_CLIENT_SESSION_PROOF_HEADER, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header.ts';
+import { createHash, randomBytes } from 'node:crypto';
+import { LOCAL_CLIENT_SESSION_PROOF_HEADER, TAB_GRANT_LIFETIME_MS, TAB_REQUEST_ID, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header.ts';
 
 type Proof = Readonly<{ kind: 'web' | 'local-client'; digest: string }>;
 type Binding = {
@@ -11,7 +11,6 @@ type Binding = {
 };
 
 const proofPattern = /^[a-f0-9]{64}$/u;
-const tabGrantLifetimeMs = 10_000;
 const maxTabProofs = 32;
 
 export function presentedWebSessionProof(headers: Pick<Headers, 'get'>): Proof | null {
@@ -29,7 +28,7 @@ function matches(binding: Binding, presented: Proof | null): boolean {
 
 export function createWebSessionProofBindings(now = Date.now) {
     const controls = new Map<string, Binding>();
-    const grants = new Map<string, { controlId: string; binding: Binding; expiresAt: number }>();
+    const grants = new Map<string, { controlId: string; binding: Binding; expiresAt: number; requestId: string; delivery: string }>();
 
     function current(controlId: string): Binding | undefined {
         const binding = controls.get(controlId);
@@ -59,10 +58,11 @@ export function createWebSessionProofBindings(now = Date.now) {
             const binding = current(controlId);
             return !binding || matches(binding, proof);
         },
-        offerTab(controlId: string, sessionId: string, source: Proof | null, recipient: unknown): boolean {
+        offerTab(controlId: string, sessionId: string, source: Proof | null, recipient: unknown, requestId: unknown): string | null {
             const binding = current(controlId);
-            if (typeof recipient !== 'string' || !proofPattern.test(recipient) || binding?.kind !== 'web'
-                || binding.sessionId !== sessionId || !matches(binding, source) || recipient === source?.digest) return false;
+            if (typeof requestId !== 'string' || !TAB_REQUEST_ID.test(requestId)
+                || typeof recipient !== 'string' || !proofPattern.test(recipient) || binding?.kind !== 'web'
+                || binding.sessionId !== sessionId || !matches(binding, source) || recipient === source?.digest) return null;
             const at = now();
             let outstanding = 0;
             for (const [digest, grant] of grants) {
@@ -70,18 +70,19 @@ export function createWebSessionProofBindings(now = Date.now) {
                 else if (grant.binding === binding) outstanding++;
             }
             if (grants.has(recipient)
-                || (!binding.digests.has(recipient) && binding.digests.size + outstanding >= maxTabProofs)) return false;
-            grants.set(recipient, { controlId, binding, expiresAt: at + tabGrantLifetimeMs });
-            return true;
+                || (!binding.digests.has(recipient) && binding.digests.size + outstanding >= maxTabProofs)) return null;
+            const delivery = randomBytes(32).toString('hex');
+            grants.set(recipient, { controlId, binding, expiresAt: at + TAB_GRANT_LIFETIME_MS, requestId, delivery });
+            return delivery;
         },
-        acceptTab(proof: Proof | null): Readonly<{ controlId: string; sessionId: string }> | null {
+        acceptTab(proof: Proof | null, requestId: unknown): Readonly<{ controlId: string; sessionId: string; delivery: string }> | null {
             if (proof?.kind !== 'web') return null;
             const grant = grants.get(proof.digest);
-            if (!grant) return null;
+            if (!grant || grant.requestId !== requestId) return null;
             grants.delete(proof.digest);
             if (grant.expiresAt <= now() || current(grant.controlId) !== grant.binding) return null;
             grant.binding.digests.add(proof.digest);
-            return { controlId: grant.controlId, sessionId: grant.binding.sessionId };
+            return { controlId: grant.controlId, sessionId: grant.binding.sessionId, delivery: grant.delivery };
         },
     });
 }

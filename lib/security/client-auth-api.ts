@@ -1,4 +1,4 @@
-import { WEB_CONTROL_LOCATOR_HEADER, WEB_SESSION_LOCATOR_HEADER, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header';
+import { WEB_TAB_DELIVERY_HEADER, WEB_CONTROL_LOCATOR_HEADER, WEB_SESSION_LOCATOR_HEADER, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header';
 import type { PassphraseAdoptionPayload, PassphraseChangePayload, PassphraseRecoveryPayload } from './passphrase-adoption-validation';
 
 export type AuthHealthErrorCategory =
@@ -509,13 +509,14 @@ export async function documentProofDigest(): Promise<string> {
     return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function requestTabAccess(body: { offer: string } | { accept: true }): Promise<boolean> {
+export async function requestTabAccess(body: { offer: string; requestId: string } | { accept: string }): Promise<string | null> {
     const response = await fetch('/api/auth/tab-access', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
     });
-    return response.status === 204;
+    const delivery = response.headers.get(WEB_TAB_DELIVERY_HEADER);
+    return response.status === 204 && delivery && PROOF_PATTERN.test(delivery) ? delivery : null;
 }
 
 export function installArchiveGenerationTransport(): () => void {

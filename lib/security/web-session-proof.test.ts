@@ -57,22 +57,44 @@ test('a Web tab joins via its own one-use offer, and shared lock revokes every t
     const source = presentedWebSessionProof(web())!;
     const recipient = presentedWebSessionProof(web('cd'))!;
     const late = presentedWebSessionProof(web('ef'))!;
+    const requestId = crypto.randomUUID();
     const revoke = bindings.bind('control', 'session', 30_000, source);
-    assert.equal(bindings.offerTab('control', 'session', null, recipient.digest), false);
-    assert.equal(bindings.offerTab('control', 'session', presentedWebSessionProof(native()), recipient.digest), false);
-    assert.equal(bindings.offerTab('control', 'session', source, recipient.digest), true);
+    assert.equal(bindings.offerTab('control', 'session', null, recipient.digest, requestId), null);
+    assert.equal(bindings.offerTab('control', 'session', presentedWebSessionProof(native()), recipient.digest, requestId), null);
+    const delivery = bindings.offerTab('control', 'session', source, recipient.digest, requestId);
+    assert.ok(delivery && /^[a-f0-9]{64}$/u.test(delivery));
+    assert.equal(bindings.offerTab('control', 'session', source, recipient.digest, requestId), null);
+    assert.equal(bindings.acceptTab(late, requestId), null);
+    assert.equal(bindings.acceptTab(recipient, crypto.randomUUID()), null);
     assert.equal(bindings.admits('control', 'session', recipient), false);
-    assert.deepEqual(bindings.acceptTab(recipient), { controlId: 'control', sessionId: 'session' });
-    assert.equal(bindings.acceptTab(recipient), null);
+    assert.deepEqual(bindings.acceptTab(recipient, requestId), { controlId: 'control', sessionId: 'session', delivery });
+    assert.equal(bindings.acceptTab(recipient, requestId), null);
     assert.equal(bindings.admits('control', 'session', recipient), true);
-    assert.equal(bindings.offerTab('control', 'session', recipient, late.digest), true);
+    assert.ok(bindings.offerTab('control', 'session', recipient, late.digest, requestId));
     time += 10_000;
-    assert.equal(bindings.acceptTab(late), null);
-    assert.equal(bindings.offerTab('control', 'session', recipient, late.digest), true);
+    assert.equal(bindings.acceptTab(late, requestId), null);
+    assert.ok(bindings.offerTab('control', 'session', recipient, late.digest, requestId));
     revoke();
     assert.equal(bindings.admits('control', 'session', source), false);
     assert.equal(bindings.admits('control', 'session', recipient), false);
-    assert.equal(bindings.acceptTab(late), null);
+    assert.equal(bindings.acceptTab(late, requestId), null);
+});
+
+test('concurrent renewals have separate delivery channels for their admitted documents', () => {
+    const bindings = createWebSessionProofBindings();
+    const donor = presentedWebSessionProof(web())!;
+    const first = presentedWebSessionProof(web('cd'))!;
+    const second = presentedWebSessionProof(web('ef'))!;
+    bindings.bind('control', 'session', Date.now() + 10_000, donor);
+    const firstId = crypto.randomUUID();
+    const secondId = crypto.randomUUID();
+    const firstChannel = bindings.offerTab('control', 'session', donor, first.digest, firstId);
+    const secondChannel = bindings.offerTab('control', 'session', donor, second.digest, secondId);
+    assert.ok(firstChannel && secondChannel && firstChannel !== secondChannel);
+    assert.equal(bindings.acceptTab(second, firstId), null);
+    assert.equal(bindings.acceptTab(first, secondId), null);
+    assert.equal(bindings.acceptTab(second, secondId)?.delivery, secondChannel);
+    assert.equal(bindings.acceptTab(first, firstId)?.delivery, firstChannel);
 });
 
 test('retiring the owner session disposes every registered Web proof', () => {
@@ -96,8 +118,9 @@ test('retiring the owner session disposes every registered Web proof', () => {
     const peer = presentedWebSessionProof(web('cd'))!;
     const revoke = bindings.bind(control.controlId, issued.sessionId, resolution.projection.expiresAt, proof);
     assert.ok(owner.registerPrivateResource(port, revoke));
-    assert.equal(bindings.offerTab(control.controlId, issued.sessionId, proof, peer.digest), true);
-    assert.ok(bindings.acceptTab(peer));
+    const requestId = crypto.randomUUID();
+    assert.ok(bindings.offerTab(control.controlId, issued.sessionId, proof, peer.digest, requestId));
+    assert.ok(bindings.acceptTab(peer, requestId));
     assert.equal(owner.retire(resolution.projection, 'lock', {
         controlId: control.controlId, ifMatch: issued.etag, idempotencyKey: crypto.randomUUID(),
     }).outcome, 'completed');
