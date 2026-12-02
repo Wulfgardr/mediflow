@@ -195,7 +195,12 @@ function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
 function withCodeCopy(outputDir, name, verify) {
     const scratch = fs.mkdtempSync(path.join(outputDir, name + '-code-'));
     try {
-        for (const dir of ['lib', 'packages', 'scripts', 'components', 'native/contracts']) fs.cpSync(path.join(ROOT, dir), path.join(scratch, dir), { recursive: true });
+        for (const entry of [
+            'lib', 'packages', 'scripts', 'components', 'native/contracts',
+            'native/MediFlowMac/Sources/MediFlowAppleShared/Resources/confirmation-pin.json',
+        ]) {
+            fs.cpSync(path.join(ROOT, entry), path.join(scratch, entry), { recursive: true });
+        }
         fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
         verify(scratch);
     } finally {
