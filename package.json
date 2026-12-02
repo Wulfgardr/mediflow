@@ -212,6 +212,8 @@
     "test:anydoc-desktop-ocr": "node scripts/run-strip-types.mjs --test --test-concurrency=1 scripts/anydoc-desktop-ocr-real.test.ts",
     "test:anydoc-local-only": "node --test scripts/check-anydoc-local-only.test.mjs",
     "check:api-error-leak": "node scripts/check-api-error-leak.mjs",
+    "check:raw-error-message": "node scripts/check-raw-error-message.mjs",
+    "test:raw-error-message": "node --test scripts/check-raw-error-message.test.mjs",
     "test:api-error-leak": "node scripts/check-api-error-leak.mjs --self-test",
     "build:usage-dashboard": "node scripts/build-usage-dashboard.mjs",
     "check:usage-dashboard": "node scripts/build-usage-dashboard.mjs --check",
