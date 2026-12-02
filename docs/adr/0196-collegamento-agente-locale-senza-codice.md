@@ -45,7 +45,7 @@ che il medico compie gia dentro MediFlow sbloccato.
    strettamente dentro la cartella configurata del kit, senza alcun segmento
    simbolico. Nessuna scrittura avviene fuori dalla cartella configurata.
 3. **Formato dei file e permessi.**
-   - La cartella delle credenziali viene creata o verificata con permessi `0700`,
+   - Su Windows il kit prepara la propria cartella vuota con una DACL privata ereditabile per utente corrente e SYSTEM. MediFlow la verifica prima di accedere ai file. Su macOS e Linux la cartella delle credenziali viene creata o verificata con permessi `0700`,
      di proprieta dell'utente e non collegamento simbolico.
    - MediFlow scrive atomicamente (file temporaneo con
      `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW`, permessi `0600`, `fsync` e
@@ -55,7 +55,7 @@ che il medico compie gia dentro MediFlow sbloccato.
      per il rinnovo automatico allo sblocco. Il formato coincide con quello gia
      letto da `packages/agent-client` e da `visita.py` (`read_agent_access`).
    - Accanto a `deposito.json` MediFlow scrive con le stesse regole
-     `riferimento-pazienti.json` (`{"segreto": "<64 esadecimali>"}`), il segreto
+     `riferimento-pazienti.json` (campi `segreto`, di 64 caratteri esadecimali, e `contextSchema`, con lo schema v2), il segreto
      del riferimento del paziente dell'[ADR 0197](0197-contesto-paziente-locale-per-agente.md),
      nuovo a ogni collegamento (per un kit collegato prima che esistesse nasce
      al primo «Invia a Codex»). Prima di scriverlo svuota i contesti paziente.

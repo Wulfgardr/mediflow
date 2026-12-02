@@ -48,7 +48,6 @@ export type AgentPatientContextCheckup = {
 
 export type AgentPatientContextInput = {
     patient: {
-        taxCodeLast4: string;
         isAdi?: boolean;
     };
     diagnoses: AgentPatientContextDiagnosis[];
@@ -67,7 +66,6 @@ export type AgentPatientContextEnvelope = Omit<AgentPatientContextInput, 'patien
     expiresAt: number;
 };
 
-const LAST4_RE = /^[A-Z0-9]{4}$/u;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
 const ALLOWED_TOP_KEYS = 'allergies,diagnoses,exemptions,observations,openCheckups,patient,recentNotes,therapies';
 
@@ -91,12 +89,9 @@ export function parseAgentPatientContextInput(value: unknown): AgentPatientConte
     if (!isRecord(value)) return null;
     const keys = Object.keys(value).sort().join(',');
     if (keys !== ALLOWED_TOP_KEYS) return null;
-    if (!isRecord(value.patient) || Object.keys(value.patient).some(key => key !== 'taxCodeLast4' && key !== 'isAdi')) return null;
+    if (!isRecord(value.patient) || Object.keys(value.patient).some(key => key !== 'isAdi')) return null;
 
-    const taxCodeLast4 = typeof value.patient.taxCodeLast4 === 'string' ? value.patient.taxCodeLast4.trim().toUpperCase() : '';
-    if (!LAST4_RE.test(taxCodeLast4)) return null;
-
-    const patient: AgentPatientContextInput['patient'] = { taxCodeLast4 };
+    const patient: AgentPatientContextInput['patient'] = {};
     if (value.patient.isAdi !== undefined) {
         if (typeof value.patient.isAdi !== 'boolean') return null;
         patient.isAdi = value.patient.isAdi;
@@ -222,8 +217,12 @@ export type AgentPatientContextIdentity = {
     caregiver: string | null;
 };
 
-export type AgentPatientContextRequest = {
+export type AgentPatientContextDraft = {
     context: AgentPatientContextInput;
+    sourceTaxCode: string;
+};
+
+export type AgentPatientContextRequest = AgentPatientContextDraft & {
     identity: AgentPatientContextIdentity;
 };
 
@@ -245,10 +244,13 @@ function parseAgentPatientContextIdentity(value: unknown): AgentPatientContextId
 }
 
 export function parseAgentPatientContextRequest(value: unknown): AgentPatientContextRequest | null {
-    if (!isRecord(value) || Object.keys(value).sort().join(',') !== 'context,identity') return null;
+    if (!isRecord(value) || Object.keys(value).sort().join(',') !== 'context,identity,sourceTaxCode') return null;
     const context = parseAgentPatientContextInput(value.context);
     const identity = parseAgentPatientContextIdentity(value.identity);
-    return context && identity ? { context, identity } : null;
+    if (!context || !identity || typeof value.sourceTaxCode !== 'string' || value.sourceTaxCode.length > IDENTITY_VALUE_LIMIT) return null;
+    const sourceTaxCode = normalizeAgentPatientTaxCode(value.sourceTaxCode);
+    if (!/[A-Z0-9]{4}$/u.test(sourceTaxCode) || sourceTaxCode !== normalizeAgentPatientTaxCode(identity.taxCode)) return null;
+    return { context, identity, sourceTaxCode };
 }
 
 export function normalizeAgentPatientTaxCode(value: string): string {
@@ -265,6 +267,6 @@ export function sealAgentPatientContextEnvelope(
         exportedAt: nowMs,
         expiresAt: nowMs + AGENT_PATIENT_CONTEXT_TTL_MS,
         ...input,
-        patient: { cfHash: patientReference, ...input.patient },
+        patient: { cfHash: patientReference, ...(input.patient.isAdi === undefined ? {} : { isAdi: input.patient.isAdi }) },
     };
 }

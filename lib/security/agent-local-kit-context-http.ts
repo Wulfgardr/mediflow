@@ -3,24 +3,18 @@ import type { ServerSession } from './server-session';
 import { isTrustedWebMutationRequest } from './request-transport';
 import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
 import { AgentMandateDenied } from '../agent-mandate-store';
-import type { createAgentLocalKitStore } from '../agent-local-kit-store';
+import { LocalKitReferenceUnavailable, type createAgentLocalKitStore } from '../agent-local-kit-store';
 import { archiveGenerationForSession } from './archive-session-generation';
 import { readNativeNetworkJson } from '../native-network-json-body';
 import {
     AGENT_PATIENT_CONTEXT_MAX_BYTES,
-    normalizeAgentPatientTaxCode,
     parseAgentPatientContextRequest,
-    sealAgentPatientContextEnvelope,
-    type AgentPatientContextRequest,
 } from '../agent-local-kit-context-contract';
 import { pseudonymizeAgentPatientContext } from '../agent-local-kit-context-pseudonymization';
 import {
     clearLocalKitPatientContexts,
-    installLocalKitPatientReference,
     listLocalKitPatientContexts,
     LocalKitPathError,
-    removeLocalKitPatientContext,
-    writeLocalKitPatientContext,
 } from './agent-local-kit-files';
 
 type Sources = {
@@ -30,11 +24,6 @@ type Sources = {
 
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const denied = (status = 403, code = 'AGENT_LOCAL_KIT_DENIED') => reply({ code, error: 'Contesto agente non disponibile.' }, status);
-
-function identityMatchesContext({ context, identity }: AgentPatientContextRequest): boolean {
-    const taxCode = normalizeAgentPatientTaxCode(identity.taxCode);
-    return taxCode.length >= 4 && taxCode.slice(-4) === context.patient.taxCodeLast4;
-}
 
 function readContextSummaries(status: { kitPath: string; kitPathConfigured: boolean; connected: boolean }) {
     try {
@@ -63,11 +52,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                 const access = await admitted(request, false);
                 if (!access) return denied(401);
                 const status = sources.store().status(access.session.userId);
-                const items = readContextSummaries(status).map(({ taxCodeLast4, exportedAt, expiresAt }) => ({
-                    taxCodeLast4,
-                    exportedAt,
-                    expiresAt,
-                }));
+                const items = readContextSummaries(status);
                 return reply({
                     connected: status.connected,
                     active: status.active,
@@ -90,7 +75,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                     deadline: performance.now() + 2000,
                 });
                 const parsed = parseAgentPatientContextRequest(body);
-                if (!parsed || !identityMatchesContext(parsed)) return denied(400, 'INVALID_INPUT');
+                if (!parsed) return denied(400, 'INVALID_INPUT');
                 const released = pseudonymizeAgentPatientContext(parsed.context, parsed.identity);
                 const fresh = await admitted(request, true, true);
                 if (!fresh || fresh.session.id !== access.session.id
@@ -103,37 +88,10 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                     || freshStatus.agentRef !== status.agentRef) {
                     return denied(403, 'LOCAL_KIT_INACTIVE');
                 }
-                let patientReference: string;
-                try {
-                    patientReference = store.patientReference(parsed.identity.taxCode, access.session.userId, access.generation,
-                        key => installLocalKitPatientReference(freshStatus.kitPath, key));
-                } catch (error) {
-                    if (error instanceof LocalKitPathError) return denied(409, 'LOCAL_KIT_RECONNECT');
-                    throw error;
-                }
-                const envelope = sealAgentPatientContextEnvelope(released, patientReference);
-                writeLocalKitPatientContext(freshStatus.kitPath, envelope);
-                try {
-                    store.recordContextAudit(
-                        'agent.context.exported',
-                        access.session.userId,
-                        envelope.patient.cfHash,
-                        access.generation,
-                    );
-                } catch (auditError) {
-                    try {
-                        removeLocalKitPatientContext(freshStatus.kitPath, envelope.patient.cfHash);
-                    } catch {
-                    }
-                    throw auditError;
-                }
-                return reply({
-                    status: 'exported',
-                    taxCodeLast4: envelope.patient.taxCodeLast4,
-                    exportedAt: envelope.exportedAt,
-                    expiresAt: envelope.expiresAt,
-                }, 201);
+                const receipt = store.exportContext(released, parsed.identity.taxCode, access.session.userId, access.generation, freshStatus);
+                return reply({ status: 'exported', ...receipt }, 201);
             } catch (error) {
+                if (error instanceof LocalKitReferenceUnavailable) return denied(409, 'LOCAL_KIT_RECONNECT');
                 if (error instanceof LocalKitPathError) return denied(400, error.code);
                 return denied(error instanceof AgentMandateDenied ? 403 : 503);
             }

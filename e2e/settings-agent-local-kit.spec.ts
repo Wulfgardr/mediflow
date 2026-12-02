@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { documentRequests } from './fixtures/trusted-web-request';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { expect, test } from './fixtures/isolated-runtime';
@@ -17,6 +18,11 @@ test('il medico rinnova, scollega e riprende la pulizia del kit nelle impostazio
     const credentialDir = path.join(kitDir, '.agente');
     let syntheticPathSaved = false;
     try {
+        if (process.platform === 'win32') {
+            execFileSync(process.execPath, ['--input-type=module', '-e',
+                "import { restrictNewPrivateDirectory } from './scripts/windows-private-directory.mjs'; restrictNewPrivateDirectory(process.argv[1]);",
+                kitDir], { cwd: path.resolve(__dirname, '..') });
+        }
         writeFileSync(path.join(kitDir, 'deposito.json'), JSON.stringify({ origine: isolatedRuntime.url }), { mode: 0o600 });
         await page.route('**/api/agent-mandates/local-kit/context', async route => {
             if (syntheticPathSaved) return route.continue();
