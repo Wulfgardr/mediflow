@@ -59,7 +59,7 @@ import styles from './kree8-clinical-cockpit-shell.module.css';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 
 function AreaLoading() {
-  return <p role="status">Caricamento…</p>;
+  return <p role="status" data-area-loading>Caricamento…</p>;
 }
 
 const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea), { loading: AreaLoading });
@@ -336,20 +336,37 @@ export function Kree8ClinicalCockpit({
 
   const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
     if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
-    const frame = window.requestAnimationFrame(() => {
-      lastFocusedView.current = { area, request: areaFocusRequest };
-      const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
-      if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && (
-        active.matches('input, textarea, select, [role="textbox"], [role="combobox"]') || active.isContentEditable
-      )) return;
-      const target = content.querySelector<HTMLElement>('h1, [role="heading"][aria-level="1"]') ?? content;
-      target.tabIndex = -1;
-      target.scrollIntoView({ behavior: 'auto', block: 'start' });
-      target.focus({ preventScroll: true });
+    let frame = 0;
+    const focusArrivedArea = () => {
+      frame = window.requestAnimationFrame(() => {
+        lastFocusedView.current = { area, request: areaFocusRequest };
+        const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+        if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && (
+          active.matches('input, textarea, select, [role="textbox"], [role="combobox"]') || active.isContentEditable
+        )) return;
+        const target = content.querySelector<HTMLElement>('h1, [role="heading"][aria-level="1"]') ?? content;
+        target.tabIndex = -1;
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+        target.focus({ preventScroll: true });
+      });
+    };
+    const areaPending = () => content.querySelector('[data-area-loading]') !== null;
+    if (!areaPending()) {
+      focusArrivedArea();
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const arrival = new MutationObserver(() => {
+      if (areaPending()) return;
+      arrival.disconnect();
+      focusArrivedArea();
     });
-    return () => window.cancelAnimationFrame(frame);
+    arrival.observe(content, { childList: true, subtree: true });
+    return () => {
+      arrival.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
   }, [area, areaFocusRequest]);
 
   /* owner unico dei soli comandi globali della shell. K1 conserva / e
