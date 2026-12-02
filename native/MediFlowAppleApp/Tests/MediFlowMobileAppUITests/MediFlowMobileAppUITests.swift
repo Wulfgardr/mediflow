@@ -623,7 +623,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let sidebar = sectionView("clinical-workspace-sidebar")
         XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
         XCTAssertEqual(sidebar.frame.width, 192, accuracy: 1)
-        for area in ["patients", "agenda", "diary", "repertori", "analytics", "scales", "settings"] {
+        for area in ["patients", "agenda", "diary", "analytics", "scales", "settings"] {
             let button = app.buttons["clinical-workspace-section-\(area)-button"]
             waitForUIReady(button, in: app)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
@@ -1134,7 +1134,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         func toolbarAction(_ identifier: String, overflowTitle: String? = nil) -> XCUIElement {
             let direct = app.buttons[identifier]
             if direct.isHittable { return direct }
-            app.buttons["OverflowBarButtonItem"].tap()
+            app.navigationBarOverflowButton.tap()
             let button = direct.isHittable ? direct : app.buttons[overflowTitle ?? identifier]
             XCTAssertTrue(button.waitForExistence(timeout: 5))
             XCTAssertTrue(button.isHittable)
@@ -1142,7 +1142,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
 
         let connection = toolbarAction("patient-worklist-connection-button")
-        XCTAssertEqual(connection.value as? String, "Home-base non configurato")
+        XCTAssertEqual(connection.label, "Collegamento, Home-base non configurato")
         connection.tap()
         XCTAssertTrue(sectionView("homebase-configuration-sheet").waitForExistence(timeout: 5))
         XCTAssertTrue(sectionView("homebase-connection-state").exists)
@@ -1172,7 +1172,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         if tools.isHittable {
             tools.tap()
         } else {
-            app.buttons["OverflowBarButtonItem"].tap()
+            app.navigationBarOverflowButton.tap()
             app.buttons["Elenco"].tap()
         }
         let scope = sectionView("patient-view-mode")
@@ -1240,6 +1240,36 @@ final class MediFlowMobileAppUITests: XCTestCase {
                 "\(surface.label) non ha reso la sua vista (\(surface.identifier))"
             )
             attachScreenshot(named: "superficie-\(surface.label)")
+        }
+    }
+
+    func testEveryIPadSidebarEntryOpensAReadableSurface() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad-only sidebar contract")
+        launch(seedPatients: true, section: "modules")
+        let sidebar = sectionView("clinical-workspace-sidebar")
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
+        let prefix = "clinical-workspace-section-"
+        let entries = sidebar.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", prefix, "-button"))
+            .allElementsBoundByIndex
+            .map { $0.identifier }
+        XCTAssertEqual(
+            Set(entries),
+            Set(["patients", "agenda", "diary", "analytics", "scales", "settings"].map { "\(prefix)\($0)-button" }),
+            "the iPad sidebar must offer exactly the areas that have a surface on iPad"
+        )
+        for identifier in entries {
+            let area = String(identifier.dropFirst(prefix.count).dropLast("-button".count))
+            let entry = sidebar.buttons[identifier]
+            waitForUIReady(entry, in: app)
+            entry.tap()
+            let surface = sectionView("clinical-workspace-\(area)-view")
+            XCTAssertTrue(surface.waitForExistence(timeout: 15), "\(area) must open its surface, not a blank page")
+            XCTAssertFalse(surface.frame.isEmpty, "\(area) must lay out its surface")
+            XCTAssertGreaterThanOrEqual(surface.frame.minX, sidebar.frame.maxX - 1)
+            let readable = surface.staticTexts.matching(NSPredicate(format: "label != ''"))
+            XCTAssertTrue(readable.firstMatch.waitForExistence(timeout: 10), "\(area) must show readable text")
+            attachScreenshot(named: "ipad-sidebar-\(area)")
         }
     }
 
@@ -1359,10 +1389,57 @@ final class MediFlowMobileAppUITests: XCTestCase {
                              "at the largest accessibility size the message must take more than twice the default height, got \(heights)")
     }
 
+    func testIPadWorklistTextGrowsWithTextSizeBeforeTheSingleColumn() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad-only layout contract")
+        var heights: [String: [CGFloat]] = [:]
+        for size in ["xsmall", "large", "xxxlarge"] {
+            launch(seedPatients: true, singlePatient: true, dynamicTypeSize: size)
+            XCTAssertTrue(sectionView("patient-workspace-detail").waitForExistence(timeout: 20), "two columns at \(size)")
+            for label in Self.textsLeavingWithTheIPadSecondColumn.subtracting(["Recenti"]) {
+                let text = app.staticTexts[label].firstMatch
+                XCTAssertTrue(text.waitForExistence(timeout: 10), "\(label) at \(size)")
+                heights[label, default: []].append(text.frame.height)
+            }
+            attachScreenshot(named: "ipad-worklist-text-\(size)")
+            app.terminate()
+        }
+        let evidence = XCTAttachment(string: "\(heights)")
+        evidence.name = "ipad-worklist-text-heights"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        for (label, measured) in heights {
+            XCTAssertLessThan(measured[0], measured[1], "\(label) must grow from xsmall to large, got \(measured)")
+            XCTAssertLessThan(measured[1], measured[2], "\(label) must grow from large to xxxlarge, got \(measured)")
+        }
+    }
+
     private func ignoresAgendaDynamicTypeIssue(type: XCUIAccessibilityAuditType, identifier: String, label: String, screen: String) -> Bool {
         screen == "agenda" && type == .dynamicType
             && identifier == "clinical-workspace-agenda-message"
             && label == "Collega l'home-base."
+    }
+
+    private static let textsLeavingWithTheIPadSecondColumn: Set<String> = [
+        "Seleziona un paziente",
+        "Scegli un paziente dall'elenco per vederne scheda, diario, terapie, controlli e osservazioni.",
+        "Recenti",
+    ]
+
+    private func ignoresIPadSingleColumnDynamicTypeIssue(
+        type: XCUIAccessibilityAuditType, label: String, screen: String, isPad: Bool
+    ) -> Bool {
+        isPad && screen == "worklist" && type == .dynamicType && Self.textsLeavingWithTheIPadSecondColumn.contains(label)
+    }
+
+    func testIPadSingleColumnAuditExceptionIsLimitedToThreeTexts() {
+        for label in Self.textsLeavingWithTheIPadSecondColumn {
+            XCTAssertTrue(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: label, screen: "worklist", isPad: true))
+            XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: label, screen: "worklist", isPad: false))
+            XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: label, screen: "agenda", isPad: true))
+            XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .contrast, label: label, screen: "worklist", isPad: true))
+            XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .textClipped, label: label, screen: "worklist", isPad: true))
+        }
+        XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: "Pazienti", screen: "worklist", isPad: true))
     }
 
     func testAgendaAuditExceptionIsLimitedToOneIssueAndElement() {
@@ -1402,8 +1479,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
             text.name = "audit-\(screen)-\(index)-issue"
             text.lifetime = .keepAlways
             self.add(text)
+            let label = issue.element?.label ?? ""
             return self.ignoresAgendaDynamicTypeIssue(type: issue.auditType,
-                identifier: issue.element?.identifier ?? "", label: issue.element?.label ?? "", screen: screen)
+                identifier: issue.element?.identifier ?? "", label: label, screen: screen)
+                || self.ignoresIPadSingleColumnDynamicTypeIssue(type: issue.auditType, label: label, screen: screen,
+                    isPad: UIDevice.current.userInterfaceIdiom == .pad)
         }
     }
 

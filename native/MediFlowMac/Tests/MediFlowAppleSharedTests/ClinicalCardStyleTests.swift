@@ -162,7 +162,11 @@ final class ClinicalCardStyleTests: XCTestCase {
     func testRegularNavigationContainsSixAreasAndLock() throws {
         let source = try appleSource("AppleFoundationViews.swift")
         XCTAssertTrue(source.contains("mobileClinicalSidebar.frame(width: 192)"))
-        XCTAssertTrue(source.contains(".patients, .agenda, .diary, .repertori, .analytics, .scales"))
+        XCTAssertTrue(source.contains("ForEach(ClinicalWorkspaceSection.clinicalSections)"))
+        XCTAssertEqual(ClinicalWorkspaceSection.clinicalSections, [.patients, .agenda, .diary, .analytics, .scales])
+        for item in ClinicalWorkspaceSection.clinicalSections + ClinicalWorkspaceSection.settingsSections {
+            XCTAssertEqual(ClinicalNavigationArea(rawValue: item.rawValue)?.isAvailable(on: .mobile), true, item.rawValue)
+        }
         XCTAssertTrue(source.contains("clinical-workspace-lock-button"))
         XCTAssertTrue(source.contains("await workspaceModel.lockSessionNow()"))
     }
