@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { formatCountLabel } from '@/lib/format-count';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { Disclosure } from '@/components/disclosure';
@@ -10,10 +11,8 @@ import { useDropzone, type FileRejection } from 'react-dropzone';
 import { Eye, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 
-import DocumentSynthesisFabricReviewCard from '@/components/document-synthesis-fabric-review-card';
 import { ChoiceField } from '@/components/choice-field';
 import disclosure from '@/components/patient-disclosure.module.css';
-import DocumentViewer from '@/components/document-viewer';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacy } from '@/components/privacy-provider';
 import { useSecurity } from '@/components/security-provider';
@@ -31,6 +30,9 @@ import { useLiveQueryState } from '@/lib/live-query';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { sharedKillSwitchSignal } from '@/lib/ui-semantic-signal';
 import { cn } from '@/lib/utils';
+
+const DocumentSynthesisFabricReviewCard = dynamic(() => import('@/components/document-synthesis-fabric-review-card'), { loading: () => null });
+const DocumentViewer = dynamic(() => import('@/components/document-viewer'), { loading: () => null });
 
 interface DocumentUploadProps {
     patientId: string;

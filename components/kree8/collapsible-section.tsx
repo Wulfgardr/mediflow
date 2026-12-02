@@ -8,6 +8,7 @@ import type { LucideIcon } from 'lucide-react';
 import { DisclosureControl } from '@/components/disclosure';
 import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import sectionRecipe from '@/components/ink-section.module.css';
+import { SectionOpenedProvider } from '@/components/kree8/section-opened';
 
 interface CollapsibleSectionProps {
     id?: string;
@@ -92,7 +93,9 @@ export function CollapsibleSection({
         <section id={id} data-folder-pane={id} data-folder-active={folderActive} className={`${surfaceClassName} scroll-mt-28 border-0 shadow-none`}>
             {headerAction ? <div data-section-header className={sectionRecipe.header}>{heading}{headerAction}</div> : heading}
             <div id={regionId} hidden={!expanded} className="px-5 py-5 md:px-6 md:py-6">
-                {keepMounted || expanded || visited ? children : null}
+                <SectionOpenedProvider opened={expanded || visited}>
+                    {keepMounted || expanded || visited ? children : null}
+                </SectionOpenedProvider>
             </div>
         </section>
     );
