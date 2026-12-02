@@ -1,12 +1,14 @@
 /* local content preparation, NEVER egress or patient-context authority. */
 import 'server-only';
 import { types } from 'node:util';
-import { RESERVED_PLACEHOLDER_NAMESPACE, type RedactionSessionInput } from '../ai-redaction-session';
+import { hasPlaceholderSyntax, type RedactionSessionInput } from '../ai-redaction-session';
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
+import { locateDocumentSynthesisQuote } from '../ai-providers/fabric/document-synthesis-quote-locator';
+import { readDocumentSynthesisPromptSources } from '../ai-providers/fabric/document-synthesis-multi-source-prompt';
 import { scanJsonObject } from '../ai-json-lexical';
 import { renderEmissionPlan } from '../ai-preparation/emission-plan';
 import { createContentPreparation, readPreparedContent, isPreparedContentCurrent, type PreparationRunnerConfiguration, type PreparedContent } from '../ai-preparation/preparation-core';
-import { readOrdinaryTaskProfile, ordinaryTextPath, ordinaryTextRoles, ordinaryCanonicalTextBounds, type OrdinaryTaskProfile, type OrdinaryTaskOutput } from './ordinary-task-profile';
+import { readOrdinaryTaskProfile, ordinaryTextPath, ordinaryPlaceholderPolicy, ordinaryCanonicalTextBounds, type OrdinaryTaskProfile, type OrdinaryTaskOutput } from './ordinary-task-profile';
 
 export type OrdinaryRunnerConfiguration = PreparationRunnerConfiguration;
 export type PreparedOrdinaryProfile = object;
@@ -21,7 +23,6 @@ export type PreparedOrdinaryRead = Readonly<{
     parseOutput(text: string): OrdinaryTaskOutput;
 }>;
 const records = new WeakMap<object, { core: PreparedContent; read: PreparedOrdinaryRead; close(): Promise<void> }>();
-const RESERVED = RESERVED_PLACEHOLDER_NAMESPACE;
 const fail = (): never => { throw new Error('ordinary_preparation_invalid'); };
 export const DATE_OFFSET_NOTE = '\n\nNota sulle date: [[MF_GG+n_codice]] e [[MF_GG-n_codice]] indicano una data n giorni dopo o prima di un giorno di riferimento non indicato. Per un\'altra data usa la stessa forma, con lo stesso codice e il numero di giorni ricalcolato; non convertirla in una data di calendario.';
 const withDateOffsetNote = (text: string) => /\[\[MF_GG[+-]/u.test(text) ? text + DATE_OFFSET_NOTE : text;
@@ -58,18 +59,30 @@ export function createOrdinaryPreparation(profile: OrdinaryTaskProfile, configur
     };
     const ready = job.ready.then(core => {
         const prepared = readPreparedContent(core);
+        const content = prepared.content as PreparedOrdinaryRead['content'];
+        const sources = read.functionId === 'document_synthesis' ? readDocumentSynthesisPromptSources(content.input[0].text) ?? fail() : null;
         const rehydrateJson = (text: string): OrdinaryTaskOutput => {
             const guard = () => { if (!isPreparedContentCurrent(core)) return fail(); };
             guard();
             const literals = scanJsonObject(text);
             if (!literals) return fail();
+            try {
+                for (const literal of literals) prepared.assertNoClearIdentifiers(literal.value);
+            } catch { return fail(); }
+            if (sources) {
+                const { citations } = JSON.parse(text);
+                if (!Array.isArray(citations) || citations.length !== sources.length) return fail();
+                for (const [index, citation] of citations.entries()) {
+                    if (citation?.label !== `S${index + 1}` || !locateDocumentSynthesisQuote(citation.quote, sources[index])) return fail();
+                }
+            }
             let cursor = 0, restored = '';
             for (const literal of literals) {
                 if (!literal.value.isWellFormed()) return fail();
-                if (!literal.value.match(RESERVED)) continue;
+                if (!hasPlaceholderSyntax(literal.value)) continue;
                 if (literal.key || !ordinaryTextPath(profile, literal.path)) return fail();
                 let value: string;
-                try { value = prepared.restoreText(literal.value, ordinaryTextRoles(profile, literal.path)); } catch { return fail(); }
+                try { value = prepared.restoreText(literal.value, ordinaryPlaceholderPolicy(profile, literal.path)); } catch { return fail(); }
                 restored += text.slice(cursor, literal.start) + JSON.stringify(value);
                 cursor = literal.end;
                 if (restored.length > 262_144) return fail();
@@ -81,7 +94,7 @@ export function createOrdinaryPreparation(profile: OrdinaryTaskProfile, configur
         };
         const metadata = Object.freeze({ functionId: read.functionId, profileVersion: read.profileVersion,
             sourceSha256: read.inputSha256, payloadSha256: prepared.payloadSha256, payloadBytes: prepared.payloadBytes,
-            payload: prepared.payload, content: prepared.content as PreparedOrdinaryRead['content'], entityCounts: prepared.entityCounts,
+            payload: prepared.payload, content, entityCounts: prepared.entityCounts,
             redactionIdentity: prepared.redactionIdentity, parseOutput: rehydrateJson });
         records.set(token, { core, read: metadata, close });
         return token;

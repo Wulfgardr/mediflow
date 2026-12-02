@@ -133,3 +133,27 @@ test('a birth date written in ISO form leaves as NAS, from the registry or after
     assert.doesNotMatch(detected.redactedText, /MF_DAT/u);
     neural.close();
 });
+
+test('two written forms of one day restore their own bytes in the same source and across preparations', () => {
+    const session = createRedactionSession();
+    try {
+        const text = 'Visita 12/03/2026, confermata il 12.03.2026.';
+        const result = session.prepare({ text, entities: [] });
+        assert.equal(result.rehydrate(result.redactedText), text);
+        for (const span of result.spans) assert.equal(session.resolve(span.replacement).value, text.slice(span.start, span.end));
+        const again = session.prepare({ text: '12-03-2026', entities: [] });
+        assert.equal(session.resolve(again.spans[0].replacement).value, '12-03-2026');
+    } finally { session.close(); }
+});
+
+test('birth cues protect written, abbreviated and ISO dates when the model returns no entities', () => {
+    for (const value of ['1981-05-04', '4/5/1981', '4 maggio 1981']) {
+        const session = createRedactionSession();
+        try {
+            const text = `Nata il ${value}.`;
+            const prepared = session.prepare({ text, entities: [] });
+            assert.match(prepared.redactedText, /^Nata il \[\[MF_NAS/u);
+            assert.equal(prepared.rehydrate(prepared.redactedText), text);
+        } finally { session.close(); }
+    }
+});

@@ -7,6 +7,7 @@ import { scanJsonObject } from '../ai-json-lexical';
 import { emissionPlan, emissionUnit, renderEmissionPlan, type EmissionPart, type EmissionPlan } from '../ai-preparation/emission-plan';
 import { buildPatientInsightExtractionPlan } from '../ai-task-contract-prompts';
 import type { PlaceholderRole } from '../ai-redaction-session';
+import type { PlaceholderFieldPolicy } from '../ai-preparation/preparation-core';
 
 import {
     isEnvelopeUsable,
@@ -238,16 +239,17 @@ export function ordinaryTextPath(profile: OrdinaryTaskProfile, path: readonly (s
     return schema?.type === 'string' && schema.enum === undefined && schema.const === undefined;
 }
 
-const DATE_ROLES: ReadonlySet<PlaceholderRole> = new Set<PlaceholderRole>(['DAT', 'GG']);
-const REFERENCE_ROLES: ReadonlySet<PlaceholderRole> = new Set<PlaceholderRole>(['ID', 'ALT']);
-const FIELD_ROLES: Readonly<Partial<Record<OrdinaryTaskFunctionId, Readonly<Record<string, ReadonlySet<PlaceholderRole>>>>>> = Object.freeze({
-    smart_import: Object.freeze({ prescribedAt: DATE_ROLES, requestReference: REFERENCE_ROLES }),
-    document_synthesis: Object.freeze({ prescribedAt: DATE_ROLES, requestReference: REFERENCE_ROLES }),
+const SERVICE_PLACEHOLDER_POLICIES = Object.freeze({
+    prescribedAt: Object.freeze({ roles: new Set<PlaceholderRole>(['DAT', 'GG']), singleValue: true }),
+    requestReference: Object.freeze({ roles: new Set<PlaceholderRole>(['ID', 'ALT']), singleValue: true }),
+    provider: Object.freeze({ roles: new Set<PlaceholderRole>(['PER', 'ORG']), singleValue: false }),
+});
+const FIELD_POLICIES: Readonly<Partial<Record<OrdinaryTaskFunctionId, Readonly<Record<string, PlaceholderFieldPolicy>>>>> = Object.freeze({
+    smart_import: SERVICE_PLACEHOLDER_POLICIES, document_synthesis: SERVICE_PLACEHOLDER_POLICIES,
 });
 
-/** Placeholder roles admitted in a rehydrated text path; undefined admits every role. */
-export function ordinaryTextRoles(profile: OrdinaryTaskProfile, path: readonly (string | number)[]): ReadonlySet<PlaceholderRole> | undefined {
-    const fields = FIELD_ROLES[readOrdinaryTaskProfile(profile).functionId];
+export function ordinaryPlaceholderPolicy(profile: OrdinaryTaskProfile, path: readonly (string | number)[]): PlaceholderFieldPolicy | undefined {
+    const fields = FIELD_POLICIES[readOrdinaryTaskProfile(profile).functionId];
     const last = path[path.length - 1];
     return fields && typeof last === 'string' && Object.hasOwn(fields, last) ? fields[last] : undefined;
 }

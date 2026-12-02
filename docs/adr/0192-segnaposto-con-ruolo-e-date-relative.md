@@ -66,12 +66,12 @@ contiene viene rifiutato prima della preparazione. Sigle e nomi di file con
 
 ### Ruolo legato al campo
 
-Il profilo del compito può dichiarare, per un percorso di testo dell'output,
-quali ruoli vi sono ammessi (`ordinaryTextRoles` in
-`lib/chatgpt-execution/ordinary-task-profile.ts`). Oggi lo fa in due punti di
-Smart Import e Document Synthesis: `prescribedAt` ammette solo `DAT` e `GG`,
-`requestReference` solo `ID` ed `ALT`. Gli altri campi restano liberi, perché
-un vincolo senza un senso clinico evidente farebbe fallire risposte buone.
+In Smart Import e Document Synthesis, `prescribedAt` ammette al massimo un
+segnaposto di tipo `DAT` o `GG`. Anche `requestReference` ne ammette uno
+solo, di tipo `ID` o `ALT`. In `provider` possono comparire insieme la
+struttura (`ORG`) e il medico (`PER`). La funzione `ordinaryPlaceholderPolicy`
+in `lib/chatgpt-execution/ordinary-task-profile.ts` definisce i ruoli e il
+limite per ciascuno di questi campi.
 Un ruolo non ammesso, un segnaposto alterato, sconosciuto, di un'altra
 preparazione o dentro una chiave JSON fa fallire l'intera risposta.
 

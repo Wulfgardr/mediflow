@@ -21,13 +21,25 @@ export function clinicalDateDay(text: string): number | null {
     return match ? calendarDay(Number(match[3]), Number(match[2]), Number(match[1])) : null;
 }
 
+const months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const writtenDay = new RegExp(String.raw`^([0-3]?\d)\s+(${months.join('|')})\s+((?:19|20)\d{2})$`, 'iu');
+const numericDay = /^([0-3]?\d)[./-]([01]?\d)[./-]((?:19|20)\d{2})$/u;
+const dateMention = new RegExp(String.raw`(?<!\d)(?:(?:19|20)\d{2}-\d{2}-\d{2}|[0-3]?\d[./-][01]?\d[./-](?:19|20)\d{2}|[0-3]?\d\s+(?:${months.join('|')})\s+(?:19|20)\d{2})(?!\d)`, 'giu');
+
 export function writtenDateDay(text: string): number | null {
     const iso = ISO_DATE.exec(text);
-    return iso ? calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3])) : clinicalDateDay(text);
+    if (iso) return calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    const numeric = numericDay.exec(text);
+    if (numeric) return calendarDay(Number(numeric[3]), Number(numeric[2]), Number(numeric[1]));
+    const written = writtenDay.exec(text);
+    return written ? calendarDay(Number(written[3]), months.indexOf(written[2].toLowerCase()) + 1, Number(written[1])) : null;
 }
 
-export function isoDay(day: number): string {
-    return new Date(day * DAY_MS).toISOString().slice(0, 10);
+export function birthDateMentions(text: string, registry: ReadonlySet<number>) {
+    return [...text.matchAll(dateMention)].filter(match => {
+        const day = writtenDateDay(match[0]);
+        return (day !== null && registry.has(day)) || followsBirthCue(text.slice(Math.max(0, match.index - 160), match.index));
+    });
 }
 
 export function birthDateDays(values: readonly string[] | undefined): ReadonlySet<number> {
