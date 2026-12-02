@@ -52,7 +52,8 @@ test('Backup: composizione, tastiera, bozza di conferma e verifica senza riprist
         await unlockIfNeeded(page, '1234');
         const region = page.getByTestId('settings-backup-section'); await expect(region).toBeVisible();
         await capture('apertura');
-        if (!baseline) await page.getByRole('button', { name: 'Backup automatici', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Backup automatici', exact: true })).toHaveAttribute('aria-expanded', 'true');
+        if (!baseline) await expect(region.locator('[data-backup-primary="true"]')).toHaveText(/Crea backup completo cifrato/u);
         await expect(page.getByRole('button', { name: 'Salva schedulazione', exact: true })).toBeDisabled();
         if (!baseline) await expect(region.getByRole('status').filter({ hasText: 'Lettura' })).toBeVisible();
         await capture('lettura');
@@ -123,7 +124,7 @@ test('Backup automatici: il conflitto conserva la bozza e richiede rilettura pri
     await bootstrapUnlockedSession(page, '1234');
     await page.goto('/settings/backup');
     await unlockIfNeeded(page, '1234');
-    await page.getByRole('button', { name: 'Backup automatici', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Backup automatici', exact: true })).toHaveAttribute('aria-expanded', 'true');
     const destination = page.getByRole('textbox', { name: 'Destinazione', exact: true });
     await expect(destination).toHaveValue(config.destinationDir);
     const draft = `${process.env.MEDIFLOW_DATA_DIR}/draft-preserved`;

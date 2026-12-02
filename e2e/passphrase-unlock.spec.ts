@@ -69,7 +69,7 @@ pinAccount('an account moved to a passphrase is unlocked by it, and the passphra
   await expect.poll(() => heldCheck, 'the real answer of the server must reach the gate').toBeTruthy();
 
   await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-  await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+  await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
   await page.getByLabel('PIN attuale', { exact: true }).first().fill(PIN);
   await page.getByLabel('Nuova passphrase', { exact: true }).fill(PASSPHRASE);
   await page.getByLabel('Conferma nuova passphrase', { exact: true }).fill(PASSPHRASE);
@@ -145,7 +145,7 @@ pinAccount('an account moved to a passphrase is unlocked by it, and the passphra
   await expect(page.getByTestId('pin-residue-notice')).toBeVisible(); // Pending remains visible in the unlocked shell.
 
   await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-  await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+  await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
   await expect(page.getByTestId('settings-access-passphrase')).toContainText('Questo archivio si sblocca con la passphrase.');
   await expect(page.getByRole('button', { name: 'Aggiorna PIN', exact: true })).toHaveCount(0);
   await expect(page.getByText('Il blocco richiede la passphrase al prossimo accesso.')).toBeVisible();

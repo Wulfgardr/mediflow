@@ -11,11 +11,13 @@ import surface from '@/components/record-surface.module.css';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import { SettingsNavSidebar } from '@/components/settings/settings-nav-sidebar';
 import { SettingsSearchOverlay, useSettingsSearch } from '@/components/settings/settings-search';
+import { settingsReturnTarget } from '@/lib/settings-navigation';
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
     const pathname = usePathname();
     const isSubroute = pathname?.startsWith('/settings/') && pathname !== '/settings/';
     const { isSearchOpen, openSearch, closeSearch } = useSettingsSearch();
+    const returnTarget = settingsReturnTarget(pathname ?? '/settings');
 
     return (
         <Kree8WorkspaceShell
@@ -28,9 +30,9 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                 <div className={navigation.content} data-testid="settings-subroute-content">
                     {isSubroute ? (
                         <>
-                            <Link href="/settings" className={navigation.returnLink} data-priority={pathname === '/settings/zona-pericolo' ? 'return' : undefined}>
+                            <Link href={returnTarget.href} className={navigation.returnLink} data-priority={pathname === '/settings/zona-pericolo' ? 'return' : undefined}>
                                 <ArrowLeft size={16} aria-hidden="true" />
-                                Torna alle impostazioni
+                                {returnTarget.label}
                             </Link>
                             <div className={`${surface.tray} ${styles.subroute}`} data-record-tray="settings">{children}</div>
                         </>

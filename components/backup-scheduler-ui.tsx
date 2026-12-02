@@ -63,7 +63,6 @@ function formatBytes(value: number): string {
     return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const INPUT_CLASS = 'mf-input mt-1 p-3';
 const PRIMARY_BUTTON_CLASS = 'ui-btn-primary lume-press px-5 py-2.5 disabled:cursor-not-allowed disabled:opacity-50';
 const SECONDARY_BUTTON_CLASS = 'mf-btn-secondary lume-press px-4 py-2.5 disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -265,7 +264,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                     </Disclosure>
                 </div>
                 {status && (
-                    <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${status.installed ? 'graphite-chip-tone-success' : 'graphite-chip-tone-muted'}`}>
+                    <span className={`shrink-0 whitespace-nowrap text-xs font-medium px-2.5 py-1 rounded-full border ${status.installed ? 'graphite-chip-tone-success' : 'graphite-chip-tone-muted'}`}>
                         {status.installed === null ? 'Stato non confermato' : status.installed ? 'Installato' : 'Non installato'}
                     </span>
                 )}
@@ -300,7 +299,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                         value={time}
                         disabled={schedulingUnsupported}
                         onChange={(event) => setTime(event.target.value)}
-                        className={INPUT_CLASS}
+                        className={styles.settingInput}
                     />
                 </label>
 
@@ -311,7 +310,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                         value={destinationDir}
                         onChange={(event) => { setDestinationDir(event.target.value); setVolumeAcknowledged(false); }}
                         placeholder="Percorso assoluto della cartella backup"
-                        className={INPUT_CLASS}
+                        className={styles.settingInput}
                     />
                 </label>
 
@@ -323,7 +322,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                         max={365}
                         value={retentionKeepArtifacts}
                         onChange={(event) => setRetentionKeepArtifacts(Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1))}
-                        className={INPUT_CLASS}
+                        className={styles.settingInput}
                     />
                 </label>
             </div>

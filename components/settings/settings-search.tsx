@@ -185,11 +185,11 @@ export function SettingsSearchOverlay({
                                 )}
                             >
                                 <span className="min-w-0">
-                                    <span className="block truncate text-sm font-semibold" style={{ color: match.item.tone === 'danger' ? 'var(--lume-signal-critical)' : 'var(--lume-ink)' }}>
-                                        {match.item.label}
+                                    <span className="block truncate text-sm font-semibold" data-settings-search-trail style={{ color: match.item.tone === 'danger' ? 'var(--lume-signal-critical)' : 'var(--lume-ink)' }}>
+                                        {match.trail}
                                     </span>
                                     <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--lume-ink-muted)' }}>
-                                        {match.groupLabel} · {match.matchedLabel}
+                                        {match.matchedLabel}
                                     </span>
                                 </span>
                                 {index === activeIndex ? (

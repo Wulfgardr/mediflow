@@ -94,12 +94,14 @@ for (const registro of REGISTRI) {
       await page.goto(superficie, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1_200);
       await setRegistro(page, registro);
+      const avanzate = page.getByTestId('settings-nav-toggle-avanzate');
+      if (await avanzate.getAttribute('aria-expanded') === 'false') await avanzate.click();
       await page.waitForTimeout(250);
 
-      expect(
-        await page.getByText('Zona Pericolo').count(),
-        `${superficie}: l'etichetta «Zona Pericolo» deve essere presente`,
-      ).toBeGreaterThan(0);
+      await expect(
+        page.getByText('Ripristino della configurazione iniziale', { exact: true }).filter({ visible: true }),
+        `${superficie}: l'etichetta del ripristino iniziale deve essere visibile`,
+      ).not.toHaveCount(0);
 
       const reperti = await repertiSottoSoglia(page);
       expect(

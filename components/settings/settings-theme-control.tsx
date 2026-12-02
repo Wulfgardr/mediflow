@@ -8,7 +8,7 @@ import { useTheme } from '@/components/theme-provider';
 const THEMES = [
     { id: 'light', label: 'Chiaro', Icon: Sun },
     { id: 'dark', label: 'Scuro', Icon: Moon },
-    { id: 'system', label: 'Sistema', Icon: Monitor },
+    { id: 'system', label: 'Come il sistema', Icon: Monitor },
 ] as const;
 
 const subscribe = () => () => {};

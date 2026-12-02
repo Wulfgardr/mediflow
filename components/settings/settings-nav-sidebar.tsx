@@ -1,43 +1,93 @@
 'use client';
 
-import { Search } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 
-import { SETTINGS_NAV_GROUPS, isSettingsItemActive } from '@/lib/settings-navigation';
+import {
+    SETTINGS_ADVANCED_ID,
+    SETTINGS_OVERVIEW,
+    SETTINGS_SECTIONS,
+    isSettingsItemActive,
+    isSettingsSectionOpen,
+    type SettingsNavItem,
+    type SettingsNavSection,
+} from '@/lib/settings-navigation';
 import { cn } from '@/lib/utils';
 
 import navigation from './settings-navigation.module.css';
 import { SettingsSectionLink } from './settings-section-link';
 
+function NavLink({ item, pathname, testId, child = false }: { item: SettingsNavItem; pathname: string; testId: string; child?: boolean }) {
+    const active = isSettingsItemActive(item, pathname);
+    return (
+        <SettingsSectionLink
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            data-state={active ? 'active' : 'idle'}
+            data-testid={testId}
+            className={cn(navigation.item, child && navigation.child, item.tone === 'danger' && navigation.danger)}
+        >
+            {item.label}
+        </SettingsSectionLink>
+    );
+}
+
+function NavBranch({ section, pathname }: { section: SettingsNavSection & { children: SettingsNavItem[] }; pathname: string }) {
+    const [toggled, setToggled] = useState<{ pathname: string; open: boolean } | null>(null);
+    const open = toggled?.pathname === pathname ? toggled.open : isSettingsSectionOpen(section, pathname);
+    const regionId = `settings-nav-branch-${section.id}`;
+    return (
+        <li className={navigation.branch} data-nav-branch={section.id} data-expanded={open}>
+            <div className={navigation.branchHead}>
+                <NavLink item={section} pathname={pathname} testId={`settings-nav-${section.id}`} />
+                <button type="button" className={navigation.branchToggle} aria-expanded={open} aria-controls={regionId}
+                    aria-label={open ? `Chiudi ${section.label}` : `Apri ${section.label}`}
+                    data-testid={`settings-nav-toggle-${section.id}`}
+                    onClick={() => setToggled({ pathname, open: !open })}>
+                    <ChevronRight size={16} aria-hidden="true" />
+                </button>
+            </div>
+            <ul id={regionId} className={navigation.items} hidden={!open}>
+                {section.children.map(child => (
+                    <li key={child.id}>
+                        <NavLink item={child} pathname={pathname} testId={`settings-nav-${child.id}`} child />
+                    </li>
+                ))}
+            </ul>
+        </li>
+    );
+}
+
 function NavGroups({ pathname }: { pathname: string }) {
+    const daily = SETTINGS_SECTIONS.filter(section => section.id !== SETTINGS_ADVANCED_ID);
+    const advanced = SETTINGS_SECTIONS.filter(section => section.id === SETTINGS_ADVANCED_ID);
+    const renderSection = (section: SettingsNavSection) => section.children
+        ? <NavBranch key={section.id} section={{ ...section, children: section.children }} pathname={pathname} />
+        : <li key={section.id}><NavLink item={section} pathname={pathname} testId={`settings-nav-${section.id}`} /></li>;
     return (
         <div className={navigation.groups}>
-            {SETTINGS_NAV_GROUPS.map(group => (
-                <div key={group.id}>
-                    <p className={navigation.groupLabel}>{group.label}</p>
-                    <ul className={navigation.items}>
-                        {group.items.map(item => {
-                            const active = isSettingsItemActive(item, pathname);
-                            return (
-                                <li key={item.id}>
-                                    <SettingsSectionLink
-                                        href={item.href}
-                                        aria-current={active ? 'page' : undefined}
-                                        data-state={active ? 'active' : 'idle'}
-                                        data-testid={`settings-nav-${item.id}`}
-                                        className={cn(navigation.item, item.tone === 'danger' && navigation.danger)}
-                                    >
-                                        {item.label}
-                                    </SettingsSectionLink>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
-            ))}
+            <ul className={navigation.items}>
+                <li><NavLink item={SETTINGS_OVERVIEW} pathname={pathname} testId={`settings-nav-${SETTINGS_OVERVIEW.id}`} /></li>
+                {daily.map(renderSection)}
+            </ul>
+            <ul className={cn(navigation.items, navigation.advanced)}>
+                {advanced.map(renderSection)}
+            </ul>
         </div>
     );
+}
+
+function mobileStripItems(pathname: string): Array<{ item: SettingsNavItem; child: boolean }> {
+    return [
+        { item: SETTINGS_OVERVIEW, child: false },
+        ...SETTINGS_SECTIONS.flatMap(section => [
+            { item: section as SettingsNavItem, child: false },
+            ...(section.children && isSettingsSectionOpen(section, pathname)
+                ? section.children.map(item => ({ item, child: true }))
+                : []),
+        ]),
+    ];
 }
 
 export function SettingsNavSidebar({ onSearchRequest }: { onSearchRequest?: () => void }) {
@@ -83,12 +133,9 @@ export function SettingsNavSidebar({ onSearchRequest }: { onSearchRequest?: () =
     return (
         <nav aria-label="Sezioni impostazioni" data-testid="settings-nav-sidebar" data-overview={pathname === "/settings" || pathname === "/settings/"} className={navigation.root}>
             <div ref={stripRef} data-settings-strip className={navigation.mobileStrip} aria-describedby="settings-scroll-hint">
-                {SETTINGS_NAV_GROUPS.flatMap(group => group.items).map(item => {
-                    const active = isSettingsItemActive(item, pathname);
-                    return <SettingsSectionLink key={item.id} href={item.href} data-testid={`settings-nav-mobile-${item.id}`}
-                        data-state={active ? 'active' : 'idle'} aria-current={active ? 'page' : undefined}
-                        className={cn(navigation.item, item.tone === 'danger' && navigation.danger)}>{item.label}</SettingsSectionLink>;
-                })}
+                {mobileStripItems(pathname).map(({ item, child }) => (
+                    <NavLink key={item.id} item={item} pathname={pathname} testId={`settings-nav-mobile-${item.id}`} child={child} />
+                ))}
             </div>
             <div className={navigation.mobileTools}>
                 <span id="settings-scroll-hint" className={navigation.scrollHint}>Scorri per altre sezioni <span aria-hidden="true">↔</span></span>
