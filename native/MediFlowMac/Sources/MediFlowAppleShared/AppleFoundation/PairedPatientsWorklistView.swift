@@ -984,7 +984,7 @@ struct PairedPatientsWorklistView: View {
         .padding(4)
         .foregroundStyle(PlatformColors.ink)
         #if os(iOS)
-        .mobileClinicalIsland(glass: true)
+        .mobileClinicalIsland()
         #else
         .background(PlatformColors.chartCardSurface,
                     in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
