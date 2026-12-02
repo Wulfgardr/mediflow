@@ -38,9 +38,9 @@ function resolveLoopbackOrigin(deposito: Record<string, unknown>, request: Reque
 }
 
 export function disconnectLocalKit(
-    store: ReturnType<typeof createAgentLocalKitStore>, actorRef: string, generation: string, expectedAgentRef?: string,
+    store: ReturnType<typeof createAgentLocalKitStore>, actorRef: string, generation: string, expectedAgentRef?: string, expectedPendingVisits?: number,
 ): boolean {
-    const connection = store.disconnect(actorRef, generation, expectedAgentRef);
+    const connection = store.disconnect(actorRef, generation, expectedAgentRef, expectedPendingVisits);
     if (!connection) return true;
     if (!removeLocalKitCredentials(connection.kitPath, connection.agentRef)) return false;
     store.finishDisconnect(connection.agentRef, generation);

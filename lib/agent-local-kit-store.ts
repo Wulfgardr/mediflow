@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readSqliteArchiveGeneration, ArchiveReplacedError } from './archive-generation';
 import { validMandateInput, type AgentMandateInput } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
+import { agentBearerHash } from './agent-pairing-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import { defaultLocalKitPath } from './security/agent-local-kit-files';
 
@@ -60,7 +61,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             .get(actorRef, Math.floor(now() / 1000)));
     }
 
-    function revokeExistingAgent(agentRef: string, actorRef: string, generation: string): boolean {
+    function revokeExistingAgent(agentRef: string, actorRef: string, generation: string, expectedPendingVisits?: number): boolean {
         const row = database.prepare(`SELECT registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef,
             registration.revoked_at AS revokedAt
             FROM agent_registrations AS registration
@@ -70,7 +71,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
         if (!row) return false;
         const time = now();
         if (row.revokedAt === null) {
-            registrations.revoke(agentRef, actorRef, generation);
+            registrations.revoke(agentRef, actorRef, generation, expectedPendingVisits);
         }
         database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(time, agentRef);
         mandates.revoke(row.templateRef, actorRef, generation);
@@ -190,7 +191,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
 
                 const bearerToken = 'mfa_' + randomBytes(32).toString('base64url');
                 const insertedClient = database.prepare('INSERT INTO agent_clients(id,mandate_ref,name,operations,token_hash,expires_at) VALUES (?,?,?,?,?,?)')
-                    .run(agentRef, mandate.id, LOCAL_KIT_AGENT_NAME, JSON.stringify(mandate.operations), hash('mediflow.agent.bearer.v1', bearerToken), mandate.expiresAt);
+                    .run(agentRef, mandate.id, LOCAL_KIT_AGENT_NAME, JSON.stringify(mandate.operations), agentBearerHash(bearerToken), mandate.expiresAt);
                 if (insertedClient.changes !== 1) throw new AgentMandateDenied();
 
                 if (kitPath !== undefined) {
@@ -207,12 +208,12 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                 };
             }).immediate();
         },
-        disconnect(actorRef: string, generation: string, expectedAgentRef?: string): { agentRef: string; kitPath: string } | null {
+        disconnect(actorRef: string, generation: string, expectedAgentRef?: string, expectedPendingVisits?: number): { agentRef: string; kitPath: string } | null {
             return database.transaction(() => {
                 if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
                 const agentRef = readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
                 if (expectedAgentRef !== undefined && agentRef !== expectedAgentRef) throw new AgentMandateDenied();
-                if (!agentRef || !revokeExistingAgent(agentRef, actorRef, generation)) return null;
+                if (!agentRef || !revokeExistingAgent(agentRef, actorRef, generation, expectedPendingVisits)) return null;
                 return { agentRef, kitPath: this.readKitPath() };
             }).immediate();
         },

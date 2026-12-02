@@ -21,6 +21,11 @@ const { dbServer, openDbServer } = await import('./db-server.ts');
 openDbServer();
 const fixture = await import('./test-fixtures/clinical-writer-composition.ts');
 fixture.seedComposition();
+const { createAgentLocalKitStore } = await import('./agent-local-kit-store.ts');
+const { pendingAgentVisitCount } = await import('./agent-cassette-queue.ts');
+const { createAgentRegistrationStore, PendingAgentVisitsChanged } = await import('./agent-registration-store.ts');
+const { syntheticLoopbackRequest } = await import('./security/loopback-ingress-test-fixture.ts');
+const { withAuthenticatedAgentTransaction, AgentChannelDenied } = await import('./security/agent-channel.ts');
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
@@ -36,18 +41,31 @@ const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${tab
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' = 'all', depositTime = Date.now()) {
+async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed') {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const now = () => depositTime;
     const mandates = createAgentMandateStore(database, now), pairings = createAgentPairingStore(database, now), store = createAgentCassetteStore(database, now);
     const generation = archiveGenerationForSession(fixture.session)!;
-    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress,
-        publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, fixture.session.userId, generation);
-    const pairing = pairings.request('Synthetic apply agent', [...AGENT_OPERATIONS]);
-    pairings.approve(pairing.request.id, pairing.request.code, mandate.id, fixture.session.userId, generation);
-    const token = pairings.poll(pairing.request.id, pairing.claim).credential!.token;
-    const principal = database.transaction(() => pairings.principal(token)!).immediate();
+    const mandateInput = { id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress,
+        publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) };
+    const kit = createAgentLocalKitStore(database, now);
+    const registrations = createAgentRegistrationStore(database, now);
+    const connection = kitCredential && kit.connect(mandateInput, fixture.session.userId, generation);
+    function credential() {
+        if (connection) {
+            if (kitCredential === 'initial') return connection.bearerToken;
+            registrations.renew(fixture.session.userId, generation, randomUUID());
+            return registrations.retrieve(connection.registrationToken).token;
+        }
+        const mandate = mandates.create(mandateInput, fixture.session.userId, generation);
+        const pairing = pairings.request('Synthetic apply agent', [...AGENT_OPERATIONS]);
+        pairings.approve(pairing.request.id, pairing.request.code, mandate.id, fixture.session.userId, generation);
+        return pairings.poll(pairing.request.id, pairing.claim).credential!.token;
+    }
+    const token = credential();
+    const principal = database.transaction(() => pairings.principal(token) ?? registrations.principal(token)!).immediate();
+    const mandate = mandates.read(principal.mandateRef)!;
     const id = randomUUID();
     const seal = (itemId: string, kind: Parameters<typeof sealAgentItemNode>[1]['kind']) => sealAgentItemNode(publicKey,
         { mandateRef: mandate.id, visitId: id, itemId, kind }, new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_APPLICATION' })));
@@ -87,7 +105,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         })).immediate();
         return { replacement, close: () => database.transaction(() => store.close(principal, replacement, staged.revision)).immediate() };
     }
-    return { id, mandate, mandates, principal, operations, prepareCorrection, close,
+    return { id, mandate, mandates, principal, operations, prepareCorrection, close, token, connection, kit, registrations, generation,
         whole(): AgentApplicationInput { return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision, items }; } };
 }
 
@@ -230,7 +248,7 @@ test('a closed deposit survives expiry and revocation of its mandate with its or
     assert.deepEqual(snapshot(), after);
 });
 
-test('application requires a closed audit receipt, a current admin session and a non-revoked agent', async () => {
+test('application requires a closed audit receipt, a current admin session and authority at closure', async () => {
     const f = await visit();
     const before = snapshot();
     for (const session of [{ ...fixture.session, role: 'viewer' as const }, { ...fixture.session, expiresAt: Date.now() - 1 },
@@ -238,7 +256,7 @@ test('application requires a closed audit receipt, a current admin session and a
         assert.throws(() => applyAgentVisit(request, session, f.whole()), /AGENT_APPLICATION_DENIED/);
     }
     assert.deepEqual(snapshot(), before);
-    database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=?').run(Date.now(), f.principal.agentRef);
+    database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=?').run(f.mandate.createdAt - 1, f.principal.agentRef);
     assert.throws(() => applyAgentVisit(request, fixture.session, f.whole()), /AGENT_APPLICATION_DENIED/);
     const unaudited = await visit();
     const otherId = randomUUID();
@@ -291,6 +309,12 @@ test('native approval commits and audits exactly one plan, and a valid proof can
         challenge: createVisitConfirmationChallenge({ ...binding, reference: randomUUID() }, plan, presentation, publicKey) }));
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant,
         assertLive() { throw new Error('DISCONNECTED_SYNTHETIC_PEER'); } }), /DISCONNECTED_SYNTHETIC_PEER/);
+    const rollbackProbe = database.transaction(() => {
+        database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=?').run(Date.now(), f.principal.agentRef);
+        assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, grant), /AGENT_APPLICATION_DENIED/);
+        throw new Error('SYNTHETIC_PROBE_COMPLETE');
+    });
+    assert.throws(rollbackProbe, /SYNTHETIC_PROBE_COMPLETE/);
     assert.deepEqual(snapshot(), before);
     assert.equal(hasAgentVisitConfirmationReceipt(reference, f.principal), false);
 
@@ -463,5 +487,45 @@ test('natural expiry preserves explicit review of a closed deposit without resto
         assert.deepEqual(database.prepare("SELECT proposer_ref,mandate_ref FROM audit_events WHERE subject_ref=? AND event_type='agent.item.applied'").all(note.id),
             [{ proposer_ref: f.principal.agentRef, mandate_ref: f.mandate.id }]);
         assert.deepEqual(readAgentCassette(database, f.id, fixture.session.userId), sealed);
+    }
+});
+
+test('disconnect preserves physician review of completed initial and renewed deposits', async () => {
+    database.prepare("UPDATE users SET role='admin' WHERE id=?").run(fixture.session.userId);
+    for (const credential of ['initial', 'renewed'] as const) {
+        const f = await visit('openai', true, 'note', Date.now(), credential);
+        assert.ok(f.connection);
+        const { registrationToken } = f.connection;
+        const actor = fixture.session.userId, agent = f.principal.agentRef;
+        const pending = () => pendingAgentVisitCount(database, actor, f.generation, agent);
+        assert.equal(pending(), 1);
+        assert.equal(pendingAgentVisitCount(database, actor, f.generation, randomUUID()), 0);
+        assert.equal(pendingAgentVisitCount(database, 'synthetic-other-owner', f.generation, agent), 0);
+        assert.equal(pendingAgentVisitCount(database, actor, randomUUID(), agent), 0);
+        f.prepareCorrection();
+        assert.equal(pending(), 1);
+        assert.throws(() => f.kit.disconnect(actor, f.generation, agent, 0), PendingAgentVisitsChanged);
+        assert.equal(f.kit.status(actor).connected, true);
+        const closed = readAgentCassette(database, f.id, actor)!;
+        const plan = f.whole(), note = plan.items[0]!;
+        f.kit.disconnect(actor, f.generation, agent, pending());
+        f.registrations.renew(actor, f.generation, randomUUID());
+        assert.throws(() => f.registrations.retrieve(registrationToken), /AGENT_MANDATE_DENIED/);
+        const visitId = randomUUID();
+        const attempt = syntheticLoopbackRequest('http://127.0.0.1/api/agent/v1/visits', { method: 'POST',
+            headers: { authorization: 'Bearer ' + f.token } });
+        const anchor = sealAgentItemNode(f.mandate.publicKey, { mandateRef: f.mandate.id, visitId, itemId: visitId, kind: 'anchor' }, Buffer.from('synthetic anchor'));
+        assert.throws(() => withAuthenticatedAgentTransaction(database, attempt, 'visita.apri', principal =>
+            createAgentCassetteStore(database).open(principal, visitId, anchor)), error => error instanceof AgentChannelDenied && error.status === 401);
+        assert.equal(readAgentCassette(database, visitId, actor), undefined);
+        assert.doesNotThrow(() => applyAgentVisit(request, fixture.session, plan), 'explicit physician review survives disconnect');
+        assert.deepEqual(database.prepare('SELECT patient_id FROM entries WHERE id=?').get(note.id), { patient_id: fixture.patientId });
+        assert.equal(pending(), 0);
+        const event = database.prepare('SELECT count(*) FROM audit_events WHERE actor_ref=? AND proposer_ref=? AND mandate_ref=? AND event_type=? AND outcome=?').pluck();
+        for (const [event_type, outcome] of [['agent.cassette.closed', 'success'], ['agent.operation.attempted', 'denied'], ['agent.visit.applied', 'success']]) {
+            assert.equal(event.get(actor, agent, f.mandate.id, event_type, outcome), 1, event_type);
+        }
+        assert.deepEqual(readAgentCassette(database, f.id, actor), closed);
+        f.kit.finishDisconnect(agent, f.generation);
     }
 });

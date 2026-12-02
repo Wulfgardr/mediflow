@@ -117,6 +117,29 @@ export default function AgentSettingsPage() {
         }
         setReadAt(Date.now());
     }
+    async function revokeAgent(id: string, name: string, localKitButton = false) {
+        const endpoint = '/api/agent-mandates/registrations';
+        const preview = await fetch(endpoint + '?pendingVisits=' + encodeURIComponent(id), { cache: 'no-store' });
+        if (!preview.ok) throw new Error('Conteggio delle visite non disponibile. Riprova.');
+        const { pendingVisits } = await preview.json() as { pendingVisits: number };
+        if (!Number.isSafeInteger(pendingVisits) || pendingVisits < 0) throw new Error('Conteggio delle visite non disponibile. Riprova.');
+        const visits = pendingVisits === 0 ? 'Nessuna visita da decidere.'
+            : pendingVisits === 1 ? '1 visita in attesa. Potrai ancora applicarla.'
+            : `Puoi ancora applicare le ${pendingVisits} visite in attesa.`;
+        const answer = await confirm({
+            title: localKitButton ? 'Scollegare Codex · Ambulatorio?' : `Revocare l’accesso di ${name}?`,
+            message: id === localKit?.agentRef ? `${visits} I contesti verranno rimossi dal kit.` : visits,
+            confirmLabel: localKitButton ? 'Scollega' : 'Conferma revoca',
+            tone: 'danger',
+        });
+        if (!answer.confirmed) return;
+        const response = await fetch(endpoint, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, pendingVisits }) });
+        if (response.status === 409) throw new Error('Il numero di visite in attesa è cambiato. Controlla il conteggio e riprova.');
+        if (!response.ok) throw new Error('denied');
+        setLocalKitConfirming(false);
+        await refresh();
+    }
     useAgentSettingsLoad(() => refresh().catch(() => { setError('Operazione non riuscita. Riprova.'); }));
     const localKitConnected = Boolean(localKit?.connected);
     const localKitCleanupPending = Boolean(localKit?.cleanupPending);
@@ -194,23 +217,14 @@ export default function AgentSettingsPage() {
                                 type="button"
                                 className={SETTINGS_SECONDARY_BUTTON_CLASS}
                                 disabled={busy}
-                                onClick={async () => {
-                                    if (!localKitCleanupPending) {
-                                        const answer = await confirm({
-                                            title: 'Scollegare Codex · Ambulatorio?',
-                                            message: 'Revoca l’accesso e rimuove i contesti dal kit.',
-                                            confirmLabel: 'Scollega',
-                                            tone: 'danger',
-                                        });
-                                        if (!answer.confirmed) return;
-                                    }
-                                    await run(async () => {
-                                        const response = await fetch('/api/agent-mandates/local-kit', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
-                                        if (!response.ok) throw new Error(await readFailureMessage(response));
-                                        setLocalKitConfirming(false);
-                                        await refresh();
-                                    });
-                                }}
+                                onClick={() => run(async () => {
+                                    if (!localKit?.agentRef) return;
+                                    if (!localKitCleanupPending) return revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true);
+                                    const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
+                                        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
+                                    if (!response.ok) throw new Error(await readFailureMessage(response));
+                                    await refresh();
+                                })}
                             >
                                 {localKitCleanupPending ? 'Riprova pulizia' : 'Scollega'}
                             </button>
@@ -426,19 +440,7 @@ export default function AgentSettingsPage() {
                         : `Ultimo rinnovo · ${new Date(registration.lastRenewalAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}`}</p>
                 </div>
                 {registration.revokedAt === null && <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
-                    aria-label={`Revoca ${registration.name}`} onClick={async () => {
-                        const answer = await confirm({
-                            title: 'Revocare l’accesso del client?',
-                            message: registration.id === localKit?.agentRef ? 'Rimuove anche i contesti dal kit.' : registration.name,
-                            confirmLabel: 'Conferma revoca',
-                            tone: 'danger',
-                        });
-                        if (!answer.confirmed) return;
-                        await run(async () => {
-                        const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
-                            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: registration.id }) });
-                        if (!response.ok) throw new Error('denied'); await refresh();
-                    }); }}>Revoca</button>}
+                    aria-label={`Revoca ${registration.name}`} onClick={() => run(() => revokeAgent(registration.id, registration.name))}>Revoca</button>}
             </li>)}</ul>
         </section>}
         <section id="mandati" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Mandati</h3>

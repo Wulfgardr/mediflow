@@ -1,15 +1,15 @@
-# Revisione medica dopo la scadenza naturale del mandato
+# Revisione medica dopo la scadenza del mandato o lo scollegamento dell’agente
 
-Una cassetta chiusa durante la validità del mandato può essere revisionata dal medico anche dopo la scadenza. Il deposito dell’agente e la conferma nativa richiedono invece che il mandato sia ancora valido. La sessione Web del medico, l’archivio, la revisione della cassetta, la versione della scheda e la provenienza del deposito devono soddisfare i controlli del rispettivo canale.
+Il medico può applicare una visita chiusa mentre l’agente era autorizzato anche dopo la scadenza del mandato o lo scollegamento. La regola vale per la visita intera e per la singola voce. La conferma nativa richiede ancora un agente attivo e un mandato valido al commit.
 
 | Proprietà | Cosa verifica |
 | --- | --- |
-| `ExplicitReviewSurvives` | Una revisione esplicita altrimenti ammessa rimane disponibile dopo la scadenza, sia per la visita intera sia per la singola voce. |
-| `QualifiedReviewOnly` | La decisione richiede una cassetta chiusa, provenienza verificata, agente attivo e autorità medica corrente. Il canale nativo controlla anche il termine attuale. |
-| `NoExpiredDeposit` | L’agente perde il diritto di depositare alla scadenza, anche se aveva già aperto la cassetta. |
+| `ExplicitReviewSurvives`, `DisconnectedReviewSurvives` | La scadenza e lo scollegamento lasciano disponibile la revisione esplicita di un deposito verificato. |
+| `QualifiedReviewOnly` | La decisione richiede una ricevuta di chiusura, la provenienza verificata e una sessione medica valida al momento della revisione. Il canale nativo verifica anche l’accesso attuale dell’agente. |
+| `NoExpiredDeposit`, `NoRevokedDeposit` | Un agente scaduto o scollegato non può depositare, anche se apre una nuova visita. |
 
-TLC varia l’ordine di chiusura, scadenza, revoca dell’agente, fine della sessione, deposito e revisione. `evidence` riassume i vincoli sul mandato originario, il collegamento con la registrazione e l’audit di chiusura. `doctor` riassume sessione, archivio e condizioni sulla scheda al commit. I tre mutanti alterano una regola ciascuno. I testimoni raggiungono la revisione dopo la scadenza con deposito negato, il diniego dopo revoca dell’agente e il deposito valido seguito dalla revisione.
+TLC varia l’ordine di chiusura, scadenza, revoca, fine della sessione medica, deposito e revisione. `evidence` rappresenta i controlli sul mandato originario, sulle operazioni concesse e sulla ricevuta di chiusura. `doctor` rappresenta sessione, archivio e controlli sulla scheda al commit. `Deposit(TRUE)` tenta il deposito in una nuova cassetta. I testimoni raggiungono sia la revisione dopo scadenza sia la revisione dopo revoca con un nuovo deposito respinto. I mutanti reintroducono i blocchi storici oppure indeboliscono i controlli di ammissione.
 
-La prova SQLite chiude due cassette con un orologio sintetico e presenta le richieste successive al termine naturale. Il mandato conserva il valore nullo di revoca. Un nuovo deposito viene respinto senza modificare cassetta e audit. Il medico può ancora applicare la visita o tenere la singola nota. Il test rilegge la voce sulla scheda e verifica agente e mandato nell’audit. Il mutante sul codice pretende un mandato ancora vigente anche nella revisione storica. Il caso automatico è respinto dal contratto del payload. Le prove preesistenti coprono separatamente la conferma nativa e le condizioni negative di ammissione.
+Le prove SQLite esercitano la scadenza naturale, il token iniziale del kit e un mandato rinnovato. Dopo lo scollegamento verificano il rifiuto del token e del rinnovo, la scrittura medica sulla scheda e la provenienza nell’audit. I mutanti sul codice reintroducono la verifica del termine attuale o il blocco di ogni agente revocato. Il conteggio prima della revoca è verificato sul codice e sul percorso Web.
 
-La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](../agent-item-decision/README.md), che verifica gli effetti delle decisioni cliniche successive.
+La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](../agent-item-decision/README.md).

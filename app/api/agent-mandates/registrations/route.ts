@@ -1,7 +1,9 @@
 import { requireAgentSettingsSession } from '@/lib/security/agent-settings-session';
 import { disconnectLocalKit } from '@/lib/security/agent-local-kit-http';
 import { createAgentLocalKitStore } from '@/lib/agent-local-kit-store';
-import { createAgentRegistrationStore } from '@/lib/agent-registration-store';
+import { isAgentId } from '@/lib/agent-cassette-crypto';
+import { pendingAgentVisitCount } from '@/lib/agent-cassette-queue';
+import { createAgentRegistrationStore, PendingAgentVisitsChanged } from '@/lib/agent-registration-store';
 import { AgentMandateDenied } from '@/lib/agent-mandate-store';
 import { openDbServer } from '@/lib/db-server';
 import { readNativeNetworkJson } from '@/lib/native-network-json-body';
@@ -12,23 +14,34 @@ const reply = (value: unknown, status = 200) => Response.json(value, { status, h
 export async function GET(request: Request): Promise<Response> {
     try {
         const access = await requireAgentSettingsSession(request, false);
-        return access ? reply(createAgentRegistrationStore(openDbServer()).list(access.session.userId)) : reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+        if (!access) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+        const database = openDbServer();
+        const id = new URL(request.url).searchParams.get('pendingVisits');
+        if (id === null) return reply(createAgentRegistrationStore(database).list(access.session.userId));
+        if (!isAgentId(id)) return reply({ code: 'INVALID_INPUT' }, 400);
+        return reply({ pendingVisits: pendingAgentVisitCount(database, access.session.userId, access.generation, id) });
     } catch { return reply({ code: 'AGENT_REGISTRATION_UNAVAILABLE' }, 503); }
 }
 
 export async function DELETE(request: Request): Promise<Response> {
     try {
         const body = await readNativeNetworkJson(request, 128, { signal: request.signal, deadline: performance.now() + 2000 }) as Record<string, unknown>;
-        if (!body || Object.keys(body).join(',') !== 'id' || typeof body.id !== 'string') return reply({ code: 'INVALID_INPUT' }, 400);
+        if (!body || !isAgentId(body.id) || Object.keys(body).some(key => key !== 'id' && key !== 'pendingVisits')
+            || (body.pendingVisits !== undefined && (typeof body.pendingVisits !== 'number' || !Number.isSafeInteger(body.pendingVisits) || body.pendingVisits < 0))) {
+            return reply({ code: 'INVALID_INPUT' }, 400);
+        }
         const access = await requireAgentSettingsSession(request, true);
         if (!access) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
         const database = openDbServer();
         const kit = createAgentLocalKitStore(database);
         if (kit.status(access.session.userId).agentRef === body.id) {
-            const complete = disconnectLocalKit(kit, access.session.userId, access.generation, body.id);
+            const complete = disconnectLocalKit(kit, access.session.userId, access.generation, body.id, body.pendingVisits);
             return reply(complete ? { status: 'revoked' } : { status: 'revoked', cleanupPending: true });
         }
-        createAgentRegistrationStore(database).revoke(body.id, access.session.userId, access.generation);
+        createAgentRegistrationStore(database).revoke(body.id, access.session.userId, access.generation, body.pendingVisits);
         return reply({ status: 'revoked' });
-    } catch (error) { return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }
+    } catch (error) {
+        if (error instanceof PendingAgentVisitsChanged) return reply({ code: 'PENDING_VISITS_CHANGED' }, 409);
+        return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503);
+    }
 }

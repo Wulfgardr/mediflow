@@ -6,11 +6,9 @@ import { createAgentMandateStore } from './agent-mandate-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import { AGENT_ITEM_OPERATION, cassetteItems, validAgentCassetteItem, type AgentCassette } from './agent-cassette-contract';
 import { isAgentId, validAgentEnvelope } from './agent-cassette-crypto';
-import type { AgentCassetteIndexEntry, AgentCassetteIndexPage, AgentCassetteReviewBlock } from './agent-visit-application-contract';
-
-export const AGENT_CASSETTE_COMPLETE = 'cassette_complete';
-const correctionOpened = 'agent.cassette.correction.opened';
-const superseded = 'agent.cassette.superseded';
+import type { AgentCassetteReviewStatus } from './agent-visit-application-contract';
+import { pendingCassetteVisibility, correctionOpened, superseded, visitDiscarded } from './agent-cassette-queue';
+export { readAgentCassetteIndex, AGENT_CASSETTE_COMPLETE } from './agent-cassette-queue';
 
 export class AgentCassetteDenied extends Error {
     constructor(readonly status: 400 | 403 | 404 | 409) { super('AGENT_CASSETTE_DENIED'); }
@@ -18,21 +16,10 @@ export class AgentCassetteDenied extends Error {
 const projection = `id,mandate_ref AS mandateRef,agent_ref AS agentRef,actor_ref AS actorRef,archive_generation AS archiveGeneration,
     public_key AS publicKey,wrapped_private_key AS wrappedPrivateKey,model_provider AS modelProvider,allows_clinical_egress AS allowsClinicalEgress,
     anchor_ciphertext AS anchorCiphertext,items_ciphertext AS itemsCiphertext,status,revision,deposited_at AS depositedAt,modified_at AS modifiedAt`;
-function pendingCassetteVisibility() {
-    return `NOT EXISTS (
-        SELECT 1 FROM audit_events AS event
-        WHERE event.actor_ref=cassette.actor_ref AND event.subject_ref=cassette.id
-        AND event.subject_type='agent_operation' AND event.proposer_ref=cassette.agent_ref
-        AND event.outcome='success' AND event.source_surface='agent'
-        AND (event.event_type='${superseded}' OR (cassette.status='open' AND event.event_type='${correctionOpened}'))
-    )`;
-}
-
 export function readAgentCassette(database: Database.Database, id: string, actorRef: string): AgentCassette | undefined {
     return database.prepare(`SELECT ${projection} FROM agent_cassettes AS cassette
-        WHERE id=? AND actor_ref=? AND ${pendingCassetteVisibility()}`).get(id, actorRef) as AgentCassette | undefined;
+        WHERE id=? AND actor_ref=? AND ${pendingCassetteVisibility}`).get(id, actorRef) as AgentCassette | undefined;
 }
-const visitDiscarded = 'agent.visit.discarded';
 
 export function agentCassetteDiscardReceipt(database: Database.Database, cassette: AgentCassette): { eventId: string } | undefined {
     return database.prepare(`SELECT event_id AS eventId FROM audit_events
@@ -41,8 +28,8 @@ export function agentCassetteDiscardReceipt(database: Database.Database, cassett
         .get(visitDiscarded, cassette.id, cassette.actorRef, cassette.agentRef, cassette.mandateRef) as { eventId: string } | undefined;
 }
 
-export function agentCassetteReviewBlock(database: Database.Database, cassette: AgentCassette): AgentCassetteReviewBlock | undefined {
-    if (cassette.status !== 'closed') return;
+export function agentCassetteReviewStatus(database: Database.Database, cassette: AgentCassette): AgentCassetteReviewStatus {
+    if (cassette.status !== 'closed') return {};
     const mandate = createAgentMandateStore(database).read(cassette.mandateRef);
     const closed = database.prepare(`SELECT occurred_at AS at FROM audit_events
         WHERE event_type='agent.cassette.closed' AND subject_type='agent_operation' AND subject_ref=?
@@ -53,37 +40,18 @@ export function agentCassetteReviewBlock(database: Database.Database, cassette: 
         || mandate.publicKey !== cassette.publicKey || mandate.wrappedPrivateKey !== cassette.wrappedPrivateKey
         || cassette.depositedAt < mandate.createdAt || cassette.modifiedAt < cassette.depositedAt || closed.at < cassette.modifiedAt
         || cassette.modifiedAt >= mandate.expiresAt
-        || (mandate.revokedAt !== null && cassette.modifiedAt > mandate.revokedAt)) return 'deposit_unverified';
+        || (mandate.revokedAt !== null && cassette.modifiedAt > mandate.revokedAt)) return { reviewBlock: 'deposit_unverified' };
     const legacy = database.prepare('SELECT revoked_at AS revokedAt,expires_at AS expiresAt,operations FROM agent_clients WHERE id=? AND mandate_ref=?')
         .get(cassette.agentRef, cassette.mandateRef) as { revokedAt: number | null; expiresAt: number; operations: string } | undefined;
     const client = legacy ?? createAgentRegistrationStore(database).registrationForCassette(cassette.agentRef, cassette.mandateRef);
-    if (!client || (legacy && legacy.expiresAt <= cassette.modifiedAt)) return 'deposit_unverified';
-    if (client.revokedAt !== null) return 'agent_revoked';
+    if (!client || (legacy && legacy.expiresAt <= cassette.modifiedAt)) return { reviewBlock: 'deposit_unverified' };
+    if (client.revokedAt !== null && closed.at > client.revokedAt) return { reviewBlock: 'deposit_unverified' };
     const operations: unknown = JSON.parse(client.operations);
     const required = ['visita.apri', 'visita.chiudi', ...cassetteItems(cassette).map(item => AGENT_ITEM_OPERATION[item.kind])] as const;
     if (!validAgentOperations(operations) || !required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) {
-        return 'deposit_unverified';
+        return { reviewBlock: 'deposit_unverified' };
     }
-}
-export function readAgentCassetteIndex(database: Database.Database, actorRef: string, after: string | null): AgentCassetteIndexPage {
-    const pageSize = 64;
-    const rows = database.prepare(`SELECT cassette.id, cassette.archive_generation AS archiveGeneration, cassette.status,
-        cassette.revision, cassette.deposited_at AS depositedAt
-        FROM agent_cassettes AS cassette WHERE cassette.actor_ref=? AND ${pendingCassetteVisibility()}
-        AND (? IS NULL OR (cassette.deposited_at, cassette.id) >
-            (SELECT cursor.deposited_at, cursor.id FROM agent_cassettes AS cursor WHERE cursor.actor_ref=? AND cursor.id=?))
-        AND NOT EXISTS (
-            SELECT 1 FROM audit_events AS event
-            WHERE event.actor_ref=cassette.actor_ref
-            AND event.subject_type='agent_operation' AND event.subject_ref=cassette.id
-            AND event.proposer_ref=cassette.agent_ref AND event.mandate_ref=cassette.mandate_ref
-            AND event.outcome='success' AND event.source_surface='agent'
-            AND (event.event_type IN ('agent.visit.decided','${visitDiscarded}') OR (event.event_type='agent.visit.applied' AND EXISTS (SELECT 1 FROM json_each(
-                CASE WHEN json_valid(event.redacted_metadata) THEN event.redacted_metadata ELSE '{}' END, '$.flags'
-            ) WHERE value=?)))
-        ) ORDER BY cassette.deposited_at, cassette.id LIMIT ?`).all(actorRef, after, actorRef, after, AGENT_CASSETTE_COMPLETE, pageSize + 1) as AgentCassetteIndexEntry[];
-    const visits = rows.slice(0, pageSize);
-    return { visits, next: rows.length > pageSize ? visits.at(-1)!.id : null };
+    return client.revokedAt === null ? {} : { agentDisconnected: true };
 }
 export function createAgentCassetteStore(database: Database.Database, now = Date.now) {
     function admit(principal: AgentPrincipal, operation: AgentOperation) {
