@@ -95,7 +95,7 @@ test('lease spans native open and close; successful maintenance admits the next 
     } finally { f.cleanup(); }
 });
 
-test('a durable gate left by a terminated closer admits the next opener without reaping its lease', async () => {
+test('a terminated closer leaves its lease for exclusive maintenance after the next opener', async () => {
     const f = fixture();
     const w = interruptedClose(f);
     try {
@@ -111,7 +111,7 @@ test('a durable gate left by a terminated closer admits the next opener without 
         assert.equal(fs.existsSync(path.join(directory, 'gate')), false);
         assert.deepEqual(fs.readdirSync(path.join(directory, 'leases')).map(name => [name, fs.readFileSync(path.join(directory, 'leases', name), 'utf8')]), leasesBefore);
         assert.deepEqual(fs.readFileSync(f.target), bytes);
-        await assert.rejects(runWithSqliteMaintenance(f.target, { timeoutMs: 20 }, () => assert.fail('stale lease is not a drain receipt')), /drain_timeout/);
+        await runWithSqliteMaintenance(f.target, { timeoutMs: 20 }, () => assert.deepEqual(fs.readdirSync(path.join(directory, 'leases')), []));
     } finally {
         if (w.worker.exitCode === null && w.worker.signalCode === null) w.worker.kill('SIGKILL');
         await w.terminal; f.cleanup();
@@ -563,26 +563,103 @@ test('failed native close retains the lease and blocks maintenance', async () =>
     } finally { participant.database.close = nativeClose; if (participant.database.open) participant.database.close(); f.cleanup(); }
 });
 
-test('interrupted participant is never reaped from PID or mtime', async () => {
+for (const timing of ['before intent', 'during drain']) {
+    test(`maintenance retires the Web lease after SIGKILL ${timing}`, async () => {
+        const f = fixture();
+        const w = child(`
+            import path from 'node:path';
+            import { openAdmittedSqlite } from './lib/sqlite-maintenance-admission.mjs';
+            const handle = openAdmittedSqlite(path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db'), { role: 'web' });
+            handle.database.prepare('INSERT INTO synthetic_values (value) VALUES (?)').run('before stop');
+            process.send('open');
+            setInterval(() => {}, 1000);
+        `, f.dir);
+        try {
+            assert.equal(await message(w.worker), 'open');
+            const dir = path.join(store(f.target), 'leases');
+            const [file] = fs.readdirSync(dir);
+            const record = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+            assert.equal(record.pid, w.worker.pid);
+            const stop = async () => {
+                w.worker.kill('SIGKILL');
+                await w.terminal;
+                assert.throws(() => process.kill(record.pid, 0), { code: 'ESRCH' });
+            };
+            if (timing === 'before intent') await stop();
+            const value = await runWithSqliteMaintenance(f.target, {
+                timeoutMs: 100, drain: timing === 'during drain' ? stop : undefined,
+            }, () => {
+                assert.deepEqual(fs.readdirSync(dir), []);
+                const db = new Database(f.target, { readonly: true });
+                try { return db.prepare('SELECT value FROM synthetic_values').pluck().get(); }
+                finally { db.close(); }
+            });
+            assert.equal(value, 'before stop');
+            assert.deepEqual(fs.readdirSync(store(f.target)).sort(), ['leases', 'protocol.json']);
+        } finally {
+            if (w.worker.exitCode === null && w.worker.signalCode === null) w.worker.kill('SIGKILL');
+            await w.terminal;
+            f.cleanup();
+        }
+    });
+}
+
+test('maintenance preserves an old lease whose PID now belongs to a live process', async () => {
     const f = fixture();
-    const w = child(`
-        import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-        import { openAdmittedSqlite } from './lib/sqlite-maintenance-admission.mjs';
-        openAdmittedSqlite(path.join(process.env.MEDIFLOW_DATA_DIR, 'medical.db'));
-        process.exit(86);
-    `, f.dir);
     try {
-        assert.equal(await w.terminal, 86, w.output());
-        const files = fs.readdirSync(path.join(store(f.target), 'leases'));
-        assert.equal(files.length, 1);
-        const file = path.join(store(f.target), 'leases', files[0]);
+        openAdmittedSqlite(f.target).closeSync();
+        const dir = path.join(store(f.target), 'leases');
+        const target = fs.realpathSync(f.target), id = randomUUID();
+        const record = JSON.stringify({ version: 1, target, id, role: 'web', pid: process.pid });
+        const file = path.join(dir, id + '.json');
+        fs.writeFileSync(file, record);
         fs.utimesSync(file, new Date(0), new Date(0));
-        const before = fs.readFileSync(file);
-        await assert.rejects(runWithSqliteMaintenance(f.target, { timeoutMs: 10 }, () => assert.fail('no snapshot')), /drain_timeout/);
-        assert.deepEqual(fs.readFileSync(file), before);
+        await assert.rejects(runWithSqliteMaintenance(f.target, { timeoutMs: 20 }, () => {}), /processo ancora attivo/);
+        assert.equal(fs.readFileSync(file, 'utf8'), record);
+        assert.equal(fs.existsSync(path.join(store(f.target), 'intent.json')), false);
     } finally { f.cleanup(); }
 });
+
+test('an inconclusive PID probe preserves the lease and refuses maintenance', async () => {
+    const f = fixture(), participant = openAdmittedSqlite(f.target, { role: 'web' });
+    const nativeKill = process.kill;
+    try {
+        const dir = path.join(store(f.target), 'leases');
+        const [file] = fs.readdirSync(dir);
+        const before = fs.readFileSync(path.join(dir, file));
+        process.kill = (pid, signal) => {
+            if (pid === process.pid && signal === 0) throw Object.assign(new Error(), { code: 'EPERM' });
+            return nativeKill(pid, signal);
+        };
+        await assert.rejects(runWithSqliteMaintenance(f.target, { timeoutMs: 20 }, () => {}),
+            /verificare il processo/, 'uncertain owner must block maintenance');
+        assert.equal(participant.database.open, true);
+        assert.deepEqual(fs.readFileSync(path.join(dir, file)), before);
+    } finally {
+        process.kill = nativeKill;
+        participant.database.close();
+        f.cleanup();
+    }
+});
+
+for (const fault of ['truncated', 'different target', 'different id', 'invalid pid', 'invalid role']) {
+    test(`maintenance preserves a lease with ${fault} identity`, async () => {
+        const f = fixture();
+        try {
+            openAdmittedSqlite(f.target).closeSync();
+            const id = randomUUID();
+            const record = { version: 1, id: fault === 'different id' ? randomUUID() : id,
+                target: fs.realpathSync(f.target) + (fault === 'different target' ? '.other' : ''),
+                pid: fault === 'invalid pid' ? 2 ** 32 : process.pid, role: fault === 'invalid role' ? ['web'] : 'web' };
+            const file = path.join(store(f.target), 'leases', id + '.json');
+            const bytes = fault === 'truncated' ? '{' : JSON.stringify(record);
+            fs.writeFileSync(file, bytes);
+            await assert.rejects(runWithSqliteMaintenance(f.target, {}, () => {}), /verificare il processo/);
+            assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+            assert.equal(fs.existsSync(path.join(store(f.target), 'intent.json')), false);
+        } finally { f.cleanup(); }
+    });
+}
 
 test('callback failure preserves intent and denies later admission', async () => {
     const f = fixture();
