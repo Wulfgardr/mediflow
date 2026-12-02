@@ -181,3 +181,28 @@ test('Apri quadro has one destination while folder navigation is pending', async
     expect((await documentRequests(page).delete(`/api/patients/${patient!.id}`, { data: { version } })).status()).toBe(200);
   }
 });
+
+test('the directory reads the selected patient details only on entering document review', async ({ page }) => {
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  const marker = await createPatients(page, 1);
+  const detailPaths = ['/api/entries', '/api/therapies', '/api/checkups', '/api/observations', '/api/attachments'];
+  const reads: { path: string; patient: string }[] = [];
+  page.on('response', response => {
+    const url = new URL(response.url());
+    const patient = url.searchParams.get('patientId');
+    if (response.ok() && patient && detailPaths.includes(url.pathname)) reads.push({ path: url.pathname, patient });
+  });
+  await page.goto('/?area=incarico');
+  await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+  const row = page.getByTestId('lume-patient-row').filter({ hasText: marker });
+  await expect(row).toBeVisible();
+  const patient = await row.getAttribute('data-patient-id');
+  await page.waitForLoadState('networkidle');
+  expect(reads).toEqual([]);
+
+  await page.goto('/?area=revisione&paziente=' + patient);
+  await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+  await expect(page.getByTestId('lume-review-case')).toContainText(marker);
+  await expect.poll(() => reads.map(read => read.path).sort()).toEqual([...detailPaths].sort());
+  expect(reads.every(read => read.patient === patient)).toBe(true);
+});
