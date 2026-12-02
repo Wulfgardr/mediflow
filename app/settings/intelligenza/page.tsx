@@ -89,6 +89,7 @@ function CountsView({ counts }: { counts: IntelligenceCounts }) {
 type SwitchControl = Readonly<{
     pending: ReadonlyMap<string, boolean>;
     disabled: boolean;
+    applying: boolean;
     onToggle: (functionId: 'patient_insight' | 'document_synthesis' | 'smart_import', enabled: boolean) => void;
     onReread: () => void;
     now: number;
@@ -113,7 +114,7 @@ function StatusCell({ row, control }: { row: OverviewRow; control: SwitchControl
         {pending === undefined ? <span>{status.enabled ? 'Attiva' : 'Spenta'}</span>
             : <span className={styles.pendingLabel}>{pending ? 'Da attivare' : 'Da spegnere'}</span>}
         <button type="button" role="switch" aria-checked={shown} aria-label={row.title} className={styles.switch}
-            disabled={control.disabled && pending === undefined}
+            disabled={pending === undefined ? control.disabled : control.applying}
             onClick={() => control.onToggle(status.functionId, !shown)} />
     </span>;
 }
@@ -162,6 +163,7 @@ export default function SettingsIntelligencePage() {
     const control: SwitchControl = {
         pending, now,
         disabled: !active || view.busy || !activationSupported || !!view.proposed,
+        applying: view.busy,
         preferencesLoading: active && view.busy && !view.dto,
         onReread: reread,
         onToggle: (functionId, enabled) => {

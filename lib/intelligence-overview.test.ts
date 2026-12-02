@@ -8,9 +8,9 @@ import {
     EGRESS_READINGS,
     deriveEgressAnswer,
     deriveIntelligenceOverview,
-    parseMandateSummaries,
     parseNetworkOperatingMode,
     pendingSwitches,
+    readSendingAuthorizations,
     type IntelligenceReadings,
     type MandateSummary,
 } from './intelligence-overview';
@@ -158,10 +158,42 @@ test('proprietà: «No» richiede tutte e quattro le letture riuscite e nessun p
     ), { numRuns: 300 });
 });
 
-test('i confini validano le letture', () => {
-    assert.deepEqual(parseMandateSummaries([{ ...mandate(), id: 'x', operations: [] }]), [mandate()]);
+const reader = (oneOff: unknown, registered: unknown) => async (url: string) => {
+    if (url === '/api/agent-mandates') return oneOff;
+    if (url === '/api/agent-mandates/registrations') return registered;
+    throw new Error(url);
+};
+const registration = (overrides: Record<string, unknown> = {}) => ({ id: 'agent-x', name: 'Assistente', lastRenewalAt: NOW - HOUR, revokedAt: null, currentMandate: mandate(), ...overrides });
+
+test('un assistente registrato con il mandato rinnovato conta come invio autorizzato anche senza mandati singoli', async () => {
+    const mandates = await readSendingAuthorizations(reader([], [registration()]));
+    assert.deepEqual(mandates, [mandate()]);
+    const overview = deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'read', value: mandates } });
+    assert.equal(overview.egress.kind, 'yes');
+    assert.deepEqual(overview.egress.paths.map(path => path.id), ['agents']);
+    assert.equal(overview.counts.external, 1);
+    assert.deepEqual(overview.rows.find(row => row.id === 'agents')?.status, { kind: 'mandates', active: 1, latestExpiry: NOW + 4 * HOUR });
+});
+
+test('gli assistenti revocati o mai rinnovati non aggiungono mandati; quelli rinnovati si sommano ai mandati singoli', async () => {
+    assert.deepEqual(await readSendingAuthorizations(reader([], [registration({ revokedAt: NOW - HOUR }), registration({ currentMandate: null })])), []);
+    const oneOff = mandate({ provider: 'anthropic', allowsClinicalEgress: false });
+    assert.deepEqual(await readSendingAuthorizations(reader([{ ...oneOff, id: 'x', operations: [] }], [registration()])), [oneOff, mandate()]);
+});
+
+test('se l’elenco degli assistenti registrati non si legge, la lettura dei mandati è incompleta e la risposta resta Non letto', async () => {
+    const refused = async (url: string) => { if (url === '/api/agent-mandates/registrations') throw new Error('refused'); return []; };
+    await assert.rejects(readSendingAuthorizations(refused));
+    for (const registered of [null, {}, [{ revokedAt: null }], [registration({ currentMandate: { ...mandate(), provider: 'other' } })]]) {
+        await assert.rejects(readSendingAuthorizations(reader([], registered)));
+    }
+    assert.equal(deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'unread' } }).egress.kind, 'unread');
+});
+
+test('i confini validano le letture', async () => {
+    assert.deepEqual(await readSendingAuthorizations(reader([{ ...mandate(), id: 'x', operations: [] }], [])), [mandate()]);
     for (const value of [null, {}, [{ provider: 'other', allowsClinicalEgress: true, expiresAt: 1, revokedAt: null }], [{ ...mandate(), expiresAt: '1' }]]) {
-        assert.throws(() => parseMandateSummaries(value));
+        await assert.rejects(readSendingAuthorizations(reader(value, [])));
     }
     assert.equal(parseNetworkOperatingMode({ session: { operatingMode: 'network-home-base' } }), 'network-home-base');
     for (const value of [null, {}, { session: {} }, { session: { operatingMode: 'cloud' } }]) assert.throws(() => parseNetworkOperatingMode(value));

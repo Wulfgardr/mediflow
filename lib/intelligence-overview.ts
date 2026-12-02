@@ -230,15 +230,32 @@ export function deriveIntelligenceOverview(readings: IntelligenceReadings): Inte
 
 const MANDATE_PROVIDERS: readonly MandateSummary['provider'][] = ['openai', 'anthropic', 'local'];
 
-export function parseMandateSummaries(value: unknown): readonly MandateSummary[] {
+function parseMandateSummary(entry: unknown): MandateSummary {
+    if (!entry || typeof entry !== 'object') throw new Error('invalid_mandates');
+    const { provider, allowsClinicalEgress, expiresAt, revokedAt } = entry as Record<string, unknown>;
+    if (!MANDATE_PROVIDERS.includes(provider as MandateSummary['provider']) || typeof allowsClinicalEgress !== 'boolean'
+        || !Number.isSafeInteger(expiresAt) || !(revokedAt === null || Number.isSafeInteger(revokedAt))) throw new Error('invalid_mandates');
+    return { provider: provider as MandateSummary['provider'], allowsClinicalEgress, expiresAt: expiresAt as number, revokedAt: revokedAt as number | null };
+}
+
+function parseMandateSummaries(value: unknown): readonly MandateSummary[] {
     if (!Array.isArray(value)) throw new Error('invalid_mandates');
-    return value.map(entry => {
-        if (!entry || typeof entry !== 'object') throw new Error('invalid_mandates');
-        const { provider, allowsClinicalEgress, expiresAt, revokedAt } = entry as Record<string, unknown>;
-        if (!MANDATE_PROVIDERS.includes(provider as MandateSummary['provider']) || typeof allowsClinicalEgress !== 'boolean'
-            || !Number.isSafeInteger(expiresAt) || !(revokedAt === null || Number.isSafeInteger(revokedAt))) throw new Error('invalid_mandates');
-        return { provider: provider as MandateSummary['provider'], allowsClinicalEgress, expiresAt: expiresAt as number, revokedAt: revokedAt as number | null };
+    return value.map(parseMandateSummary);
+}
+
+function parseRegisteredAgentMandates(value: unknown): readonly MandateSummary[] {
+    if (!Array.isArray(value)) throw new Error('invalid_registrations');
+    return value.flatMap(entry => {
+        if (!entry || typeof entry !== 'object') throw new Error('invalid_registrations');
+        const { revokedAt, currentMandate } = entry as Record<string, unknown>;
+        if (!(revokedAt === null || Number.isSafeInteger(revokedAt)) || currentMandate === undefined) throw new Error('invalid_registrations');
+        return revokedAt === null && currentMandate !== null ? [parseMandateSummary(currentMandate)] : [];
     });
+}
+
+export async function readSendingAuthorizations(read: (url: string) => Promise<unknown>): Promise<readonly MandateSummary[]> {
+    const [oneOff, registered] = await Promise.all([read('/api/agent-mandates'), read('/api/agent-mandates/registrations')]);
+    return [...parseMandateSummaries(oneOff), ...parseRegisteredAgentMandates(registered)];
 }
 
 export function parseNetworkOperatingMode(value: unknown): NetworkOperatingMode {

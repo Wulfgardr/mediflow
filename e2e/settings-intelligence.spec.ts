@@ -8,7 +8,7 @@ import { installFunctionsMocks } from './fixtures/settings-functions';
 type Scenario = Readonly<{
     chatgpt: 'disconnected' | 'connected';
     network: 'local-only' | 'network-home-base' | 'failed';
-    mandates: 'none' | 'sending' | 'failed';
+    mandates: 'none' | 'sending' | 'renewed' | 'failed' | 'registrations-failed';
 }>;
 
 const ALL_LOCAL: Scenario = { chatgpt: 'disconnected', network: 'local-only', mandates: 'none' };
@@ -37,9 +37,14 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
             : route.fulfill({ json: { session: { operatingMode: value.network } } });
         if (path === '/api/agent-mandates') return value.mandates === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
-            : route.fulfill({ json: value.mandates === 'none' ? [] : [{ id: '00000000-0000-4000-8000-000000000001', provider: 'openai',
+            : route.fulfill({ json: value.mandates !== 'sending' ? [] : [{ id: '00000000-0000-4000-8000-000000000001', provider: 'openai',
                 operations: ['open_visit'], allowsClinicalEgress: true, actorRef: 'synthetic', archiveGeneration: 'synthetic',
                 createdAt: now - 60_000, expiresAt: now + 4 * 3_600_000, revokedAt: null }] });
+        if (path === '/api/agent-mandates/registrations') return value.mandates === 'registrations-failed'
+            ? route.fulfill({ status: 503, json: { code: 'AGENT_REGISTRATION_UNAVAILABLE' } })
+            : route.fulfill({ json: value.mandates !== 'renewed' ? [] : [{ id: '00000000-0000-4000-8000-000000000002', name: 'Assistente sintetico',
+                lastRenewalAt: now - 60_000, revokedAt: null,
+                currentMandate: { provider: 'openai', allowsClinicalEgress: true, expiresAt: now + 4 * 3_600_000, revokedAt: null } }] });
         return route.fallback();
     });
 }
@@ -170,6 +175,63 @@ test('Intelligenza: una lettura fallita dice «Non letto» e mai «No» finché 
         await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
+});
+
+test('Intelligenza: un assistente con il mandato rinnovato è un’uscita; senza l’elenco degli assistenti la risposta è «Non letto»', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const mock = await installFunctionsMocks(page, baseURL, 'configured');
+    const scenario = { current: { ...ALL_LOCAL, mandates: 'renewed' } as Scenario };
+    await installReadings(page, scenario);
+    try {
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        await openUnlockedDocument(page, '/settings/intelligenza');
+        const egress = page.getByTestId('intelligence-egress-answer');
+        await expect(egress).toContainText('Sì, in un caso che hai autorizzato.');
+        await expect(egress).toContainText('Un assistente collegato');
+        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 mandato attivo fino');
+        await expect(page.getByTestId('intelligence-who-answer')).toContainText('1 servizi esterni in uso');
+        scenario.current = { ...ALL_LOCAL, mandates: 'registrations-failed' };
+        await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();
+        await expect(egress).toContainText('Non letto.');
+        await expect(egress).toContainText('assistenti collegati');
+        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Non letto');
+        expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
+    } finally { await mock.close(); }
+});
+
+test('Intelligenza: mentre si applica, lo switch in attesa non si può più usare per annullare', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const mock = await installFunctionsMocks(page, baseURL, 'configured');
+    await installReadings(page, { current: ALL_LOCAL });
+    let releaseApply: () => void = () => {};
+    const applyHeld = new Promise<void>(resolve => { releaseApply = resolve; });
+    let applyStarted = false;
+    await page.route('**/api/settings/ai/functions', async route => {
+        if (route.request().method() === 'POST') { applyStarted = true; await applyHeld; }
+        return route.fallback();
+    });
+    try {
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        await openUnlockedDocument(page, '/settings/intelligenza');
+        const insight = page.getByTestId('intelligence-who-table').getByRole('switch', { name: 'Quadro paziente', exact: true });
+        await insight.click();
+        const bar = page.getByRole('region', { name: 'Modifiche da confermare' });
+        await expect(bar).toContainText('1 modifica da confermare');
+        await expect(insight).toBeEnabled();
+        await bar.getByRole('button', { name: 'Applica', exact: true }).click();
+        await expect.poll(() => applyStarted).toBe(true);
+        await expect(insight).toBeDisabled();
+        await expect(bar.getByRole('button', { name: 'Annulla', exact: true })).toBeDisabled();
+        releaseApply();
+        await expect(page.getByTestId('settings-intelligence-section').getByRole('status').filter({ hasText: 'Impostazioni salvate e rilette' })).toBeVisible();
+        await expect(insight).toHaveAttribute('aria-checked', 'false');
+        expect(mock.preferenceWrites).toHaveLength(1);
+        expect(mock.blocked).toEqual([]);
+    } finally { releaseApply(); await mock.close(); }
 });
 
 test('/settings/ai porta a Intelligenza e riservatezza', async ({ page }) => {
