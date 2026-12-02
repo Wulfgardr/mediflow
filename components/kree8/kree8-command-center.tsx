@@ -1,7 +1,7 @@
 'use client';
 
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   CalendarClock,
@@ -62,7 +62,7 @@ export function Kree8CommandCenter({
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeCommandId, setActiveCommandId] = useState<string>();
 
   const commands = useMemo<CommandItem[]>(() => {
     const openArea = (area: AreaId) => {
@@ -102,19 +102,19 @@ export function Kree8CommandCenter({
     return commands.filter((command) => `${command.label} ${command.hint}`.toLocaleLowerCase('it-IT').includes(normalized));
   }, [commands, query]);
 
+  const activeCommand = matches.find(command => command.id === activeCommandId) ?? matches[0];
+
   /* il dialog riceve focus nello stesso layout commit in cui compare;
      cosi Escape e il focus trap sono operativi appena la modale e visibile. */
   useLayoutEffect(() => {
     if (!mode) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery('');
-    setActiveIndex(0);
+    setActiveCommandId(undefined);
     if (mode === 'commands') inputRef.current?.focus();
     else dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
     return () => previouslyFocused?.focus();
   }, [mode]);
-
-  useEffect(() => setActiveIndex(0), [query]);
 
   if (!mode) return null;
 
@@ -141,21 +141,22 @@ export function Kree8CommandCenter({
   };
 
   const handleCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const index = activeCommand ? matches.indexOf(activeCommand) : -1;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((current) => Math.min(matches.length - 1, current + 1));
+      setActiveCommandId(matches[Math.min(matches.length - 1, index + 1)]?.id);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((current) => Math.max(0, current - 1));
+      setActiveCommandId(matches[Math.max(0, index - 1)]?.id);
     } else if (event.key === 'Home') {
       event.preventDefault();
-      setActiveIndex(0);
+      setActiveCommandId(matches[0]?.id);
     } else if (event.key === 'End') {
       event.preventDefault();
-      setActiveIndex(Math.max(0, matches.length - 1));
+      setActiveCommandId(matches.at(-1)?.id);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      matches[activeIndex]?.run();
+      activeCommand?.run();
     }
   };
 
@@ -191,9 +192,12 @@ export function Kree8CommandCenter({
                 role="combobox"
                 aria-controls="kree8-command-list"
                 aria-expanded={matches.length > 0}
-                aria-activedescendant={matches[activeIndex] ? `kree8-command-${matches[activeIndex].id}` : undefined}
+                aria-activedescendant={activeCommand ? `kree8-command-${activeCommand.id}` : undefined}
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={event => {
+                  setQuery(event.target.value);
+                  setActiveCommandId(undefined);
+                }}
                 onKeyDown={handleCommandKeyDown}
                 placeholder="Cerca un comando"
                 aria-label="Cerca un comando"
@@ -201,22 +205,22 @@ export function Kree8CommandCenter({
               <kbd>esc</kbd>
             </label>
             <ul id="kree8-command-list" className={styles.commandList} role="listbox" aria-label="Comandi disponibili">
-              {matches.map((command, index) => {
+              {matches.map(command => {
                 const Icon = command.icon;
                 return (
                   <li
                     key={command.id}
                     id={`kree8-command-${command.id}`}
                     role="option"
-                    aria-selected={index === activeIndex}
-                    className={index === activeIndex ? styles.commandActive : styles.command}
+                    aria-selected={command === activeCommand}
+                    className={command === activeCommand ? styles.commandActive : styles.command}
                     onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActiveIndex(index)}
+                    onMouseEnter={() => setActiveCommandId(command.id)}
                     onClick={command.run}
                   >
                     <Icon size={16} aria-hidden="true" />
                     <span><b>{command.label}</b><small>{command.hint}</small></span>
-                    {index === activeIndex ? <CornerDownLeft size={14} aria-hidden="true" /> : null}
+                    {command === activeCommand ? <CornerDownLeft size={14} aria-hidden="true" /> : null}
                   </li>
                 );
               })}

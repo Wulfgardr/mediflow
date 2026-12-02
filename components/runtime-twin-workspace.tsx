@@ -165,16 +165,16 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
             {railOpen ? <PanelLeftClose size={18} aria-hidden /> : <PanelLeftOpen size={18} aria-hidden />}
           </button>
   );
-  const pageCrumbLink = pageCrumb ? <Link className={styles.pageCrumb} href={pageCrumb.href}>{pageCrumb.label}</Link> : null;
+  const pageCrumbLink = pageCrumb ? <Link prefetch={false} className={styles.pageCrumb} href={pageCrumb.href}>{pageCrumb.label}</Link> : null;
   const workspaceBar = (
     <header className={styles.workspaceBar}>
           {!unifiedShell ? railToggle : null}
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
-            <Link className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
+            <Link prefetch={false} className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
             {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId}>
-              <Link href={`/patients/${patient.id}/modules`} ref={patient.id === patientId ? revealActiveRecord : undefined} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span>{currentRecord && patient.id === patientId ? <span className={styles.recordWhen} aria-hidden="true">{currentRecord.label}</span> : null}<DraftMarker patientId={patient.id} /></Link>
+              <Link prefetch={false} href={`/patients/${patient.id}/modules`} ref={patient.id === patientId ? revealActiveRecord : undefined} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span>{currentRecord && patient.id === patientId ? <span className={styles.recordWhen} aria-hidden="true">{currentRecord.label}</span> : null}<DraftMarker patientId={patient.id} /></Link>
               {patient.id === patientId ? pageCrumbLink : null}
-              {patient.id === patientId ? <Link href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
+              {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
                 : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></button>}
             </span>)}
             {records.some(patient => patient.id === patientId) ? null : pageCrumbLink}
@@ -191,17 +191,17 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <DirectoryReturnContext.Provider value={directoryReturn}>
     <div className={styles.workspace} data-twin-workspace data-active={proposal} data-unified-shell={proposal} data-patient-record={proposal && !!patientId} data-composition={composition} data-rail-open={railOpen}>
       <aside className={styles.rail} aria-label="MediFlow">
-        <Link href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></Link>
-        {proposal ? <Link ref={recordSearch} href="/?area=incarico#ricerca-pazienti" className={styles.recordSearch} aria-label="Cerca pazienti">
+        <Link prefetch={false} href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></Link>
+        {proposal ? <Link prefetch={false} ref={recordSearch} href="/?area=incarico#ricerca-pazienti" className={styles.recordSearch} aria-label="Cerca pazienti">
           <Search size={15} aria-hidden /><span>Cerca</span>{patientId ? <kbd>⌘K</kbd> : null}
         </Link> : null}
         <nav aria-label="Navigazione principale" className={styles.navigation}>
           {destinations.map(({ href, label, icon: Icon }, index) => <Fragment key={href}>
             {proposal && (index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
-            <Link key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} title={label} aria-label={label} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</Link></Fragment>)}
+            <Link prefetch={false} key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} title={label} aria-label={label} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</Link></Fragment>)}
           {patientId && proposal ? <div className={styles.proposalNav}>
             <span className={styles.railGroup}>Proposte del modello</span>
-            <Link href={`/patients/${patientId}/modules#patient-insight`} title="Proposte del Quadro paziente">
+            <Link prefetch={false} href={`/patients/${patientId}/modules#patient-insight`} title="Proposte del Quadro paziente">
               <CircleDashed size={15} aria-hidden /><span>Quadro paziente</span>
               {currentRecord?.proposals ? <small>{currentRecord.proposals}</small> : null}
             </Link>
@@ -209,19 +209,19 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           <details className={styles.mobileMore} onToggle={event => setMobileMoreOpen(event.currentTarget.open)} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
             <summary aria-current={currentInMore && !mobileMoreOpen ? 'page' : undefined} aria-label={['Altro', ...(incomingCount > 0 ? [`${incomingCount} in Da decidere`] : []), ...(currentDestinationHref === '/settings' ? ['Impostazioni'] : [])].join(' · ')}><MoreHorizontal size={20} aria-hidden /><span>Altro{incomingCount > 0 && <small className={styles.moreCount}>{incomingCount}</small>}</span></summary>
             <div className={styles.mobileMenu} onClick={event => { if (event.target instanceof Element && event.target.closest('a, button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-              {destinations.slice(3).map(({ href, label, icon: Icon }) => <Link href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 && <small>{incomingCount}</small>}</Link>)}
+              {destinations.slice(3).map(({ href, label, icon: Icon }) => <Link prefetch={false} href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 && <small>{incomingCount}</small>}</Link>)}
               {openCommands && <button type="button" onClick={event => {
                 event.currentTarget.closest('details')?.querySelector('summary')?.focus();
                 openCommands();
               }}><CircleHelp size={18} aria-hidden /><span>Comandi e aiuto</span></button>}
-              <Link href="/settings" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={18} aria-hidden /><span>Impostazioni</span></Link>
+              <Link prefetch={false} href="/settings" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={18} aria-hidden /><span>Impostazioni</span></Link>
               <button type="button" onClick={lock}><LockKeyhole size={18} aria-hidden /><span>Blocca</span></button>
             </div>
           </details>
         </nav>
         <div className={styles.railBottom}>
           <div className={styles.railTools}>
-            <Link href="/settings" aria-label="Impostazioni" title="Impostazioni" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={17} aria-hidden /><span>Impostazioni</span></Link>
+            <Link prefetch={false} href="/settings" aria-label="Impostazioni" title="Impostazioni" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={17} aria-hidden /><span>Impostazioni</span></Link>
             {unifiedShell ? <>{railToggle}<PrivacyModeToggle className={styles.privacy} />
               <button type="button" className={styles.iconButton} onClick={lock} aria-label="Blocca" title="Blocca"><LockKeyhole size={15} aria-hidden /></button>
             </> : null}

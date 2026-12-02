@@ -7,7 +7,8 @@ import sectionRecipe from '@/components/ink-section.module.css';
    /mockups/kree8 as a review alias. WUL-273 starts the real-data migration for
    live patients/checkups after PIN unlock; the review alias remains synthetic. */
 
-import { type FocusEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { Suspense, type FocusEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
@@ -17,33 +18,21 @@ import { CircleHelp, X } from 'lucide-react';
 import { db } from '@/lib/db';
 /* WUL-UIUX Fase 7: pipeline dati del Quadro condivisa con la Scheda. */
 import {
-  buildPatientWorkspace,
   countPlannedCheckups,
   countTodayCheckups,
   mapCheckupsForKree8,
   type Kree8Patient,
-  type Kree8PatientWorkspace,
 } from '@/lib/patient-workspace';
 import { projectWorklistTodos, type WorklistTodos } from '@/lib/worklist-todo';
-import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
+import { useLiveQueryState } from '@/lib/live-query';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { readCockpitRows } from './cockpit-read-snapshot';
 import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { ThemeToggle } from '@/components/theme-toggle';
 // WUL-297: persistent privacy affordance in the app header.
 import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
-import { TurnoArea } from './areas/turno-area';
 import { IncaricoArea } from './areas/incarico-area';
-import { SchedaArea } from './areas/scheda-area';
-import { LiveDocumentReviewArea } from './areas/live-document-review-area';
-import { LiveHandoffArea } from './areas/live-handoff-area';
-import { LiveGovernanceArea } from './areas/live-governance-area';
-import { DiarioArea } from './areas/diario-area';
-import { RevisioneArea } from './areas/revisione-area';
-import { RepertoriArea } from './areas/repertori-area';
-import { HandoffArea } from './areas/handoff-area';
-import { GovernanceArea } from './areas/governance-area';
-import { Kree8CommandCenter, type CommandCenterMode } from './kree8-command-center';
+import type { CommandCenterMode } from './kree8-command-center';
 import {
   AREA_ID_VALUES,
   AREAS,
@@ -68,6 +57,18 @@ import type {
 } from './cockpit-shared';
 import styles from './kree8-clinical-cockpit-shell.module.css';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
+
+const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea));
+const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea));
+const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea));
+const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea));
+const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea));
+const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea));
+const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea));
+const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea));
+const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea));
+const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea));
+const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter));
 
 export { AREA_ID_VALUES };
 export type { AreaId };
@@ -111,7 +112,6 @@ function AreaContent({
   worklistTodos,
   selectedPatient,
   selectedPatientId,
-  patientWorkspace,
   patientSearchFocusSignal,
   isReview,
   onSelectPatient,
@@ -134,7 +134,6 @@ function AreaContent({
   worklistTodos: WorklistTodos;
   selectedPatient?: Kree8Patient | null;
   selectedPatientId?: string;
-  patientWorkspace?: Kree8PatientWorkspace | null;
   patientSearchFocusSignal: number;
   isReview: boolean;
   onSelectPatient: (patientId: string) => void;
@@ -206,7 +205,7 @@ function AreaContent({
         : (
           <LiveDocumentReviewArea
             patient={selectedPatient}
-            workspace={patientWorkspace}
+            key={selectedPatient?.id}
             onOpenArea={onOpenArea}
             commandTrigger={commandTrigger}
           />
@@ -254,11 +253,16 @@ export function Kree8ClinicalCockpit({
   const territorialPacks = useTerritorialPacks();
   const territorialHandoff = isReview || territorialPacks.lombardy;
   const operatorName = operatorNameProp || (isReview ? 'Review design' : 'Sessione locale');
-  const [area, setArea] = useState<AreaId>(() => (isReview ? 'turno' : initialArea));
+  const [localArea, setLocalArea] = useState<AreaId | null>(isReview ? 'turno' : null);
+  const [previousRouteArea, setPreviousRouteArea] = useState(initialArea);
+  if (previousRouteArea !== initialArea) {
+    setPreviousRouteArea(initialArea);
+    setLocalArea(null);
+  }
+  const area = localArea ?? initialArea;
   useRuntimeWorkspaceArea(isReview ? null : area);
   const [areaFocusRequest, setAreaFocusRequest] = useState(0);
-  const previousRouteArea = useRef(initialArea);
-  const focusSurfaceRef = useRef<HTMLElement>(null);
+  const lastFocusedView = useRef({ area, request: areaFocusRequest });
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [patientSearchFocusSignal, setPatientSearchFocusSignal] = useState(0);
   const [commandCenterMode, setCommandCenterMode] = useState<CommandCenterMode>(null);
@@ -295,18 +299,6 @@ export function Kree8ClinicalCockpit({
     isReview ? REVIEW_PATIENT_LIST[0]?.id : initialPatientId
   ));
 
-  /* Next keeps the cockpit mounted when only the query changes. */
-  useEffect(() => {
-    if (!isReview && previousRouteArea.current !== initialArea) {
-      // Our own URL reflection already changed area and placed focus.
-      // Only navigation to another area schedules a new heading focus request.
-      if (area !== initialArea) {
-        setArea(initialArea);
-        setAreaFocusRequest((current) => current + 1);
-      }
-    }
-    previousRouteArea.current = initialArea;
-  }, [area, initialArea, isReview, proposal]);
   useEffect(() => {
     if (!isReview && initialPatientId) setSelectedPatientId(initialPatientId);
   }, [initialPatientId, isReview, proposal]);
@@ -329,43 +321,32 @@ export function Kree8ClinicalCockpit({
   /* ogni CTA interna termina sul titolo semantico della nuova area.
      La ricerca conserva invece il proprio target di focus dedicato. */
   const openArea = useCallback((nextArea: AreaId, focusDestination = true) => {
-    setArea(nextArea);
-    // preserve the originating area for Back from the patient folder.
-    if (!(proposal && !isReview && nextArea === 'scheda')) updateLocation({ area: nextArea });
-    if (focusDestination) setAreaFocusRequest((current) => current + 1);
-  }, [isReview, proposal, updateLocation]);
+    if (isReview || window.location.pathname !== '/' || (proposal && nextArea === 'scheda')) {
+      setLocalArea(nextArea);
+    } else {
+      setLocalArea(null);
+      updateLocation({ area: nextArea });
+    }
+    if (focusDestination && nextArea === area) setAreaFocusRequest(current => current + 1);
+  }, [area, isReview, proposal, updateLocation]);
 
-  /* il contatore rende osservabile anche una richiesta verso l'area
-     gia attiva; requestAnimationFrame lascia completare render e cleanup di
-     eventuali dialog prima di spostare focus e viewport. */
-  useEffect(() => {
-    if (areaFocusRequest === 0) return;
-    const animationFrame = window.requestAnimationFrame(() => {
-      // A modal may open after navigation scheduled this frame. Its
-      // focus owns keyboard input until close, including Escape and Tab.
-      const visibleModal = Array.from(document.querySelectorAll<HTMLElement>(
-        '[role="dialog"][aria-modal="true"]',
-      )).some((dialog) => dialog.getClientRects().length > 0);
-      if (visibleModal) return;
-      // Typing or the search shortcut may take focus before this
-      // deferred navigation frame. Preserve that newer editing intent.
+  const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
+    if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
+    const frame = window.requestAnimationFrame(() => {
+      lastFocusedView.current = { area, request: areaFocusRequest };
+      const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+      if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
       const active = document.activeElement;
       if (active instanceof HTMLElement && (
-        active.matches('input, textarea, select, [role="textbox"], [role="combobox"]')
-        || active.isContentEditable
+        active.matches('input, textarea, select, [role="textbox"], [role="combobox"]') || active.isContentEditable
       )) return;
-      const focusSurface = focusSurfaceRef.current;
-      if (!focusSurface) return;
-      const focusTarget = focusSurface.querySelector<HTMLElement>(
-        'h1, [role="heading"][aria-level="1"]',
-      ) ?? focusSurface;
-      focusTarget.tabIndex = -1;
-      focusTarget.scrollIntoView({ behavior: 'auto', block: 'start' });
-      focusTarget.focus({ preventScroll: true });
+      const target = content.querySelector<HTMLElement>('h1, [role="heading"][aria-level="1"]') ?? content;
+      target.tabIndex = -1;
+      target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      target.focus({ preventScroll: true });
     });
-
-    return () => window.cancelAnimationFrame(animationFrame);
-  }, [areaFocusRequest]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [area, areaFocusRequest]);
 
   /* owner unico dei soli comandi globali della shell. K1 conserva / e
      j/k nella worklist; i target editabili e modificatori non standard restano
@@ -373,6 +354,10 @@ export function Kree8ClinicalCockpit({
   useEffect(() => {
     const handleGlobalCommand = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        setCommandCenterMode(null);
+        return;
+      }
       const target = event.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;
@@ -489,34 +474,9 @@ export function Kree8ClinicalCockpit({
     patientsUnavailable: Boolean(livePatientError),
   };
 
-  const patientWorkspace = useLiveQuery<Kree8PatientWorkspace | null>(
-    async () => {
-      if (isReview || !selectedPatient) return null;
-      const patientId = selectedPatient.id;
-      const [entries, therapies, checkups, observations, attachments] = await Promise.all([
-        db.entries.query({ patientId }).toArray(),
-        db.therapies.query({ patientId }).toArray(),
-        db.checkups.query({ patientId }).toArray(),
-        db.observations.query({ patientId }).toArray(),
-        db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
-      ]);
-
-      return buildPatientWorkspace({
-        patient: selectedPatient,
-        entries,
-        therapies,
-        checkups,
-        observations,
-        attachments,
-      });
-    },
-    [isReview, selectedPatient?.id],
-    undefined,
-    ['patients', 'entries', 'therapies', 'checkups', 'observations', 'attachments'],
-  );
 
   useEffect(() => {
-    if (isReview) return;
+    if (isReview || area !== 'turno') return;
 
     const controller = new AbortController();
     setAgendaBridge({ status: 'loading' });
@@ -538,7 +498,7 @@ export function Kree8ClinicalCockpit({
       });
 
     return () => controller.abort();
-  }, [isReview]);
+  }, [area, isReview]);
 
   useEffect(() => {
     if (isReview) return;
@@ -695,7 +655,6 @@ export function Kree8ClinicalCockpit({
           data-lume-frame-element="panel"
         >
           <main
-            ref={focusSurfaceRef}
             tabIndex={-1}
             className={styles.focusSurface}
             data-lume-focus="true"
@@ -727,46 +686,51 @@ export function Kree8ClinicalCockpit({
                 ))}
               </nav>
             ) : null}
-            <div className={styles.focusContent}>
-              <AreaContent
-                setFilter={setFilter}
-                area={area}
-                filter={filter}
-                agendaBridge={agendaBridge}
-                patientState={directoryPatientState}
-                agendaState={agendaState}
-                diaryState={diaryState}
-                worklistTodos={worklistTodos}
-                onRetryTodos={refreshCheckups}
-                territorialHandoff={territorialHandoff}
-                selectedPatient={selectedPatient}
-                selectedPatientId={selectedPatientId}
-                patientWorkspace={patientWorkspace}
-                patientSearchFocusSignal={patientSearchFocusSignal}
-                isReview={isReview}
-                onSelectPatient={selectPatient}
-                onAlignPatient={setSelectedPatientId}
-                onOpenArea={openArea}
-                onRetryPatients={refreshPatients}
-                onRetryAgenda={() => { refreshPatients(); refreshCheckups(); }}
-                onRetryDiary={() => { refreshPatients(); refreshDiary(); }}
-                commandTrigger={commandTrigger}
-              />
-            </div>
+            <Suspense fallback={<p role="status">Caricamento…</p>}>
+              <div ref={focusAreaContent} className={styles.focusContent}>
+                <AreaContent
+                  setFilter={setFilter}
+                  area={area}
+                  filter={filter}
+                  agendaBridge={agendaBridge}
+                  patientState={directoryPatientState}
+                  agendaState={agendaState}
+                  diaryState={diaryState}
+                  worklistTodos={worklistTodos}
+                  onRetryTodos={refreshCheckups}
+                  territorialHandoff={territorialHandoff}
+                  selectedPatient={selectedPatient}
+                  selectedPatientId={selectedPatientId}
+                  patientSearchFocusSignal={patientSearchFocusSignal}
+                  isReview={isReview}
+                  onSelectPatient={selectPatient}
+                  onAlignPatient={setSelectedPatientId}
+                  onOpenArea={openArea}
+                  onRetryPatients={refreshPatients}
+                  onRetryAgenda={() => { refreshPatients(); refreshCheckups(); }}
+                  onRetryDiary={() => { refreshPatients(); refreshDiary(); }}
+                  commandTrigger={commandTrigger}
+                />
+              </div>
+            </Suspense>
           </main>
         </div>
       </section>
 
-      <Kree8CommandCenter
-        mode={commandCenterMode}
-        onClose={() => setCommandCenterMode(null)}
-        onOpenArea={openArea}
-        onSearchRequest={() => {
-          openArea('incarico', false);
-          setPatientSearchFocusSignal((current) => current + 1);
-        }}
-        onShowHelp={() => setCommandCenterMode('help')}
-      />
+      {commandCenterMode && (
+        <Suspense fallback={null}>
+          <Kree8CommandCenter
+            mode={commandCenterMode}
+            onClose={() => setCommandCenterMode(null)}
+            onOpenArea={openArea}
+            onSearchRequest={() => {
+              openArea('incarico', false);
+              setPatientSearchFocusSignal((current) => current + 1);
+            }}
+            onShowHelp={() => setCommandCenterMode('help')}
+          />
+        </Suspense>
+      )}
 
       {isReview && (
         <Link href="/" className={styles.exit} aria-label="Torna alla home MediFlow live">

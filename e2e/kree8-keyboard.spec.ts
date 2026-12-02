@@ -171,3 +171,19 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 
   expect(consoleErrors).toEqual([]);
 });
+
+test('Invio apre il comando filtrato anche quando il puntatore era su un altro risultato', async ({ page }) => {
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  await page.goto('/?area=repertori');
+  const trigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera' });
+  await trigger.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('combobox', { name: 'Cerca un comando' });
+  await expect(search).toBeFocused();
+  const analytics = page.getByRole('option', { name: /Apri Analisi/ });
+  await analytics.hover();
+  await expect(analytics).toHaveAttribute('aria-selected', 'true');
+  await search.fill('Apri Impostazioni');
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { name: /^Stato operativo/, level: 1 })).toBeFocused();
+});
