@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { stageStaticEncodings } from './standalone-static-encodings.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -412,4 +417,95 @@ test('public CA asset is in the trusted roster; a wrong ledger hash refuses with
   assert.equal(ledger.assets.find(item => item.path === record.path).kind, 'public-ca');
   record.sha256 = '0'.repeat(64);
   assert.throws(() => verifyPayloadLedger({ payloadRoot: f.payloadRoot, ledger }), { code: 'payload_ledger_mismatch' });
+});
+
+test('sealed standalone serves the negotiated bytes only for immutable Next assets', async t => {
+  const input = fixture(t, 'standalone');
+  const web = input.payloadRoot;
+  const require = createRequire(import.meta.url);
+  const original = Buffer.from('export const synthetic = "test";\n'.repeat(250));
+  const distDir = '.next-custom';
+  const staticRoot = path.join(web, distDir, 'static');
+  for (const name of ['chunks/sample.js', 'chunks/sample.css', 'media/sample.woff2']) {
+    input.put(web, distDir + '/static/' + name, original);
+  }
+  input.put(web, 'public/chunks/sample.js', original);
+  for (const file of ['next/dist/server/serve-static.js', 'next/dist/compiled/send/index.js', 'next/dist/compiled/debug/index.js', 'next/dist/compiled/fresh/index.js']) {
+    input.put(web, 'node_modules/' + file, fs.readFileSync(require.resolve(file)));
+  }
+  stageStaticEncodings(web, distDir);
+  const ledger = generatePayloadLedger(input);
+  stageStaticEncodings(web, distDir);
+  assert.equal(verifyPayloadLedger({ payloadRoot: web, ledger }).status, 'TRUSTED_ROSTER_BYTES_MATCH');
+  const { serveStatic } = createRequire(path.join(web, 'server.js'))('next/dist/server/serve-static');
+  const compress = require('next/dist/compiled/compression')();
+  const server = http.createServer((req, res) => {
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Cache-Control', req.headers.revalidate ? 'no-cache' : 'public, max-age=31536000, immutable');
+    compress(req, res, () => {});
+    const root = req.headers.public ? path.join(web, 'public') : staticRoot;
+    serveStatic(req, res, req.url, { root, etag: true }).catch(error => {
+      res.statusCode = error.statusCode;
+      res.end();
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  function request(headers, url = '/chunks/sample.js', method = 'GET') {
+    return new Promise((resolve, reject) => {
+      http.request({ host: '127.0.0.1', port: server.address().port, path: url, headers, method }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+      }).on('error', reject).end();
+    });
+  }
+  for (const [offer, expected] of [
+    ['gzip, br', 'br'], ['gzip;q=1, br;q=0.5', 'gzip'], ['BR;Q=0, *;q=1', 'gzip'],
+    ['gzip;q=0.2, identity;q=1', 'identity'], ['br;q=0, gzip;q=0', 'identity'],
+    ['', 'identity'], ['deflate', 'identity'], [undefined, 'identity'], ['*', 'br'],
+  ]) {
+    const headers = offer === undefined ? {} : { 'Accept-Encoding': offer };
+    const response = await request(headers);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers['content-encoding'] ?? 'identity', expected, offer);
+    assert.deepEqual(response.headers.vary.toLowerCase().split(/,\s*/u), ['origin', 'accept-encoding']);
+    assert.match(response.headers['cache-control'], /immutable/u);
+    const decoded = { br: brotliDecompressSync, gzip: gunzipSync, identity: bytes => bytes }[expected](response.body);
+    assert.deepEqual(decoded, original);
+  }
+  const brHeaders = { 'Accept-Encoding': 'br' };
+  const full = await request(brHeaders, '/chunks/sample.css');
+  assert.match(full.headers['content-type'], /^text\/css/u);
+  const head = await request(brHeaders, '/chunks/sample.css', 'HEAD');
+  assert.equal(head.headers['content-length'], String(full.body.length));
+  assert.equal(head.body.length, 0);
+  const tag = full.headers.etag;
+  assert.equal((await request({ ...brHeaders, 'If-None-Match': tag }, '/chunks/sample.css')).status, 304);
+  assert.equal((await request({ 'Accept-Encoding': 'gzip', 'If-None-Match': tag }, '/chunks/sample.css')).status, 200);
+  const ranged = await request({ ...brHeaders, Range: 'bytes=0-4' }, '/chunks/sample.css');
+  assert.equal(ranged.status, 206);
+  assert.deepEqual(ranged.body, full.body.subarray(0, 5));
+  const unsatisfied = await request({ ...brHeaders, Range: 'bytes=999999999-' }, '/chunks/sample.css');
+  assert.equal(unsatisfied.status, 416);
+  assert.equal(unsatisfied.headers['content-range'], 'bytes */' + full.body.length);
+  assert.equal(unsatisfied.headers['content-encoding'], undefined);
+  const mismatch = await request({ ...brHeaders, 'If-Match': '"different"' });
+  assert.equal(mismatch.status, 412);
+  assert.equal(mismatch.headers['cache-control'], 'no-store');
+  const refused = await request({ 'Accept-Encoding': '*;q=0' });
+  assert.equal(refused.status, 406);
+  assert.equal(refused.headers['cache-control'], 'no-store');
+  for (const [url, extra] of [['/media/sample.woff2', {}], ['/chunks/sample.js', { public: '1' }], ['/chunks/sample.js', { revalidate: '1' }]]) {
+    const response = await request({ ...brHeaders, ...extra }, url);
+    assert.equal(response.headers['content-encoding'], undefined);
+    assert.deepEqual(response.body, original);
+  }
+  assert.equal(verifyPayloadLedger({ payloadRoot: web, ledger }).status, 'TRUSTED_ROSTER_BYTES_MATCH');
+  const cache = path.join(web, 'mediflow-static-encodings');
+  const index = JSON.parse(fs.readFileSync(path.join(cache, 'representations.json')));
+  fs.appendFileSync(path.join(cache, index['/chunks/sample.js'].br + '.js'), 'changed');
+  assert.throws(() => verifyPayloadLedger({ payloadRoot: web, ledger }), /roster/u);
 });
