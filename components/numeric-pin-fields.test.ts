@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AGENT_OPERATIONS, MANDATE_OPERATIONS } from '../lib/agent-mandate-contract.ts';
+import { formatMandateExpiry } from '../lib/mandate-expiry.ts';
 import { validatePinChangeInput } from '../lib/security/pin-change.ts';
 import { element, find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
 
@@ -47,6 +48,7 @@ test('Agenti mandate PIN blocks a pasted passphrase with the passphrase message,
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
             '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
             '@/lib/hooks/effects/use-agent-settings-load': { useAgentSettingsLoad: () => {} },
@@ -98,6 +100,7 @@ test('Agenti initial settings load does not clear a PIN entered before the refre
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
             '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
             '@/lib/hooks/effects/use-agent-settings-load': {
@@ -136,6 +139,7 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
             '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
             '@/lib/hooks/effects/use-agent-settings-load': { useAgentSettingsLoad: () => {} },
