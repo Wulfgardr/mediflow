@@ -53,17 +53,24 @@ const bridge = createLocalVoiceBridge({ endpoint: () => ({ url: fake.url, secret
 const USER = 'voice-recorder-user';
 const SUBJECT = 'paziente:33333333-3333-4333-8333-333333333333';
 const original = globalThis.fetch;
+let currentScope = { session: USER, visit: '' };
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://127.0.0.1:3000');
     const method = init?.method ?? 'GET';
+    const visit = new Headers(init?.headers).get('x-mediflow-voice-visit');
+    assert.ok(visit);
+    const scope = { session: USER, visit };
     const subject = url.searchParams.get('subject');
     const parts = url.pathname.split('/').filter(Boolean);
     const json = () => JSON.parse(String(init?.body ?? 'null'));
     let reply: LocalVoiceReply;
-    if (parts.length === 2) reply = method === 'GET' ? await bridge.status(USER, subject) : await bridge.create(USER, json());
-    else if (parts[3] === 'audio') reply = await bridge.audio(USER, parts[2], subject, url.searchParams.get('seq'), new Uint8Array(await (init!.body as Blob).arrayBuffer()));
-    else if (parts[3] === 'commands') { const body = json(); reply = await bridge.command(USER, parts[2], body.subject, body.command); }
-    else reply = method === 'DELETE' ? await bridge.discard(USER, parts[2], subject) : await bridge.snapshot(USER, parts[2], subject);
+    if (parts.length === 2) {
+        reply = method === 'GET' ? await bridge.status(scope, subject) : await bridge.create(scope, json());
+        if (method === 'POST' && reply.status === 200) currentScope = scope;
+    }
+    else if (parts[3] === 'audio') reply = await bridge.audio(scope, parts[2], subject, url.searchParams.get('seq'), new Uint8Array(await (init!.body as Blob).arrayBuffer()));
+    else if (parts[3] === 'commands') { const body = json(); reply = await bridge.command(scope, parts[2], body.subject, body.command); }
+    else reply = method === 'DELETE' ? await bridge.discard(scope, parts[2], subject) : await bridge.snapshot(scope, parts[2], subject);
     return reply.status === 204 ? new Response(null, { status: 204 }) : Response.json(reply.body, { status: reply.status });
 }) as typeof fetch;
 
@@ -76,7 +83,7 @@ after(async () => {
 beforeEach(async () => {
     microphones.opened.length = 0;
     microphones.gate = null;
-    if (fake.state.session) await bridge.discard(USER, fake.state.session.id, SUBJECT);
+    if (fake.state.session) await bridge.discard(currentScope, fake.state.session.id, SUBJECT);
     fake.state.requests.length = 0;
 });
 
@@ -87,7 +94,7 @@ const settle = async (check: () => boolean, label: string) => {
 const gate = (): Gate => { let open = () => {}; const promise = new Promise<void>((resolve) => { open = resolve; }); return { open, promise }; };
 const markers = () => fake.state.blocks.map((block) => new Int16Array(block.buffer, block.byteOffset, 1)[0]);
 
-test('pausa, uscita e rientro: la ripresa consegna al servizio tutti i blocchi nuovi', async () => {
+test('la ripresa nella visita aperta consegna tutti i blocchi e la chiusura cancella la sessione', async () => {
     const first = new LocalVoiceRecorder(SUBJECT);
     await first.refresh();
     await first.start('visit', []);
@@ -96,17 +103,14 @@ test('pausa, uscita e rientro: la ripresa consegna al servizio tutti i blocchi n
     await settle(() => fake.state.blocks.length === 3, 'three blocks before the pause');
     await first.pause();
     assert.equal(fake.state.session?.state, 'paused');
-    first.dispose();
-
-    const second = new LocalVoiceRecorder(SUBJECT);
-    await second.refresh();
-    await settle(() => second.getSnapshot().snapshot?.state === 'paused', 'the new surface finds the paused session');
-    await second.resume();
-    await settle(() => second.getSnapshot().snapshot?.state === 'preparing' || second.getSnapshot().snapshot?.state === 'recording', 'resumed');
+    await first.resume();
+    await settle(() => first.getSnapshot().snapshot?.state === 'preparing' || first.getSnapshot().snapshot?.state === 'recording', 'resumed');
     microphones.emit(4, 200);
     await settle(() => fake.state.blocks.length === 7, 'every block after the resume reaches the service');
     assert.deepEqual(markers(), [100, 101, 102, 200, 201, 202, 203]);
-    second.dispose();
+    first.dispose();
+    await settle(() => fake.state.session === null, 'session discarded');
+    assert.deepEqual(fake.state.blocks, []);
 });
 
 test('una conferma di duplicato per un blocco mai mandato non vale come consegna', async (t) => {
@@ -117,7 +121,7 @@ test('una conferma di duplicato per un blocco mai mandato non vale come consegna
     microphones.emit(2, 300);
     await settle(() => fake.state.blocks.length === 2, 'two blocks');
     const session = fake.state.session!.id;
-    assert.equal((await bridge.audio(USER, session, SUBJECT, '2', new Uint8Array(new Int16Array(800).fill(399).buffer))).status, 202);
+    assert.equal((await bridge.audio(currentScope, session, SUBJECT, '2', new Uint8Array(new Int16Array(800).fill(399).buffer))).status, 202);
     const sent: Array<[string | null, number]> = [];
     const throughBridge = globalThis.fetch;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -164,7 +168,7 @@ test('chiuso mentre il microfono si riapre dopo la pausa: nessuna ripresa e micr
     await resuming;
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.ok(microphones.opened.every((item) => item.closed));
-    assert.equal(fake.state.session?.state, 'paused');
+    assert.equal(fake.state.session, null);
     assert.equal(fake.state.requests.filter((item) => item.path.endsWith('/commands')).length, 2);
 });
 
@@ -201,4 +205,59 @@ test('due schede aperte: la scheda di un altro paziente non riceve né consegna 
     assert.equal(await recorder.take(), 'Medico: Buongiorno.');
     assert.equal(await recorder.take(), null);
     assert.equal(fake.state.session, null);
+});
+
+test('la chiusura durante la consegna invalida anche una cancellazione già confermata dal servizio', async (t) => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    microphones.emit(1, 600);
+    await settle(() => fake.state.blocks.length === 1, 'one block');
+    await recorder.stop();
+    await settle(() => recorder.getSnapshot().phase === 'review', 'review');
+    const transport = globalThis.fetch;
+    const deleted = gate();
+    const deliver = gate();
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await transport(input, init);
+        if (init?.method === 'DELETE') {
+            deleted.open();
+            await deliver.promise;
+        }
+        return response;
+    });
+    const taking = recorder.take();
+    await deleted.promise;
+    assert.equal(await recorder.take(), null);
+    recorder.dispose();
+    deliver.open();
+    assert.equal(await taking, null);
+});
+
+test('la pagina fuori dal loopback non apre il microfono e non invoca fetch', async (t) => {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { hostname: 'example.invalid' } } });
+    const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network request'); });
+    try {
+        const recorder = new LocalVoiceRecorder(SUBJECT);
+        await recorder.refresh();
+        await recorder.start('visit', []);
+        assert.equal(recorder.getSnapshot().phase, 'unavailable');
+        assert.equal(network.mock.callCount(), 0);
+        assert.equal(microphones.opened.length, 0);
+    } finally { Reflect.deleteProperty(globalThis, 'window'); }
+});
+
+test('una registrazione già scartata dal servizio non consegna la copia in revisione', async () => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    microphones.emit(1, 700);
+    await settle(() => fake.state.blocks.length === 1, 'one block');
+    await recorder.stop();
+    await settle(() => recorder.getSnapshot().phase === 'review', 'review');
+    assert.equal((await bridge.discard(currentScope, fake.state.session!.id, SUBJECT)).status, 204);
+    assert.equal(await recorder.take(), null);
+    assert.equal(recorder.getSnapshot().review, null);
 });
