@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildFabricStatusSnapshot } from '../../lib/ai-providers/fabric/status.ts';
+import type { FunctionModelPreferences } from '../../lib/ai-providers/fabric/function-model-preferences.ts';
+import * as overview from '../../lib/intelligence-overview.ts';
+import { formatMandateExpiry } from '../../lib/mandate-expiry.ts';
+import { element, flatten, mountContract, type TestNode } from './settings-presentation.test-support.ts';
+
+const NOW = Date.UTC(2026, 11, 2, 9, 0, 0);
+const revision = `sha256_${'a'.repeat(64)}`;
+const option = `model_option_${'b'.repeat(32)}`;
+
+function preferences(insightEnabled: boolean): FunctionModelPreferences {
+    return {
+        schemaVersion: 'mediflow.function-preferences.v2', revision, catalogRevision: revision, check: 'configuration_only',
+        presets: ['host_defaults', 'all_off'], apply: 'denied',
+        functions: (['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] as const).map(id => ({
+            id, enabled: id === 'patient_insight' ? insightEnabled : true, defaultModelOptionId: option, defaultSource: 'host_configuration', bindingState: 'current',
+            options: [{ modelOptionId: option, label: 'modello-sintetico:8b', provider: 'ollama', state: 'available_unqualified' }],
+        })),
+    };
+}
+
+type View = Readonly<{ dto: FunctionModelPreferences | null; proposed: FunctionModelPreferences | null; busy: boolean; error: string | null; saved: boolean }>;
+
+function mountPage(view: View) {
+    const calls: string[] = [];
+    const client = {
+        subscribe: () => () => {}, getSnapshot: () => view,
+        cancel: () => calls.push('cancel'), preview: () => { calls.push('preview'); return Promise.resolve(); },
+        apply: () => { calls.push('apply'); return Promise.resolve(); }, read: () => Promise.resolve(), reset: () => {},
+    };
+    const stub = (name: string) => (props: Record<string, unknown>) => element('div', { ...props, 'data-stub': name });
+    const harness = mountContract('app/settings/intelligenza/page.tsx', 'default', {
+        globals: { window: { location: { hash: '' }, addEventListener: () => {}, removeEventListener: () => {} } },
+        imports: {
+            '@/components/security-provider': { useSecurity: () => ({ isAuthenticated: true, isLocked: false, authRecoveryState: 'ready' }) },
+            '@/components/settings/fabric-capability-registry': { FabricCapabilityRegistry: stub('registry') },
+            '@/components/settings/fabric-egress-section': { FabricEgressSection: stub('egress') },
+            '@/components/settings/fabric-load-state': { FabricErrorState: stub('error'), FabricLoadingState: stub('loading') },
+            '@/components/settings/fabric-provider-section': { FabricProviderSection: stub('provider') },
+            '@/components/settings/fabric-venue-section': { FabricVenueSection: stub('venue') },
+            '@/components/settings/function-status-panel': { FunctionStatusPanel: stub('function-status') },
+            '@/components/settings/settings-section-link': { SettingsSectionLink: (props: Record<string, unknown>) => element('a', props) },
+            '@/components/settings/settings-ui': { SETTINGS_PRIMARY_BUTTON_CLASS: 'primary', SETTINGS_SECONDARY_BUTTON_CLASS: 'secondary', SettingsSectionIntro: stub('intro') },
+            '@/lib/function-models/browser': { createPreferencesClient: () => client },
+            '@/lib/hooks/effects/use-intelligence-readings': {
+                usePreferencesRead: () => {},
+                useIntelligenceReadings: () => ({ kind: 'ready', readAt: NOW,
+                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: {} } },
+                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' } }),
+            },
+            '@/lib/intelligence-overview': overview,
+            '@/lib/live-query': { notifyDbChange: () => {} },
+            '@/lib/mandate-expiry': { formatMandateExpiry },
+        },
+    });
+    const switches = () => flatten(harness.render()).filter(node => node.props.role === 'switch');
+    const insight = () => switches().find(node => node.props['aria-label'] === 'Quadro paziente') as TestNode;
+    return { switches, insight, calls };
+}
+
+const read: View = { dto: preferences(true), proposed: null, busy: false, error: null, saved: false };
+
+test('lo switch in attesa resta attivo durante l’anteprima e annulla la proposta senza scrivere', () => {
+    const page = mountPage({ ...read, proposed: preferences(false) });
+    assert.equal(page.insight().props['aria-checked'], false);
+    assert.equal(page.insight().props.disabled, false);
+    assert.ok(page.switches().filter(node => node.props['aria-label'] !== 'Quadro paziente').every(node => node.props.disabled === true));
+    (page.insight().props.onClick as () => void)();
+    assert.deepEqual(page.calls, ['cancel']);
+});
+
+test('durante l’applicazione lo switch in attesa è disattivato: una scrittura già partita non si presenta come annullata', () => {
+    const page = mountPage({ ...read, proposed: preferences(false), busy: true });
+    assert.equal(page.insight().props['aria-checked'], false);
+    assert.equal(page.insight().props.disabled, true);
+    assert.ok(page.switches().every(node => node.props.disabled === true));
+});
+
+test('senza proposta gli switch letti si possono usare e chiedono un’anteprima', () => {
+    const page = mountPage(read);
+    assert.equal(page.switches().length, 3);
+    assert.ok(page.switches().every(node => node.props.disabled === false));
+    (page.insight().props.onClick as () => void)();
+    assert.deepEqual(page.calls, ['preview']);
+});

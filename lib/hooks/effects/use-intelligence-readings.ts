@@ -8,7 +8,7 @@ import { parseAccountBrowserStatus } from '@/lib/chatgpt-account/account-browser
 import type { AccountState } from '@/lib/chatgpt-account/account-contract';
 import { parseFabricSnapshotPair } from '@/lib/fabric-settings-view';
 import type { createPreferencesClient } from '@/lib/function-models/browser';
-import { parseMandateSummaries, parseNetworkOperatingMode, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
+import { parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
 
 export type FabricReading =
     | Readonly<{ kind: 'read'; value: Readonly<{ status: FabricStatusSnapshot; observability: FabricObservabilitySnapshot }> }>
@@ -59,7 +59,7 @@ export function useIntelligenceReadings(active: boolean, revision: number): Inte
         void (async () => {
             const [fabric, mandates, network, chatgpt] = await Promise.all([
                 readFabric(controller.signal),
-                settle(async () => parseMandateSummaries(await readJson('/api/agent-mandates', controller.signal))),
+                settle(() => readSendingAuthorizations(url => readJson(url, controller.signal))),
                 settle(async () => parseNetworkOperatingMode(await readJson('/api/system/network-overview', controller.signal))),
                 settle(async () => parseAccountBrowserStatus(await readJson('/api/settings/ai/chatgpt/status', controller.signal)).state),
             ]);

@@ -65,7 +65,9 @@ test('only a registered agent retrieves current unlock authority, once per unloc
         const audit = f.database.prepare(`SELECT actor_ref,proposer_ref,mandate_ref,source_surface,model_provider
             FROM audit_events WHERE event_type='agent.mandate.renewed'`).all();
         assert.deepEqual(audit, [{ actor_ref: f.actor, proposer_ref: f.id, mandate_ref: first.mandateRef, source_surface: 'web', model_provider: 'openai' }]);
-        assert.deepEqual(f.registrations.list(f.actor), [{ id: f.id, name: 'Synthetic agent', revokedAt: null, lastRenewalAt: f.now() }]);
+        assert.deepEqual(f.registrations.list(f.actor), [{ id: f.id, name: 'Synthetic agent', revokedAt: null, lastRenewalAt: f.now(),
+            currentMandate: { provider: 'openai', allowsClinicalEgress: true, expiresAt: first.expiresAt, revokedAt: null } }]);
+        assert.equal(f.registrations.listOneOffMandates(f.actor).some(mandate => mandate.id === first.mandateRef), false);
         for (const secret of [long, first.token]) assert.equal(f.database.serialize().includes(Buffer.from(secret)), false);
     } finally { f.database.close(); }
 });
