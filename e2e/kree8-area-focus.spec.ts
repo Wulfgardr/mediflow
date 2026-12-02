@@ -20,25 +20,27 @@ test('le CTA Agenda portano tastiera e focus al titolo della destinazione', asyn
   await page.goto('/?area=turno');
 
   const patientsAction = page.getByRole('button', { name: 'Vai ai pazienti', exact: true });
-  await patientsAction.focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\?area=incarico(?:&|$)/);
-  await expectAreaHeadingFocused(
-    page,
-    'incarico',
-    page.getByRole('heading', { name: /^Pazienti$/u, level: 1 }),
-  );
-
   const agendaNavigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true })
     .getByRole('link', { name: 'Agenda', exact: true });
-  await agendaNavigation.focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\?area=turno(?:&|$)/);
-  await expectAreaHeadingFocused(
-    page,
-    'turno',
-    page.getByRole('heading', { name: /^Agenda/, level: 1 }),
-  );
+  for (let visit = 0; visit < 5; visit++) {
+    await patientsAction.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\?area=incarico(?:&|$)/);
+    await expectAreaHeadingFocused(
+      page,
+      'incarico',
+      page.getByRole('heading', { name: /^Pazienti$/u, level: 1 }),
+    );
+
+    await agendaNavigation.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\?area=turno(?:&|$)/);
+    await expectAreaHeadingFocused(
+      page,
+      'turno',
+      page.getByRole('heading', { name: /^Agenda/, level: 1 }),
+    );
+  }
 
   const reviewAction = page.getByRole('button', { name: 'Apri revisione', exact: true });
   await reviewAction.focus();
