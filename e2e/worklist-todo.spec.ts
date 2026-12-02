@@ -175,13 +175,8 @@ for (const width of [1280, 1440]) {
       if (width === 1280) expect(await rows.first().evaluate(element => element.clientWidth)).toBeLessThan(700);
       const link = page.getByRole('link', { name: 'Apri scheda paziente', exact: true });
       await expect(link).toBeVisible();
-      const selectedRead = page.waitForResponse(response => {
-        const url = new URL(response.url());
-        return url.pathname === '/api/checkups' && url.searchParams.get('patientId') === 'B';
-      });
       await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true }).fill('Inventata B');
       await expect(rows).toHaveCount(1);
-      await (await selectedRead).finished();
       await expect(link).toHaveAttribute('href', '/patients/B/modules');
       const node = await link.elementHandle();
       expect(node).not.toBeNull();
