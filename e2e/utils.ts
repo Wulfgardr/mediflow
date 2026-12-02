@@ -301,3 +301,10 @@ export async function openDocumentActions(page: Page, documentName: string) {
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
   return page.getByRole('menu', { name: `Azioni documento ${documentName}`, exact: true });
 }
+
+export async function openConnectedAssistants(page: Page): Promise<void> {
+    const toggle = page.getByTestId('settings-nav-toggle-ai-funzioni');
+    await expect(toggle).toBeVisible();
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.getByRole('link', { name: 'Assistenti collegati', exact: true }).click();
+}

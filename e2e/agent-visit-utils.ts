@@ -1,7 +1,7 @@
 import type { Page, APIRequestContext } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
-import { bootstrapUnlockedSession, onboardingPassphrase } from './utils';
+import { bootstrapUnlockedSession, onboardingPassphrase, openConnectedAssistants } from './utils';
 import { AGENT_OPERATIONS, type AgentOperation } from '../lib/agent-mandate-contract';
 
 export const agentVisitPin = '24682468';
@@ -12,7 +12,7 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
     await bootstrapUnlockedSession(page, pin);
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
     if (credential === 'passphrase') {
-        await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+        await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
         const adoption = page.getByTestId('settings-access-adopt');
         const change = page.getByTestId('settings-access-passphrase');
         const accessForm = adoption.or(change);
@@ -39,8 +39,7 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
         await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
         await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
     }
-    await expect(page.getByRole('link', { name: 'Agenti', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+    await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
     await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();

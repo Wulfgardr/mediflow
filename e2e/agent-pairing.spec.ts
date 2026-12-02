@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, onboardingPassphrase } from './utils';
+import { bootstrapUnlockedSession, onboardingPassphrase, openConnectedAssistants } from './utils';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,7 @@ test('agent obtains its scoped credential only after the doctor compares and app
     try {
     await bootstrapUnlockedSession(page, pin);
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+    await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
     await page.getByLabel('Passphrase attuale', { exact: true }).fill(onboardingPassphrase(pin));
     await page.getByLabel('Nuova passphrase', { exact: true }).fill(passphrase);
     await page.getByLabel('Conferma nuova passphrase', { exact: true }).fill(passphrase);
@@ -30,8 +30,7 @@ test('agent obtains its scoped credential only after the doctor compares and app
     await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
     await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Agenti', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+    await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
     await page.getByLabel('Proporre terapie', { exact: true }).uncheck();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
