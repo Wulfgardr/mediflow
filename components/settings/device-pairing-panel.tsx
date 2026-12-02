@@ -49,7 +49,7 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
         setMessage('');
         try {
             const response = await fetch(route, {
-                method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ pin }),
+                method: 'POST', headers: { ...mutationHeaders(), ...pinEntry.headers }, body: JSON.stringify({ pin }),
             });
             if (!response.ok) {
                 const failure = await response.json().catch(() => null) as { code?: string } | null;

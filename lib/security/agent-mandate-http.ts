@@ -1,4 +1,4 @@
-import { acceptsAgentConfirmationPin } from '@/lib/security/pin-input';
+import { acceptsConfirmationPin } from '@/lib/security/pin-input';
 import 'server-only';
 import type { ServerSession } from './server-session';
 import { isTrustedWebMutationRequest } from './request-transport';
@@ -38,7 +38,7 @@ export function createAgentMandateHttp(sources: Sources) {
                 if (!session) return denied();
                 const value = await readNativeNetworkJson(request, 8192, { signal: request.signal, deadline: performance.now() + 2000 }) as Record<string, unknown>;
                 if (!value || Object.keys(value).sort().join(',') !== 'mandate,pin' || !validMandateInput(value.mandate)
-                    || !acceptsAgentConfirmationPin(value.pin, request.headers)) return denied(400);
+                    || !acceptsConfirmationPin(value.pin, request.headers, 'numeric')) return denied(400);
                 const publicKey = await crypto.subtle.importKey('raw', Uint8Array.from(atob(value.mandate.publicKey), byte => byte.charCodeAt(0)),
                     { name: 'ECDH', namedCurve: 'P-256' }, false, []);
                 if (publicKey.type !== 'public') return denied(400);

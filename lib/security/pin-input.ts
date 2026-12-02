@@ -47,6 +47,8 @@ export function isStoredConfirmationPin(value: unknown): value is string {
 
 export const LEGACY_PIN_HEADER = 'x-mediflow-legacy-pin';
 
-export function acceptsAgentConfirmationPin(value: unknown, headers: Headers): value is string {
-    return isValidNumericPin(value) || (headers.get(LEGACY_PIN_HEADER) === 'confirmed' && isStoredConfirmationPin(value));
+export function acceptsConfirmationPin(value: unknown, headers: Headers, format: 'text' | 'numeric'): value is string {
+    if (typeof value !== 'string') return false;
+    const valid = format === 'numeric' ? isValidNumericPin(value) : isValidConfirmationPin(value);
+    return valid || (headers.get(LEGACY_PIN_HEADER) === 'confirmed' && isStoredConfirmationPin(value));
 }

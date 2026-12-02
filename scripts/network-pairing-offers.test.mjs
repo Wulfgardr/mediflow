@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import Database from 'better-sqlite3';
+import bcrypt from 'bcryptjs';
 import { pin, startDevicePairingFixture } from './fixtures/device-pairing-runtime.mjs';
 
 const adminRoute = '/api/device-pairing';
@@ -186,4 +187,18 @@ test('offers are bounded and an audit failure rolls back redemption', async () =
         db.exec('DROP TRIGGER synthetic_pairing_audit_failure');
     }
     assert.equal((await redeem(offer)).status, 201);
+});
+
+test('a saved 64-character PIN can issue an offer after explicit confirmation', async () => {
+    const historicalPin = '\\'.repeat(64);
+    const original = db.prepare("SELECT password_hash FROM users WHERE username = 'admin'").get();
+    const update = db.prepare("UPDATE users SET password_hash = ? WHERE username = 'admin'");
+    update.run(await bcrypt.hash(historicalPin, 4));
+    try {
+        assert.equal((await issue(undefined, historicalPin)).status, 400);
+        const headers = { ...fixture.webHeaders, 'x-mediflow-legacy-pin': 'confirmed' };
+        assert.equal((await issue(headers, historicalPin)).status, 201);
+    } finally {
+        update.run(original.password_hash);
+    }
 });
