@@ -13,7 +13,7 @@ import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } 
 import { NETWORK_PAIRING_STATE_KEY, serializeNetworkPairingState } from '../network-pairing-model';
 import { currentArchiveGeneration } from './archive-session-generation';
 import { clearAllSessions, retireServerSessionForLogout } from './server-session';
-import { beginWebAuthControl, issueWebAuthControl, resolveWebAuthControlSession } from './web-auth-control-transport';
+import { beginWebAuthControl, bootstrapWebAuthControl, issueWebAuthControl, resolveWebAuthControlSession } from './web-auth-control-transport';
 
 const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(process.env.MEDIFLOW_DATA_DIR!, 'bootstrap-'));
@@ -201,6 +201,58 @@ test('deadline and capacity deny without evicting a live preparation', () => {
     for (let index = 1; index < 128; index++) assert.equal(service.begin(request('/begin', Object.fromEntries(native.request.headers)), native.session, native.pairedClient, draft()).status, 200);
     assert.equal((service.begin(request('/begin', Object.fromEntries(native.request.headers)), native.session, native.pairedClient, draft()).value as Record<string, unknown>).code, 'BOOTSTRAP_CAPACITY');
     assert.deepEqual(snapshot(), before);
+});
+
+test('abandoned preparations release their slots at the deadline and preserve exact Web retirement', async () => {
+    const native = seed();
+    let clock = Date.now();
+    const service = createAmbulatoryBootstrapService({ now: () => clock });
+    const open = () => service.begin(request('/begin', Object.fromEntries(native.request.headers)), native.session, native.pairedClient, draft());
+    const liveSession = bind(service, native);
+    const abandoned = open();
+    assert.equal(abandoned.status, 200);
+    const before = snapshot();
+    clock = Number(abandoned.value.expiresAt) - 1;
+    for (let i = 0; i < 126; i++) assert.equal(open().status, 200);
+    assert.deepEqual(open().value, { code: 'BOOTSTRAP_CAPACITY' });
+    clock++;
+    assert.equal(open().status, 200, 'the abandoned preparation frees one slot at its deadline');
+    assert.deepEqual(open().value, { code: 'BOOTSTRAP_CAPACITY' }, 'unexpired preparations keep their slots');
+    assert.equal(service.commit(request('', liveSession.headers), confirm).value.code, 'BOOTSTRAP_EXPIRED');
+    assert.deepEqual(snapshot(), before);
+    const retired = await service.retire(request('', liveSession.headers), { operation: 'first-ambulatory.retire.v1' });
+    assert.equal(retired.status, 204, 'the session opened before expiry remains exactly retirable');
+    assert.equal(open().status, 200);
+    assert.deepEqual(open().value, { code: 'BOOTSTRAP_CAPACITY' });
+});
+
+test('idle expiry forgets the preparation and cancels its pending login without another begin', async t => {
+    const native = seed();
+    let clock = Date.now();
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const service = createAmbulatoryBootstrapService({ now: () => clock });
+    const liveSession = bind(service, native);
+    const prepared = service.begin(request('/begin', Object.fromEntries(native.request.headers)), native.session, native.pairedClient, draft());
+    assert.ok(prepared.control);
+    const mutation = { controlId: prepared.control.controlId, ifMatch: prepared.control.etag, idempotencyKey: randomUUID() };
+    const pending = beginWebAuthControl('login', Object.freeze(mutation), localRequest(origin));
+    assert.ok(pending);
+    const delay = Number(prepared.value.expiresAt) - clock;
+    clock += delay;
+    t.mock.timers.tick(delay);
+    const headers = { 'x-mediflow-bootstrap-reference': String(prepared.value.reference) };
+    assert.equal(service.read(request('', headers, 'GET')).value.code, 'BOOTSTRAP_DENIED', 'the expired reference has left the registry');
+    assert.equal(issueWebAuthControl(pending, { id: native.session.userId, username: native.session.username, role: 'admin' }), null);
+    assert.equal(beginWebAuthControl('login', Object.freeze({ ...mutation, idempotencyKey: randomUUID() }), localRequest(origin)), null);
+    const retired = await service.retire(request('', liveSession.headers), { operation: 'first-ambulatory.retire.v1' });
+    assert.equal(retired.status, 204);
+    const closed = bootstrapWebAuthControl(prepared.control.controlId);
+    const loggedOut = bootstrapWebAuthControl(liveSession.control.controlId);
+    assert.ok(closed && loggedOut);
+    clock += delay;
+    t.mock.timers.tick(delay);
+    assert.equal(bootstrapWebAuthControl(prepared.control.controlId)?.etag, closed.etag, 'the released timer never touches the control again');
+    assert.equal(bootstrapWebAuthControl(liveSession.control.controlId)?.etag, loggedOut.etag, 'logout also releases its timer');
 });
 
 test('audit FAIL/IGNORE and DML IGNORE roll back the exact bootstrap writer', () => {
