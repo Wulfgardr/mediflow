@@ -25,6 +25,7 @@ const empty = {
     visits: [] as AgentVisitReview[],
     unreadableVisits: [] as AgentCassetteIndexEntry[],
     busy: false,
+    refreshing: false,
     batch: null as BatchApplication | null,
     drafts: {} as Partial<Record<string, VisitDraft>>,
     error: null as string | null,
@@ -68,10 +69,31 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 }
 
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
+const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
+
+function sameItemIds(before: readonly string[], after: readonly string[]) {
+    return before.length === after.length && before.every(id => after.includes(id));
+}
+
+function sameItemDecisions(review: AgentVisitReview, current: Pick<IncomingAgentCassette, 'appliedItemIds' | 'discardedItemIds'>) {
+    return sameItemIds(review.appliedItemIds, current.appliedItemIds)
+        && sameItemIds(review.discardedItemIds, current.discardedItemIds ?? []);
+}
+
+function sameReviewedVisit(before: AgentVisitReview, current: AgentVisitReview) {
+    return before === current || (before.visit.cassette.revision === current.visit.cassette.revision
+        && before.visit.cassette.archiveGeneration === current.visit.cassette.archiveGeneration
+        && before.patient?.id === current.patient?.id && before.patient?.version === current.patient?.version
+        && before.newPatient?.ambulatoryId === current.newPatient?.ambulatoryId
+        && before.newPatient?.birthDate === current.newPatient?.birthDate
+        && sameItemDecisions(before, current));
+}
+
 async function reopenForApplication(review: AgentVisitReview, signal: AbortSignal): Promise<AgentVisitReview> {
     const { id, revision } = review.visit.cassette;
     const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal);
-    if (row.id !== id || row.revision !== revision || row.status !== 'closed' || row.reviewBlock || row.archiveGeneration !== clientArchiveGeneration()) throw new Error(notApplied);
+    if (row.id !== id || row.revision !== revision || row.status !== 'closed' || row.reviewBlock
+        || row.archiveGeneration !== clientArchiveGeneration() || !sameItemDecisions(review, row)) throw new Error(notApplied);
     const items = await reopenReviewedAgentItems(review, row);
     signal.throwIfAborted();
     if (!items) throw new Error(notApplied);
@@ -131,61 +153,93 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     }
 }
 
+function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[]) {
+    const draftable = [
+        ...visits.filter(review => review.newPatient).map(({ visit }) => visit.cassette),
+        ...unreadableVisits,
+    ];
+    const drafts = Object.fromEntries(draftable.flatMap(({ id, revision }) => {
+        const draft = snapshot.drafts[id];
+        return draft?.revision === revision ? [[id, draft]] : [];
+    }));
+    const applicationErrors = new Map(snapshot.applicationErrors);
+    for (const id of Object.keys(snapshot.drafts)) {
+        if (!drafts[id] && !applicationErrors.has(id)) applicationErrors.set(id, { message: notDecided });
+    }
+    publish({ ...snapshot, visits, unreadableVisits, drafts, applicationErrors, refreshing: false, error: null });
+}
+
+async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
+    if (signal.aborted) return;
+    publish({ ...snapshot, refreshing: true, error: null });
+    try {
+        signal.throwIfAborted();
+        let page = await fetchIncoming<AgentCassetteIndexPage>('', signal);
+        if (!page.visits.length) {
+            signal.throwIfAborted();
+            publishIncomingVisits([], []);
+            return;
+        }
+        const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
+            fetch('/api/auth/profile', { cache: 'no-store', signal }), fetch('/api/context', { cache: 'no-store', signal })]);
+        if (!profileResponse.ok) throw new Error('Profilo medico non disponibile.');
+        const profile: { doctorTaxCode?: string } = await profileResponse.json();
+        const context: { ambulatoryId?: string } = contextResponse.ok ? await contextResponse.json() : {};
+        const ambulatoryId = contextResponse.ok ? context.ambulatoryId
+            ?? (await db.ambulatories.toArray({ signal, rejectAuthUnavailable: true })).find(value => value.isDefault)?.id : undefined;
+        const visits: AgentVisitReview[] = [];
+        const unreadableVisits: AgentCassetteIndexEntry[] = [];
+        for (;;) {
+            for (const summary of page.visits) {
+                signal.throwIfAborted();
+                let review: AgentVisitReview;
+                try {
+                    const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + summary.id, signal);
+                    review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId);
+                } catch (error) {
+                    if (signal.aborted) throw error;
+                    unreadableVisits.push(summary);
+                    continue;
+                }
+                const { id, archiveGeneration, status, revision, depositedAt } = review.visit.cassette;
+                if (archiveGeneration !== clientArchiveGeneration()) review = { ...review, blockers: [...review.blockers, 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.'] };
+                if (status === 'closed' && review.visit.items.length && review.visit.items.every(item => agentItemDecided(review, item.id))) continue;
+                visits.push({ ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
+                    items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } });
+            }
+            if (!page.next) break;
+            page = await fetchIncoming<AgentCassetteIndexPage>('?after=' + page.next, signal);
+        }
+        signal.throwIfAborted();
+        publishIncomingVisits(visits, unreadableVisits);
+    } catch (error) {
+        if (!signal.aborted) publish({ ...snapshot, refreshing: false, error: error instanceof Error ? error.message : 'Cassetta non disponibile. Riprova.' });
+    }
+}
+
 export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
     if (inFlight) return inFlight;
-    const task = (async () => {
-        publish({ ...snapshot, busy: true, error: null });
-        try {
-            signal.throwIfAborted();
-            let page = await fetchIncoming<AgentCassetteIndexPage>('', signal);
-            if (!page.visits.length) {
-                signal.throwIfAborted();
-                publish({ ...empty, applicationErrors: snapshot.applicationErrors, batch: snapshot.batch });
-                return;
-            }
-            const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
-                fetch('/api/auth/profile', { cache: 'no-store', signal }), fetch('/api/context', { cache: 'no-store', signal })]);
-            if (!profileResponse.ok) throw new Error('Profilo medico non disponibile.');
-            const profile: { doctorTaxCode?: string } = await profileResponse.json();
-            const context: { ambulatoryId?: string } = contextResponse.ok ? await contextResponse.json() : {};
-            const ambulatoryId = contextResponse.ok ? context.ambulatoryId
-                ?? (await db.ambulatories.toArray({ signal, rejectAuthUnavailable: true })).find(value => value.isDefault)?.id : undefined;
-            const visits: AgentVisitReview[] = [];
-            const unreadableVisits: AgentCassetteIndexEntry[] = [];
-            for (;;) {
-                for (const summary of page.visits) {
-                    signal.throwIfAborted();
-                    let review: AgentVisitReview;
-                    try {
-                        const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + summary.id, signal);
-                        review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId);
-                    } catch (error) {
-                        if (signal.aborted) throw error;
-                        unreadableVisits.push(summary);
-                        continue;
-                    }
-                    const { id, archiveGeneration, status, revision, depositedAt } = review.visit.cassette;
-                    if (archiveGeneration !== clientArchiveGeneration()) review = { ...review, blockers: [...review.blockers, 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.'] };
-                    if (status === 'closed' && review.visit.items.length && review.visit.items.every(item => agentItemDecided(review, item.id))) continue;
-                    visits.push({ ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
-                        items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } });
-                }
-                if (!page.next) break;
-                page = await fetchIncoming<AgentCassetteIndexPage>('?after=' + page.next, signal);
-            }
-            signal.throwIfAborted();
-            const drafts = Object.fromEntries(visits.flatMap(({ visit, newPatient }) => {
-                const draft = snapshot.drafts[visit.cassette.id];
-                return newPatient && draft?.revision === visit.cassette.revision ? [[visit.cassette.id, draft]] : [];
-            }));
-            publish({ ...snapshot, visits, unreadableVisits, drafts, busy: false, error: null });
-        } catch (error) {
-            if (!signal.aborted) publish({ ...snapshot, busy: false, error: error instanceof Error ? error.message : 'Cassetta non disponibile. Riprova.' });
-        }
-    })();
+    const task = Promise.resolve().then(() => readAgentIncoming(signal, readPdf));
     inFlight = task;
     try { await task; } finally { if (inFlight === task) inFlight = null; }
 }
+
+async function writeAgentIncoming(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
+    const signal = db.getSessionReadSignal();
+    if (signal.aborted) return;
+    const task = Promise.resolve(inFlight).then(async () => {
+        if (!signal.aborted) await write(signal);
+    });
+    inFlight = task;
+    if (!snapshot.busy) publish({ ...snapshot, busy: true });
+    try { await task; } finally {
+        if (inFlight === task) {
+            inFlight = null;
+            if (!signal.aborted) publish({ ...snapshot, busy: false });
+        }
+    }
+}
+
 export function startAgentIncoming(): () => void {
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, db.getSessionReadSignal()]);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -229,51 +283,49 @@ function summarizeAgentBatch(applied: number, failures: Map<string, string>): Ba
 async function applyReviews(ids: string[], { confirmation, batch = false, choices }: {
     confirmation?: ConfirmedAgentPatient; batch?: boolean; choices?: AgentPhysicianChoices;
 }): Promise<void> {
-    const signal = db.getSessionReadSignal();
-    while (inFlight) await inFlight;
-    if (signal.aborted) return;
-    const failures = new Map<string, string>();
-    let appliedCount = 0;
-    const task = (async () => {
-        publish({ ...snapshot, busy: true, applicationErrors: applicationErrorsWithout(ids),
+    const reviewed = new Map(snapshot.visits.map(review => [review.visit.cassette.id, review]));
+    await writeAgentIncoming(async signal => {
+        const failures = new Map<string, string>();
+        let appliedCount = 0;
+        publish({ ...snapshot, applicationErrors: applicationErrorsWithout(ids),
             batch: batch ? { processed: 0, total: ids.length } : snapshot.batch });
         const versions = new Map<string, { reviewed: number; committed: number }>();
         for (const [index, id] of ids.entries()) {
             if (signal.aborted) return;
+            const before = reviewed.get(id);
             const review = snapshot.visits.find(value => value.visit.cassette.id === id);
-            if (review) {
+            try {
+                if (before && !review && snapshot.unreadableVisits.some(visit => visit.id === id)) throw new Error(notApplied);
+                if (!review) continue;
+                if (!before || !sameReviewedVisit(before, review)) throw new Error(notApplied);
                 const patient = review.patient;
                 const identity = confirmation?.visitId === id && confirmation.revision === review.visit.cassette.revision
                     ? confirmation.identity : undefined;
                 const draft = snapshot.drafts[id];
                 const decisions = draft?.revision === review.visit.cassette.revision ? draft.decisions : undefined;
-                try {
-                    if ((confirmation && !identity) || !agentVisitAwaitsReview(review, identity, decisions, choices)) throw new Error(notApplied);
-                    const reopened = await reopenForApplication(review, signal);
-                    const known = patient && versions.get(patient.id);
-                    const expectedVersion = known?.reviewed === patient?.version ? known?.committed : patient?.version;
-                    const current = patient ? { ...reopened, patient: { ...patient, version: expectedVersion } } : reopened;
-                    const receipt = await apply(current, signal, identity, decisions, choices);
-                    if (patient?.version) versions.set(patient.id, { reviewed: patient.version, committed: receipt.patientVersion });
-                    appliedCount++;
-                    const drafts = { ...snapshot.drafts };
-                    delete drafts[id];
-                    publish({ ...snapshot, visits: snapshot.visits.filter(value => value !== review), drafts });
-                } catch (error) {
-                    if (signal.aborted) return;
-                    const message = error instanceof Error ? error.message : notApplied;
-                    if (batch) failures.set(id, message);
-                    publishApplicationError(id, batch ? { message, fromBatch: true } : { message });
-                }
+                if ((confirmation && !identity) || !agentVisitAwaitsReview(review, identity, decisions, choices)) throw new Error(notApplied);
+                const reopened = await reopenForApplication(review, signal);
+                const known = patient && versions.get(patient.id);
+                const expectedVersion = known?.reviewed === patient?.version ? known?.committed : patient?.version;
+                const current = patient ? { ...reopened, patient: { ...patient, version: expectedVersion } } : reopened;
+                const receipt = await apply(current, signal, identity, decisions, choices);
+                if (patient?.version) versions.set(patient.id, { reviewed: patient.version, committed: receipt.patientVersion });
+                appliedCount++;
+                const drafts = { ...snapshot.drafts };
+                delete drafts[id];
+                publish({ ...snapshot, visits: snapshot.visits.filter(value => value !== review), drafts });
+            } catch (error) {
+                if (signal.aborted) return;
+                const message = error instanceof Error ? error.message : notApplied;
+                if (batch) failures.set(id, message);
+                publishApplicationError(id, batch ? { message, fromBatch: true } : { message });
+            } finally {
+                if (batch && !signal.aborted) publish({ ...snapshot, batch: { processed: index + 1, total: ids.length } });
             }
-            if (batch) publish({ ...snapshot, batch: { processed: index + 1, total: ids.length } });
         }
-    })();
-    inFlight = task;
-    try { await task; } finally { if (inFlight === task) inFlight = null; }
-    if (signal.aborted) return;
-    await refreshAgentIncoming(signal);
-    if (batch && !signal.aborted) publish({ ...snapshot, batch: { result: summarizeAgentBatch(appliedCount, failures) } });
+        await readAgentIncoming(signal);
+        if (batch && !signal.aborted) publish({ ...snapshot, batch: { result: summarizeAgentBatch(appliedCount, failures) } });
+    });
 }
 
 export function canDiscardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): boolean {
@@ -288,19 +340,18 @@ export function stageNewAgentVisitItem(visitId: string, revision: number, itemId
     const decisions = { ...(existing?.revision === revision ? existing.decisions : {}) };
     if (decision) decisions[itemId] = decision;
     else delete decisions[itemId];
-    publish({ ...snapshot, drafts: { ...snapshot.drafts, [visitId]: { revision, decisions } },
-        applicationErrors: applicationErrorsWithout([visitId]) });
+    const drafts = { ...snapshot.drafts };
+    if (Object.keys(decisions).length) drafts[visitId] = { revision, decisions };
+    else delete drafts[visitId];
+    publish({ ...snapshot, drafts, applicationErrors: applicationErrorsWithout([visitId]) });
     return true;
 }
 
-export async function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
-    const signal = db.getSessionReadSignal();
-    while (inFlight) await inFlight;
-    if (signal.aborted) return;
+export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
     const { id: visitId, revision: cassetteRevision } = cassette;
     const message = 'La visita non è stata scartata. Aggiorna e riprova.';
-    const task = (async () => {
-        publish({ ...snapshot, busy: true, applicationErrors: applicationErrorsWithout([visitId]) });
+    return writeAgentIncoming(async signal => {
+        publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
             const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ visitId, cassetteRevision, decision: 'discard_visit' }), signal });
@@ -315,23 +366,18 @@ export async function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntr
         } catch {
             if (!signal.aborted) publishApplicationError(visitId, { message });
         }
-    })();
-    inFlight = task;
-    try { await task; } finally { if (inFlight === task) inFlight = null; }
-    if (!signal.aborted) await refreshAgentIncoming(signal);
+        await readAgentIncoming(signal);
+    });
 }
 
-const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
-export async function decideAgentVisitItem(visitId: string, itemId: string, decision: AgentItemDecision, correction?: Record<string, string>): Promise<boolean> {
-    const signal = db.getSessionReadSignal();
-    while (inFlight) await inFlight;
-    signal.throwIfAborted();
+export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: string, decision: AgentItemDecision, correction?: Record<string, string>): Promise<boolean> {
+    const visitId = reviewed.visit.cassette.id;
     let decided = false;
-    const task = (async () => {
-        publish({ ...snapshot, busy: true, applicationErrors: applicationErrorsWithout([visitId]) });
+    await writeAgentIncoming(async signal => {
+        publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
             const review = snapshot.visits.find(value => value.visit.cassette.id === visitId);
-            if (!review) throw new Error(notDecided);
+            if (!review || !sameReviewedVisit(reviewed, review)) throw new Error(notDecided);
             const reopened = decision === 'discard' ? review : await reopenForApplication(review, signal);
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
@@ -350,10 +396,8 @@ export async function decideAgentVisitItem(visitId: string, itemId: string, deci
             decided = true;
         } catch (error) {
             if (!signal.aborted) publishApplicationError(visitId, { itemId, message: error instanceof Error ? error.message : notDecided });
-        } finally { if (!signal.aborted) publish({ ...snapshot, busy: false }); }
-    })();
-    inFlight = task;
-    try { await task; } finally { if (inFlight === task) inFlight = null; }
-    if (!signal.aborted) await refreshAgentIncoming(signal);
+        }
+        await readAgentIncoming(signal);
+    });
     return decided;
 }
