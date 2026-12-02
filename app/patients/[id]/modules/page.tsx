@@ -75,6 +75,7 @@ import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
 /* These helpers are invoked only from explicit UI events. Keeping their
    time and navigation side effects outside render makes that boundary visible
    to React's purity checks. */
+const DOCUMENT_SECTION_ANCHORS = ['document-synthesis', 'document-insights'] as const;
 const PatientEntryComposer = dynamic(() => import('@/components/patient-entry-composer').then(module => module.PatientEntryComposer), { loading: () => null });
 const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
 const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
@@ -935,7 +936,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             || reviewQueueSummary.rows.some((row) => row.id === 'insight' && row.state === 'bloccato'))}
                 >
                     {/* WUL-678: upload, source list, then review; no duplicated evidence tiles. */}
-                    <MountOnSectionOpen>
+                    <MountOnSectionOpen anchors={DOCUMENT_SECTION_ANCHORS}>
                         <DocumentUpload patientId={id}>
                             {documentInsights.length > 0 ? (
                                 <Disclosure id="document-insights" className={disclosure.disclosure} title={<>Sintesi archiviate · {documentInsights.length}</>}>

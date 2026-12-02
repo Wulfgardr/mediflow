@@ -41,3 +41,10 @@ test('fuori da una sezione il contenuto differito si monta subito', async () => 
     const { MountOnSectionOpen } = await modules();
     assert.equal(renderToStaticMarkup(jsx(MountOnSectionOpen, { children: jsx('form', {}) })), '<form></form>');
 });
+
+test('da chiusa lascia solo il segnaposto delle ancore dichiarate', async () => {
+    const { MountOnSectionOpen, SectionOpenedProvider } = await modules();
+    const closed = (anchors?: readonly string[]) => renderToStaticMarkup(jsx(SectionOpenedProvider, { opened: false, children: jsx(MountOnSectionOpen, { anchors, children: jsx('form', { id: 'document-insights' }) }) }));
+    assert.equal(closed(['document-synthesis', 'document-insights']), '<span hidden="" data-deferred-anchors="document-synthesis document-insights"></span>');
+    assert.equal(closed(), '');
+});
