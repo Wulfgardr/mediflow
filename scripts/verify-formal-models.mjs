@@ -486,6 +486,11 @@ async function main() {
 
     verifyArchiveLifecycle(jar, outputDir, dataDir);
     verifyFirstVisitRecipient(jar, outputDir, dataDir);
+    checkModel(jar, outputDir, 'therapy-status/paired-create', 'PairedTherapyCreate', [
+        ['ConfirmReplay = TRUE', 'ConfirmReplay = FALSE', 'ExactRetryConfirmed'],
+        ['CheckBinding = TRUE', 'CheckBinding = FALSE', 'ReceiptBound'],
+        ['AuditReplay = FALSE', 'AuditReplay = TRUE', 'SingleCreationAudit'],
+    ], ['NoLostCreateReplayed', 'NoChangedVersionConflict'], '../coverage.json');
     verifyDurableCommands(jar, outputDir, dataDir);
     verifyCredentialGeneration(jar, outputDir, dataDir);
     verifyDocumentCreateTuple(jar, outputDir, dataDir);

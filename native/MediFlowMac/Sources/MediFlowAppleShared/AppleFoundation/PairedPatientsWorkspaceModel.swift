@@ -429,7 +429,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             unlocker: mobileVisitUnlocker ?? MobileVisitLocalUnlock())
     }()
     private var newEntryDraftId = UUID().uuidString
-    private var diaryCreateRetry = PairedCreateRetry<NewDiarySnapshot, HomeBaseEntryCreatePayload>()
+    private var diaryCreateRetry = PairedCreateRetry<DiaryCreateIntent, HomeBaseEntryCreatePayload>()
     private var therapyCreateRetry = PairedCreateRetry<HomeBaseTherapyCreatePayload, HomeBaseTherapyCreatePayload>()
     private var serviceCreateRetry = PairedCreateRetry<HomeBaseServicePrescriptionCreatePayload, HomeBaseServicePrescriptionCreatePayload>()
     private var newTherapyDrugCatalogTask: Task<Void, Never>?
@@ -1554,8 +1554,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     date: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
                     content: try self.sealField(content) ?? "", attachmentReferences: attachmentReferences)
             }
+            let intent = DiaryCreateIntent(type: type, title: title, content: content, attachmentIDs: submitted.attachmentIDs)
             var payload = try mobileBinding == nil
-                ? self.diaryCreateRetry.prepare(submitted, make: preparePayload)
+                ? self.diaryCreateRetry.prepare(intent, make: preparePayload)
                 : preparePayload()
             if let mobileBinding {
                 guard self.mobileVisitContextIsCurrent(mobileBinding.context), let vault = self.mobileVisit?.vault else {
@@ -2703,17 +2704,21 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private struct PairedCreateRetry<Intent: Equatable, Payload> {
         let id = UUID().uuidString
-        private var first: (intent: Intent, payload: Payload)?
-        private var latest: (intent: Intent, payload: Payload)?
+        private var attempts: [(intent: Intent, payload: Payload)] = []
 
         @MainActor mutating func prepare(_ intent: Intent, make: @MainActor () throws -> Payload) rethrows -> Payload {
-            if let first, first.intent == intent { return first.payload }
-            if let latest, latest.intent == intent { return latest.payload }
+            if let attempt = attempts.first(where: { $0.intent == intent }) { return attempt.payload }
             let payload = try make()
-            if first == nil { first = (intent, payload) }
-            else { latest = (intent, payload) }
+            attempts.append((intent, payload))
             return payload
         }
+    }
+
+    private struct DiaryCreateIntent: Equatable {
+        let type: String
+        let title: String?
+        let content: String
+        let attachmentIDs: Set<String>
     }
 
     private struct DiaryEditorSnapshot<EntryType: Equatable>: Equatable {

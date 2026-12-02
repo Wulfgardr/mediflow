@@ -38,7 +38,6 @@ let firstCompletePost = true;
 dbServer.insert(patients).values({ id: 'p1', firstName: 'Synthetic', lastName: 'Patient', taxCode: 'SYNTHETIC' }).run();
 dbServer.insert(patientsToAmbulatories).values({ patientId: 'p1', ambulatoryId: 'scope-a' }).run();
 
-let firstEntryPost;
 const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://127.0.0.1');
@@ -55,15 +54,6 @@ const server = createServer(async (req, res) => {
         const headers = new Headers(authority.request.headers);
         headers.set('content-type', 'application/json');
         headers.set('x-mediflow-source-surface', 'native');
-        if (req.method === 'POST' && url.pathname === root + '/patients/p1/entries') {
-            const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            if (firstEntryPost) console.log('DIARY_RETRY', JSON.stringify({
-                sameId: payload.id === firstEntryPost.id,
-                titleResealed: payload.title !== firstEntryPost.title,
-                contentResealed: payload.content !== firstEntryPost.content,
-            }));
-            firstEntryPost ??= payload;
-        }
         const webRequest = new Request(url, { method: req.method, headers,
             body: req.method === 'POST' ? Buffer.concat(chunks) : undefined });
         const injectFailure = url.pathname === completePath && req.method === 'POST' && firstCompletePost;
