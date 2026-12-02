@@ -1,7 +1,7 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { createProstheticsCatalog, ProstheticsCatalogError } from './reference-data/prosthetics-catalog-service';
-import type { ProstheticsCatalogSelection } from './reference-data/prosthetics-catalog-contract';
+import { PROSTHETICS_WRITE_REFUSALS, type ProstheticsCatalogSelection } from './reference-data/prosthetics-catalog-contract';
 import { and, desc, eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -78,8 +78,7 @@ function prostheticsWriteDenial(): MutationResponse | null {
         JOIN prosthetics_catalog_sources s ON s.id = e.source_id
         WHERE trim(s.name) <> '' AND trim(s.authority) <> '' LIMIT 1`).get();
     if (catalog) return null;
-    return { status: 412, value: { code: 'PROSTHETICS_CATALOG_REQUIRED',
-        error: 'Carica un prontuario protesico con fonte dichiarata nei Repertori prima di registrare prescrizioni di ausili.' } };
+    return { status: 412, value: { code: 'PROSTHETICS_CATALOG_REQUIRED', error: PROSTHETICS_WRITE_REFUSALS.CATALOG_REQUIRED } };
 }
 
 function hasOwn(input: Record<string, unknown>, key: string): boolean {

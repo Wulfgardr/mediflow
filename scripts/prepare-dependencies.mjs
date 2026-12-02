@@ -1,8 +1,49 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { SQLITE_PREBUILDS, sqlitePrebuildTarget, readNodeContract, assertNodeRuntime, verifyPinnedNativeBinding } from './node-runtime-contract.mjs';
+
+const retryDelaysMs = [250, 500];
+const transientNetworkCodes = new Set([
+    'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ETIMEDOUT',
+    'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+]);
+
+class DownloadHttpError extends Error {
+    constructor(status) {
+        super(`Download SQLite: HTTP ${status}`);
+        this.status = status;
+    }
+}
+
+function isTransientDownloadError(error) {
+    if (error instanceof DownloadHttpError) {
+        const { status } = error;
+        return [408, 429, 618].includes(status) || (status >= 500 && status <= 599);
+    }
+    if (error?.name === 'TimeoutError' || transientNetworkCodes.has(error?.code)) return true;
+    if (error instanceof AggregateError) return error.errors.length > 0 && error.errors.every(isTransientDownloadError);
+    return error?.cause != null && isTransientDownloadError(error.cause);
+}
+
+async function downloadArchive(url) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+            if (response.ok) return Buffer.from(await response.arrayBuffer());
+            await response.body?.cancel().catch(() => {});
+            throw new DownloadHttpError(response.status);
+        } catch (error) {
+            if (!isTransientDownloadError(error)) throw error;
+            if (attempt === retryDelaysMs.length) {
+                throw new Error(`Download SQLite fallito dopo ${attempt + 1} tentativi: ${error.message}`, { cause: error });
+            }
+        }
+        await delay(retryDelaysMs[attempt]);
+    }
+}
 
 const root = path.resolve(import.meta.dirname, '..');
 assertNodeRuntime(readNodeContract(root));
@@ -12,9 +53,7 @@ if (!expected || process.versions.modules !== '137') throw new Error(`Prebuild n
 const packageRoot = path.join(root, 'node_modules/better-sqlite3');
 if (JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version !== '12.6.2') throw new Error('Versione SQLite non ammessa.');
 const url = `https://github.com/WiseLibs/better-sqlite3/releases/download/v12.6.2/better-sqlite3-v12.6.2-node-v137-${target}.tar.gz`;
-const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
-if (!response.ok) throw new Error(`Download SQLite: HTTP ${response.status}`);
-const archive = Buffer.from(await response.arrayBuffer());
+const archive = await downloadArchive(url);
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 if (digest(archive) !== expected.archive) throw new Error('Impronta archivio SQLite non ammessa.');
 const tar = gunzipSync(archive, { maxOutputLength: 32 * 1024 * 1024 });

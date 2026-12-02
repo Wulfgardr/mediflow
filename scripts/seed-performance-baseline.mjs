@@ -112,7 +112,7 @@ function applyMigrations(db) {
   }
 }
 
-function encryptedFixture(value, identity) {
+export function encryptedFixture(value, identity) {
   const iv = createHash('sha256').update(`mediflow-performance:${identity}`).digest().subarray(0, 12);
   const cipher = createCipheriv('aes-256-gcm', FIXTURE_KEY, iv);
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final(), cipher.getAuthTag()]);

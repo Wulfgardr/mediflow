@@ -10,6 +10,10 @@ sono una prova TLA né un'estensione implicita degli invarianti legacy sottostan
 
 Il recovery cifrato supporta lo schema corrente 18 e i predecessori canonici 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16 e 17; le prove di compatibilità sono esterne a TLC, che non copre schema, migrazione, cifratura o ricevute. Restano aperte la verifica verticale Rust-host e quella della GUI.
 
+## Raccordo WUL-999. Residui SQLite alla prima apertura
+
+`lib/sqlite-schema-open.ts` distingue i veri artefatti SQLite e di manutenzione dai file estranei con prefisso `medical.db` alla prima apertura dell'archivio. Schema, transizioni, CAS, audit e ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest di `lib/sqlite-schema-open.ts`.
+
 ## Raccordo WUL-975. Lettura a flusso dei backup
 
 Il lettore portabile verifica formato, checksum e riferimenti prima di

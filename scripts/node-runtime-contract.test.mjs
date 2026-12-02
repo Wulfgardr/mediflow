@@ -267,7 +267,7 @@ for (const fail of [false,true]) test(`build preserves compiler arguments and or
     ]);
 });
 
-function preparationFixture(t) {
+function preparationFixture(t, downloads = ['archive']) {
     const f = nativeFixture(t), local = syntheticSqlite(f.root,f.marker);
     writeFixture(path.join(f.root,'.nvmrc'),'24');
     writeFixture(path.join(f.root,'package.json'),JSON.stringify({engines:{node:'>=24 <25'}}));
@@ -279,18 +279,90 @@ function preparationFixture(t) {
     const archive = path.join(f.directory,'synthetic.tar.gz');
     writeFixture(archive,gzipSync(Buffer.concat([header,binary,Buffer.alloc(1024)])));
     const loader = path.join(f.directory,'prepare-loader.mjs'), output = path.join(local,'build/Release/better_sqlite3.node');
+    const trace = path.join(f.directory, 'download-attempts');
     writeFixture(loader,`
         import fs from 'node:fs'; import crypto from 'node:crypto'; import {syncBuiltinESMExports} from 'node:module';
         import {SQLITE_PREBUILDS,sqlitePrebuildTarget} from ${JSON.stringify(pathToFileURL(path.join(f.root,'scripts/node-runtime-contract.mjs')).href)};
         const archive=fs.readFileSync(${JSON.stringify(archive)}), binary=Buffer.from('SYNTHETIC SQLITE PAYLOAD');
         const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
         Object.assign(SQLITE_PREBUILDS[sqlitePrebuildTarget()],{archive:hash(archive),binary:hash(binary)});
-        globalThis.fetch=async()=>({ok:true,arrayBuffer:async()=>archive});
+        const downloads = ${JSON.stringify(downloads)};
+        const signals = new Set();
+        globalThis.fetch = async (url, { signal }) => {
+            if (signals.has(signal)) throw new Error('Download reused its timeout signal');
+            const outcome = downloads[Math.min(signals.size, downloads.length - 1)];
+            signals.add(signal);
+            fs.appendFileSync(${JSON.stringify(trace)}, '.');
+            if (typeof outcome === 'number') return { ok: false, status: outcome, body: new ReadableStream() };
+            if (outcome === 'timeout') throw new DOMException('Synthetic request timed out', 'TimeoutError');
+            if (outcome === 'body-reset') {
+                return new Response(new ReadableStream({
+                    start(controller) { controller.enqueue(archive.subarray(0, 10)); },
+                    pull() { throw new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }); },
+                }));
+            }
+            if (outcome === 'altered') return new Response(Buffer.from('SYNTHETIC REPLACED DOWNLOAD'));
+            if (outcome === 'archive') return new Response(archive);
+            throw new TypeError('fetch failed', { cause: Object.assign(new Error(outcome), { code: outcome }) });
+        };
         if(process.env.MEDIFLOW_FIXTURE_RENAME_DENIED==='1') fs.renameSync=()=>{throw new Error('SYNTHETIC_RENAME_DENIED');};
         syncBuiltinESMExports();
     `);
-    return {...f,local,binary,output,run: env => spawnSync(process.execPath,['--import',loader,path.join(f.root,'scripts/prepare-dependencies.mjs')],{env:{...process.env,...env},encoding:'utf8'})};
+    return {
+        ...f, local, binary, output,
+        attempts: () => fs.statSync(trace).size,
+        run: env => spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, path.join(f.root, 'scripts/prepare-dependencies.mjs')], {
+            env: { ...process.env, ...env }, encoding: 'utf8', timeout: 10_000,
+        }),
+    };
 }
+
+for (const failure of ['UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET', 'timeout', 'body-reset', 408, 429, 503, 618]) {
+    test(`dependency preparation retries ${failure} and installs a verified archive`, t => {
+        const f = preparationFixture(t, [failure, 'archive']);
+        const result = f.run();
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(f.attempts(), 2);
+        assert.match(result.stdout, /SHA-256 verificato/u);
+        assert.deepEqual(fs.readFileSync(f.output), f.binary);
+        assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['better_sqlite3.node']);
+    });
+}
+
+for (const [failure, diagnostic] of [[618, /HTTP 618/u], ['UND_ERR_CONNECT_TIMEOUT', /UND_ERR_CONNECT_TIMEOUT/u]]) {
+    test(`dependency preparation reports exhausted retries for ${failure}`, t => {
+        const f = preparationFixture(t, [failure]);
+        const result = f.run();
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(f.attempts(), 3);
+        assert.match(result.stderr, /Download SQLite fallito dopo 3 tentativi/u);
+        assert.match(result.stderr, diagnostic);
+        assert.equal(fs.existsSync(path.join(f.local, 'build')), false);
+        assert.equal(fs.existsSync(f.marker), false);
+    });
+}
+
+for (const [failure, diagnostic] of [[404, /HTTP 404/u], ['ENOTFOUND', /ENOTFOUND/u]]) {
+    test(`dependency preparation stops immediately on ${failure}`, t => {
+        const f = preparationFixture(t, [failure, 'archive']);
+        const result = f.run();
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(f.attempts(), 1);
+        assert.match(result.stderr, diagnostic);
+        assert.equal(fs.existsSync(path.join(f.local, 'build')), false);
+        assert.equal(fs.existsSync(f.marker), false);
+    });
+}
+
+test('dependency preparation rejects an altered archive after retry without a further download', t => {
+    const f = preparationFixture(t, [618, 'altered', 'archive']);
+    const result = f.run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(f.attempts(), 2);
+    assert.match(result.stderr, /Impronta archivio SQLite non ammessa/u);
+    assert.equal(fs.existsSync(path.join(f.local, 'build')), false);
+    assert.equal(fs.existsSync(f.marker), false);
+});
 
 for (const kind of ['dangling-symlink','symlink','hardlink']) test(`dependency preparation refuses ${kind} without changing outside files`, t => {
     const f=preparationFixture(t), outside=path.join(f.directory,'outside.txt'), sentinel='SYNTHETIC OUTSIDE SENTINEL';

@@ -155,6 +155,52 @@ test('fresh and reserved archives consume admission atomically; repeated open do
     }
 });
 
+test('first opening creates an archive beside unrelated files that share its name prefix', () => {
+    const w = workspace();
+    const neighbors = ['.notes.txt', '-backup-user', '-wal.notes', '.maintenance-admission.txt',
+        '.schema-original-v1-notes.db', '.bak-20261129-notes'].map(suffix => w.file + suffix);
+    try {
+        for (const neighbor of neighbors) fs.writeFileSync(neighbor, path.basename(neighbor));
+        const child = spawnSync(process.execPath, ['--import', loader, '--input-type=module', '-e', `
+            import assert from 'node:assert/strict';
+            import { openDbServer } from './lib/db-server.ts';
+            const db = openDbServer();
+            assert.equal(db.pragma('user_version', { simple: true }), ${CURRENT_SQLITE_SCHEMA_VERSION});
+            assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+        `], { env: { ...process.env, MEDIFLOW_DATA_DIR: w.directory, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' },
+            encoding: 'utf8', timeout: 15_000 });
+        assert.ifError(child.error);
+        assert.equal(child.status, 0, child.stderr || child.stdout);
+        assert.ok(fs.statSync(w.file).isFile());
+        for (const neighbor of neighbors) assert.equal(fs.readFileSync(neighbor, 'utf8'), path.basename(neighbor));
+    } finally { w.cleanup(); }
+});
+
+test('first opening names and preserves each SQLite or MediFlow remnant when the archive is missing', () => {
+    const original = '.schema-original-v18-11111111-1111-4111-8111-111111111111.db';
+    const backup = '.bak-20261129-142030123';
+    const files = ['-wal', '-shm', '-journal', '-mjABCDEF901', '-mj12345678', '-WAL', original, original + '-journal',
+        backup, backup + '-wal', '.old-4321-0-shm', '.repair-tmp-4321-0', '.repair-tmp-boot-4321'];
+    const directories = ['.maintenance-admission', '.maintenance-retired', '.swap-recovery', '.reset-journal'];
+    for (const suffix of [...files, ...directories]) {
+        const w = workspace();
+        const artifact = w.file + suffix;
+        const name = path.basename(artifact);
+        try {
+            const isDirectory = directories.includes(suffix);
+            if (isDirectory) fs.mkdirSync(artifact);
+            const sentinel = isDirectory ? path.join(artifact, 'synthetic-evidence') : artifact;
+            fs.writeFileSync(sentinel, 'synthetic remnant');
+            assert.throws(() => openVersionedSqliteDatabase(w.file, () => assert.fail('SQLite must stay closed')), {
+                code: 'SQLITE_SCHEMA_RECOVERY_REQUIRED',
+                reason: `missing database in an existing archive (${JSON.stringify(name)})`,
+            }, name);
+            assert.deepEqual(fs.readdirSync(w.directory), [name]);
+            assert.equal(fs.readFileSync(sentinel, 'utf8'), 'synthetic remnant');
+        } finally { w.cleanup(); }
+    }
+});
+
 test('upgrade preserves a verified original before DDL and does not repeat on restart', () => {
     const w = workspace();
     try {
