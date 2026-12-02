@@ -592,6 +592,16 @@ test('voice models default to MediFlow and reuse the previous directory in place
     assert.equal(localVoiceModelsDirectory({ HOME: home, MEDIFLOW_LOCAL_VOICE_MODELS: current }), current);
 });
 
+test('the running launcher shows its exact version in the terminal, the page header and /state', async t => {
+    const f = await ordinaryLauncherFixture(t, 'web');
+    await f.until(() => f.output().includes('Pronto:'));
+    assert.match(f.output(), /^MediFlow 0\.9\.1 · aaaaaaaaa · synthetic$/mu);
+    const chooser = f.output().match(/^Avvio: (\S+)$/mu)[1];
+    assert.match(await (await fetch(chooser)).text(), /id="version" title="aaaaaaaaaaaa"><span>0\.9\.1<\/span> · <span>aaaaaaaaa<\/span> · <span>synthetic<\/span><\/span>/u);
+    const { version } = await (await fetch(new URL('state', chooser))).json();
+    assert.deepEqual(version, { label: '0.9.1 · aaaaaaaaa · synthetic', version: '0.9.1', revision: 'aaaaaaaaaaaa', slot: null, branch: 'synthetic', dirty: false });
+});
+
 test('IPC navigation rejects a disconnected generation and an already cancelled request', async t => {
     const f = await ordinaryLauncherFixture(t, 'web');
     await f.until(() => f.output().includes('Pronto:'));
@@ -1945,7 +1955,7 @@ async function ordinaryLauncherFixture(t, remembered, args = [], reuse = true, w
     mkdirSync(path.join(source, 'node_modules/better-sqlite3'), { recursive: true });
     writeFileSync(path.join(source, 'node_modules/next/package.json'), '{}');
     writeFileSync(path.join(source, 'node_modules/better-sqlite3/package.json'), '{}');
-    const identity = { checkoutPath: source + path.sep, revision: 'aaaaaaaaaaaa', worktreeHash: remembered === 'sviluppo' ? 'fixture-dirty' : 'clean', sourceFingerprint: remembered === 'sviluppo' ? 'synthetic@aaaaaaaaaaaa:fixture-dirty' : 'synthetic@aaaaaaaaaaaa:clean' };
+    const identity = { version: '0.9.1', branch: 'synthetic', checkoutPath: source + path.sep, revision: 'aaaaaaaaaaaa', worktreeHash: remembered === 'sviluppo' ? 'fixture-dirty' : 'clean', sourceFingerprint: remembered === 'sviluppo' ? 'synthetic@aaaaaaaaaaaa:fixture-dirty' : 'synthetic@aaaaaaaaaaaa:clean' };
     writeFileSync(path.join(source, 'scripts/launcher-helpers.mjs'), `
         export * from ${JSON.stringify(new URL('./launcher-helpers.mjs', import.meta.url).href)};
         export const checkNode = () => ({ ok: true });

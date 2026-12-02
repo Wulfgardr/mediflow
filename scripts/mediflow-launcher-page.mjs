@@ -38,7 +38,7 @@ export function launcherServices(state) {
   return rows;
 }
 
-export function launcherPage(base, nonce, { development, version = '', folder = '' }) {
+export function launcherPage(base, nonce, { development, version = null, folder = '' }) {
   const row = (choice, title, detail) => `<li><button class="choice" data-choice="${choice}"><span class="dot" aria-hidden="true"></span><span><strong>${title}</strong><small>${detail}</small></span></button></li>`;
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MediFlow · Avvio</title>
 <style nonce="${nonce}">
@@ -48,9 +48,10 @@ export function launcherPage(base, nonce, { development, version = '', folder = 
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--canvas);color:var(--ink);font:400 14px/1.5 system-ui,-apple-system,'Segoe UI Variable','Segoe UI',sans-serif}
 main{width:min(520px,100% - 32px);margin:48px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:28px 28px 20px}
-.mark{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:28px}
+.mark{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 16px;margin-bottom:28px}
 .brand{font:500 21px/1 Newsreader,Georgia,serif;letter-spacing:-.01em}.brand b{color:var(--fresh);font-weight:500}
-.version{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.version{min-width:0;margin-left:auto;text-align:right;overflow-wrap:anywhere;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.version span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
 h1{font:400 26px/1.2 Newsreader,Georgia,serif;margin:0 0 20px}
 #status{margin:-12px 0 20px;color:var(--muted)}#status:empty{display:none}#status.error{color:var(--critical)}
 ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
@@ -82,7 +83,7 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 .services .dot{width:8px;height:8px;margin:7px 1px 0;border:0;background:var(--strong)}.services li.ready .dot{background:var(--fresh)}
 [hidden]{display:none!important}
 </style></head><body><main>
-<div class="mark"><span class="brand">MediFlow<b>.</b></span><span class="version">${escape(version)}</span></div>
+<div class="mark"><span class="brand">MediFlow<b>.</b></span>${version ? `<span class="version" id="version" title="${escape(version.revision ?? version.label)}">${version.label.split(' · ').map(part => `<span>${escape(part)}</span>`).join(' · ')}</span>` : ''}</div>
 <h1 id="title">Come vuoi usare MediFlow?</h1>
 <p id="status" role="status" aria-live="polite"></p>
 <div id="choices"><ul>
@@ -126,7 +127,7 @@ async function poll(){if(stopped)return;try{const r=await fetch(base+'/state');i
 </script></main></body></html>`;
 }
 
-export async function createChoiceServer({ root, state, choose, install, stop, voiceModel = undefined, navigate = undefined, cancelNavigation = undefined, development = false, version = '', folder = '', webPort = undefined }) {
+export async function createChoiceServer({ root, state, choose, install, stop, voiceModel = undefined, navigate = undefined, cancelNavigation = undefined, development = false, version = null, folder = '', webPort = undefined }) {
   const token = crypto.randomBytes(24).toString('hex');
   const nonce = crypto.randomBytes(18).toString('base64');
   const base = `/${token}`;
@@ -152,7 +153,7 @@ export async function createChoiceServer({ root, state, choose, install, stop, v
       if (req.method === 'GET') {
         if (route === base || route === `${base}/`) return respond(200, launcherPage(base, nonce, { development, version, folder }), 'text/html; charset=utf-8');
         if (route === `${base}/font`) return respond(200, fs.readFileSync(path.join(root, 'app/fonts/Newsreader-Variable.ttf')), 'font/ttf');
-        if (route === `${base}/state`) return respond(200, JSON.stringify(state()), 'application/json');
+        if (route === `${base}/state`) return respond(200, JSON.stringify(version ? { ...state(), version } : state()), 'application/json');
         if (route === `${base}/go`) {
           const current = state();
           if (!current.ready || !current.url) return respond(409, 'Avvio non ancora completato.');

@@ -7,7 +7,7 @@ import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { checkNode, knownMainUpdates, openUrl, probeRunningInstance, readProductIdentity, waitForRunningInstance } from './launcher-helpers.mjs';
+import { checkNode, describeLauncherVersion, installedSlot, knownMainUpdates, openUrl, probeRunningInstance, readProductIdentity, waitForRunningInstance } from './launcher-helpers.mjs';
 import { verifySourceRuntime } from './source-runtime.mjs';
 import { initializeWindowsSystemCommand, windowsTaskkillCommand, windowsProcessCreationTimeTicks } from './windows-system-command.mjs';
 import { createChoiceServer, launcherServices } from './mediflow-launcher-page.mjs';
@@ -441,6 +441,7 @@ export async function main(args = process.argv.slice(2)) {
   if (options.installVoice) { process.exitCode = await runLocalVoiceModelInstallCli({ root: ROOT, version: readProductIdentity(ROOT).version, log }); return; }
   if (knownMainUpdates(ROOT)) throw new Error('Questa copia non contiene aggiornamenti già noti a Git. Esegui git pull --ff-only e riapri MediFlow.');
   const identity = readProductIdentity(ROOT);
+  const version = describeLauncherVersion(identity, installedSlot(identity.checkoutPath, identity.revision));
   const configuredDataDir = process.env.MEDIFLOW_DATA_DIR || (process.platform === 'darwin'
     ? path.join(os.homedir(), 'Library/Application Support/MediFlow') : path.join(os.homedir(), '.mediflow'));
   const dataDir = fs.existsSync(configuredDataDir) ? fs.realpathSync(configuredDataDir) : path.resolve(configuredDataDir);
@@ -476,7 +477,7 @@ export async function main(args = process.argv.slice(2)) {
   if (existing) {
     await acquireRuntimeLease(ownership.receipt.lease, runtimeProcessIdentity, 'manual');
     const url = options.choose ? `${existing.choiceUrl}?scegli=1` : existing.url;
-    log(`MediFlow è già attivo da questa cartella: ${url}`);
+    log(`MediFlow ${version.label} è già attivo da questa cartella: ${url}`);
     if (!options.noBrowser && !needsTextMenu()) openUrl(url);
     return;
   }
@@ -932,7 +933,7 @@ export async function main(args = process.argv.slice(2)) {
         if (!leases.requestStop()) return false;
         void shutdown();
       }, development: dirty,
-      version: identity.version, folder: path.basename(ROOT), webPort: Number(process.env.PORT || 3000) });
+      version, folder: path.basename(ROOT), webPort: Number(process.env.PORT || 3000) });
     leases = await createRuntimeLeases({ directory: archiveOwnership?.directory ?? lockDirectory,
       identity: runtimeProcessIdentity, initialPlugin: pluginChannel, onIdle: shutdown,
       binding: { choiceUrl: chooser.url, dataDir, checkoutPath: identity.checkoutPath } });
@@ -954,7 +955,7 @@ export async function main(args = process.argv.slice(2)) {
         }
       } catch { /* An invalid rendezvous never grants navigation. */ }
     }, 100);
-    log(`MediFlow ${identity.version}\nCartella: ${ROOT}\nAvvio: ${chooser.url}\nCtrl+C per arrestare.`);
+    log(`MediFlow ${version.label}\nCartella: ${ROOT}\nAvvio: ${chooser.url}\nCtrl+C per arrestare.`);
     const preference = readJson(preferencesFile);
     const selected = selectChoice({ explicit: options.choice, remembered: preference?.schemaVersion === 1 ? preference.choice : null,
       forceChoice: options.choose, dirty });
