@@ -289,7 +289,7 @@ function stagingFixture(t, lane) {
   write(path.join(source, 'lib/security/portable-supervisor-production.ts'), 'export const synthetic = true;\n');
   for (const name of ['scripts/intelligent-host-mcp-stdio.mjs', 'scripts/local-ui-mcp-stdio.mjs',
     'scripts/local-ui-web-navigation.mjs', 'scripts/register-strip-types-loader.mjs',
-    'scripts/run-strip-types.mjs', 'scripts/headless-web-server.mjs']) write(path.join(source, name), 'export {};\n');
+    'scripts/run-strip-types.mjs', 'scripts/verify-reset-previous.ts', 'scripts/headless-web-server.mjs']) write(path.join(source, name), 'export {};\n');
   write(path.join(source, 'scripts/mediflow-headless-supervisor.mjs'),
     "import fs from 'node:fs'; import path from 'node:path'; import '../lib/security/portable-supervisor-production.ts';\n"
     + DATABASE_SENTINELS.map(name => `fs.readFileSync(path.join(process.cwd(), ${JSON.stringify(name)}));`).join('\n'));
@@ -335,6 +335,7 @@ for (const lane of ['source', 'app']) {
     await f.stage();
     assert.deepEqual(accesses, []);
     assert.ok(physicalFiles(f.output).every(name => !/\.(?:db|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$/iu.test(name)));
+    assert.equal(fs.readFileSync(path.join(f.output, 'scripts/verify-reset-previous.ts'), 'utf8'), 'export {};\n');
     assert.equal(fs.readFileSync(path.join(f.output, 'drizzle/0000_synthetic.sql'), 'utf8'), 'SELECT 1;\n');
     assert.equal(fs.readFileSync(path.join(f.output, 'drizzle/meta/_journal.json'), 'utf8'), '{"entries":[]}\n');
   });
