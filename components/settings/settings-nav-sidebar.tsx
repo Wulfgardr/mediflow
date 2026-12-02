@@ -2,13 +2,13 @@
 
 import { Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { SETTINGS_NAV_GROUPS, isSettingsItemActive } from '@/lib/settings-navigation';
 import { cn } from '@/lib/utils';
 
 import navigation from './settings-navigation.module.css';
+import { SettingsSectionLink } from './settings-section-link';
 
 function NavGroups({ pathname }: { pathname: string }) {
     return (
@@ -21,7 +21,7 @@ function NavGroups({ pathname }: { pathname: string }) {
                             const active = isSettingsItemActive(item, pathname);
                             return (
                                 <li key={item.id}>
-                                    <Link
+                                    <SettingsSectionLink
                                         href={item.href}
                                         aria-current={active ? 'page' : undefined}
                                         data-state={active ? 'active' : 'idle'}
@@ -29,7 +29,7 @@ function NavGroups({ pathname }: { pathname: string }) {
                                         className={cn(navigation.item, item.tone === 'danger' && navigation.danger)}
                                     >
                                         {item.label}
-                                    </Link>
+                                    </SettingsSectionLink>
                                 </li>
                             );
                         })}
@@ -85,9 +85,9 @@ export function SettingsNavSidebar({ onSearchRequest }: { onSearchRequest?: () =
             <div ref={stripRef} data-settings-strip className={navigation.mobileStrip} aria-describedby="settings-scroll-hint">
                 {SETTINGS_NAV_GROUPS.flatMap(group => group.items).map(item => {
                     const active = isSettingsItemActive(item, pathname);
-                    return <Link key={item.id} href={item.href} data-testid={`settings-nav-mobile-${item.id}`}
+                    return <SettingsSectionLink key={item.id} href={item.href} data-testid={`settings-nav-mobile-${item.id}`}
                         data-state={active ? 'active' : 'idle'} aria-current={active ? 'page' : undefined}
-                        className={cn(navigation.item, item.tone === 'danger' && navigation.danger)}>{item.label}</Link>;
+                        className={cn(navigation.item, item.tone === 'danger' && navigation.danger)}>{item.label}</SettingsSectionLink>;
                 })}
             </div>
             <div className={navigation.mobileTools}>
