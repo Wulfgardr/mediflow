@@ -213,6 +213,7 @@ export function Kree8WorkspaceShell({
         const arrived = findTarget();
         if (!arrived) return;
         observer.disconnect();
+        if (window.location.hash === href) window.location.replace(window.location.href);
         reveal(arrived, initiatingFocus);
       });
       deferredArrival = observer;
