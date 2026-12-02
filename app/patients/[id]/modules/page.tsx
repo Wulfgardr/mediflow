@@ -673,7 +673,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 db.therapies.query({ patientId: id }).toArray(),
                 db.observations.query({ patientId: id }).toArray(),
             ]);
-            const payload = await buildAgentPatientContextPayload({
+            const payload = buildAgentPatientContextPayload({
                 patient,
                 entries: nonScaleEntries,
                 therapies: contextTherapies,
@@ -689,6 +689,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             if (!result.ok) {
                 if (result.code === 'LOCAL_KIT_INACTIVE') {
                     showToast('Collega e attiva Codex in Impostazioni · Agenti.', 'error');
+                    return;
+                }
+                if (result.code === 'LOCAL_KIT_RECONNECT') {
+                    showToast('Impossibile scrivere nella cartella del kit di Codex.', 'error');
                     return;
                 }
                 showToast('Impossibile inviare il contesto a Codex.', 'error');

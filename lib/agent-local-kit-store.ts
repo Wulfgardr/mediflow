@@ -1,15 +1,32 @@
 import type Database from 'better-sqlite3';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { readSqliteArchiveGeneration, ArchiveReplacedError } from './archive-generation';
 import { validMandateInput, type AgentMandateInput } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import { agentBearerHash } from './agent-pairing-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
-import { defaultLocalKitPath } from './security/agent-local-kit-files';
+import {
+    defaultLocalKitPath, installLocalKitPatientReference, LocalKitPathError,
+    removeLocalKitPatientContext, writeLocalKitPatientContext,
+} from './security/agent-local-kit-files';
+import { normalizeAgentPatientTaxCode, sealAgentPatientContextEnvelope, type AgentPatientContextInput } from './agent-local-kit-context-contract';
 
 export const LOCAL_KIT_PATH_SETTING_KEY = 'agent.localKitPath';
 export const LOCAL_KIT_AGENT_SETTING_KEY = 'agent.localKitAgentRef';
+export const LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY = 'agent.localKitPatientReferenceKey';
 export const LOCAL_KIT_AGENT_NAME = 'Codex · Ambulatorio';
+const newReferenceSalt = () => 'v2:' + randomBytes(32).toString('hex');
+
+function derivePatientReferenceKey(database: Database.Database, agentRef: string, salt: string): string {
+    const row = database.prepare('SELECT token_hash FROM agent_registrations WHERE id=? AND revoked_at IS NULL').get(agentRef) as
+        { token_hash: string | null } | undefined;
+    if (!row?.token_hash || !/^[a-f0-9]{64}$/u.test(row.token_hash)) throw new AgentMandateDenied();
+    const key = hkdfSync('sha256', Buffer.from(row.token_hash, 'hex'), Buffer.from(salt.slice(3), 'hex'),
+        'mediflow.agent.local-kit.patient-reference.v2', 32);
+    return Buffer.from(key).toString('hex');
+}
+
+export class LocalKitReferenceUnavailable extends Error {}
 
 export type AgentLocalKitStatus = {
     kitPath: string;
@@ -28,6 +45,7 @@ export type AgentLocalKitConnection = {
     expiresAt: number;
     bearerToken: string;
     registrationToken: string;
+    patientReferenceKey: string;
 };
 
 const hash = (domain: string, value: string) => createHash('sha256').update(JSON.stringify([domain, value])).digest('hex');
@@ -198,13 +216,17 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     writeSetting(database, LOCAL_KIT_PATH_SETTING_KEY, kitPath);
                     auditSettingUpdate(database, actorRef, LOCAL_KIT_PATH_SETTING_KEY, createdAt);
                 }
+                const salt = newReferenceSalt();
+                const patientReferenceKey = derivePatientReferenceKey(database, agentRef, salt);
                 writeSetting(database, LOCAL_KIT_AGENT_SETTING_KEY, agentRef);
+                writeSetting(database, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY, salt);
                 return {
                     agentRef,
                     mandateRef: mandate.id,
                     expiresAt: mandate.expiresAt,
                     bearerToken,
                     registrationToken: registrationCredential.token,
+                    patientReferenceKey,
                 };
             }).immediate();
         },
@@ -214,6 +236,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                 const agentRef = readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
                 if (expectedAgentRef !== undefined && agentRef !== expectedAgentRef) throw new AgentMandateDenied();
                 if (!agentRef || !revokeExistingAgent(agentRef, actorRef, generation, expectedPendingVisits)) return null;
+                deleteSetting(database, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY);
                 return { agentRef, kitPath: this.readKitPath() };
             }).immediate();
         },
@@ -224,6 +247,47 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     deleteSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
                 }
             }).immediate();
+        },
+        exportContext(context: AgentPatientContextInput, taxCode: string, actorRef: string, generation: string,
+            expected: Pick<AgentLocalKitStatus, 'kitPath' | 'agentRef'>) {
+            const assertCurrentKit = () => {
+                if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
+                const current = this.status(actorRef);
+                if (!current.active || !current.connected || current.agentRef !== expected.agentRef || current.kitPath !== expected.kitPath) {
+                    throw new AgentMandateDenied();
+                }
+            };
+            const { key, salt } = database.transaction(() => {
+                assertCurrentKit();
+                if (!expected.agentRef) throw new AgentMandateDenied();
+                const stored = readSetting(database, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY);
+                const salt = stored && /^v2:[a-f0-9]{64}$/u.test(stored) ? stored : newReferenceSalt();
+                const key = derivePatientReferenceKey(database, expected.agentRef, salt);
+                try {
+                    installLocalKitPatientReference(expected.kitPath, key);
+                } catch (error) {
+                    if (error instanceof LocalKitPathError) throw new LocalKitReferenceUnavailable();
+                    throw error;
+                }
+                if (salt !== stored) writeSetting(database, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY, salt);
+                return { key, salt };
+            }).immediate();
+            const reference = createHmac('sha256', Buffer.from(key, 'hex')).update(normalizeAgentPatientTaxCode(taxCode)).digest('hex');
+            let published = false;
+            try {
+                return database.transaction(() => {
+                    assertCurrentKit();
+                    if (readSetting(database, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY) !== salt) throw new AgentMandateDenied();
+                    const envelope = sealAgentPatientContextEnvelope(context, reference, now());
+                    this.recordContextAudit('agent.context.exported', actorRef, reference, generation);
+                    writeLocalKitPatientContext(expected.kitPath, envelope);
+                    published = true;
+                    return { exportedAt: envelope.exportedAt, expiresAt: envelope.expiresAt };
+                }).immediate();
+            } catch (error) {
+                if (published) removeLocalKitPatientContext(expected.kitPath, reference);
+                throw error;
+            }
         },
         recordContextAudit(
             eventType: 'agent.context.exported' | 'agent.context.cleared',

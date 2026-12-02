@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -26,6 +27,7 @@ function makeTempRoot() {
 function makeKitFixture(root: string, overrides: Record<string, unknown> = {}) {
     const kitDir = path.join(root, 'kit');
     fs.mkdirSync(kitDir, { mode: 0o700 });
+    restrictNewPrivateDirectory(kitDir);
     const credsDir = path.join(kitDir, '.agente');
     const deposito = {
         origine: 'http://127.0.0.1:3000',
@@ -59,18 +61,25 @@ test('writes 0700 creds dir, 0600 credential files readable by agent-client, and
             origin: 'http://127.0.0.1:3000',
         };
 
-        writeLocalKitCredentials(kitDir, access, registration);
+        const patientReferenceKey = randomBytes(32).toString('hex');
+        writeLocalKitCredentials(kitDir, access, registration, patientReferenceKey);
+
+        const referenceFile = path.join(kitDir, 'riferimento-pazienti.json');
+        const referenceStat = fs.lstatSync(referenceFile);
+        assert.equal(referenceStat.isSymbolicLink(), false);
+        if (process.platform !== 'win32') assert.equal(referenceStat.mode & 0o7777, 0o600);
+        assert.deepEqual(JSON.parse(fs.readFileSync(referenceFile, 'utf8')), { segreto: patientReferenceKey, contextSchema: 'mediflow.agent_patient_context.v2' });
 
         const dirStat = fs.lstatSync(credsDir);
         assert.equal(dirStat.isSymbolicLink(), false);
-        assert.equal(dirStat.mode & 0o7777, 0o700);
+        if (process.platform !== 'win32') assert.equal(dirStat.mode & 0o7777, 0o700);
 
         const credStat = fs.lstatSync(path.join(credsDir, `${agentRef}.json`));
         const regStat = fs.lstatSync(path.join(credsDir, `${agentRef}.registration.json`));
         assert.equal(credStat.isSymbolicLink(), false);
-        assert.equal(credStat.mode & 0o7777, 0o600);
+        if (process.platform !== 'win32') assert.equal(credStat.mode & 0o7777, 0o600);
         assert.equal(regStat.isSymbolicLink(), false);
-        assert.equal(regStat.mode & 0o7777, 0o600);
+        if (process.platform !== 'win32') assert.equal(regStat.mode & 0o7777, 0o600);
 
         assert.deepEqual(readAgentCredential(credsDir, agentRef), access);
         assert.deepEqual(readAgentRegistration(credsDir, agentRef), registration);
@@ -84,6 +93,7 @@ test('writes 0700 creds dir, 0600 credential files readable by agent-client, and
         assert.equal(updatedDeposito.campoExtra, 'conservato');
 
         removeLocalKitCredentials(kitDir, agentRef);
+        assert.equal(fs.existsSync(referenceFile), false);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.json`)), false);
         assert.equal(fs.existsSync(path.join(credsDir, `${agentRef}.registration.json`)), false);
         const afterRemove = readDepositoJson(kitDir);
@@ -103,11 +113,12 @@ test('rejects nonexistent kit directory, symlink kit directory, symlink deposito
         const realDir = path.join(root, 'real');
         fs.mkdirSync(realDir, { mode: 0o700 });
         const linkDir = path.join(root, 'link-kit');
-        fs.symlinkSync(realDir, linkDir);
+        fs.symlinkSync(realDir, linkDir, 'junction');
         assert.throws(() => validateLocalKitDirectory(linkDir), LocalKitPathError);
 
         const kitWithLinkDeposito = path.join(root, 'kit-link-dep');
         fs.mkdirSync(kitWithLinkDeposito, { mode: 0o700 });
+        restrictNewPrivateDirectory(kitWithLinkDeposito);
         const externalDeposito = path.join(root, 'outside.json');
         fs.writeFileSync(externalDeposito, JSON.stringify({ origine: 'http://127.0.0.1:3000' }));
         fs.symlinkSync(externalDeposito, path.join(kitWithLinkDeposito, 'deposito.json'));
@@ -121,7 +132,8 @@ test('rejects nonexistent kit directory, symlink kit directory, symlink deposito
 
         const kitWithSymlinkCreds = path.join(root, 'kit-link-creds');
         fs.mkdirSync(kitWithSymlinkCreds, { mode: 0o700 });
-        fs.symlinkSync(outsideCreds, path.join(kitWithSymlinkCreds, '.agente'));
+        restrictNewPrivateDirectory(kitWithSymlinkCreds);
+        fs.symlinkSync(outsideCreds, path.join(kitWithSymlinkCreds, '.agente'), 'junction');
         fs.writeFileSync(
             path.join(kitWithSymlinkCreds, 'deposito.json'),
             JSON.stringify({ origine: 'http://127.0.0.1:3000', credenziali: path.join(kitWithSymlinkCreds, '.agente') }),
@@ -142,8 +154,9 @@ test('credenziali written through a symlinked parent of the kit resolve inside t
     const realRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-kit-real-'));
     const kit = path.join(realRoot, 'mf-ambulatorio-kit');
     fs.mkdirSync(kit, { mode: 0o700 });
+    restrictNewPrivateDirectory(kit);
     const alias = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-kit-alias-')), 'alias');
-    fs.symlinkSync(realRoot, alias);
+    fs.symlinkSync(realRoot, alias, 'junction');
     const credsThroughAlias = path.join(alias, 'mf-ambulatorio-kit', '.agente');
     const physicalKit = fs.realpathSync(kit);
     const credentials = resolveKitCredentialsDirectory(physicalKit, { credenziali: credsThroughAlias });
