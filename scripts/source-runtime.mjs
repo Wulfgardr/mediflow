@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertNodeRuntime, readNodeContract, standaloneDirectory, verifyNativeBinding, verifyNativeBindingInChild } from './node-runtime-contract.mjs';
 import { generatePayloadLedger, verifyPayloadLedger } from './generate-runtime-payload-ledger.mjs';
+import { stageStaticEncodings } from './standalone-static-encodings.mjs';
 import { physicalFiles, physicalRecord } from './launch-bundled-headless-supervisor.mjs';
 import { assertBuildInputMetadata } from './build-input-metadata.mjs';
 import { WINDOWS_JOB_STARTUP_TIMEOUT_MS } from './windows-runtime-job-deadlines.mjs';
@@ -104,6 +105,7 @@ export async function prepareSourceRuntime(root = ROOT) {
     [path.join(path.dirname(web), 'static'), path.join(web, distDir, 'static')],
   ]) fs.cpSync(source, destination, { recursive: true });
   assertBuildInputMetadata({ sourceRoot: root, payloadRoot: web, protectedRoots: [process.env.MEDIFLOW_DATA_DIR], allowPayloadAliases: false });
+  stageStaticEncodings(web, distDir);
   const ledger = generatePayloadLedger({ sourceRoot: root, payloadRoot: web, profile: 'standalone',
     expectedRuntime: { nodeVersion: process.versions.node, nodeAbi: process.versions.modules,
       platform: process.platform, arch: process.arch } });
