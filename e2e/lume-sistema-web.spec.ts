@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { test as isolatedTest } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession } from './utils';
 
 const VIEWPORTS = [
@@ -174,6 +175,8 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+const settingsTest = isolatedTest.extend({ existingPin: process.env.E2E_PIN || '1234' });
+
 const SETTINGS_PAGES = [
   '/settings', '/settings/profilo', '/settings/accesso', '/settings/aspetto', '/settings/ambulatories',
   '/settings/agenti', '/settings/backup', '/settings/conservazione', '/settings/compliance', '/settings/repertori',
@@ -205,7 +208,7 @@ async function settingsGeometry(page: Page) {
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`impostazioni sul canone della vista paziente, ${viewport.name}`, async ({ page }) => {
+  settingsTest(`impostazioni sul canone della vista paziente, ${viewport.name}`, async ({ page }) => {
     test.setTimeout(300_000);
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
@@ -230,7 +233,7 @@ for (const viewport of VIEWPORTS) {
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of COVERAGE_WIDTHS) {
-    test(`nessun comando o percorso coperto nelle Impostazioni, ${width} px, tema ${theme}`, async ({ page }) => {
+    settingsTest(`nessun comando o percorso coperto nelle Impostazioni, ${width} px, tema ${theme}`, async ({ page }) => {
       test.setTimeout(300_000);
       await page.setViewportSize({ width, height: 1000 });
       await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
