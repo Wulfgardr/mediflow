@@ -119,7 +119,16 @@ jobs:
           lib/security/agent-local-kit-files.test.ts lib/security/agent-local-kit-http.test.ts
           lib/security/agent-local-kit-reference-secret-read.test.ts lib/security/agent-local-kit-pending-visits.test.ts
       - name: Exercise Desktop Chat stdio pairing, release and encrypted deposit
-        run: node scripts/run-strip-types.mjs --test lib/desktop-chat/stdio.test.ts
+        shell: bash
+        run: |
+          fixture="$(mktemp -d "${RUNNER_TEMP:?}/mediflow-desktop-chat.XXXXXX")"
+          trap 'rm -rf -- "$fixture"' EXIT
+          MEDIFLOW_DATA_DIR="$fixture"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            MEDIFLOW_DATA_DIR="$(cygpath -aw "$fixture")"
+          fi
+          export MEDIFLOW_DATA_DIR
+          node scripts/run-strip-types.mjs --test lib/desktop-chat/stdio.test.ts
       - name: Verify cross-platform launcher identity and safe reuse
         run: npm run test:launcher-helpers
 
