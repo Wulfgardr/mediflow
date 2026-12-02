@@ -61,7 +61,9 @@ const ids = (owner: Owner) => ({
 function seed(owner: Owner) {
     const id = ids(owner), text = owner === 'cestino' ? 'TESTO-CESTINO' : 'TESTO-ATTIVA';
     const day = Math.floor(Date.now() / 1000);
-    sql.prepare('INSERT INTO patients(id,first_name,last_name,tax_code,birth_date) VALUES (?,?,?,?,?)').run(id.patient, owner === 'cestino' ? 'Cestinata' : 'Attiva', 'Sintetica', `SYN-${owner.toUpperCase()}`, -315619200);
+    const diagnoses = (owner === 'cestino' ? ['AA00', 'AA01'] : ['BA00']).map(code => ({ code, system: 'ICD-11', description: text }));
+    sql.prepare('INSERT INTO patients(id,first_name,last_name,tax_code,birth_date,diagnoses) VALUES (?,?,?,?,?,?)')
+        .run(id.patient, owner === 'cestino' ? 'Cestinata' : 'Attiva', 'Sintetica', `SYN-${owner.toUpperCase()}`, -315619200, JSON.stringify(diagnoses));
     sql.prepare('INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id) VALUES (?,?)').run(id.patient, AMBULATORY);
     sql.prepare("INSERT INTO entries(id,patient_id,type,date,title,content,version) VALUES (?,?,'note',?,?,?,2)").run(id.entry, id.patient, day, `Titolo ${text}`, `Contenuto ${text}`);
     sql.prepare("INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface) VALUES (?,'entry.updated',?,'success','user','trash-matrix-admin','entry',?,'web')").run(`${owner}-revisione`, day, id.entry);
@@ -83,7 +85,7 @@ assert.equal(deletePatientOperation({ patientId: ids('cestino').patient, expecte
 
 type Channel = 'web' | 'v1' | 'network';
 type Cell = { route: string; channel: Channel; query?: (owner: Owner) => Record<string, string>; params?: (owner: Owner) => Record<string, string>; global?: true;
-    headers?: Record<string, string>; control?: string; counted?: true };
+    headers?: Record<string, string>; control?: string; count?: { read: (body: string) => number; afterRestore: number } };
 const patientQuery = (owner: Owner) => ({ patientId: ids(owner).patient });
 const patientParam = (owner: Owner) => ({ id: ids(owner).patient });
 const CELLS: Cell[] = [
@@ -111,6 +113,8 @@ const CELLS: Cell[] = [
     { route: 'siss-handoffs', channel: 'web', query: patientQuery },
     { route: 'siss-handoffs', channel: 'web', global: true },
     { route: 'fse/validate-patient', channel: 'web', query: patientQuery },
+    { route: 'system/icd11-reference-count', channel: 'web', global: true,
+        count: { read: body => JSON.parse(body).plainCount, afterRestore: 3 } },
     { route: 'v1/patients', channel: 'v1', global: true },
     { route: 'v1/patients/[id]', channel: 'v1', params: patientParam },
     { route: 'v1/patients/[id]/entries', channel: 'v1', params: patientParam },
@@ -139,7 +143,7 @@ const CELLS: Cell[] = [
     { route: 'v1/network/patients/[id]/entries/[entryId]/revisions', channel: 'network', params: owner => ({ id: ids(owner).patient, entryId: ids(owner).entry }) },
     { route: 'v1/network/fse/validate-patient', channel: 'network', query: patientQuery },
     { route: 'v1/network/analytics/demographics', channel: 'network', global: true, query: () => ({ minAge: '0', maxAge: '120', timeZone: 'Europe/Rome' }),
-        headers: { 'x-mediflow-expected-ambulatory-id': AMBULATORY }, control: '"totalInRange":', counted: true },
+        headers: { 'x-mediflow-expected-ambulatory-id': AMBULATORY }, count: { read: body => JSON.parse(body).stats.totalInRange, afterRestore: 2 } },
     { route: 'v1/network/prosthetic-prescriptions', channel: 'network', query: patientQuery },
     { route: 'v1/network/service-prescriptions', channel: 'network', query: patientQuery },
     { route: 'v1/network/service-prescription-items', channel: 'network', query: patientQuery },
@@ -170,6 +174,7 @@ const ROUTE_MODULES: Record<string, () => RouteModule> = {
     'service-prescription-items': () => load('../app/api/service-prescription-items/route.ts'),
     'siss-handoffs': () => load('../app/api/siss-handoffs/route.ts'),
     'fse/validate-patient': () => load('../app/api/fse/validate-patient/route.ts'),
+    'system/icd11-reference-count': () => load('../app/api/system/icd11-reference-count/route.ts'),
     'v1/patients': () => load('../app/api/v1/patients/route.ts'),
     'v1/patients/[id]': () => load('../app/api/v1/patients/[id]/route.ts'),
     'v1/patients/[id]/entries': () => load('../app/api/v1/patients/[id]/entries/route.ts'),
@@ -207,8 +212,8 @@ async function call(cell: Cell, owner: Owner) {
     const response = await handler.GET(request(cell, owner), { params: Promise.resolve(cell.params?.(owner) ?? {}) });
     return { status: response.status, body: await response.text() };
 }
-function verdict(body: string, counted?: true): string {
-    if (counted) return Number(/"totalInRange":(\d+)/.exec(body)?.[1]) === 1 ? 'esclude' : 'trapela: conteggio';
+function verdict(body: string, count?: Cell['count']): string {
+    if (count && count.read(body) !== 1) return 'trapela: conteggio';
     const found = (['identity', 'text', 'reference'] as const).filter(kind => MARKERS[kind].some(marker => body.includes(marker)))
         .map(kind => ({ identity: 'identità', text: 'testo clinico', reference: 'riferimenti alla scheda' })[kind]);
     return found.length ? `trapela: ${found.join(', ')}` : 'esclude';
@@ -237,9 +242,10 @@ for (const cell of CELLS) {
     test(`${name} excludes a patient in the trash and still serves an active one`, async () => {
         const trashed = await call(cell, 'cestino');
         const active = await call(cell, 'attiva');
-        results.push({ cell: name, verdict: verdict(trashed.body, cell.counted), status: trashed.status });
-        assert.ok(active.status === 200 && active.body.includes(cell.control ?? 'attiva-'), `${name}: control did not return the active patient (${active.status} ${active.body.slice(0, 200)})`);
-        assert.equal(verdict(trashed.body, cell.counted), 'esclude', `${name}: ${trashed.status} ${trashed.body.slice(0, 300)}`);
+        results.push({ cell: name, verdict: verdict(trashed.body, cell.count), status: trashed.status });
+        assert.equal(active.status, 200);
+        assert.ok(cell.count ? cell.count.read(active.body) === 1 : active.body.includes(cell.control ?? 'attiva-'), `${name}: control did not return the active patient (${active.status} ${active.body.slice(0, 200)})`);
+        assert.equal(verdict(trashed.body, cell.count), 'esclude', `${name}: ${trashed.status} ${trashed.body.slice(0, 300)}`);
     });
 }
 test('agent confirmation reads only an active patient', () => {
@@ -266,9 +272,11 @@ test('after restore the ordinary reads serve the patient and its records again',
     const { eq } = load('drizzle-orm') as typeof import('drizzle-orm');
     const current = sql.prepare('SELECT version FROM patients WHERE id=?').pluck().get(ids('cestino').patient) as number;
     dbServer.update(patients).set(buildPatientRestoreValues(current)).where(eq(patients.id, ids('cestino').patient)).run();
-    for (const cell of CELLS.filter(item => !item.counted)) {
+    for (const cell of CELLS) {
         const restored = await call(cell, 'cestino');
-        assert.ok(restored.status === 200 && restored.body.includes(cell.control?.replace(/a/g, 'c') ?? 'cestino-'), `${cell.channel} ${cell.route}: ${restored.status} ${restored.body.slice(0, 200)}`);
+        assert.equal(restored.status, 200);
+        if (cell.count) assert.equal(cell.count.read(restored.body), cell.count.afterRestore, cell.route);
+        else assert.ok(restored.body.includes(cell.control?.replace(/a/g, 'c') ?? 'cestino-'), `${cell.channel} ${cell.route}: ${restored.status} ${restored.body.slice(0, 200)}`);
     }
 });
 
