@@ -991,7 +991,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
 
     const fields = <>
         {metadataFields}
-        {proposal ? [voiceRecorder, clinicalEditor, attachmentPicker, visitSession] : [visitSession, voiceRecorder, clinicalEditor, attachmentPicker]}
+        {proposal ? [clinicalEditor, voiceRecorder, attachmentPicker, visitSession] : [visitSession, voiceRecorder, clinicalEditor, attachmentPicker]}
     </>;
 
     const documentSummaryRows = patientAttachments.length ? (

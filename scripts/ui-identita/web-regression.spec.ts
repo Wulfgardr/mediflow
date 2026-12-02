@@ -40,6 +40,7 @@ test('formattazione compatta lascia almeno 200 px di testo sopra la soglia', { t
   await expect(editor).toBeVisible();
   await editor.fill('Nota sintetica in preparazione: controllo clinico programmato.');
   await expect(page.getByTestId('local-draft-status')).toContainText(/conservati cifrati|Bozza recuperata/);
+  await expect(page.getByTestId('local-voice-recorder')).toBeVisible();
   await expect.poll(() => editor.evaluate(field => Math.ceil(field.getBoundingClientRect().right) - innerWidth)).toBeLessThanOrEqual(0);
   const geometry = await editor.evaluate(field => {
     const toolbar = document.querySelector('[data-lume-editor-surface="toolbar"]')!.getBoundingClientRect();
