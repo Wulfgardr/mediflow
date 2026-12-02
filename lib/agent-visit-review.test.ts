@@ -330,13 +330,17 @@ test('WUL-925: RefertoSpecialistico with specialist CF in header, footer, or sig
     } finally { f.close(); }
 });
 
-test('an item of a visit from a revoked agent cannot be discarded one by one, like the server admission', async () => {
+test('disconnect permits item review while an unverified deposit remains blocked', async () => {
     const f = await fixture();
     try {
         const signal = new AbortController().signal;
         const open = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA));
         assert.equal(agentItemDiscardAdmitted(open), true);
-        const revoked = await inspectAgentVisit({ ...f.row, reviewBlock: 'agent_revoked' }, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA));
+        const disconnected = await inspectAgentVisit({ ...f.row, agentDisconnected: true }, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA));
+        assert.equal(disconnected.agentDisconnected, true);
+        assert.deepEqual(disconnected.blockers, open.blockers);
+        assert.equal(agentItemDiscardAdmitted(disconnected), true);
+        const revoked = await inspectAgentVisit({ ...f.row, reviewBlock: 'deposit_unverified' }, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA));
         assert.equal(agentItemDiscardAdmitted(revoked), false);
     } finally { f.close(); }
 });

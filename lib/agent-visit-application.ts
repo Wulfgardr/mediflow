@@ -8,7 +8,7 @@ import { activePatients } from './patient-lifecycle';
 import { hasPatientIdentifierConflict } from './patient-identifier-conflict';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
-import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewBlock, readAgentCassette } from './agent-cassette-store';
+import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
 import { cassetteItems } from './agent-cassette-contract';
 import { agentApplicationSchema, agentItemDecisionSchema, agentVisitDiscardSchema, reviewedAgentApplicationSchema, type AgentApplication, type AgentApplicationReceipt,
     type AgentItemDecisionReceipt, type AgentVisitDecisionState, type AgentVisitDiscardReceipt } from './agent-visit-application-contract';
@@ -86,8 +86,9 @@ function admittedCassette(session: ServerSession, visitId: string, revision: num
     const owned = ownedCassette(session, visitId, revision);
     const { cassette } = owned;
     if (cassette.status !== 'closed' || agentCassetteDiscardReceipt(dbServer.$client, cassette)) throw new AgentApplicationDenied(409);
-    if (agentCassetteReviewBlock(dbServer.$client, cassette)) throw new AgentApplicationDenied(403);
-    return owned;
+    const status = agentCassetteReviewStatus(dbServer.$client, cassette);
+    if (status.reviewBlock) throw new AgentApplicationDenied(403);
+    return { ...owned, agentDisconnected: status.agentDisconnected };
 }
 
 function agentItemDecisionFlag(decision: 'keep' | 'correct' | 'discard'): string {
@@ -161,10 +162,11 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
     for (const item of input.items) admitAgentItemFields(item);
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     return dbServer.transaction(tx => {
-        const { cassette, generation } = admittedCassette(session, input.visitId, input.cassetteRevision);
+        const { cassette, generation, agentDisconnected } = admittedCassette(session, input.visitId, input.cassetteRevision);
         const confirmationFlags: string[] = [];
         let receiptRequestId = input.phase + ':' + input.patientId;
         if (confirmation) {
+            if (agentDisconnected) throw new AgentApplicationDenied(403);
             confirmation.assertLive();
             createAgentMandateStore(dbServer.$client).admit(cassette.mandateRef, 'visita.chiudi');
             const { challenge, proof } = confirmation;

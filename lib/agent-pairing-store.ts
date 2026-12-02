@@ -14,6 +14,7 @@ export class AgentPairingQueueFull extends Error {
     constructor() { super('agent_pairing_queue_full'); }
 }
 const hash = (domain: string, value: string) => createHash('sha256').update(JSON.stringify([domain, value])).digest('hex');
+export const agentBearerHash = (token: string) => hash('mediflow.agent.bearer.v1', token);
 const equalHash = (left: string, right: string) => /^[a-f0-9]{64}$/u.test(left) && timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
 const claimPattern = /^[A-Za-z0-9_-]{43}$/u;
 const tokenPattern = /^mfa_[A-Za-z0-9_-]{43}$/u;
@@ -81,10 +82,10 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                 const mandate = mandates.admit(request.mandateRef, request.operations[0]!);
                 const token = tokenFor(request.id, claim);
                 const existing = database.prepare('SELECT token_hash AS tokenHash,revoked_at AS revokedAt FROM agent_clients WHERE id=?').get(request.id) as { tokenHash: string; revokedAt: number | null } | undefined;
-                if (existing && (existing.revokedAt !== null || !equalHash(existing.tokenHash, hash('mediflow.agent.bearer.v1', token)))) throw new AgentMandateDenied();
+                if (existing && (existing.revokedAt !== null || !equalHash(existing.tokenHash, agentBearerHash(token)))) throw new AgentMandateDenied();
                 if (!existing) {
                     const issued = database.prepare('INSERT INTO agent_clients(id,mandate_ref,name,operations,token_hash,expires_at) VALUES (?,?,?,?,?,?)')
-                    .run(request.id, mandate.id, request.name, JSON.stringify(request.operations), hash('mediflow.agent.bearer.v1', token), mandate.expiresAt);
+                    .run(request.id, mandate.id, request.name, JSON.stringify(request.operations), agentBearerHash(token), mandate.expiresAt);
                     if (issued.changes !== 1) throw new AgentMandateDenied();
                 }
                 return { receipt: { requestId: request.id, agentRef: request.id, mandateRef: mandate.id, status: 'approved' as const, expiresAt: mandate.expiresAt },
@@ -99,7 +100,7 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                     WHERE registration.id=client.id AND registration.template_ref=client.mandate_ref
                     AND registration.current_mandate_ref IS NOT NULL
                 )`)
-                .get(hash('mediflow.agent.bearer.v1', token)) as { id: string; mandateRef: string; name: string; operations: string; expiresAt: number; revokedAt: number | null } | undefined;
+                .get(agentBearerHash(token)) as { id: string; mandateRef: string; name: string; operations: string; expiresAt: number; revokedAt: number | null } | undefined;
             if (!row || row.revokedAt !== null || row.expiresAt <= now()) return null;
             try {
                 const operations = JSON.parse(row.operations) as AgentOperation[];
