@@ -71,3 +71,66 @@ for (const set of observed.sets) for (const entry of set.results) {
         assert.equal(actual.newlyRemovedClinicalWords.length, 0, entry.text);
     });
 }
+test('neural person and date detections preserve complete clinical expressions', () => {
+    const cases = [
+        ['Ipertensione arteriosa', 'Ipertensione arteriosa'],
+        ['Diabete mellito tipo 2', 'Diabete mellito tipo 2'],
+        ['Vitamina D3 1000 UI', 'Vitamina D3 1000 UI'],
+        ['Metformina 500 mg due volte al giorno.', 'Metformina'],
+        ['HbA1c 7,2%, controllo tra tre mesi.', 'tre mesi'],
+        ['Malattia di Parkinson.', 'Parkinson'], ['Malattia di Alzheimer.', 'Alzheimer'],
+        ['Morbo di Crohn.', 'Crohn'], ['Diagnosi di Parkinson.', 'Parkinson'],
+        ['Paziente con malattia di Alzheimer.', 'Alzheimer'], ['Indice di Katz 4/6.', 'Katz'],
+        ['Scala di Tinetti 19/28.', 'Tinetti'], ['Indice di Barthel 60/100.', 'Barthel'],
+    ];
+    for (const [text, value] of cases) {
+        const session = createRedactionSession(), start = text.indexOf(value);
+        try {
+            const result = session.prepare({ text, entities: [{ text: value, start, end: start + value.length,
+                type: value === 'tre mesi' ? 'date' : 'person', confidence: 1 }] });
+            assert.equal(result.redactedText, text, value);
+        } finally { session.close(); }
+    }
+});
+
+test('a clinical interpretation is local to the occurrence and never overrules identity evidence', () => {
+    const text = 'Morbo di Crohn; firma Crohn. Ospedale Crohn. Via Crohn 19. Scala di Katz 4/6.';
+    const entities = [...text.matchAll(/Crohn|Katz/gu)].map(match => ({
+        text: match[0], type: 'person' as const, start: match.index, end: match.index + match[0].length, confidence: 1,
+    }));
+    const session = createRedactionSession();
+    try {
+        const read = session.prepare({ text, entities, knownIdentifiers: { names: ['Ada Katz'] } });
+        assert.match(read.redactedText, /^Morbo di Crohn;/u);
+        assert.equal(read.redactedText.split('Crohn').length, 2);
+        assert.ok(!read.redactedText.includes('Katz'));
+        assert.equal(read.rehydrate(read.redactedText), text);
+        for (const kind of ['address', 'email', 'identifier', 'organization', 'phone', 'tax_id'] as const) {
+            assert.notEqual(session.prepare({ text: 'Ipertensione arteriosa', entities: [
+                { text: 'Ipertensione arteriosa', type: kind, start: 0, end: 'Ipertensione arteriosa'.length, confidence: 1 },
+            ] }).redactedText, 'Ipertensione arteriosa');
+        }
+    } finally { session.close(); }
+});
+
+test('scores retain their clinical scale while explicit names, facilities and streets survive no neural omission', () => {
+    const session = createRedactionSession();
+    try {
+        for (const [text, value, type] of [
+            ['Indice di Katz 4/6.', '4/6', 'date'],
+            ['Scala di Tinetti 19/28.', 'Scala di Tinetti 19/28', 'address'],
+        ] as const) {
+            const start = text.indexOf(value);
+            assert.equal(session.prepare({ text, entities: [{ start, end: start + value.length, type, text: value, confidence: 1 }] }).redactedText, text);
+        }
+        for (const [text, identity] of [
+            ['Morbo di Crohn; firma Crohn.', 'firma Crohn'], ['Controllo con il dottor Parkinson.', 'Parkinson'],
+            ['Ospedale Sintetico Katz.', 'Katz'], ['A casa in Via Barthel 14.', 'Barthel'],
+            ['Scala di Tinetti 19/28; indirizzo: Scala di Tinetti 19/28.', 'indirizzo: Scala'],
+        ]) {
+            const result = session.prepare({ text, entities: [] });
+            assert.ok(!result.redactedText.includes(identity), text);
+            assert.equal(result.rehydrate(result.redactedText), text);
+        }
+    } finally { session.close(); }
+});

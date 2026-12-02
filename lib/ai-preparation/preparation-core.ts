@@ -3,18 +3,23 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { types } from 'node:util';
 import { createGlinerRedactionRunner, readGlinerRuntimeObservation } from '../gliner-redaction-runner';
-import { createRedactionSession, PLACEHOLDER_PATTERN, RESERVED_PLACEHOLDER_NAMESPACE, type PlaceholderRole, type RedactionSessionInput, type RedactionSessionEntity } from '../ai-redaction-session';
+import type { RedactionEntityType } from '../redaction-contracts';
+import { clinicalExpressionRanges, insideClinicalExpression } from '../redaction-clinical-expressions';
+import { egressIdentifierSpans } from '../ai-egress-gate';
+import { createRedactionSession, hasPlaceholderSyntax, PLACEHOLDER_PATTERN, RESERVED_PLACEHOLDER_NAMESPACE, type PlaceholderRole, type RedactionSessionInput } from '../ai-redaction-session';
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
 import { renderEmissionPlan, type EmissionUnit, type EmissionPlan } from './emission-plan';
 
 export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedactionRunner>[0];
 export type PreparedContent = object;
+export type PlaceholderFieldPolicy = Readonly<{ roles: ReadonlySet<PlaceholderRole>; singleValue: boolean }>;
 export type PreparedContentRead = Readonly<{
     payloadSha256: string; payloadBytes: number; payload: string;
     content: Readonly<Record<string, unknown>>;
     entityCounts: Readonly<Record<string, number>>;
     redactionIdentity: RedactionRuntimeIdentity | null;
-    restoreText(text: string, allowedRoles?: ReadonlySet<PlaceholderRole>): string;
+    assertNoClearIdentifiers(text: string): void;
+    restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
 }>;
 type Slot = { unit: EmissionUnit; start: number; end: number };
 type Batch = { text: string; slots: Slot[] };
@@ -76,8 +81,7 @@ function freezeContent(value: Record<string, unknown>): Readonly<Record<string, 
 /** close is available synchronously, before the first neural await. */
 export function createContentPreparation(plan: EmissionPlan, configuration: PreparationRunnerConfiguration,
     buildContent: (text: string, expansion: number) => Readonly<Record<string, unknown>>,
-    signal?: AbortSignal, knownIdentifiers?: RedactionSessionInput['knownIdentifiers'],
-    localEntities?: (text: string) => readonly RedactionSessionEntity[]): Readonly<{ ready: Promise<PreparedContent>; close(): Promise<void> }> {
+    signal?: AbortSignal, knownIdentifiers?: RedactionSessionInput['knownIdentifiers']): Readonly<{ ready: Promise<PreparedContent>; close(): Promise<void> }> {
     const known = snapshotKnown(knownIdentifiers);
     const units = [...new Set(plan.flatMap(part => typeof part === 'string' ? [] : [part.kind === 'data' ? part : part.unit]))];
     const original = renderEmissionPlan(plan);
@@ -86,12 +90,13 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const runner = createGlinerRedactionRunner(configuration);
     const session = createRedactionSession();
     const token = Object.freeze(Object.create(null));
+    const sensitiveValues = new Map<string, RedactionEntityType>();
     const replacements = new Map<EmissionUnit, string>();
     let closed = false;
     let closing: Promise<void> | undefined;
     function close(): Promise<void> {
         if (closing) return closing;
-        closed = true; records.delete(token); replacements.clear(); session.close();
+        closed = true; records.delete(token); replacements.clear(); sensitiveValues.clear(); session.close();
         signal?.removeEventListener('abort', abort);
         // Reject cleanup failures, never claim success merely from a timer.
         closing = Promise.resolve().then(() => runner.close()).catch(() => { throw new Error('ai_preparation_cleanup_unconfirmed'); });
@@ -101,18 +106,40 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const abort = () => { void close(); };
     const guard = () => { if (closed || signal?.aborted) return fail(); };
     signal?.addEventListener('abort', abort, { once: true });
-    function restoreText(text: string, allowedRoles?: ReadonlySet<PlaceholderRole>): string {
+    function assertNoClearIdentifiers(text: string): void {
+        guard();
+        const residual = text.replace(PLACEHOLDER_PATTERN, ' ');
+        if (!residual.trim()) return;
+        if (egressIdentifierSpans({ text: residual, knownIdentifiers: known }).length) return fail();
+        const folded = residual.toLowerCase();
+        let clinical: ReturnType<typeof clinicalExpressionRanges> | undefined;
+        for (const [value, type] of sensitiveValues) {
+            if (!folded.includes(value)) continue;
+            const literal = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'giu');
+            for (const match of residual.matchAll(pattern)) {
+                clinical ??= clinicalExpressionRanges(residual);
+                if (!insideClinicalExpression({ type, start: match.index, end: match.index + match[0].length }, clinical)) return fail();
+            }
+        }
+    }
+    function restoreText(text: string, policy?: PlaceholderFieldPolicy): string {
         guard();
         if (typeof text !== 'string') return fail();
+        assertNoClearIdentifiers(text);
+        for (const match of text.matchAll(PLACEHOLDER_PATTERN)) {
+            if (text[match.index - 1] === '[' || text[match.index + match[0].length] === ']') return fail();
+        }
+        if (hasPlaceholderSyntax(text.replace(PLACEHOLDER_PATTERN, ''))) return fail();
         let used = 0;
         const restored = text.replace(PLACEHOLDER_PATTERN, placeholder => {
             let resolved: ReturnType<typeof session.resolve>;
             try { resolved = session.resolve(placeholder); } catch { return fail(); }
-            if (allowedRoles && !allowedRoles.has(resolved.role)) return fail();
+            if (policy && !policy.roles.has(resolved.role)) return fail();
             used += 1;
             return resolved.value;
         });
-        if (used === 0 || text.replace(PLACEHOLDER_PATTERN, '').match(RESERVED)) return fail();
+        if (used === 0 || (policy?.singleValue && used !== 1)) return fail();
         return restored;
     }
     const ready = (async (): Promise<PreparedContent> => {
@@ -122,12 +149,15 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
             let expansion = 1;
             for (const batch of work) {
                 guard();
-                const entities = [...await runner.extract(batch.text, signal), ...(localEntities?.(batch.text) ?? [])];
+                const entities = await runner.extract(batch.text, signal);
                 guard();
                 for (const entity of entities) slotForSpan(batch, entity);
                 const prepared = session.prepare({ text: batch.text, entities, knownIdentifiers: known });
                 for (const span of prepared.spans) {
                     slotForSpan(batch, span);
+                    const value = batch.text.slice(span.start, span.end).toLowerCase();
+                    const prior = sensitiveValues.get(value);
+                    sensitiveValues.set(value, prior && prior !== span.type ? 'other' : span.type);
                     expansion = Math.max(expansion, span.replacement.length / (span.end - span.start));
                 }
                 for (const [key, count] of Object.entries(prepared.entityCounts)) {
@@ -144,9 +174,13 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
             }
             guard();
             const payload = JSON.stringify(buildContent(renderEmissionPlan(plan, replacements), expansion));
-            const content = freezeContent(JSON.parse(payload));
+            const content = freezeContent(JSON.parse(payload, (key, value: unknown) => {
+                assertNoClearIdentifiers(key);
+                if (typeof value === 'string') assertNoClearIdentifiers(value);
+                return value;
+            }));
             const metadata = Object.freeze({ payloadSha256: sha256(payload), payloadBytes: Buffer.byteLength(payload, 'utf8'),
-                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: readGlinerRuntimeObservation(runner), restoreText });
+                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: readGlinerRuntimeObservation(runner), assertNoClearIdentifiers, restoreText });
             await runner.close();
             guard();
             records.set(token, { read: metadata, close });

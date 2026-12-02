@@ -167,7 +167,9 @@ for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', tru
         assert.equal(note.status, 201);
         const closed = await post('/api/agent/v1/visits', allowed.headers, { operation: 'visita.chiudi', visitId, expectedRevision: (await note.json()).receipt.revision });
         assert.equal(closed.status, 201);
-        const receipt = (await closed.json()).receipt;
+        const wire = await closed.text();
+        for (const privateValue of [sentinel, 'RSSMRA80A01H501U', allowed.token, wrappedPrivateKey]) assert.ok(!wire.includes(privateValue));
+        const receipt = JSON.parse(wire).receipt;
         assert.equal(receipt.modelProvider, provider);
         assert.equal(receipt.allowsClinicalEgress, allowsClinicalEgress);
         const started = await post('/api/agent/v1/confirmation', allowed.headers, { visitId });

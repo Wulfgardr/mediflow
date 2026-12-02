@@ -251,3 +251,26 @@ test('abort already signalled never invokes the neural extractor or issues a pre
     const job = createOrdinaryPreparation(profiles()[0], configuration, controller.signal);
     await assert.rejects(job.ready); await job.close(); assert.equal(calls.length, 0);
 });
+
+test('a citation must occur in the released source before any local identities are restored', async () => {
+    reset();
+    const text = 'Bea Riva con Ugo Lenti in controllo.';
+    const job = createOrdinaryPreparation(createDocumentSynthesisOrdinaryTaskProfile(sourceSet(text)), configuration, undefined,
+        { names: ['Bea Riva', 'Ugo Lenti'] });
+    try {
+        const read = readPreparedOrdinaryProfile(await job.ready);
+        const first = tokenFrom(read.content.input[0].text);
+        const second = tokenFrom(read.content.input[0].text.replaceAll(first, ''));
+        const out = outputs()[2];
+        assert.ok(out.citations);
+        for (const quote of [text, `Bea Riva con ${second} in controllo.`, `${second} con ${first} in controllo.`,
+            `${first} con  in controllo.`, `${first} con ${second}${second} in controllo.`, `${first} con ${second.replace('MF_', 'MX_')} in controllo.`]) {
+            out.citations[0].quote = quote;
+            assert.throws(() => read.parseOutput(JSON.stringify(out)), quote);
+        }
+        out.citations[0].quote = `${first} con ${second} in controllo.`;
+        out.output!.summary = first;
+        const result = read.parseOutput(JSON.stringify(out));
+        assert.ok('citations' in result && result.citations[0].quote === text);
+    } finally { await job.close(); }
+});

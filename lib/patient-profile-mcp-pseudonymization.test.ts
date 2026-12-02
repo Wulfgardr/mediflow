@@ -628,3 +628,13 @@ if (restartedData) test('C-3b restart child: prior ticket and alias are absent',
     assert.ok(process.env.MEDIFLOW_C3B_PRIOR_ALIAS);
     assert.ok(!next.aliases.includes(process.env.MEDIFLOW_C3B_PRIOR_ALIAS));
 });
+
+test('a later registry change protects newly identified text even when the note itself is unchanged', () => {
+    const base = { ...SENTINEL, birthDate: SENTINEL.birthDate.toISOString(), isAdi: null, isArchived: null,
+        notes: 'Contatto Zelmira.', caregiver: null } as ProfileFields;
+    const pseudonymizer = createProfilePseudonymizer();
+    try {
+        assert.match(JSON.stringify(pseudonymizer.project(base, 'notes')), /Zelmira/u);
+        assert.doesNotMatch(JSON.stringify(pseudonymizer.project({ ...base, caregiver: 'Zelmira' }, 'notes')), /Zelmira/u);
+    } finally { pseudonymizer.close(); }
+});

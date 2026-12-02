@@ -41,3 +41,11 @@ for (const retirement of ['close', 'abort'] as const) test(`core freezes a provi
         assert.throws(() => read.restoreText(text), /ai_preparation_invalid/);
     } finally { await job.close(); }
 });
+
+test('the serialized envelope rejects a residual identifier in a nested field or key', async () => {
+    const email = 'sintetico@example.invalid';
+    for (const extra of [{ nested: [email] }, { [email]: true }]) {
+        const job = createContentPreparation(emissionPlan([emissionUnit('Bea Riva')]), configuration, text => ({ text, extra }));
+        try { await assert.rejects(job.ready, /ai_preparation_invalid/u); } finally { await job.close(); }
+    }
+});
