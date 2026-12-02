@@ -131,7 +131,7 @@ export function SettingsSearchOverlay({
                     boxShadow: '0 12px 30px color-mix(in srgb, var(--lume-ink) 18%, transparent)',
                 }}
             >
-                <div className="flex items-center gap-2 border-b bg-[color:var(--lume-surface-field)] px-4 py-3" style={{ borderColor: 'color-mix(in srgb, var(--lume-ink) 10%, transparent)' }}>
+                <div className="mf-composite-field flex items-center gap-2 border-b bg-[color:var(--lume-surface-field)] px-4 py-3" style={{ borderColor: 'color-mix(in srgb, var(--lume-ink) 10%, transparent)' }}>
                     <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--lume-ink-muted)' }} />
                     <input
                         ref={inputRef}
@@ -149,7 +149,7 @@ export function SettingsSearchOverlay({
                         data-testid="settings-search-input"
                         autoComplete="off"
                         spellCheck={false}
-                        className="w-full bg-transparent text-sm focus:outline-none"
+                        className="w-full bg-transparent text-sm"
                         style={{ color: 'var(--lume-ink)' }}
                     />
                     <kbd
