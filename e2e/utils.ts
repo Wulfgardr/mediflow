@@ -160,15 +160,20 @@ async function submitPin(page: Page, pin: string): Promise<void> {
   await pinInput.fill(pin);
   await expect(pinInput).toHaveValue(pin);
   await expect(unlockButton).toBeEnabled({ timeout: 5_000 });
-  await unlockButton.click();
-  const confirm = page.getByRole('button', { name: 'È il mio PIN', exact: true });
-  if (checkPassphrase(pin).ok) { await expect(confirm).toBeVisible(); await confirm.click(); }
-  await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeHidden({ timeout: 5_000 });
-
-  const invalidPinError = page.getByText('PIN non valido');
-  if (await isVisible(invalidPinError, 500)) {
-    throw new Error(`Unable to unlock E2E session with configured PIN "${pin}"`);
+  let submit = unlockButton;
+  if (checkPassphrase(pin).ok) {
+    await unlockButton.click();
+    submit = page.getByRole('button', { name: 'È il mio PIN', exact: true });
+    await expect(submit).toBeVisible();
   }
+  const loginUrl = new URL('/api/auth/login', page.url()).href;
+  const [login] = await Promise.all([
+    page.waitForResponse(response => response.url() === loginUrl && response.request().method() === 'POST', { timeout: 15_000 }),
+    submit.click(),
+  ]);
+  expect(login.status(), 'Sblocco con il PIN della fixture').toBe(200);
+  await login.finished();
+  await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeHidden({ timeout: 5_000 });
 }
 
 export async function unlockIfNeeded(page: Page, pin: string, operator = defaultOperator): Promise<void> {
