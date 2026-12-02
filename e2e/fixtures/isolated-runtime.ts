@@ -41,11 +41,12 @@ type IsolatedRuntime = Readonly<{ url: string; dataDirectory: string;
   cancelNavigation(): void;
 }>;
 
-export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRuntimeServices: boolean; pluginLocalUiRuntime: boolean; existingPin: string | undefined }>({
+export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRuntimeServices: boolean; pluginLocalUiRuntime: boolean; existingPin: string | undefined; launcherBuildIdentity: boolean }>({
   pluginLocalUiRuntime: [false, { option: true }],
+  launcherBuildIdentity: [true, { option: true }],
   initialRuntimeServices: [false, { option: true }],
   existingPin: [undefined, { option: true }],
-  isolatedRuntime: async ({ initialRuntimeServices, pluginLocalUiRuntime, existingPin }, provide, testInfo) => {
+  isolatedRuntime: async ({ initialRuntimeServices, pluginLocalUiRuntime, existingPin, launcherBuildIdentity }, provide, testInfo) => {
     const bundle = path.resolve(process.env.E2E_ISOLATED_STANDALONE_DIR
       || path.join(repositoryRoot, process.env.MEDIFLOW_NEXT_DIST_DIR || '.next', 'standalone'));
     const serverPath = path.join(bundle, 'server.js');
@@ -89,8 +90,8 @@ export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRunti
     environment.MEDIFLOW_PLUGIN_LOCAL_UI = pluginLocalUiRuntime ? '1' : '0';
     for (const key of [
       'PATH', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'TZ',
-      'MEDIFLOW_APP_REVISION', 'MEDIFLOW_APP_BRANCH', 'MEDIFLOW_APP_WORKTREE_HASH',
-      'MEDIFLOW_APP_SOURCE_FINGERPRINT', 'MEDIFLOW_APP_FINGERPRINT',
+      ...(launcherBuildIdentity ? ['MEDIFLOW_APP_REVISION', 'MEDIFLOW_APP_BRANCH', 'MEDIFLOW_APP_WORKTREE_HASH',
+        'MEDIFLOW_APP_SOURCE_FINGERPRINT', 'MEDIFLOW_APP_FINGERPRINT'] : []),
       'MEDIFLOW_LOCAL_VOICE_URL', 'MEDIFLOW_LOCAL_VOICE_SECRET',
       'MEDIFLOW_VISIT_CONFIRMATION_HELPER', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_SHA256', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_CDHASH',
       'E2E_USERNAME', 'E2E_DISPLAY_NAME', 'E2E_AMBULATORY_NAME',
