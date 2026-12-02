@@ -104,6 +104,12 @@ release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti p
   già decisa in parte la conferma non parte e la visita si finisce dal Web
   ([ADR 0191](./docs/adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md),
   [#1115](https://github.com/Wulfgardr/mediflow/pull/1115)).
+- **Invia a Codex** identifica il paziente con un riferimento a segreto
+  (HMAC-SHA256) che il lettore v2 usa per ritrovare la scheda. Il file e
+  le ricevute omettono le ultime quattro posizioni del codice fiscale e
+  l’anno di nascita. Il kit già collegato riceve il segreto al primo invio
+  e le visite in attesa restano disponibili per la revisione
+  ([ADR 0197](./docs/adr/0197-contesto-paziente-locale-per-agente.md)).
 - Mini offre l'anteprima del cambio di stato di un controllo tramite lo
   stesso servizio di MCP. La conferma resta nel Web e l'agente non acquisisce
   permessi di scrittura

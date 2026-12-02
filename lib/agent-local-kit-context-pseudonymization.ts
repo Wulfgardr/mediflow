@@ -1,7 +1,7 @@
 import 'server-only';
 import { createRedactionSession, type RedactionSessionInput } from './ai-redaction-session';
 import { identityKnowledge, type ProfileIdentity } from './patient-profile-pseudonymization';
-import type { AgentPatientContextInput } from './agent-local-kit-context-contract';
+import { normalizeAgentPatientTaxCode, type AgentPatientContextInput } from './agent-local-kit-context-contract';
 
 const PREPARATION_TEXT_LIMIT = 12_000;
 const SLOT_SEPARATOR = '\n\u0001\n';
@@ -85,7 +85,8 @@ export function pseudonymizeAgentPatientContext(context: AgentPatientContextInpu
     try { known = identityKnowledge(identity); } catch { throw new AgentContextPseudonymizationError(); }
     const values: string[] = [];
     mapFreeText(context, value => { values.push(value); return value; });
-    const released = pseudonymizeTexts(values, known);
+    const suffix = normalizeAgentPatientTaxCode(identity.taxCode ?? '').slice(-4);
+    const released = pseudonymizeTexts(values, { ...known, identifiers: [...(known.identifiers ?? []), suffix] });
     let next = 0;
     return mapFreeText(context, () => released[next++]!);
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { assertPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
 import type { AgentCredential, AgentRegistrationCredential } from '../../packages/agent-client/src/credentials';
 import {
     AGENT_PATIENT_CONTEXT_MAX_BYTES,
@@ -18,6 +19,8 @@ export class LocalKitPathError extends Error {
 const BLOCKED_HOME_FOLDERS = ['Documents', 'Desktop', 'Downloads', 'Library/Mobile Documents', 'Library/CloudStorage'];
 const MAX_DEPOSITO_BYTES = 65536;
 export const LOCAL_KIT_CONTEXT_DIR_NAME = 'contesto-pazienti';
+export const LOCAL_KIT_PATIENT_REFERENCE_FILE_NAME = 'riferimento-pazienti.json';
+const PATIENT_REFERENCE_KEY_RE = /^[a-f0-9]{64}$/u;
 const CONTEXT_FILE_RE = /^([a-f0-9]{64})\.json$/u;
 
 function isInside(root: string, target: string): boolean {
@@ -78,7 +81,28 @@ export function validateLocalKitDirectory(rawPath: string): string {
     if (physicalStat.isSymbolicLink() || !physicalStat.isDirectory() || !isOwnedByCurrentUser(physicalStat)) {
         throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
     }
+    try {
+        assertPrivateDirectory(physical);
+    } catch {
+        throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
+    }
     return physical;
+}
+
+function openRegularKitFile(file: string): number {
+    const expected = fs.lstatSync(file, { bigint: true });
+    if (!expected.isFile() || expected.nlink !== BigInt(1)) throw new LocalKitPathError();
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+        const opened = fs.fstatSync(fd, { bigint: true });
+        if (opened.dev !== expected.dev || opened.ino !== expected.ino || !opened.isFile() || opened.nlink !== BigInt(1)) {
+            throw new LocalKitPathError();
+        }
+        return fd;
+    } catch (error) {
+        fs.closeSync(fd);
+        throw error;
+    }
 }
 
 export function readDepositoJson(kitPath: string): Record<string, unknown> {
@@ -86,7 +110,7 @@ export function readDepositoJson(kitPath: string): Record<string, unknown> {
     const depositoPath = path.join(physicalKitDir, 'deposito.json');
     let fd: number | undefined;
     try {
-        fd = fs.openSync(depositoPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+        fd = openRegularKitFile(depositoPath);
         const stat = fs.fstatSync(fd);
         if (!stat.isFile() || stat.nlink !== 1 || !isOwnedByCurrentUser(stat) || stat.size > MAX_DEPOSITO_BYTES) {
             throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
@@ -215,6 +239,7 @@ export function writeLocalKitCredentials(
     kitPath: string,
     access: AgentCredential,
     registration: AgentRegistrationCredential,
+    patientReferenceKey: string,
 ): void {
     const physicalKitDir = validateLocalKitDirectory(kitPath);
     const deposito = readDepositoJson(physicalKitDir);
@@ -223,8 +248,39 @@ export function writeLocalKitCredentials(
     const registrationFile = `${registration.agentRef}.registration.json`;
     writeAtomicPrivateFile(credsDir, accessFile, JSON.stringify(access), true);
     writeAtomicPrivateFile(credsDir, registrationFile, JSON.stringify(registration), true);
+    installLocalKitPatientReference(physicalKitDir, patientReferenceKey);
     const updatedDeposito = { ...deposito, agente: access.agentRef };
     writeAtomicPrivateFile(physicalKitDir, 'deposito.json', JSON.stringify(updatedDeposito, null, 2) + '\n', false);
+}
+
+function readLocalKitPatientReference(physicalKitDir: string): string | null {
+    let fd: number | undefined;
+    try {
+        fd = openRegularKitFile(path.join(physicalKitDir, LOCAL_KIT_PATIENT_REFERENCE_FILE_NAME));
+        const stat = fs.fstatSync(fd);
+        if (!isPrivateFile(stat) || stat.size > 4096) return null;
+        const parsed: unknown = JSON.parse(fs.readFileSync(fd, 'utf8'));
+        if (!parsed || typeof parsed !== 'object' || !('contextSchema' in parsed) || parsed.contextSchema !== AGENT_PATIENT_CONTEXT_SCHEMA) return null;
+        const secret = 'segreto' in parsed ? parsed.segreto : undefined;
+        return typeof secret === 'string' && PATIENT_REFERENCE_KEY_RE.test(secret) ? secret : null;
+    } catch {
+        return null;
+    } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+    }
+}
+
+export function installLocalKitPatientReference(kitPath: string, patientReferenceKey: string): void {
+    if (!PATIENT_REFERENCE_KEY_RE.test(patientReferenceKey)) throw new LocalKitPathError('LOCAL_KIT_WRITE_FAILED');
+    const physicalKitDir = validateLocalKitDirectory(kitPath);
+    if (readLocalKitPatientReference(physicalKitDir) === patientReferenceKey) return;
+    if (clearLocalKitPatientContexts(physicalKitDir).failed) throw new LocalKitPathError('LOCAL_KIT_WRITE_FAILED');
+    writeAtomicPrivateFile(
+        physicalKitDir,
+        LOCAL_KIT_PATIENT_REFERENCE_FILE_NAME,
+        JSON.stringify({ segreto: patientReferenceKey, contextSchema: AGENT_PATIENT_CONTEXT_SCHEMA }) + '\n',
+        true,
+    );
 }
 
 function unlinkSafeRegularFile(directory: string, filename: string): boolean {
@@ -252,6 +308,7 @@ export function removeLocalKitCredentials(kitPath: string, agentRef: string): bo
     }
     try {
         const physicalKitDir = validateLocalKitDirectory(kitPath);
+        unlinkSafeRegularFile(physicalKitDir, LOCAL_KIT_PATIENT_REFERENCE_FILE_NAME);
         const deposito = readDepositoJson(physicalKitDir);
         const credsDir = validateKitCredentialsDirectory(kitPath, deposito);
         unlinkSafeRegularFile(credsDir, `${agentRef}.json`);
@@ -283,8 +340,6 @@ function resolveKitContextDirectory(kitPath: string, createIfMissing: boolean): 
 }
 
 export type LocalKitPatientContextSummary = {
-    cfHash: string;
-    taxCodeLast4: string;
     exportedAt: number;
     expiresAt: number;
 };
@@ -299,7 +354,7 @@ export function listLocalKitPatientContexts(kitPath: string, nowMs = Date.now())
         const filePath = path.join(contextDir, name);
         let fd: number | undefined;
         try {
-            fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+            fd = openRegularKitFile(filePath);
             const stat = fs.fstatSync(fd);
             if (!isPrivateFile(stat) || stat.size > AGENT_PATIENT_CONTEXT_MAX_BYTES + 4096) continue;
             const parsed = JSON.parse(fs.readFileSync(fd, 'utf8')) as Partial<AgentPatientContextEnvelope>;
@@ -308,7 +363,7 @@ export function listLocalKitPatientContexts(kitPath: string, nowMs = Date.now())
                 || typeof parsed.exportedAt !== 'number'
                 || !parsed.patient
                 || parsed.patient.cfHash !== match[1]
-                || typeof parsed.patient.taxCodeLast4 !== 'string') {
+                || Object.keys(parsed.patient).some(key => key !== 'cfHash' && key !== 'isAdi')) {
                 continue;
             }
             if (parsed.expiresAt <= nowMs) {
@@ -318,8 +373,6 @@ export function listLocalKitPatientContexts(kitPath: string, nowMs = Date.now())
                 continue;
             }
             items.push({
-                cfHash: match[1],
-                taxCodeLast4: parsed.patient.taxCodeLast4,
                 exportedAt: parsed.exportedAt,
                 expiresAt: parsed.expiresAt,
             });
