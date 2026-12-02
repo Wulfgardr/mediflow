@@ -130,7 +130,7 @@ function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
     const scratch = path.join(outputDir, 'code-mutant-pr943');
     const secDir = path.join(scratch, 'lib', 'security');
     fs.mkdirSync(secDir, { recursive: true });
-    for (const rel of ['lib', 'packages']) {
+    for (const rel of ['lib', 'packages', 'scripts']) {
         fs.cpSync(path.join(ROOT, rel), path.join(scratch, rel), { recursive: true });
     }
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
