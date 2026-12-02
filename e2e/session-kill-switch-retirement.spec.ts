@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { bootstrapUnlockedSession, openUnlockedDocument, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 
 const endpoint = '/api/settings/aiDocumentSynthesisKillSwitch';
 type Gate = {
@@ -50,6 +50,7 @@ for (const [index, consumer] of ['modules', 'document-upload'].entries()) test(`
   })).status, fixture)).toBe(201);
   await installGate(page, consumer, index + 1);
   await openUnlockedDocument(page, `/patients/${fixture.id}/modules`);
+  if (consumer === 'document-upload') await openPatientSection(page, 'documenti');
   await page.waitForFunction(() => window.killSwitchReadGate.captured);
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/auth/lock') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Blocca', exact: true }).click();
