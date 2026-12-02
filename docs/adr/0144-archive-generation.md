@@ -268,3 +268,12 @@ dall'utente e la chiave sbloccata.
 La CLI decifra per blocchi in una destinazione di lavoro privata. Soltanto
 dopo l'autenticazione del file completo esamina lo snapshot, verifica
 l'account e accede al protocollo di sostituzione già previsto da questo ADR.
+
+
+## Verifica della leggibilità prima dello scarto
+
+Dopo un reset completato l’archivio può contenere dati della vecchia chiave anche se sono entrati dopo il reset. Il confronto con la copia precedente non identifica questi dati. Lo scarto richiede che tutti i campi cifrati attuali si possano aprire con la credenziale corrente dell’amministratore. Con un archivio privo di buste cifrate basta la conferma ordinaria. La stessa regola vale per la copia conservata da un reset annullato.
+
+Il verificatore è un comando della distribuzione locale, eseguito dall’operatore sul computer dell’archivio. Apre in sola lettura un’istantanea SQLite, riceve la credenziale dal terminale e prova l’apertura delle buste nello stesso processo. La credenziale, le chiavi e i contenuti restano in quel processo. L’operazione Web conserva la propria autenticazione indipendente. La fiducia nel verificatore si basa sul software installato e sui permessi del giornale locale privato, lo stesso confine che protegge già la copia da eliminare. Chi controlla quel sistema operativo può già accedere direttamente ai file.
+
+Solo a verifica completa il comando pubblica nel giornale una ricevuta con una durata di dieci minuti, legata a operazione, copia, generazione, account, involucro della chiave e impronta dei campi controllati. Il comando firma la ricevuta con la propria identità Ed25519, registrata dal terminale in una cartella privata accanto al database. Il server legge la chiave pubblica da quella registrazione e accetta la ricevuta solo dal giornale. Ricalcola l’impronta mentre detiene la transazione SQLite IMMEDIATE che protegge lo scarto. Un campo aggiunto, sostituito o reintrodotto nel frattempo richiede una nuova verifica. Il rifiuto lascia intatti sia l’archivio sia la copia. Una busta danneggiata o appartenente a un’altra chiave richiede di recuperare i dati prima dello scarto.
