@@ -152,10 +152,10 @@
 .overview .therapies td:first-child small { display: inline; margin-inline-start: 8px; letter-spacing: .02em; }
 .rowStatus { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
 .overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; }
-.overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); }
-.overview .measures tr { grid-template-columns: minmax(0, 1fr) auto auto; }
-.overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; }
-.overview .measures td.trendCell { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); white-space: nowrap; }
+.overview .measures tr { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto; }
+.overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.overview .measures td.trendCell { grid-column: 2; grid-row: 1 / span 2; align-self: center; min-width: 0; overflow: hidden; }
 .overview .measures tr[data-trend] td:nth-child(2) small {
     position: absolute;
     width: 1px;

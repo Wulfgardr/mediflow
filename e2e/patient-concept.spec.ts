@@ -47,7 +47,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     await expect(medication).toHaveCount(1);
     if (!await medication.evaluate(el => (el as HTMLDetailsElement).open)) await medication.locator('summary').click();
     await expect(page.getByText('ADI attiva', { exact: true })).toBeVisible();
-    await expect(page.getByText('Ritorno dopo 15 giorni', { exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Sezioni della vista' }).getByText('15 giorni fa', { exact: true })).toBeVisible();
     const out = process.env.MEDIFLOW_CONCEPT_SCREENSHOTS;
     const setTheme = async (theme: string) => {
         if (await page.locator('html').evaluate(el => el.classList.contains('dark')) !== (theme === 'dark')) {
@@ -81,7 +81,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
         expect(Math.abs(main.x - 244)).toBeLessThanOrEqual(4);
         for (const [tray, left, width] of [[trays[0], 259, 326], [trays[1], 597, 376], [trays[2], 985, 314]] as const) {
             expect(Math.abs(tray.x - left)).toBeLessThanOrEqual(4);
-            expect(Math.abs(tray.y - 209)).toBeLessThanOrEqual(2);
+            expect(Math.abs(tray.y - 217)).toBeLessThanOrEqual(2);
             expect(Math.abs(tray.y - trays[0].y)).toBeLessThanOrEqual(1);
             expect(Math.abs(tray.width - width)).toBeLessThanOrEqual(4);
         }

@@ -1,8 +1,7 @@
 import Database from 'better-sqlite3';
 import type { unlockSyntheticSheet } from './synthetic-sheet';
 
-export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>) {
-    const taxCode = 'SNTBNC47H52Z000K';
+export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>, taxCode = 'SNTBNC47H52Z000K') {
     const stamp = (days: number, hour = 12) => {
         const date = new Date();
         date.setDate(date.getDate() - days);
