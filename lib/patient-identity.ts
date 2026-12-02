@@ -1,4 +1,4 @@
-import { isEncryptedFieldValue, isLockedDataPlaceholder } from './locked-field-guard';
+import { isEncryptedFieldValue, isLockedDataPlaceholder } from './locked-field-guard.ts';
 
 export function formatPatientNamePart(value: string): string {
     const lower = value.toLowerCase();
