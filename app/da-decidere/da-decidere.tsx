@@ -25,7 +25,7 @@ function Filters({ view, visits }: { view: DaDecidereView; visits: number }) {
 
 function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView; patientId: string | null; userId: string }) {
     const snapshot = useSyncExternalStore(subscribeAgentIncoming, agentIncomingSnapshot, agentIncomingServerSnapshot);
-    const { visits, unreadableVisits, busy, error, batch } = snapshot;
+    const { visits, unreadableVisits, busy, refreshing, error, batch } = snapshot;
     const applicable = visits.filter(visit => agentVisitAwaitsReview(visit));
     const total = visits.length + unreadableVisits.length;
     const blockedCount = total - applicable.length;
@@ -40,7 +40,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             meta={meta}
             actions={view === 'visite' ? <>
                 <Link href="/settings/agenti" className="mf-button-secondary">Agenti</Link>
-                <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
+                <button type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
                 {visits.length > 0 ? (
                     <button type="button" className={applicable.length ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !applicable.length} onClick={() => { void applyAllReadyAgentVisits(); }}>Applica tutte le visite senza dubbi</button>
                 ) : null}
