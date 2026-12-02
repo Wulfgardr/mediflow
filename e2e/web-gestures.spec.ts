@@ -194,7 +194,8 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await measure('4b', mode, ['Scheda aperta', 'Terapie', 'Nuova terapia', 'Farmaco sintetico dal catalogo, dose 20 mg', 'Posologia: 1 compressa la sera', 'Salva terapia', 'Rilettura terapia'], async () => {
         await activate(page, page.getByRole('navigation', { name: 'Sezioni della vista', exact: true }).getByRole('link', { name: /Terapie/ }), mode);
         await activate(page, page.getByRole('button', { name: 'Nuova terapia', exact: true }), mode);
-        await page.keyboard.type('Misurastatina'); // autofocus supplied by the real autocomplete
+        await expect(page.getByRole('combobox', { name: /Farmaco/ })).toBeFocused();
+        await page.keyboard.type('Misurastatina');
         const option = page.getByRole('option', { name: /MISURASTATINA/ });
         await expect(option).toBeVisible();
         if (mode === 'puntatore') await option.click();

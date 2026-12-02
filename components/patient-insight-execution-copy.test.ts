@@ -41,7 +41,7 @@ for (const remote of [false, true]) test(`verification copy follows the ${remote
                 FunctionModelPicker: () => null,
                 useFunctionModelPicker: () => ({ active: true, canGenerate: true, view: { remote: remote ? {} : null }, client: {} }),
             },
-            'react-markdown': { default: (props: Record<string, unknown>) => element('div', props) },
+            '@/components/clinical-markdown': { ClinicalMarkdown: (props: Record<string, unknown>) => element('div', props) },
             '@/components/privacy-blur': { default: (props: Record<string, unknown>) => element('span', props) },
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
             '@/lib/ai-patient-insight-kill-switch': { isAiPatientInsightEnabledValue: () => true },

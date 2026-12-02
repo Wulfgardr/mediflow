@@ -58,17 +58,21 @@ import type {
 import styles from './kree8-clinical-cockpit-shell.module.css';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 
-const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea));
-const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea));
-const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea));
-const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea));
-const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea));
-const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea));
-const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea));
-const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea));
-const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea));
-const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea));
-const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter));
+function AreaLoading() {
+  return <p role="status" data-area-loading>Caricamento…</p>;
+}
+
+const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea), { loading: AreaLoading });
+const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea), { loading: AreaLoading });
+const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea), { loading: AreaLoading });
+const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea), { loading: AreaLoading });
+const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea), { loading: AreaLoading });
+const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea), { loading: AreaLoading });
+const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea), { loading: AreaLoading });
+const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea), { loading: AreaLoading });
+const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea), { loading: AreaLoading });
+const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea), { loading: AreaLoading });
+const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter), { loading: () => null });
 
 export { AREA_ID_VALUES };
 export type { AreaId };
@@ -332,20 +336,37 @@ export function Kree8ClinicalCockpit({
 
   const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
     if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
-    const frame = window.requestAnimationFrame(() => {
-      lastFocusedView.current = { area, request: areaFocusRequest };
-      const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
-      if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && (
-        active.matches('input, textarea, select, [role="textbox"], [role="combobox"]') || active.isContentEditable
-      )) return;
-      const target = content.querySelector<HTMLElement>('h1, [role="heading"][aria-level="1"]') ?? content;
-      target.tabIndex = -1;
-      target.scrollIntoView({ behavior: 'auto', block: 'start' });
-      target.focus({ preventScroll: true });
+    let frame = 0;
+    const focusArrivedArea = () => {
+      frame = window.requestAnimationFrame(() => {
+        lastFocusedView.current = { area, request: areaFocusRequest };
+        const modal = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+        if (Array.from(modal).some(dialog => dialog.getClientRects().length > 0)) return;
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && (
+          active.matches('input, textarea, select, [role="textbox"], [role="combobox"]') || active.isContentEditable
+        )) return;
+        const target = content.querySelector<HTMLElement>('h1, [role="heading"][aria-level="1"]') ?? content;
+        target.tabIndex = -1;
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+        target.focus({ preventScroll: true });
+      });
+    };
+    const areaPending = () => content.querySelector('[data-area-loading]') !== null;
+    if (!areaPending()) {
+      focusArrivedArea();
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const arrival = new MutationObserver(() => {
+      if (areaPending()) return;
+      arrival.disconnect();
+      focusArrivedArea();
     });
-    return () => window.cancelAnimationFrame(frame);
+    arrival.observe(content, { childList: true, subtree: true });
+    return () => {
+      arrival.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
   }, [area, areaFocusRequest]);
 
   /* owner unico dei soli comandi globali della shell. K1 conserva / e
@@ -686,7 +707,7 @@ export function Kree8ClinicalCockpit({
                 ))}
               </nav>
             ) : null}
-            <Suspense fallback={<p role="status">Caricamento…</p>}>
+            <Suspense fallback={<AreaLoading />}>
               <div ref={focusAreaContent} className={styles.focusContent}>
                 <AreaContent
                   setFilter={setFilter}

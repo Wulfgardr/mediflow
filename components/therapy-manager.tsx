@@ -24,8 +24,6 @@ import { createTherapyStatusWriteJournal } from '@/lib/therapy-status-confirmati
 import { createDurableTherapyStatusConfirmation, createTherapyCommandJournal, type DurableStatusState } from '@/lib/therapy-status-command-confirmation';
 import { requestTherapyStatusCommand } from '@/lib/therapy-status-command-client';
 import { it } from 'date-fns/locale';
-import ICDAutocomplete from './icd-autocomplete';
-import DrugAutocomplete from './drug-autocomplete';
 import { AifaDrug, type Patient } from '@/lib/db';
 import { readEncryptedList } from '@/lib/encrypted-list';
 import { ProtectedValue } from '@/components/protected-value';
@@ -33,8 +31,12 @@ import { ProtectedValue } from '@/components/protected-value';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
+import dynamic from 'next/dynamic';
 
 type PatientDiagnosis = NonNullable<Patient['diagnoses']>[number];
+
+const ICDAutocomplete = dynamic(() => import('./icd-autocomplete'), { loading: () => null });
+const DrugAutocomplete = dynamic(() => import('./drug-autocomplete'), { loading: () => null });
 
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
