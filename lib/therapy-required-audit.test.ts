@@ -315,7 +315,6 @@ test('duplicate create with changed content is 409 and Web and v1 exact duplicat
     }
 });
 
-
 test('an unchanged paired therapy retry returns the original receipt without another write', async () => {
     const ids = seed('network-therapy-retry', false);
     const body = validBody('network', 'POST', ids);
@@ -326,6 +325,16 @@ test('an unchanged paired therapy retry returns the original receipt without ano
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), { id: ids.therapyId, version: 1, idempotent: true });
     assert.deepEqual(readBack(ids.patientId, ids.therapyId), afterFirst);
+});
+
+test('a later therapy version cannot confirm the original create receipt', async () => {
+    const ids = seed('modified-therapy-retry', false);
+    const body = validBody('network', 'POST', ids);
+    assert.equal((await invoke('network', 'POST', ids, body)).status, 201);
+    assert.equal((await invoke('network', 'PUT', ids, { version: 1, dosage: body.dosage })).status, 200);
+    const afterUpdate = readBack(ids.patientId, ids.therapyId);
+    assert.equal((await invoke('network', 'POST', ids, body)).status, 409);
+    assert.deepEqual(readBack(ids.patientId, ids.therapyId), afterUpdate);
 });
 
 test('network create changedFields preserve applied client key order and exclude absent defaults', async () => {

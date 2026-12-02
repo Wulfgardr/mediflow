@@ -89,6 +89,8 @@ import XCTest
         let h = try LockReadHarness(test: self)
         let path = "/api/v1/network/patients/p1/entries"
         let bridge = try FaultBridge(h, test: self, paths: [path], dropAfter: 1)
+        let existingIDs = Set(try await bridge.read(path, as: [Entry].self).map(\.id))
+        let initialAudit = try await bridge.read("/_synthetic/audit", as: [String: Int].self)
         h.model.newEntryTitle = "Nota sintetica"
         h.model.newEntryEditorDocument = .load(html: "<p>Una nota sintetica</p>")
         let draft = h.model.newEntryEditorDocument
@@ -96,7 +98,7 @@ import XCTest
 
         await h.model.createEntryForSelectedPatient()
         let first = try await bridge.read(path, as: [Entry].self)
-        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(Set(first.map(\.id)).subtracting(existingIDs).count, 1)
         XCTAssertEqual(bridge.webPosts, [201])
         XCTAssertNotNil(h.model.errorMessage)
         XCTAssertEqual(h.model.newEntryEditorDocument, draft)
@@ -107,10 +109,30 @@ import XCTest
         let audit = try await bridge.read("/_synthetic/audit", as: [String: Int].self)
         let before = first.map(\.id)
         XCTAssertEqual(final.map(\.id), before)
-        XCTAssertEqual(audit["entry.created"], 1)
+        XCTAssertEqual(audit["entry.created"], initialAudit["entry.created", default: 0] + 1)
         XCTAssertTrue(h.model.newEntryEditorDocument.blocks.isEmpty, "A retry must confirm the committed entry and close the unchanged draft")
         XCTAssertEqual(bridge.webPosts, [201, 200])
         XCTAssertNil(h.model.pendingConflict)
     }
 
+    func testReturningToUnacknowledgedDiaryVersionConfirmsTheSavedEntry() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MF_BRIDGE_PORT"] != nil, "Run the paired replay integration harness")
+        let h = try LockReadHarness(test: self)
+        let path = "/api/v1/network/patients/p1/entries"
+        let bridge = try FaultBridge(h, test: self, paths: [path], dropBefore: (1, path), dropAfter: 2)
+        let initialIDs = Set(try await bridge.read(path, as: [Entry].self).map(\.id))
+        let initialAudit = try await bridge.read("/_synthetic/audit", as: [String: Int].self)
+        for title in ["Prima", "Salvata", "Diversa", "Salvata"] {
+            h.model.newEntryTitle = title
+            h.model.newEntryEditorDocument = .load(html: "<p>Una nota sintetica</p>")
+            await h.model.createEntryForSelectedPatient()
+        }
+        let finalIDs = Set(try await bridge.read(path, as: [Entry].self).map(\.id))
+        let finalAudit = try await bridge.read("/_synthetic/audit", as: [String: Int].self)
+        XCTAssertEqual(bridge.webPosts, [201, 409, 200])
+        XCTAssertTrue(h.model.newEntryEditorDocument.blocks.isEmpty)
+        XCTAssertTrue(initialIDs.isSubset(of: finalIDs))
+        XCTAssertEqual(finalIDs.count, initialIDs.count + 1)
+        XCTAssertEqual(finalAudit["entry.created"], initialAudit["entry.created", default: 0] + 1)
+    }
 }
