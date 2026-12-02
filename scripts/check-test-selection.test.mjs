@@ -125,6 +125,7 @@ test('Xcode mobile UI selects all Swift files and shared readiness support with 
     'testScaleRequiresSelectedPatientAndCanCancel',
     'testScaleFormSubmitsAndAppearsInDiary',
     'testIPadKeepsTheOpenChartAcrossRotation',
+    'testEveryIPadSidebarEntryOpensAReadableSurface',
   ].map(name => `MediFlowMobileAppUITests/MediFlowMobileAppUITests/${name}`));
   assert.deepEqual(checkTestSelection(mobileUiFiles, { 'xcode:mobile-ui': selection }, []).errors, []);
 });

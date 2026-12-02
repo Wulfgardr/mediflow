@@ -208,7 +208,7 @@ struct PairedPatientsWorkspaceView: View {
             } label: {
                 Label("Collegamento", systemImage: mobilePairedStatusPresentation.symbolName)
             }
-            .accessibilityValue(mobilePairedStatusPresentation.title)
+            .accessibilityLabel("Collegamento, \(mobilePairedStatusPresentation.title)")
             .accessibilityIdentifier("patient-worklist-connection-button")
         }
         Button {

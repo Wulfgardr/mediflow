@@ -43,18 +43,10 @@ private struct MobileClinicalIsland: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.lumeGuardia) private var isGuardia
 
-    var isGlass: Bool
-
     func body(content: Content) -> some View {
         let palette = LumePalette.palette(for: colorScheme, isGuardia: isGuardia)
         let shape = RoundedRectangle(cornerRadius: LumeGeometry.planeRadius, style: .continuous)
-        Group {
-            if isGlass && contrast != .increased {
-                content.lumeGlass(in: shape)
-            } else {
-                content.lumeSurface(zone: .field, cornerRadius: LumeGeometry.planeRadius)
-            }
-        }
+        content.lumeSurface(zone: .field, cornerRadius: LumeGeometry.planeRadius)
             .overlay {
                 shape.strokeBorder(contrast == .increased ? palette.strongRule : palette.rule, lineWidth: 1)
                     .allowsHitTesting(false)
@@ -80,8 +72,8 @@ extension View {
             .toolbarBackground(.visible, for: .navigationBar)
     }
 
-    func mobileClinicalIsland(glass: Bool = false) -> some View {
-        modifier(MobileClinicalIsland(isGlass: glass))
+    func mobileClinicalIsland() -> some View {
+        modifier(MobileClinicalIsland())
     }
 }
 #endif

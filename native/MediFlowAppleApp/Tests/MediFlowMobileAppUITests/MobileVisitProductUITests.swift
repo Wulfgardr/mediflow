@@ -141,7 +141,7 @@ final class MobileVisitProductUITests: XCTestCase {
             if tools.isHittable {
                 tools.tap()
             } else {
-                let overflow = app.buttons["OverflowBarButtonItem"]
+                let overflow = app.navigationBarOverflowButton
                 XCTAssertTrue(overflow.waitForExistence(timeout: 5))
                 overflow.tap()
                 let menu = tools.isHittable ? tools : app.buttons["Elenco"]
