@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { AgentRegistration } from '@/lib/agent-registration-store';
 import type { AgentPairingRequest } from '@/lib/agent-pairing-store';
 import type { AgentLocalKitStatus } from '@/lib/agent-local-kit-store';
-import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput } from '@/lib/agent-mandate-contract';
+import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput } from '@/lib/agent-mandate-contract';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
 import { useAgentSettingsLoad } from '@/lib/hooks/effects/use-agent-settings-load';
@@ -71,8 +71,8 @@ export default function AgentSettingsPage() {
     const [egress, setEgress] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita'];
-    const [operations, setOperations] = useState([...AGENT_OPERATIONS]);
+    const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita', 'Chat desktop Claude', 'Chat desktop Codex'];
+    const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
     const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
     const [localKit, setLocalKit] = useState<AgentLocalKitStatus | null>(null);
@@ -375,7 +375,7 @@ export default function AgentSettingsPage() {
                 <option value="openai">OpenAI (Codex)</option><option value="anthropic">Anthropic</option><option value="local">Locale</option>
             </select></label>
             {provider !== 'local' && <label className="flex gap-2"><input type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
-            <fieldset><legend>Operazioni consentite</legend>{AGENT_OPERATIONS.map((operation, index) => <label className="flex gap-2" key={operation}>
+            <fieldset><legend>Operazioni consentite</legend>{MANDATE_OPERATIONS.map((operation, index) => <label className="flex gap-2" key={operation}>
                 <input type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[index]}
             </label>)}</fieldset>
             <p>Nota, trascrizione, PDF e proposte attendono la tua conferma in «Da decidere».</p>
@@ -399,7 +399,7 @@ export default function AgentSettingsPage() {
                 const renewOnUnlock = renewing === pairing.id;
                 return <li className="space-y-3 border-t border-[var(--lume-record-island-rule)] py-4" key={pairing.id}>
                     <h3 className="type-section-heading">{pairing.name} <strong>{pairing.code}</strong></h3>
-                    <p>{pairing.operations.map(operation => operationLabels[AGENT_OPERATIONS.indexOf(operation)]).join(', ')}</p>
+                    <p>{pairing.operations.map(operation => operationLabels[MANDATE_OPERATIONS.indexOf(operation)]).join(', ')}</p>
                     <label className="block">Mandato per {pairing.name}<select className={SETTINGS_INPUT_CLASS} value={selected}
                         onChange={event => setSelectedMandates(current => ({ ...current, [pairing.id]: event.target.value }))}>
                         {!compatible.length && <option value="">Crea un mandato con queste operazioni</option>}

@@ -47,12 +47,14 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
  const menu=page.getByRole('menu',{name:'Azioni scheda',exact:true});
  await expect(menu).toBeVisible();
  const canShareFile=await page.evaluate(()=>typeof navigator.canShare==='function'&&navigator.canShare({files:[new File(['{}'],'probe.json',{type:'application/json'})]}));
- const names=['Accesso assistente','Gestisci checkup','Modifica','Esporta FHIR',...(canShareFile?['Condividi FHIR']:[]),'Report PDF','Invia a Codex','Archivia'];
+ const names=['Accesso assistente','Collega questa chat','Gestisci checkup','Modifica','Esporta FHIR',...(canShareFile?['Condividi FHIR']:[]),'Report PDF','Invia a Codex','Archivia'];
  await expect(menu.getByRole('menuitem')).toHaveText(names);
  await expect(menu.locator('svg, img, [role="img"]')).toHaveCount(0);
  await expect(menu.getByRole('menuitem',{name:'Accesso assistente',exact:true})).toBeFocused();
  await page.keyboard.press('ArrowUp');await expect(menu.getByRole('menuitem',{name:'Archivia',exact:true})).toBeFocused();
  await page.keyboard.press('Home');await page.keyboard.press('ArrowDown');
+ await expect(menu.getByRole('menuitem',{name:'Collega questa chat',exact:true})).toBeFocused();
+ await page.keyboard.press('ArrowDown');
  await expect(menu.getByRole('menuitem',{name:'Gestisci checkup',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(menu).toBeHidden();await expect(trigger).toBeFocused();
  await trigger.click();await menu.getByRole('menuitem',{name:'Accesso assistente',exact:true}).click();

@@ -44,7 +44,7 @@ const TELEMETRY_PACKAGES = [
 const AGENT_ROUTE_ROOT = 'app/api/agent/v1';
 const AGENT_CHANNEL_MODULE = '@/lib/security/agent-channel';
 const AGENT_CHANNEL_GUARD = 'withAuthenticatedAgentTransaction';
-const AGENT_OPERATION_MODULES = new Set(['@/lib/agent-cassette-store', '@/lib/agent-visit-confirmation']);
+const AGENT_OPERATION_MODULES = new Set(['@/lib/agent-cassette-store', '@/lib/agent-visit-confirmation', '@/lib/security/desktop-chat-owner-port']);
 const AGENT_OPERATION_ERRORS = new Set(['AgentCassetteDenied']);
 const AGENT_NEUTRAL_MODULES = new Set([
     'zod',
@@ -57,6 +57,7 @@ const AGENT_NEUTRAL_MODULES = new Set([
     '@/lib/agent-visit-confirmation-contract',
     '@/lib/native-network-json-body',
     '@/lib/security/agent-unlock-session',
+    '@/lib/security/desktop-chat-agent-http',
     AGENT_CHANNEL_MODULE,
 ]);
 const AGENT_OPERATION_FREE_READS = new Set([`${AGENT_ROUTE_ROOT}/context/route.ts`]);
