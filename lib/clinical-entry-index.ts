@@ -26,11 +26,15 @@ type MissingScale = { category: 'scale'; code: null; label: string };
 export type IndexedTerm = CatalogTerm | MissingScale;
 
 export function clinicalWords(text: string) {
-    return Array.from(text.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu), match => ({
-        word: match[0].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
-        start: match.index,
-        end: match.index + match[0].length,
-    }));
+    let previousEnd = 0;
+    return Array.from(text.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu), match => {
+        const word = match[0].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const separator = text.slice(previousEnd, match.index);
+        const end = match.index + match[0].length;
+        previousEnd = end;
+        const continuation = /^\.+$/u.test(separator) ? separator + word : /[.!?;:\n]/u.test(separator) ? null : word;
+        return { word, continuation, start: match.index, end };
+    });
 }
 
 type TermNode = { children: Map<string, TermNode>; terms: Map<string, IndexedTerm> };
@@ -59,11 +63,12 @@ export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEn
             let current = root;
             const words = clinicalWords(name);
             if (!words.length) continue;
-            for (const { word } of words) {
-                let child = current.children.get(word);
+            for (const [i, token] of words.entries()) {
+                const part = i === 0 ? token.word : token.continuation ?? token.word;
+                let child = current.children.get(part);
                 if (!child) {
                     child = node();
-                    current.children.set(word, child);
+                    current.children.set(part, child);
                 }
                 current = child;
             }

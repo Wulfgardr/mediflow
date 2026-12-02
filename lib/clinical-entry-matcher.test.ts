@@ -116,6 +116,22 @@ test('solo un richiamo esplicito propone le esenzioni numeriche dal catalogo reg
     assert.deepEqual(codes('valore 013 ed esenzione 999999'), []);
 });
 
+test('il punto interno distingue il codice di esenzione completo nella nota e nella proposta', () => {
+    const term = 'esenzione 013.250';
+    const note = `Nota: ${term}. Controllo.`;
+    const span = { start: note.indexOf(term), end: note.indexOf(term) + term.length };
+    for (const available of [['013', '013.250'], ['013.250']]) {
+        const catalog = createClinicalEntryIndex({ ...empty, exemptions: available.map(code => ({ code, description: 'Voce sintetica' })) });
+        const proposal = { category: 'exemption' as const, term, quote: term, span };
+        for (const result of [matchClinicalEntry(note, catalog), resolveClinicalEntryProposals(note, [proposal], catalog)]) {
+            assert.deepEqual(result.candidates.map(entry => [entry.code, entry.span]), [['013.250', span]]);
+        }
+        for (const separate of ['esenzione 013. 250', 'esenzione 013 250']) {
+            assert.deepEqual(matchClinicalEntry(separate, catalog).candidates.map(entry => entry.code), available.filter(code => code === '013'));
+        }
+    }
+});
+
 test('le scale usano gli identificativi installati e distinguono gli strumenti assenti', () => {
     assert.deepEqual(codes('Tinetti, ADL/Katz, IADL, mini mental, GDS-15.'), ['tinetti-poma28-v1', 'adl', 'iadl', 'mmse', 'gds']);
     assert.deepEqual(codes('POMA-28, Katz, Lawton, Folstein, Geriatric Depression Scale'), ['tinetti-poma28-v1', 'adl', 'iadl', 'mmse', 'gds']);
@@ -153,6 +169,22 @@ test('una proposta del modello richiede un termine intero della categoria e una 
     assert.deepEqual(absent.candidates, []);
     assert.equal(absent.unavailableScales[0].label, 'Barthel');
 });
+
+for (const [quote, contexts] of [
+    ['Nega BPCO', ['negated']],
+    ['Possibile BPCO', ['suspected']],
+    ['Nega limitazione del respiro', ['negated']],
+    ['Non si esclude limitazione del respiro', ['suspected']],
+    ['Nega asma, ma BPCO nota. Possibile BPCO', ['mentioned', 'suspected']],
+] as const) {
+    test(`la proposta conserva il contesto delle menzioni nella citazione «${quote}»`, () => {
+        const note = `Nota: ${quote}.`;
+        const span = { start: note.indexOf(quote), end: note.indexOf(quote) + quote.length };
+        const proposal = { category: 'diagnosis' as const, term: 'BPCO', quote, span };
+        const { candidates } = resolveClinicalEntryProposals(note, [proposal], index);
+        assert.deepEqual(candidates.map(entry => [entry.code, entry.mentions.map(mention => mention.context)]), [['CA22', contexts]]);
+    });
+}
 
 test('il modello usa gli stessi codici locali anche per farmaci, presidi, esenzioni e scale', () => {
     const quote = 'Nota sintetica da verificare';
