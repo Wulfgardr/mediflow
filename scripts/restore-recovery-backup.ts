@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { SqliteMaintenanceHoldError } from '../lib/sqlite-maintenance-admission.mjs';
 import { parseRecoveryKit } from '../lib/recovery-backup.ts';
 import { restoreRecoveryBackup } from '../lib/recovery-backup-server.ts';
 
@@ -60,8 +61,12 @@ async function main() {
     } finally { recoveryKey = ''; }
 }
 
-void main().catch(() => {
+void main().catch(error => {
+    process.exitCode = 1;
+    if (error instanceof SqliteMaintenanceHoldError && error.participantMessage) {
+        console.error(error.participantMessage);
+        return;
+    }
     console.error('Recupero non completato. Controlla file, kit, chiave e cartella vuota; chiudi MediFlow. Se il ripristino era già iniziato, conserva la cartella e lo stato di manutenzione per il recupero.');
     console.error('Uso: npm run recovery:restore -- --backup FILE --kit FILE --data-dir CARTELLA --source-retired');
-    process.exitCode = 1;
 });
