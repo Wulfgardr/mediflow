@@ -46,8 +46,8 @@
 }
 
 @media (min-width: 1001px) {
-  .page:has(> [data-page-frame]:first-child) { padding-top: 39px; }
-  .pageHeader > .pageActions { margin-top: -20px; }
+  .page:has(> [data-page-frame]:first-child) { padding-top: 50px; }
+  .pageHeader > .pageActions { margin-top: -31px; }
 }
 
 .segmented {
