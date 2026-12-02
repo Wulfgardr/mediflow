@@ -1,20 +1,3 @@
-// WUL-297: information architecture for the settings sidebar and the
-// "Cerca impostazione" quick-jump. Pure data module: no React imports so it
-// stays testable with node --test.
-//
-// Wave 0.8.1 — razionalizzazione dell'IA (WUL-522 fabric visibility):
-// - "Sicurezza e Dati" -> "Dati e sicurezza": l'accesso viene prima dei dati
-//   che protegge, e i Repertori restano qui perche' sono corpus locale.
-// il nome Intelligence Fabric resta riconoscibile nella navigazione.
-// Il gruppo Funzioni intelligenti comprende stato, modelli e interruttori.
-// - Nuova voce `ai-fabric`: la Intelligence Fabric (ADR 0089/0090/0091) aveva
-//   contratto, status ed observability server-side ma nessuna superficie. E'
-//   la prima voce del gruppo perche' e' il registro che spiega tutte le altre.
-// - Nuova voce `ai-governance`: parliament + rollout readiness escono da
-//   "Funzioni e Sicurezza", che restava un contenitore di quattro argomenti.
-// - "Avanzate" -> "Sistema": le voci descrivono la postazione, non un livello
-//   di competenza dell'utente.
-
 export type SettingsNavItem = {
     id: string;
     href: string;
@@ -26,182 +9,182 @@ export type SettingsNavItem = {
     tone?: 'default' | 'danger';
 };
 
-export type SettingsNavGroup = {
-    id: string;
-    label: string;
-    items: SettingsNavItem[];
+export type SettingsNavSection = SettingsNavItem & {
+    children?: SettingsNavItem[];
 };
 
-export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
+export const SETTINGS_OVERVIEW: SettingsNavItem = {
+    id: 'panoramica',
+    href: '/settings',
+    label: 'Panoramica',
+    description: 'Stato della postazione, iPhone e iPad, tema rapido',
+    keywords: ['panoramica', 'postazione', 'stato locale', 'home-base', 'home base', 'rete locale', 'iphone', 'ipad', 'dispositivi', 'collega un dispositivo', 'qr', 'voce locale', 'dettatura'],
+};
+
+export const SETTINGS_ADVANCED_ID = 'avanzate';
+
+export const SETTINGS_SECTIONS: SettingsNavSection[] = [
     {
-        id: 'generale',
-        label: 'Postazione',
-        items: [
+        id: 'profilo',
+        href: '/settings/profilo',
+        label: 'Profilo',
+        description: 'Il tuo nome e l’intestazione di ricette e referti',
+        keywords: ['nome medico', 'nome ambulatorio', 'intestazione ricette', 'intestazione', 'codice fiscale', 'profilo', 'account', 'personalizzazione territoriale', 'modo di lavorare', 'lombardia', 'siss'],
+    },
+    {
+        id: 'ambulatori',
+        href: '/settings/ambulatories',
+        label: 'Sedi e ambulatori',
+        description: 'Dove lavori e quale sede usare per i nuovi dati',
+        keywords: ['sedi', 'sede', 'ambulatori', 'ambulatorio', 'reparti', 'reparto', 'sede predefinita', 'ambiente di test'],
+    },
+    {
+        id: 'accesso',
+        href: '/settings/accesso',
+        label: 'Accesso e dispositivi',
+        description: 'PIN, passphrase e blocco della sessione',
+        keywords: ['accesso', 'pin', 'cambio pin', 'cambiare pin', 'passphrase', 'kit di recupero', 'blocca', 'sblocco', 'sessione', 'sicurezza accesso'],
+    },
+    {
+        id: 'backup',
+        href: '/settings/backup',
+        label: 'Backup',
+        description: 'Copia completa dell’archivio, backup notturno, ripristino',
+        keywords: ['backup', 'ripristino', 'restore', 'schedulazione backup', 'backup automatici', 'backup e ripristino', 'backup notturno', 'copia dell’archivio', 'copia dell\'archivio', 'export dati', 'esportazione', 'archivio cifrato'],
+    },
+    {
+        id: 'aspetto',
+        href: '/settings/aspetto',
+        label: 'Aspetto',
+        description: 'Chiaro o scuro, movimento, dati offuscati',
+        keywords: ['tema', 'tema chiaro', 'tema scuro', 'scuro', 'come il sistema', 'riduci movimento', 'movimento', 'accessibilità', 'privacy mode', 'offuscamento', 'lettura'],
+    },
+    {
+        id: 'ai-funzioni',
+        href: '/settings/ai/funzioni',
+        label: 'Intelligenza e riservatezza',
+        description: 'Quali funzioni usare e con quale modello',
+        keywords: ['intelligenza', 'intelligenza artificiale', 'ai', 'ia', 'funzioni cliniche', 'spegnere l’intelligenza', 'spegnere l\'intelligenza', 'spegnere una funzione', 'kill switch', 'interruttore', 'patient insight', 'quadro paziente', 'document synthesis', 'sintesi dei documenti', 'smart import', 'importazione assistita', 'treatment reasoning', 'budget insight', 'ocr'],
+        children: [
             {
-                id: 'panoramica',
-                href: '/settings',
-                label: 'Panoramica',
-                description: 'Stato della postazione e accessi rapidi',
-                keywords: ['panoramica', 'postazione', 'stato locale', 'home-base'],
+                id: 'ai-fabric',
+                href: '/settings/ai/fabric',
+                label: 'Stato e dettagli tecnici',
+                description: 'Dove gira ogni funzione, connessioni e uscita dei dati',
+                keywords: ['fabric', 'intelligence fabric', 'capability', 'capacità ai', 'venue', 'dove gira', 'chi fa cosa', 'esce dal mac', 'connettori', 'connessioni', 'egress', 'uscita dati', 'provenienza', 'daemon locale', 'home base', 'registro capability', 'provider'],
             },
             {
-                id: 'profilo',
-                href: '/settings/profilo',
-                label: 'Profilo',
-                description: 'Nome medico e ambulatorio',
-                keywords: ['nome medico', 'nome ambulatorio', 'intestazione ricette', 'profilo', 'account', 'personalizzazione territoriale', 'lombardia', 'siss'],
+                id: 'ai-chatgpt',
+                href: '/settings/ai/chatgpt',
+                label: 'ChatGPT (servizio esterno)',
+                description: 'Prova con dati dimostrativi e controllo dell’account',
+                keywords: ['openai', 'chatgpt', 'openai · chatgpt', 'account chatgpt', 'abbonamento chatgpt', 'sintesi demo', 'prova openai', 'accesso openai', 'consenso demo', 'servizio esterno'],
             },
             {
-                id: 'aspetto',
-                href: '/settings/aspetto',
-                label: 'Aspetto',
-                description: 'Tema, movimento, accessibilità',
-                keywords: ['tema', 'tema chiaro', 'tema scuro', 'riduci movimento', 'accessibilità', 'privacy mode', 'lettura'],
-            },
-            {
-                id: 'ambulatori',
-                href: '/settings/ambulatories',
-                label: 'Ambulatori',
-                description: 'Sedi e contesti clinici',
-                keywords: ['sedi', 'ambulatori', 'reparti', 'sede predefinita', 'ambiente di test'],
+                id: 'agenti',
+                href: '/settings/agenti',
+                label: 'Assistenti collegati',
+                description: 'Codex e altri assistenti, mandati e richieste di abbinamento',
+                keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento'],
             },
         ],
     },
     {
-        id: 'sicurezza-dati',
-        label: 'Dati',
-        items: [
+        id: SETTINGS_ADVANCED_ID,
+        href: '/settings/avanzate',
+        label: 'Avanzate',
+        description: 'Elenchi e codifiche, conservazione, modelli, stato del sistema e altro',
+        keywords: ['avanzate', 'impostazioni avanzate'],
+        children: [
             {
-                id: 'agenti', href: '/settings/agenti', label: 'Agenti',
-                description: 'Mandati e richieste di abbinamento', keywords: ['agenti', 'mandato', 'visite'],
-            },
-            {
-                id: 'accesso',
-                href: '/settings/accesso',
-                label: 'Accesso',
-                description: 'Cambio PIN e sessione',
-                keywords: ['pin', 'cambio pin', 'sblocco', 'sessione', 'sicurezza accesso'],
-            },
-            {
-                id: 'backup',
-                href: '/settings/backup',
-                label: 'Backup e ripristino',
-                description: 'Schedulazione e restore',
-                keywords: ['backup', 'ripristino', 'restore', 'schedulazione backup', 'export dati', 'archivio cifrato'],
+                id: 'repertori',
+                href: '/settings/repertori',
+                label: 'Elenchi e codifiche',
+                description: 'Farmaci, esenzioni, protesica, ICD-11, gruppi di prestazioni',
+                keywords: ['farmaci', 'aifa', 'esenzioni', 'protesica', 'repertori', 'elenchi', 'import csv', 'database farmaci', 'who', 'oms', 'icd', 'icd11', 'icd-11', 'terminologia', 'codifiche', 'pacchetti', 'candidati', 'prestazioni ricorrenti', 'gruppi di prestazioni'],
             },
             {
                 id: 'conservazione',
                 href: '/settings/conservazione',
-                label: 'Conservazione',
-                description: 'Termini, scadenze e blocchi dei fascicoli',
+                label: 'Conservazione dei fascicoli',
+                description: 'Per quanto tempo si tengono i fascicoli chiusi, blocchi per contenzioso',
                 keywords: ['conservazione', 'retention', 'scarto', 'massimario', 'legal hold', 'blocco', 'contenzioso', 'fascicoli chiusi'],
-            },
-            {
-                id: 'compliance-evidence',
-                href: '/settings/compliance',
-                label: 'Evidenze e conformità',
-                description: 'Inventario tecnico e limiti legali',
-                keywords: ['conformità', 'conformita', 'compliance', 'gdpr', 'ai act', 'privacy', 'evidenze tecniche', 'dpo'],
-            },
-            {
-                id: 'repertori',
-                href: '/settings/repertori',
-                label: 'Repertori',
-                description: 'AIFA, esenzioni e WHO ICD-11',
-                keywords: ['farmaci', 'aifa', 'esenzioni', 'repertori', 'import csv', 'database farmaci', 'who', 'oms', 'icd', 'icd11', 'icd-11', 'terminologia', 'codifiche', 'pacchetti', 'candidati', 'prestazioni ricorrenti'],
-            },
-        ],
-    },
-    {
-        id: 'ai',
-        label: 'Intelligenza',
-        items: [
-            {
-                id: 'ai-fabric',
-                href: '/settings/ai/fabric',
-                label: 'Intelligence Fabric',
-                description: 'Stato delle funzioni, modelli e connessioni',
-                keywords: [
-                    'fabric',
-                    'intelligence fabric',
-                    'capability',
-                    'capacità ai',
-                    'venue',
-                    'dove gira',
-                    'connettori',
-                    'connessioni',
-                    'egress',
-                    'uscita dati',
-                    'provenienza',
-                    'daemon locale',
-                    'home base',
-                    'registro capability',
-                ],
             },
             {
                 id: 'ai-modelli',
                 href: '/settings/ai/modelli',
-                label: 'Modelli e hardware',
-                description: 'Profilo hardware, modelli, Ollama',
-                keywords: ['modelli ai', 'ollama', 'profilo hardware', 'download modelli', 'url provider', 'docker', 'test connessione', 'ocr', 'reasoning'],
-            },
-            /* account control and this explicit demo stay distinct. */
-            {
-                id: 'ai-chatgpt',
-                href: '/settings/ai/chatgpt',
-                label: 'OpenAI · ChatGPT',
-                description: 'Prova con dati demo e controllo account',
-                keywords: ['openai', 'chatgpt', 'account chatgpt', 'abbonamento chatgpt', 'sintesi demo', 'prova openai', 'accesso openai', 'consenso demo'],
+                label: 'Modelli sul Mac',
+                description: 'Collegamento a Ollama, scelta dei modelli, configurazioni consigliate',
+                keywords: ['modelli ai', 'modelli', 'modelli e hardware', 'ollama', 'profilo hardware', 'hardware', 'download modelli', 'url provider', 'docker', 'test connessione', 'ocr', 'reasoning'],
             },
             {
-                id: 'ai-funzioni',
-                href: '/settings/ai/funzioni',
-                label: 'Funzioni cliniche',
-                description: 'Interruttori per funzione e budget insight',
-                keywords: ['kill switch', 'interruttore', 'patient insight', 'document synthesis', 'smart import', 'budget insight', 'treatment reasoning', 'ocr'],
+                id: 'ai-regolazioni',
+                href: '/settings/ai/funzioni#functions-advanced-title',
+                label: 'Regolazioni delle funzioni',
+                description: 'Lettura degli allegati, instradamento dei documenti, lunghezza delle sintesi',
+                keywords: ['parametri avanzati', 'lettura allegati', 'lettura degli allegati', 'instradamento', 'budget contesto', 'lunghezza delle sintesi'],
             },
             {
                 id: 'ai-governance',
                 href: '/settings/ai/governance',
-                label: 'Governance e rollout',
-                description: 'Parliament dei modelli e prontezza al rilascio',
-                keywords: ['governance', 'parliament', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli'],
+                label: 'Verifiche dei modelli',
+                description: 'Confronto fra modelli e prontezza prima dell’uso',
+                keywords: ['governance', 'governance e rollout', 'parliament', 'rollout', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli', 'verifiche dei modelli'],
             },
-        ],
-    },
-    {
-        id: 'avanzate',
-        label: 'Supporto',
-        items: [
+            {
+                id: 'compliance-evidence',
+                href: '/settings/compliance',
+                label: 'Privacy e norme',
+                description: 'Cosa documenta l’app per GDPR e AI Act, e cosa resta da valutare',
+                keywords: ['conformità', 'conformita', 'compliance', 'gdpr', 'ai act', 'privacy', 'evidenze', 'evidenze tecniche', 'evidenze e conformità', 'dpo'],
+            },
             {
                 id: 'diagnostica',
                 href: '/settings/diagnostica',
-                label: 'Diagnostica',
-                description: 'Servizi, architettura, aggiornamenti',
-                keywords: ['diagnostica', 'stato servizi', 'architettura', 'aggiornamenti', 'manutenzione', 'rete'],
+                label: 'Stato del sistema',
+                description: 'Servizi, aggiornamenti, diagnostica',
+                keywords: ['diagnostica', 'stato servizi', 'servizi', 'architettura', 'aggiornamenti', 'manutenzione', 'rete'],
             },
             {
                 id: 'sviluppo',
                 href: '/settings/sviluppo',
-                label: 'Sviluppo',
-                description: 'Dati demo e shell nativa',
-                keywords: ['dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo'],
+                label: 'Strumenti di collaudo',
+                description: 'Dati dimostrativi, apertura dell’app nativa',
+                keywords: ['dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo', 'collaudo'],
             },
             {
                 id: 'zona-pericolo',
                 href: '/settings/zona-pericolo',
-                label: 'Zona Pericolo',
-                description: 'Azioni irreversibili',
-                keywords: ['reset onboarding', 'reset configurazione', 'zona pericolo', 'azioni irreversibili'],
+                label: 'Ripristino della configurazione iniziale',
+                description: 'Azione irreversibile, con conferma scritta',
+                keywords: ['reset onboarding', 'reset configurazione', 'reset', 'zona pericolo', 'azioni irreversibili', 'configurazione iniziale'],
                 tone: 'danger',
             },
         ],
     },
 ];
 
-export type SettingsSearchMatch = {
+export type SettingsNavEntry = {
     item: SettingsNavItem;
-    groupLabel: string;
+    parent: SettingsNavSection | null;
+};
+
+export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
+    { item: SETTINGS_OVERVIEW, parent: null },
+    ...SETTINGS_SECTIONS.map(item => ({ item, parent: null })),
+    ...SETTINGS_SECTIONS.flatMap(parent => (parent.children ?? []).map(item => ({ item, parent }))),
+];
+
+export function settingsRoutePath(item: SettingsNavItem): string {
+    return item.href.split('#')[0];
+}
+
+export function settingsSearchTrail(entry: SettingsNavEntry): string {
+    return entry.parent ? `${entry.parent.label} › ${entry.item.label}` : entry.item.label;
+}
+
+export type SettingsSearchMatch = SettingsNavEntry & {
+    trail: string;
     /** The label or keyword that matched the query. */
     matchedLabel: string;
     score: number;
@@ -211,11 +194,9 @@ function normalize(value: string): string {
     return value
         .toLowerCase()
         .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
+        .replace(/[̀-ͯ]/g, '');
 }
 
-// Lightweight fuzzy match: exact substring scores highest, otherwise the query
-// characters must appear in order (subsequence) with a density-based score.
 function fuzzyScore(query: string, candidate: string): number {
     if (!query) return 0;
     const q = normalize(query);
@@ -224,7 +205,6 @@ function fuzzyScore(query: string, candidate: string): number {
 
     const substringIndex = c.indexOf(q);
     if (substringIndex >= 0) {
-        // Earlier and tighter matches first.
         return 100 - Math.min(substringIndex, 40) - Math.min(c.length - q.length, 30) / 3;
     }
 
@@ -249,30 +229,30 @@ export function searchSettingsNav(query: string, limit = 8): SettingsSearchMatch
     const trimmed = query.trim();
     const matches: SettingsSearchMatch[] = [];
 
-    for (const group of SETTINGS_NAV_GROUPS) {
-        for (const item of group.items) {
-            if (!trimmed) {
-                matches.push({ item, groupLabel: group.label, matchedLabel: item.description, score: 0 });
-                continue;
-            }
+    for (const entry of SETTINGS_NAV_ENTRIES) {
+        const { item } = entry;
+        const trail = settingsSearchTrail(entry);
+        if (!trimmed) {
+            matches.push({ ...entry, trail, matchedLabel: item.description, score: 0 });
+            continue;
+        }
 
-            let best = 0;
-            let matchedLabel = item.description;
-            const labelScore = fuzzyScore(trimmed, item.label) * 1.2;
-            if (labelScore > best) {
-                best = labelScore;
-                matchedLabel = item.description;
+        let best = 0;
+        let matchedLabel = item.description;
+        const labelScore = fuzzyScore(trimmed, item.label) * 1.2;
+        if (labelScore > best) {
+            best = labelScore;
+            matchedLabel = item.description;
+        }
+        for (const keyword of item.keywords) {
+            const keywordScore = fuzzyScore(trimmed, keyword);
+            if (keywordScore > best) {
+                best = keywordScore;
+                matchedLabel = keyword;
             }
-            for (const keyword of item.keywords) {
-                const keywordScore = fuzzyScore(trimmed, keyword);
-                if (keywordScore > best) {
-                    best = keywordScore;
-                    matchedLabel = keyword;
-                }
-            }
-            if (best > 0) {
-                matches.push({ item, groupLabel: group.label, matchedLabel, score: best });
-            }
+        }
+        if (best > 0) {
+            matches.push({ ...entry, trail, matchedLabel, score: best });
         }
     }
 
@@ -282,7 +262,18 @@ export function searchSettingsNav(query: string, limit = 8): SettingsSearchMatch
     return matches.slice(0, limit);
 }
 
-/* aria-current identifies the exact page, including the overview. */
 export function isSettingsItemActive(item: SettingsNavItem, pathname: string): boolean {
     return pathname === item.href;
+}
+
+export function isSettingsSectionOpen(section: SettingsNavSection, pathname: string): boolean {
+    return isSettingsItemActive(section, pathname)
+        || (section.children ?? []).some(child => isSettingsItemActive(child, pathname));
+}
+
+export function settingsReturnTarget(pathname: string): { href: string; label: string } {
+    const parent = SETTINGS_NAV_ENTRIES.find(entry => entry.parent && isSettingsItemActive(entry.item, pathname))?.parent;
+    return parent?.id === SETTINGS_ADVANCED_ID
+        ? { href: parent.href, label: 'Torna ad Avanzate' }
+        : { href: SETTINGS_OVERVIEW.href, label: 'Torna alle impostazioni' };
 }

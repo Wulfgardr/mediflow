@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures/isolated-runtime';
 import { documentRequests } from './fixtures/trusted-web-request';
-import { bootstrapUnlockedSession, onboardingPassphrase, renewAccessIfNeeded } from './utils';
+import { bootstrapUnlockedSession, onboardingPassphrase, renewAccessIfNeeded, openConnectedAssistants } from './utils';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 
@@ -13,7 +13,7 @@ test('doctor creates, reloads and revokes a mandate; inactivity preserves it and
     await page.clock.install();
     await bootstrapUnlockedSession(page, pin);
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+    await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
     await page.getByLabel('Passphrase attuale', { exact: true }).fill(onboardingPassphrase(pin));
     await page.getByLabel('Nuova passphrase', { exact: true }).fill(passphrase);
     await page.getByLabel('Conferma nuova passphrase', { exact: true }).fill(passphrase);
@@ -28,8 +28,7 @@ test('doctor creates, reloads and revokes a mandate; inactivity preserves it and
     await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
     await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Agenti', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+    await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
     await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     await page.getByLabel('PIN di conferma', { exact: true }).fill('0000');

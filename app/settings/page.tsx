@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, ArrowUpRight, BrainCircuit, Database, LifeBuoy, Mic, Monitor, Palette, Smartphone } from 'lucide-react';
+import { ArrowUpRight, Mic, Monitor, Palette, Smartphone } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -18,17 +18,11 @@ import {
     deriveNetworkOperatingModeViewModel,
     type NetworkOverviewPayload,
 } from '@/lib/network-operating-mode';
-import { SETTINGS_NAV_GROUPS } from '@/lib/settings-navigation';
+import { SETTINGS_ADVANCED_ID, SETTINGS_SECTIONS } from '@/lib/settings-navigation';
+import { SettingsIndexList } from '@/components/settings/settings-index-list';
 
 import styles from '@/components/settings/settings-lume.module.css';
 import overviewStyles from './overview.module.css';
-
-const GROUP_ICONS = new Map([
-    ['generale', Monitor],
-    ['sicurezza-dati', Database],
-    ['ai', BrainCircuit],
-    ['avanzate', LifeBuoy],
-]);
 
 const LEGACY_ANCHOR_REDIRECTS: Record<string, string> = {
     '#account': '/settings/profilo',
@@ -223,28 +217,12 @@ export default function SettingsPage() {
                 </section>
             </div>
             <nav className={`${surface.tray} ${overviewStyles.index}`} data-record-tray="settings-sections" aria-label="Sezioni">
-                {SETTINGS_NAV_GROUPS.map(group => {
-                    const Icon = GROUP_ICONS.get(group.id);
-                    return (
-                        <section className={surface.island} key={group.id} aria-labelledby={`settings-group-${group.id}`}>
-                            <div className={surface.islandHeader}>
-                                {Icon && <span className={surface.islandIcon}><Icon size={16} aria-hidden="true" /></span>}
-                                <h2 id={`settings-group-${group.id}`}>{group.label}</h2>
-                            </div>
-                            <ul className={overviewStyles.list}>
-                                {group.items.filter(item => item.href !== '/settings').map(item => (
-                                    <li key={item.id}>
-                                        <SettingsSectionLink href={item.href} className={overviewStyles.indexLink}
-                                            data-testid={`settings-overview-link-${item.id}`} data-tone={item.tone ?? 'default'}>
-                                            <span><strong>{item.label}</strong><small>{item.description}</small></span>
-                                            <ArrowRight size={16} aria-hidden="true" />
-                                        </SettingsSectionLink>
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    );
-                })}
+                <section className={surface.island} aria-label="Impostazioni quotidiane">
+                    <SettingsIndexList items={SETTINGS_SECTIONS.filter(section => section.id !== SETTINGS_ADVANCED_ID)} />
+                </section>
+                <section className={surface.island} aria-label="Avanzate">
+                    <SettingsIndexList items={SETTINGS_SECTIONS.filter(section => section.id === SETTINGS_ADVANCED_ID)} />
+                </section>
             </nav>
         </div>
     );

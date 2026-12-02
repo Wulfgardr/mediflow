@@ -8,6 +8,7 @@
 .introduction { max-width: 70ch; margin: 4px 6px 10px; font: var(--type-meta); color: var(--lume-ink-muted); }
 .workspace { display: grid; gap: 10px; }
 .section { composes: settingSurface from "./settings-lume.module.css"; }
+.scheduleScope { display: contents; }
 .schedule { composes: settingSurface from "./settings-lume.module.css"; }
 .section > p { max-width: 70ch; margin-top: .75rem; font: var(--type-body); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
