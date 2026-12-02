@@ -15,13 +15,24 @@ import {
   UI_REDUCE_MOTION_STORAGE_KEY,
 } from '@/lib/ui-accessibility-preferences';
 
-/* font Lume bundled locally so the layout remains usable offline. */
-const voce = localFont({
-  src: './fonts/Newsreader-Variable.ttf',
-  variable: '--font-voce',
-  display: 'swap',
+const voceLatina = localFont({
+  src: './fonts/Newsreader-Variable-Latin.woff2',
+  variable: '--font-voce-latina',
   weight: '200 800',
   style: 'normal',
+  display: 'swap',
+  adjustFontFallback: false,
+  declarations: [{ prop: 'unicode-range', value: 'U+0020-036F, U+1E00-1EFF, U+2000-209F, U+20AC, U+2122, U+2200-22FF, U+27E8-27E9, U+FB00-FB04' }],
+});
+
+const voceEstesa = localFont({
+  src: './fonts/Newsreader-Variable.ttf',
+  variable: '--font-voce-estesa',
+  weight: '200 800',
+  style: 'normal',
+  display: 'swap',
+  preload: false,
+  declarations: [{ prop: 'unicode-range', value: 'U+20A0-20AB, U+20AD-20CF, U+2116' }],
 });
 
 const registro = localFont({
@@ -31,6 +42,7 @@ const registro = localFont({
     { path: './fonts/IBM-Plex-Mono-600-Latin.woff2', weight: '600', style: 'normal' },
   ],
   variable: '--font-registro',
+  preload: false,
   display: 'swap',
 });
 
@@ -78,8 +90,7 @@ export default function RootLayout({
   const runtimeTwin = process.env.MEDIFLOW_RUNTIME_TWIN === '1';
 
   return (
-    <html lang="it" className={`${voce.variable} ${registro.variable}`} data-ui-style="redesign" data-lume="true" data-runtime-twin={runtimeTwin ? 'true' : undefined} data-runtime-twin-design="proposal" data-twin-composition="stream" suppressHydrationWarning>
-      {/* keep layout fully local/offline by avoiding remote Google Font fetches */}
+    <html lang="it" className={`${voceLatina.variable} ${voceEstesa.variable} ${registro.variable}`} data-ui-style="redesign" data-lume="true" data-runtime-twin={runtimeTwin ? 'true' : undefined} data-runtime-twin-design="proposal" data-twin-composition="stream" suppressHydrationWarning>
       <head>
         <meta name="mediflow-app-fingerprint" content={appFingerprint} />
         <Script id="ui-style-bootstrap" strategy="beforeInteractive">
