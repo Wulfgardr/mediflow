@@ -25,6 +25,12 @@ const RESIDUAL_RICH_TEXT_LT_PATTERN = new RegExp(
     'gi',
 );
 
+const PLAIN_MARKDOWN_PARAGRAPH_PATTERN = /^(?!\p{N}+[.)])[\p{L}\p{N},.;:'"()?%/]+(?: [\p{L}\p{N},.;:'"()?%/]+)*$/u;
+
+export function isPlainMarkdownParagraph(value: string): boolean {
+    return PLAIN_MARKDOWN_PARAGRAPH_PATTERN.test(value);
+}
+
 const HTML_ENTITY_MAP: Record<string, string> = {
     '&nbsp;': ' ',
     '&amp;': '&',

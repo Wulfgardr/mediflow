@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import { FileText } from 'lucide-react';
-import { DocumentOriginal } from './document-upload';
 import { InkSectionHeading } from './ui/ink-state';
 import PrivacyBlur from './privacy-blur';
 import { usePrivacy } from './privacy-provider';
@@ -12,6 +12,8 @@ import { SheetDate } from './patient-sheet-activity';
 import { recordDate } from '@/lib/patient-therapy-changes';
 import type { Attachment, ClinicalEntry } from '@/lib/db';
 import styles from './twin-synoptic-sheet.module.css';
+
+const DocumentOriginal = dynamic(() => import('./document-upload').then(module => module.DocumentOriginal), { loading: () => null });
 
 export type SheetSource = { kind: 'entry' | 'document'; id: string };
 export type SheetSourceSelection = { source: SheetSource | null; select: (source: SheetSource) => void; close: () => void };

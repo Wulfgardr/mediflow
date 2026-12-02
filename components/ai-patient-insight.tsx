@@ -6,7 +6,7 @@ import { usePluginLocalUiWork } from './use-plugin-local-ui-work';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
+import { ClinicalMarkdown } from '@/components/clinical-markdown';
 
 import PrivacyBlur from '@/components/privacy-blur';
 import { InkState } from '@/components/ui/ink-state';
@@ -255,7 +255,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
                 <section className="space-y-3" data-testid="patient-insight-historical-summary">
                     <h4 className="font-semibold">Riepilogo storico salvato</h4>
                     {stale && <p className="text-[color:var(--lume-ink-muted)]">Dati modificati dopo la generazione</p>}
-                    <div className="prose prose-sm max-w-none text-[color:var(--lume-ink)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]"><PrivacyBlur intensity="sm"><ReactMarkdown>{patient.aiSummary.replace(/Quadro attuale/g, 'Stato attuale')}</ReactMarkdown></PrivacyBlur></div>
+                    <div className="prose prose-sm max-w-none text-[color:var(--lume-ink)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]"><PrivacyBlur intensity="sm"><ClinicalMarkdown>{patient.aiSummary.replace(/Quadro attuale/g, 'Stato attuale')}</ClinicalMarkdown></PrivacyBlur></div>
                     <p className="text-[color:var(--lume-ink-muted)]">Le nuove generazioni non sostituiscono né aggiornano automaticamente questo contenuto.</p>
                 </section>
             )}

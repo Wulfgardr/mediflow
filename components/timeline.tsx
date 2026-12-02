@@ -7,14 +7,16 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { ViewState } from '@/components/ui/view-state';
 import sectionRecipe from '@/components/ink-section.module.css';
-import DocumentViewer from './document-viewer';
 import { TimelineEntryCard, TimelineEntryData } from './timeline-entry-card';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import { LumeFilo } from '@/components/ui/lume-filo';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import twin from './twin-diary.module.css';
+import dynamic from 'next/dynamic';
 import { useSheetDiaryReading } from './sheet-diary-reading';
+
+const DocumentViewer = dynamic(() => import('./document-viewer'), { loading: () => null });
 
 interface TimelineProps {
     entries: TimelineEntryData[] | undefined;

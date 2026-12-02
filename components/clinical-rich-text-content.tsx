@@ -1,9 +1,8 @@
 'use client';
 
-import ReactMarkdown from 'react-markdown';
-
 import { isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from '@/lib/clinical-rich-text';
 import { cn } from '@/lib/utils';
+import { ClinicalMarkdown } from '@/components/clinical-markdown';
 
 interface ClinicalRichTextContentProps {
     className?: string;
@@ -22,7 +21,7 @@ export function ClinicalRichTextContent({ className, content }: ClinicalRichText
 
     return (
         <div className={cn('clinical-rich-text', className)}>
-            <ReactMarkdown>{content}</ReactMarkdown>
+            <ClinicalMarkdown>{content}</ClinicalMarkdown>
         </div>
     );
 }

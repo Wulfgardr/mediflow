@@ -8,6 +8,7 @@ import { formatCountLabel } from '@/lib/format-count';
 import { projectFollowupReadState } from '@/lib/followup-read-state';
 import { ViewState } from '@/components/ui/view-state';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRuntimeTwinDesign, useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -18,8 +19,6 @@ import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/pl
 import { PatientClinicalSupport, PatientProposalsSummary } from '@/components/patient-clinical-support';
 import type { PatientInsightCardPreview } from '@/components/ai-patient-insight';
 import { AttentionGroup } from '@/components/attention-group';
-import { ClinicalRiverTimeline } from '@/components/clinical-river-timeline';
-import { PatientEntryComposer } from '@/components/patient-entry-composer';
 import { useLocalVoiceConfigured } from '@/components/local-voice-configured';
 import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
 import { PatientSynopticSheet } from '@/components/patient-synoptic-sheet';
@@ -27,13 +26,11 @@ import { PatientSheetSources, type SheetSource } from '@/components/patient-shee
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
 import { PatientSheetActivity, therapyChangesSinceVisit } from '@/components/patient-sheet-activity';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
-import DocumentInsightsPanel from '@/components/document-insights-panel';
-import DocumentUpload from '@/components/document-upload';
+import { MountOnSectionOpen } from '@/components/kree8/section-opened';
 import surface from '@/components/record-surface.module.css';
 import disclosure from '@/components/patient-disclosure.module.css';
 import ObservationManager from '@/components/observation-manager';
 import type { ObservationPrefill } from '@/lib/observation-prefill';
-import PatientActionModal from '@/components/patient-action-modal';
 import { PatientProfileNotes } from '@/components/patient-profile-notes';
 import { PatientIdentityLens } from '@/components/patient-identity-lens';
 import { patientAllergiesForHeader } from '@/lib/patient-allergies';
@@ -42,9 +39,6 @@ import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-su
 import { PatientSmartImportFabricPreviewCard } from '@/components/patient-smart-import-fabric-preview-card';
 import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-manager';
 import ServicePrescriptionManager from '@/components/service-prescription-manager';
-import ServicePackageProposals from '@/components/service-package-proposals';
-import SissWorkspace from '@/components/siss-workspace';
-import FseFolderHandoff from '@/components/fse-folder-handoff';
 import sissStyles from '@/components/siss-workspace.module.css';
 import TherapyManager from '@/components/therapy-manager';
 import TreatmentReasoningPanel from '@/components/treatment-reasoning-panel';
@@ -76,13 +70,22 @@ import { projectFollowupSuggestions } from '@/lib/patient-followup-projection';
 import { deriveOpenLoopProjection, type OpenLoop } from '@/lib/patient-open-loops';
 import { buildPatientModuleRailGroups, filterTerritorialRailGroups } from '@/lib/patient-module-rail-mapping';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
-import FollowupSuggestions from '@/components/followup-suggestions';
 import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
-import { buildAgentPatientContextPayload, sendPatientContextToLocalKit } from '@/lib/agent-local-kit-context-client';
 
 /* These helpers are invoked only from explicit UI events. Keeping their
    time and navigation side effects outside render makes that boundary visible
    to React's purity checks. */
+const DOCUMENT_SECTION_ANCHORS = ['document-synthesis', 'document-insights'] as const;
+const PatientEntryComposer = dynamic(() => import('@/components/patient-entry-composer').then(module => module.PatientEntryComposer), { loading: () => null });
+const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
+const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
+const SissWorkspace = dynamic(() => import('@/components/siss-workspace'), { loading: () => null });
+const FseFolderHandoff = dynamic(() => import('@/components/fse-folder-handoff'), { loading: () => null });
+const DocumentInsightsPanel = dynamic(() => import('@/components/document-insights-panel'), { loading: () => null });
+const DocumentUpload = dynamic(() => import('@/components/document-upload'), { loading: () => null });
+const FollowupSuggestions = dynamic(() => import('@/components/followup-suggestions'), { loading: () => null });
+const PatientActionModal = dynamic(() => import('@/components/patient-action-modal'), { loading: () => null });
+
 function buildObservationRequestId(loop: OpenLoop): string {
     return `${loop.kind}:${loop.sourceRef.id ?? loop.sourceRef.code ?? 'unknown'}:${Date.now()}`;
 }
@@ -669,6 +672,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             return;
         }
         try {
+            const { buildAgentPatientContextPayload, sendPatientContextToLocalKit } = await import('@/lib/agent-local-kit-context-client');
             const [contextTherapies, contextObservations] = await Promise.all([
                 db.therapies.query({ patientId: id }).toArray(),
                 db.observations.query({ patientId: id }).toArray(),
@@ -885,10 +889,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     </TherapyManager>
 
                     <ServicePrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={territorialPacks.lombardy ? <ServicePackageProposals patientId={id}
+                        before={territorialPacks.lombardy ? <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
-                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /> : null} />
+                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen> : null} />
 
                     <ObservationManager patientId={id} embedded prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
@@ -932,13 +936,15 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             || reviewQueueSummary.rows.some((row) => row.id === 'insight' && row.state === 'bloccato'))}
                 >
                     {/* WUL-678: upload, source list, then review; no duplicated evidence tiles. */}
-                    <DocumentUpload patientId={id}>
-                        {documentInsights.length > 0 ? (
-                            <Disclosure id="document-insights" className={disclosure.disclosure} title={<>Sintesi archiviate · {documentInsights.length}</>}>
-                                <DocumentInsightsPanel patient={patient} />
-                            </Disclosure>
-                        ) : null}
-                    </DocumentUpload>
+                    <MountOnSectionOpen anchors={DOCUMENT_SECTION_ANCHORS}>
+                        <DocumentUpload patientId={id}>
+                            {documentInsights.length > 0 ? (
+                                <Disclosure id="document-insights" className={disclosure.disclosure} title={<>Sintesi archiviate · {documentInsights.length}</>}>
+                                    <DocumentInsightsPanel patient={patient} />
+                                </Disclosure>
+                            ) : null}
+                        </DocumentUpload>
+                    </MountOnSectionOpen>
                     {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <section className={disclosure.clinicalSupport} aria-label="Smart Import">
                         <div className={surface.islandHeader}>
                             <span className={surface.islandIcon} aria-hidden="true"><Sparkles size={16} /></span>
@@ -1040,13 +1046,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 </FolderTray>
             </div>
 
-            <PatientActionModal
-                isOpen={isExportModalOpen}
+            {isExportModalOpen ? <PatientActionModal
+                isOpen
                 onClose={() => setIsExportModalOpen(false)}
                 onConfirm={async () => handleExportConfirm()}
                 patientName={`${patient.firstName} ${patient.lastName}`}
                 actionType="export"
-            />
+            /> : null}
         </Kree8WorkspaceShell>
     );
 }

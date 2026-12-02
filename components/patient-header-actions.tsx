@@ -2,10 +2,14 @@
 
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {PatientSheetActionsMenu} from './patient-sheet-actions-menu';
-import {PatientProfileAccessAction} from './patient-profile-access-action';
-import {IntelligentHostCheckupAction} from './intelligent-host-checkup-action';
+import dynamic from 'next/dynamic';
 import {Button} from './ui/button';
 import styles from './patient-header.module.css';
+
+const PatientProfileAccessAction=dynamic(()=>import('./patient-profile-access-action').then(module=>module.PatientProfileAccessAction), { loading: () => null });
+const IntelligentHostCheckupAction=dynamic(()=>import('./intelligent-host-checkup-action').then(module=>module.IntelligentHostCheckupAction), { loading: () => null });
+
+type Panel='assistant'|'checkup';
 
 type Props = {
     patientId: string;
@@ -21,7 +25,9 @@ type Props = {
 };
 
 export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,...actions}:Props) {
-    const [panel,setPanel]=useState<'assistant'|'checkup'|null>(null);
+    const [panel,setPanel]=useState<Panel|null>(null);
+    const [mountedPanels,setMountedPanels]=useState<readonly Panel[]>([]);
+    if(panel&&!mountedPanels.includes(panel))setMountedPanels([...mountedPanels,panel]);
     const [position,setPosition]=useState<CSSProperties>();
     const triggerRef=useRef<HTMLButtonElement>(null);
     const rootRef=useRef<HTMLDivElement>(null);
@@ -65,12 +71,12 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         {panel ? <button type="button" tabIndex={-1} aria-label="Chiudi pannello azioni" style={position} className={styles.panelBackdrop} onClick={close}/> : null}
         <div style={position} role="dialog" aria-label="Accesso assistente" tabIndex={-1} hidden={panel!=='assistant'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Accesso assistente</h2>
-            <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/>
+            {mountedPanels.includes('assistant') ? <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/> : null}
             <Button variant="text" onClick={close}>Chiudi</Button>
         </div>
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Gestisci checkup</h2>
-            <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups} embedded/>
+            {mountedPanels.includes('checkup') ? <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups} embedded/> : null}
             <Button variant="text" onClick={close}>Chiudi</Button>
         </div>
     </div>;

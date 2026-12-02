@@ -7,9 +7,11 @@ import { clinicalRichTextToPlainText } from '@/lib/clinical-rich-text';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { notifyDbChange, useLiveQueryState } from '@/lib/live-query';
 import { ClinicalRichTextContent } from './clinical-rich-text-content';
-import { ClinicalRichTextEditor } from './clinical-rich-text-editor';
 import PrivacyBlur from './privacy-blur';
 import { Button } from './ui/button';
+import dynamic from 'next/dynamic';
+
+const ClinicalRichTextEditor = dynamic(() => import('./clinical-rich-text-editor').then(module => module.ClinicalRichTextEditor), { loading: () => null });
 
 const dateTime = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
 
