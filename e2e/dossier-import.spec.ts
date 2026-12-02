@@ -891,12 +891,11 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
                     await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
                     await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
                     const fact = panel.locator(`[data-testid="dossier-fact"][data-kind="${kind}"][data-origin="prepared"]`);
-                    expect.soft(await fact.count(), scenario.name).toBe(1);
+                    await expect(fact, scenario.name).toHaveCount(1);
                     await panel.getByRole('button', { name: 'Accetta il verificato e applica', exact: true }).click();
                     await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible({ timeout: 60_000 });
                     await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
-                    expect.soft(await fact.count() === 1 ? await fact.getAttribute('data-decision') : null, scenario.name)
-                        .toBe(scenario.expected.length ? 'accepted' : 'pending');
+                    await expect.soft(fact, scenario.name).toHaveAttribute('data-decision', scenario.expected.length ? 'accepted' : 'pending');
                     expect.soft(database.prepare(readSql).all(patientId), scenario.name).toEqual(scenario.expected);
                     if (scenario.items) {
                         const items = database.prepare('SELECT ordinal FROM service_prescription_items WHERE patient_id = ? ORDER BY ordinal')
