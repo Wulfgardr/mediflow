@@ -220,7 +220,6 @@
     "test:usage-dashboard": "node --test scripts/build-usage-dashboard.test.mjs scripts/assisted-development-disclosure.test.mjs scripts/collect-development-usage.test.mjs",
     "test:inventory-browser": "node scripts/conditional-local-groups.mjs --group headless-browser",
     "test:fixture-generators": "node scripts/conditional-local-groups.mjs --group fixture-generators",
-    "test:research-boundary": "node scripts/conditional-local-groups.mjs --group research-toolchain",
     "test:apple-custodian": "node scripts/local-test-selection.mjs native/MediFlowMac/ExecutionCustodian/custodian.test.ts",
     "test:apple-custodian-readiness": "node scripts/local-test-selection.mjs native/MediFlowMac/ExecutionCustodian/descriptor-close.test.mjs",
     "test:portable-local": "node scripts/run-portable-local-tests.mjs",

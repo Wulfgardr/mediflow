@@ -32,15 +32,6 @@
         "tmp-fhir-web-reference/bundle.json"
       ]
     },
-    "research-toolchain": {
-      "recipes": [
-        "experiments/rust-boundary/compare.mjs"
-      ],
-      "prerequisites": [
-        "Cargo/Rust and locked dependencies provisioned by the lane; Node 24.",
-        "Cargo tests include their standard doctests; release comparator timings are observations, not performance qualification."
-      ]
-    },
     "apple-native": {
       "recipes": [
         "scripts/native-test.sh"

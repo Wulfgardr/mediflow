@@ -710,19 +710,6 @@
       "prerequisites": "Existing native orchestrator; Darwin/SwiftPM/Xcode tools and mode-specific fixtures required. Local wrapper selection is not qualification of all branches or extra Swift test cases."
     },
     {
-      "id": "experiments/rust-boundary/compare.mjs",
-      "mode": "local",
-      "kind": "rust-compare",
-      "files": [
-        "experiments/rust-boundary/compare.mjs"
-      ],
-      "prerequisites": "Synthetic research codec comparator. Supply the built Rust binary and output JSON path; requires local cargo build --release --manifest-path experiments/rust-boundary/Cargo.toml first. No product/CI/performance qualification.",
-      "parameters": [
-        "rust-binary",
-        "output"
-      ]
-    },
-    {
       "id": "plugins/mediflow-synthetic/scripts/codex-agent-smoke.mjs",
       "mode": "local",
       "kind": "node-parameters",
