@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded, openConnectedAssistants } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
 import type { Page } from '@playwright/test';
 import { agentVisitPassphrase, agentVisitPin } from './agent-visit-utils';
@@ -19,7 +19,7 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
     test.setTimeout(120000);
     await bootstrapUnlockedSession(page, agentVisitPin);
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+    await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
     await page.getByLabel('PIN attuale', { exact: true }).first().fill(agentVisitPin);
     await page.getByLabel('Nuova passphrase', { exact: true }).fill(agentVisitPassphrase);
     await page.getByLabel('Conferma nuova passphrase', { exact: true }).fill(agentVisitPassphrase);
@@ -66,14 +66,14 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
         await expect(second.getByText('SYNTHETIC_SHARED_TAB_CLINICAL_NOTE', { exact: true })).toBeVisible();
         await second.screenshot({ path: testInfo.outputPath('voce-aperta-con-la-chiave-condivisa.png'), fullPage: true });
         await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-        await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+        await openConnectedAssistants(page);
         await page.getByLabel('PIN di conferma', { exact: true }).fill(agentVisitPin);
         await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
         const creation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');
         await page.getByRole('button', { name: 'Crea mandato', exact: true }).click();
         expect((await creation).status()).toBe(201);
         await second.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-        await second.getByRole('link', { name: 'Agenti', exact: true }).click();
+        await openConnectedAssistants(second);
         await second.getByLabel('PIN di conferma', { exact: true }).fill(agentVisitPin);
         await second.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
         const secondCreation = second.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');

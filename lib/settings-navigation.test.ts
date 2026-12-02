@@ -1,130 +1,149 @@
-// WUL-297: unit coverage for the settings IA model and the quick-jump search.
-// Run with: npm run test:settings-navigation
-
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { SETTINGS_NAV_GROUPS, searchSettingsNav, isSettingsItemActive } from './settings-navigation';
+import {
+    SETTINGS_ADVANCED_ID,
+    SETTINGS_NAV_ENTRIES,
+    SETTINGS_OVERVIEW,
+    SETTINGS_SECTIONS,
+    isSettingsItemActive,
+    isSettingsSectionOpen,
+    searchSettingsNav,
+    settingsReturnTarget,
+    settingsRoutePath,
+} from './settings-navigation';
+import { LEGACY_SETTINGS_SEARCH_TERMS } from './settings-navigation.test-support.ts';
 
-test('every nav item lives under /settings and has searchable metadata', () => {
-    const ids = new Set<string>();
-    const hrefs = new Set<string>();
+const items = SETTINGS_NAV_ENTRIES.map(entry => entry.item);
+const advanced = SETTINGS_SECTIONS.find(section => section.id === SETTINGS_ADVANCED_ID);
 
-    for (const group of SETTINGS_NAV_GROUPS) {
-        assert.ok(group.items.length > 0, `group ${group.id} has items`);
-        for (const item of group.items) {
-            assert.ok(item.href.startsWith('/settings'), `${item.id} href under /settings`);
-            assert.ok(item.keywords.length > 0, `${item.id} has keywords`);
-            assert.ok(!ids.has(item.id), `${item.id} id unique`);
-            assert.ok(!hrefs.has(item.href), `${item.href} href unique`);
-            ids.add(item.id);
-            hrefs.add(item.href);
-        }
+test('the first view has six everyday sections and Avanzate last', () => {
+    assert.equal(SETTINGS_SECTIONS.length, 7);
+    assert.deepEqual(SETTINGS_SECTIONS.map(section => section.label), [
+        'Profilo', 'Sedi e ambulatori', 'Accesso e dispositivi', 'Backup', 'Aspetto', 'Intelligenza e riservatezza', 'Avanzate',
+    ]);
+    assert.deepEqual(SETTINGS_SECTIONS.map(section => section.href), [
+        '/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/ai/funzioni', '/settings/avanzate',
+    ]);
+});
+
+test('Avanzate lists nine entries in order with the initial reset last and alone in danger tone', () => {
+    assert.ok(advanced?.children);
+    assert.deepEqual(advanced.children.map(item => item.label), [
+        'Elenchi e codifiche', 'Conservazione dei fascicoli', 'Modelli sul Mac', 'Regolazioni delle funzioni', 'Verifiche dei modelli',
+        'Privacy e norme', 'Stato del sistema', 'Strumenti di collaudo', 'Ripristino della configurazione iniziale',
+    ]);
+    assert.deepEqual(items.filter(item => item.tone === 'danger').map(item => item.id), ['zona-pericolo']);
+    assert.equal(advanced.children.at(-1)?.id, 'zona-pericolo');
+});
+
+test('every nav item lives under /settings and has unique, searchable metadata', () => {
+    assert.equal(new Set(items.map(item => item.id)).size, items.length);
+    assert.equal(new Set(items.map(item => item.href)).size, items.length);
+    for (const item of items) {
+        assert.ok(item.href.startsWith('/settings'), `${item.id} href under /settings`);
+        assert.ok(item.keywords.length > 0, `${item.id} has keywords`);
+        assert.ok(item.description.length > 0, `${item.id} has a description`);
     }
 });
 
 test('every navigation href resolves to a settings route page', () => {
-    for (const group of SETTINGS_NAV_GROUPS) {
-        for (const item of group.items) {
-            const routePage = path.join(process.cwd(), 'app', ...item.href.split('/').filter(Boolean), 'page.tsx');
-            assert.ok(existsSync(routePage), `${item.href} resolves to ${routePage}`);
+    for (const item of items) {
+        const routePage = path.join(process.cwd(), 'app', ...settingsRoutePath(item).split('/').filter(Boolean), 'page.tsx');
+        assert.ok(existsSync(routePage), `${item.href} resolves to ${routePage}`);
+    }
+});
+
+test('no existing address disappears: every route of the previous navigation is still listed', () => {
+    const routes = new Set(items.map(settingsRoutePath));
+    for (const route of Object.keys(LEGACY_SETTINGS_SEARCH_TERMS)) assert.ok(routes.has(route), route);
+    assert.equal(Object.keys(LEGACY_SETTINGS_SEARCH_TERMS).length, 18);
+});
+
+test('every previous label and keyword is still a search term of the same page and finds it', () => {
+    const normalized = (value: string) => value.toLowerCase();
+    for (const [route, terms] of Object.entries(LEGACY_SETTINGS_SEARCH_TERMS)) {
+        const owners = items.filter(item => settingsRoutePath(item) === route);
+        for (const term of terms) {
+            assert.ok(owners.some(item => normalized(item.label) === normalized(term) || item.keywords.includes(normalized(term))),
+                `«${term}» is still listed on ${route}`);
+            assert.ok(searchSettingsNav(term, 20).some(match => settingsRoutePath(match.item) === route),
+                `«${term}» finds ${route}`);
         }
     }
 });
 
-test('the danger zone is the only danger-toned surface', () => {
-    const dangerItems = SETTINGS_NAV_GROUPS
-        .flatMap((group) => group.items)
-        .filter((item) => item.tone === 'danger');
-    assert.equal(dangerItems.length, 1);
-    assert.equal(dangerItems[0].id, 'zona-pericolo');
+test('everyday words from the proposal find the right page first', () => {
+    const expectations: Array<[string, string]> = [
+        ['tema scuro', 'aspetto'], ['cambiare pin', 'accesso'], ['sede predefinita', 'ambulatori'],
+        ['copia dell’archivio', 'backup'], ['spegnere l’intelligenza', 'ai-funzioni'], ['esce dal mac', 'ai-fabric'],
+        ['iphone', 'panoramica'], ['ollama', 'ai-modelli'], ['come il sistema', 'aspetto'],
+    ];
+    for (const [query, id] of expectations) assert.equal(searchSettingsNav(query)[0]?.item.id, id, query);
 });
 
-test('searching "pin" surfaces the access section first', () => {
-    const matches = searchSettingsNav('pin');
-    assert.ok(matches.length > 0);
-    assert.equal(matches[0].item.id, 'accesso');
+test('technical words removed from titles still lead to their page', () => {
+    const expectations: Array<[string, string]> = [
+        ['fabric', '/settings/ai/fabric'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
+        ['zona pericolo', '/settings/zona-pericolo'], ['home-base', '/settings'], ['agenti', '/settings/agenti'],
+        ['mandato', '/settings/agenti'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
+        ['compliance', '/settings/compliance'],
+    ];
+    for (const [query, href] of expectations) assert.equal(searchSettingsNav(query)[0]?.item.href, href, query);
 });
 
-test('searching "backup" surfaces backup & restore first', () => {
-    const matches = searchSettingsNav('backup');
-    assert.ok(matches.length > 0);
-    assert.equal(matches[0].item.id, 'backup');
+test('results inside Avanzate and Intelligenza show their path', () => {
+    assert.equal(searchSettingsNav('repertori')[0]?.trail, 'Avanzate › Elenchi e codifiche');
+    assert.equal(searchSettingsNav('zona pericolo')[0]?.trail, 'Avanzate › Ripristino della configurazione iniziale');
+    assert.equal(searchSettingsNav('chatgpt')[0]?.trail, 'Intelligenza e riservatezza › ChatGPT (servizio esterno)');
+    assert.equal(searchSettingsNav('pin')[0]?.trail, 'Accesso e dispositivi');
 });
 
-test('terminology and catalog searches lead to Repertori rather than Fabric', () => {
+test('searching "pin", "backup", "tema" and "conformita" surfaces the expected page first', () => {
+    assert.equal(searchSettingsNav('pin')[0]?.item.id, 'accesso');
+    assert.equal(searchSettingsNav('backup')[0]?.item.id, 'backup');
+    assert.equal(searchSettingsNav('tema')[0]?.item.id, 'aspetto');
+    assert.equal(searchSettingsNav('accessibilita')[0]?.item.id, 'aspetto');
+    assert.equal(searchSettingsNav('conformita')[0]?.item.id, 'compliance-evidence');
     for (const query of ['AIFA', 'esenzioni', 'WHO', 'OMS', 'ICD-11', 'codifiche']) {
         assert.equal(searchSettingsNav(query)[0]?.item.href, '/settings/repertori', query);
     }
 });
 
-test('searching "conformita" surfaces the evidence inventory first', () => {
-    const matches = searchSettingsNav('conformita');
-    assert.ok(matches.length > 0);
-    assert.equal(matches[0].item.id, 'compliance-evidence');
-});
-
-test('searching "tema" surfaces appearance', () => {
-    const matches = searchSettingsNav('tema');
-    assert.ok(matches.length > 0);
-    assert.equal(matches[0].item.id, 'aspetto');
-});
-
-test('accented queries are normalized (accessibilita)', () => {
-    const matches = searchSettingsNav('accessibilita');
-    assert.ok(matches.length > 0);
-    assert.equal(matches[0].item.id, 'aspetto');
-});
-
 test('fuzzy subsequence matching still finds kill switches', () => {
-    const matches = searchSettingsNav('kll swtch');
-    assert.ok(matches.some((match) => match.item.id === 'ai-funzioni'));
+    assert.ok(searchSettingsNav('kll swtch').some(match => match.item.id === 'ai-funzioni'));
 });
 
-test('empty query lists sections up to the limit, nonsense yields nothing', () => {
-    assert.equal(searchSettingsNav('').length, 8);
+test('empty query lists the overview and the first view before nested pages, nonsense yields nothing', () => {
+    assert.deepEqual(searchSettingsNav('').map(match => match.item.id), [SETTINGS_OVERVIEW.id, ...SETTINGS_SECTIONS.map(section => section.id)]);
     assert.equal(searchSettingsNav('', 12).length, 12);
+    assert.equal(searchSettingsNav('', 100).length, items.length);
     assert.equal(searchSettingsNav('zzzqqqxxx').length, 0);
 });
 
-test('overview is searchable and only the exact settings page is current', () => {
-    const items = SETTINGS_NAV_GROUPS.flatMap((group) => group.items);
-    assert.equal(searchSettingsNav('panoramica')[0].item.href, '/settings');
-    assert.equal(items[0].id, 'panoramica');
-    for (const target of items) {
-        assert.deepEqual(
-            items.filter((item) => isSettingsItemActive(item, target.href)).map((item) => item.id),
-            [target.id],
-            `only ${target.href} is current`,
-        );
+test('only the exact settings page is current; anchored entries never claim the page', () => {
+    for (const target of items.filter(item => !item.href.includes('#'))) {
+        assert.deepEqual(items.filter(item => isSettingsItemActive(item, target.href)).map(item => item.id), [target.id], target.href);
     }
     for (const pathname of ['/settings/unknown', '/settings/backup/details', '/settings-other']) {
-        assert.equal(items.filter((item) => isSettingsItemActive(item, pathname)).length, 0);
+        assert.equal(items.filter(item => isSettingsItemActive(item, pathname)).length, 0);
     }
 });
 
-/* the explicit OpenAI demo is a peer, not an account or local-model alias. */
-test('OpenAI demo is reachable and searchable under Intelligenza', () => {
-    const group = SETTINGS_NAV_GROUPS.find((entry) => entry.id === 'ai');
-    assert.equal(group?.label, 'Intelligenza');
-    const item = group?.items.find((entry) => entry.id === 'ai-chatgpt');
-    assert.ok(item);
-    assert.equal(item.href, '/settings/ai/chatgpt');
-    assert.equal(item.label, 'OpenAI · ChatGPT');
-    assert.match(item.description, /demo/);
-    assert.ok(existsSync(path.join(process.cwd(), 'app/settings/ai/chatgpt/page.tsx')));
-    for (const query of ['OpenAI', 'ChatGPT', 'account ChatGPT', 'sintesi demo', 'prova OpenAI', 'accesso OpenAI']) {
-        assert.equal(searchSettingsNav(query)[0]?.item.id, item.id, query);
-    }
+test('a branch opens on its own page and on each of its pages, and nowhere else', () => {
+    assert.ok(advanced);
+    assert.ok(isSettingsSectionOpen(advanced, '/settings/avanzate'));
+    assert.ok(isSettingsSectionOpen(advanced, '/settings/zona-pericolo'));
+    assert.ok(!isSettingsSectionOpen(advanced, '/settings/profilo'));
+    assert.ok(!isSettingsSectionOpen(advanced, '/settings'));
 });
 
-test('OpenAI has one exact active entry, independent of Fabric and local models', () => {
-    const items = SETTINGS_NAV_GROUPS.flatMap((group) => group.items);
-    assert.deepEqual(items.filter((item) => isSettingsItemActive(item, '/settings/ai/chatgpt')).map((item) => item.id), ['ai-chatgpt']);
-    for (const target of ['/settings/ai/fabric', '/settings/ai/modelli']) {
-        assert.ok(!items.filter((item) => isSettingsItemActive(item, target)).some((item) => item.id === 'ai-chatgpt'));
+test('pages inside Avanzate return to the Avanzate index, the others to the overview', () => {
+    assert.deepEqual(settingsReturnTarget('/settings/repertori'), { href: '/settings/avanzate', label: 'Torna ad Avanzate' });
+    assert.deepEqual(settingsReturnTarget('/settings/zona-pericolo'), { href: '/settings/avanzate', label: 'Torna ad Avanzate' });
+    for (const pathname of ['/settings/avanzate', '/settings/profilo', '/settings/ai/chatgpt']) {
+        assert.deepEqual(settingsReturnTarget(pathname), { href: '/settings', label: 'Torna alle impostazioni' });
     }
-    assert.equal(searchSettingsNav('ollama')[0]?.item.id, 'ai-modelli');
 });

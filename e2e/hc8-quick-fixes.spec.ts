@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('indice desktop: destinazione corrente in vista e focus conservato al ridimensionamento', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.setViewportSize({ width: 1440, height: 640 });
     await openUnlockedDocument(page, '/settings/zona-pericolo');
     const nav = page.getByTestId('settings-nav-sidebar');
     const current = nav.locator('a[aria-current="page"]:visible');
@@ -20,7 +20,7 @@ test('indice desktop: destinazione corrente in vista e focus conservato al ridim
     await expect(current).not.toBeFocused();
     const search = page.getByTestId('settings-search-trigger');
     await search.focus();
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 600 });
     await expect(search).toBeFocused();
 });
 

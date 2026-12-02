@@ -245,7 +245,7 @@ test('appearance settings preserve selection and keyboard focus', async ({ baseU
         const dark = appearance.getByRole('button', { name: 'Tema Scuro', exact: true });
         await dark.focus(); await page.keyboard.press('Space'); await expect(dark).toBeFocused();
         await expect(page.locator('html')).toHaveClass(/dark/);
-        await appearance.getByRole('button', { name: 'Tema Sistema', exact: true }).click();
+        await appearance.getByRole('button', { name: 'Tema Come il sistema', exact: true }).click();
         await page.emulateMedia({ colorScheme: 'light' }); await expect(page.locator('html')).toHaveClass(/light/);
         await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveClass(/dark/);
         const navigation = page.getByRole('radio', { name: 'Barra superiore', exact: true });

@@ -129,8 +129,8 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                     </div>
                 </div>}
             </div>}
-            <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="font-medium">Dispositivi collegati</h3>
                     <button type="button" className={styles.secondaryAction} disabled={pending}
                         onClick={() => void refresh()}>Aggiorna elenco</button>
