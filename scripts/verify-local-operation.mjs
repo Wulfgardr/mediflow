@@ -46,12 +46,13 @@ function run(label, executable, args, expected, pattern) {
     console.log(`${label}: PASS (exit ${result.status} expected)`);
     return output;
 }
-function model(label, config, expected = 0, pattern = /No error has been found/) {
+function model(label, config, expected = 0, pattern = /No error has been found/, module = 'LocalOperation') {
     const directory = path.join(owned, label); fs.mkdirSync(directory);
     fs.copyFileSync(path.join(root, 'docs/formal/local-operation/LocalOperation.tla'), path.join(directory, 'LocalOperation.tla'));
+    if (module !== 'LocalOperation') fs.copyFileSync(path.join(root, `docs/formal/local-operation/${module}.tla`), path.join(directory, `${module}.tla`));
     fs.writeFileSync(path.join(directory, 'MC.cfg'), config);
     return run(label, 'java', ['-Xmx512m', '-XX:+UseParallelGC', '-cp', jar, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(directory, 'states'),
-        '-config', path.join(directory, 'MC.cfg'), path.join(directory, 'LocalOperation.tla')], expected, pattern);
+        '-config', path.join(directory, 'MC.cfg'), path.join(directory, `${module}.tla`)], expected, pattern);
 }
 function copyCode(name) {
     const directory = path.join(owned, name); fs.mkdirSync(directory);
@@ -97,6 +98,22 @@ try {
     assert.throws(() => assertAutomaticTrace(unreachable), /automatic trace missing/);
     console.log('automatic-unreachable: witness validator rejects the unreachable automatic branch');
     model('dispatch-before-marker-mutant', config.replace('UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE'), 12, /Invariant NoDispatchBeforeMarker is violated/);
+    const compactionConfig = fs.readFileSync(path.join(root, 'docs/formal/local-operation/MCCompaction.cfg'), 'utf8');
+    const compactionInvariants = 'NoRepeatedAct NoForgottenConfirmation NoTerminalReopen NoFalseCompletion CoreSafety';
+    const compaction = (label, cfg, expected, pattern) => model(label, cfg, expected, pattern, 'CompactingLocalOperation');
+    compaction('compaction-baseline', compactionConfig);
+    const replay = compaction('compaction-without-memory', compactionConfig
+        .replace('ForgetCompleted = FALSE', 'ForgetCompleted = TRUE')
+        .replace(compactionInvariants, 'NoRepeatedAct'), 12, /Invariant NoRepeatedAct is violated/);
+    assert.match(replay, /totalActCount = 2/, 'negative control must repeat the observable act');
+    assert.match(replay, /<CompactConfirmed /);
+    assert.match(replay, /<CreateSameId /);
+    const witness = compaction('compaction-restart-witness', compactionConfig.replace(compactionInvariants, 'NoCompactWitness'),
+        12, /Invariant NoCompactWitness is violated/);
+    assert.match(witness, /<CompactConfirmed [\s\S]*<Crash [\s\S]*<Restart [\s\S]*<RejectCompletedId /);
+    assert.match(witness, /restartedAfterCompact = TRUE/);
+    assert.match(witness, /replayDenied = TRUE/);
+    assert.match(witness, /totalActCount = 1/);
     mutation('runtime-request-authority-mutant', 'lib/local-operation/service.ts',
         'authorizeRequest(destination) {', 'authorizeRequest(destination) { return;',
         'CU R1: observe', 'lib/local-operation/review-regressions.test.ts');
@@ -122,7 +139,7 @@ try {
     run('runtime-restored', process.execPath, ['scripts/run-strip-types.mjs', '--test',
         'lib/local-operation/local-operation.test.ts', 'lib/local-operation/service.test.ts', 'lib/local-operation/wire.test.ts',
         'lib/local-operation/host.test.ts', 'lib/local-operation/review-regressions.test.ts',
-        'lib/local-operation/approval-expiry.test.ts'], 0, /fail 0/);
+        'lib/local-operation/approval-expiry.test.ts', 'lib/local-operation/journal-history.test.ts'], 0, /fail 0/);
     model('model-restored', config);
     for (const [file, digest] of originalHashes) assert.equal(hash(fs.readFileSync(path.join(root, file))), digest, `Original changed during verification: ${file}`);
     if (outputDirectory) {
