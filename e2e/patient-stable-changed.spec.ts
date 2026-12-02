@@ -169,6 +169,7 @@ async function themes(page: Page, suffix: string) {
         }
     }
     await page.setViewportSize({ width: 1180, height: 660 });
+    await page.evaluate(() => { for (const element of document.querySelectorAll('*')) if (element.scrollTop) element.scrollTop = 0; });
 }
 
 test('D: dalla lista, primo sguardo al ritorno e cartella senza storico al cambio paziente', async ({ page }) => {
