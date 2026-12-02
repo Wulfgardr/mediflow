@@ -1,17 +1,22 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument } from './utils';
 import { expectHeaderCommands, voiceServiceDeclared } from './patient-header-commands';
 
-for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test(`patient header opens prescriptions, exposes its actions and hands priority to a form ${theme} ${width}`,async({page},testInfo)=>{
- await page.setViewportSize({width,height:960});
+async function openSyntheticPatientSheet(page:Page,viewport:{width:number;height:number},theme:string,lastName:string){
+ await page.setViewportSize(viewport);
  await bootstrapUnlockedSession(page,process.env.E2E_PIN||'1234');
- const id=await page.evaluate(async()=>{
-  const response=await fetch('/api/patients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({firstName:'Ada',lastName:'Testata sintetica',taxCode:`HEADER-SYNTHETIC-${crypto.randomUUID()}`,birthDate:'1980-12-31T00:00:00Z'})});
+ const id=await page.evaluate(async lastName=>{
+  const response=await fetch('/api/patients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({firstName:'Ada',lastName,taxCode:`HEADER-SYNTHETIC-${crypto.randomUUID()}`,birthDate:'1980-12-31T00:00:00Z'})});
   if(!response.ok)throw new Error(`fixture: ${response.status}`);
   return (await response.json()).id as string;
- });
+ },lastName);
  await openUnlockedDocument(page, `/patients/${id}/modules`);
  await page.evaluate(theme=>{document.documentElement.classList.toggle('dark',theme==='grafite');document.documentElement.classList.toggle('light',theme==='giorno');},theme);
+ return id;
+}
+
+for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test(`patient header opens prescriptions, exposes its actions and hands priority to a form ${theme} ${width}`,async({page},testInfo)=>{
+ const id=await openSyntheticPatientSheet(page,{width,height:960},theme,'Testata sintetica');
  const header=page.getByTestId('lume-scheda-header');
  const checkPanel=async(name:string)=>{
   const panel=page.getByRole('dialog',{name,exact:true});
@@ -83,4 +88,20 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
  await expect(header.getByRole('link',{name:'Nuova voce',exact:true})).toHaveClass(/mf-button-secondary/);
  await page.locator('#terapie').getByRole('button',{name:'Annulla',exact:true}).click();
  await expect(header.locator('.mf-button-primary')).toHaveCount(1);
+});
+
+for (const width of [1280, 1440, 768, 390]) for (const theme of ['giorno', 'grafite']) test(`patient header menu reaches Modifica above the view sections ${theme} ${width}x720`,async({page},testInfo)=>{
+ const id=await openSyntheticPatientSheet(page,{width,height:720},theme,'Menu sintetica');
+ const header=page.getByTestId('lume-scheda-header');
+ await header.getByRole('button',{name:'Azioni',exact:true}).click();
+ const menu=page.getByRole('menu',{name:'Azioni scheda',exact:true});
+ await expect(menu).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath(`menu-azioni-${theme}-${width}.png`),animations:'disabled'});
+ for(const item of await menu.getByRole('menuitem').all()){
+  await expect(item).toBeInViewport({ratio:1});
+  expect(await item.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),await item.innerText()).toBe(true);
+ }
+ await menu.getByRole('menuitem',{name:'Modifica',exact:true}).click({timeout:5_000});
+ await expect(page).toHaveURL(new RegExp(`/patients/${id}/edit$`));
+ await expect(page.getByRole('button',{name:'Aggiorna scheda',exact:true})).toBeVisible();
 });

@@ -1,0 +1,23 @@
+{
+    "app/analytics/page.tsx": 1,
+    "app/da-decidere/visit-queue.tsx": 1,
+    "app/settings/agenti/page.tsx": 2,
+    "components/backup-scheduler-ui.tsx": 5,
+    "components/diagnostic-hub.tsx": 1,
+    "components/dossier-import-panel.tsx": 1,
+    "components/kree8/areas/live-handoff-area.tsx": 1,
+    "components/lock-screen.tsx": 1,
+    "components/onboarding-wizard.tsx": 2,
+    "components/patient-edit-form.tsx": 1,
+    "components/prosthetics-catalog-manager.tsx": 1,
+    "components/prosthetics-source-documents.tsx": 1,
+    "components/settings/ai-model-parliament-panel.tsx": 1,
+    "components/settings/ai-rollout-readiness-panel.tsx": 1,
+    "components/settings/drug-catalog-import-panel.tsx": 2,
+    "components/settings/exemption-db-manager.tsx": 1,
+    "components/settings/service-package-candidates-panel.tsx": 3,
+    "components/settings/territorial-pack-settings.tsx": 1,
+    "components/settings/update-awareness-panel.tsx": 1,
+    "components/settings/who-embedded-catalog.tsx": 1,
+    "components/siss-patient-context-panel.tsx": 2
+}

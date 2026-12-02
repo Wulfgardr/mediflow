@@ -16,17 +16,20 @@ export const OLLAMA_METADATA_TIMEOUT_MS = 5_000;
 // Preserve the Web host's existing 60 s cold-load budget; ADR 0136, WUL-840.
 export const OLLAMA_PRELOAD_TIMEOUT_MS = 60_000;
 export const OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES = 674;
-// Versioni osservate per il confine locale: ADR 0136, WUL-694, WUL-602 e WUL-840.
-const OBSERVED_OLLAMA_LOCALITY_VERSION = /^(?:0\.32\.\d+(?:[-+].+)?|0\.33\.3|0\.34\.2|0\.40\.4|0\.40\.5|0\.40\.6)$/;
-const CLOSED_SCHEMA_OLLAMA_VERSION = /^0\.40\.(?:1[6-9]|[2-9]\d|[1-9]\d{2,})(?![\s\S])/;
-export const SUPPORTED_OLLAMA_LOCALITY_VERSIONS = '0.32.x, 0.33.3, 0.34.2, 0.40.4, 0.40.5, 0.40.6, dalla 0.40.16 in poi nella serie 0.40';
+const STABLE_OLLAMA_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?![\s\S])/;
+const HISTORICAL_OLLAMA_RELEASES = new Set(['0.33.3', '0.34.2', '0.40.4', '0.40.5', '0.40.6']);
+export const SUPPORTED_OLLAMA_LOCALITY_VERSIONS = '0.32.x, 0.33.3, 0.34.2, 0.40.4, 0.40.5, 0.40.6, versioni stabili dalla 0.40.16';
 export type OllamaVersionMismatch = Readonly<{ serverVersion: string; supportedVersions: string }>;
 export type OllamaUnknownField = Readonly<{ serverVersion: string; endpoint: OllamaSchemaEndpoint; field: string }>;
 type OllamaLocalityRule = 'observed_version' | 'closed_schema';
 
 export function ollamaLocalityRule(serverVersion: string): OllamaLocalityRule | null {
-    if (OBSERVED_OLLAMA_LOCALITY_VERSION.test(serverVersion)) return 'observed_version';
-    return CLOSED_SCHEMA_OLLAMA_VERSION.test(serverVersion) ? 'closed_schema' : null;
+    const match = STABLE_OLLAMA_VERSION.exec(serverVersion);
+    if (!match) return null;
+    const [, major, minor, patch] = match;
+    if (major !== '0' || Number(minor) > 40 || (minor === '40' && Number(patch) >= 16)) return 'closed_schema';
+    if (minor === '32' || HISTORICAL_OLLAMA_RELEASES.has(serverVersion)) return 'observed_version';
+    return null;
 }
 
 export class OllamaLocalityError extends Error {
@@ -189,6 +192,16 @@ export async function attestLocalOllamaModel(
     }));
     if (hasRemoteMarker(showData) || !showData.details || typeof showData.details !== 'object') {
         throw new OllamaLocalityError('model_not_local');
+    }
+
+    if (rule === 'closed_schema' && Object.hasOwn(showData, 'manifests')) {
+        const selected = Array.isArray(showData.manifests)
+            ? showData.manifests.filter((entry) => entry?.selected === true)
+            : [];
+        if (selected.length !== 1 || typeof selected[0].digest !== 'string'
+            || selected[0].digest.replace(/^sha256:/, '') !== localModel.digest) {
+            throw new OllamaLocalityError('model_not_local');
+        }
     }
 
     const preloadTimeout = AbortSignal.timeout(OLLAMA_PRELOAD_TIMEOUT_MS);

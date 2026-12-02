@@ -12,6 +12,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, type ProstheticPrescription, type ProstheticPrescriptionCategory, type ProstheticPrescriptionStatus } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
+import { writeFailureMessage } from '@/lib/write-failure-message';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { ProstheticsOriginalLinks } from './prosthetics-source-documents';
@@ -201,7 +202,7 @@ export default function ProstheticPrescriptionManager({ patientId, embedded = fa
             setForm(emptyForm());
             setIsFormOpen(false);
         } catch (submitError) {
-            setError(submitError instanceof Error ? submitError.message : 'Salvataggio non riuscito.');
+            setError(writeFailureMessage(submitError, 'Prescrizione non salvata. Controlla i dati e riprova.'));
         } finally {
             setIsSaving(false);
         }
