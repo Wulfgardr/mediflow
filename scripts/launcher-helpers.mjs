@@ -152,6 +152,33 @@ export function readProductIdentity(cwd = process.cwd()) {
     return { version: manifest.version.trim(), checkoutPath, revision, branch, worktreeHash, sourceFingerprint };
 }
 
+const INSTALL_SLOTS = new Set(['a', 'b']);
+
+export function installedSlot(checkoutPath, revision) {
+    const slot = path.basename(checkoutPath);
+    if (!INSTALL_SLOTS.has(slot) || !/^[0-9a-f]{7,40}$/u.test(revision)) return null;
+    try {
+        const receipt = JSON.parse(readFileSync(path.join(path.dirname(checkoutPath), `${slot}.json`), 'utf8'));
+        return typeof receipt?.revision === 'string' && receipt.revision.startsWith(revision) ? slot : null;
+    } catch {
+        return null;
+    }
+}
+
+export function describeLauncherVersion({ version, revision, branch, worktreeHash }, slot = null) {
+    const known = revision !== 'unknown';
+    const named = known && branch !== 'unknown' ? branch : null;
+    const dirty = worktreeHash !== 'clean';
+    const label = [version, known ? revision.slice(0, 9) : 'revisione non disponibile',
+        slot ? `slot ${slot}` : named, dirty ? 'modifiche locali' : null].filter(Boolean).join(' · ');
+    return { label, version, revision: known ? revision : null, slot, branch: named, dirty };
+}
+
+export function readLauncherVersion(cwd = process.cwd()) {
+    const identity = readProductIdentity(cwd);
+    return describeLauncherVersion(identity, installedSlot(identity.checkoutPath, identity.revision));
+}
+
 export function classifyRevisionPayload(payload, expectedSourceFingerprint) {
     if (!payload || typeof payload !== 'object'
         || typeof payload.revision !== 'string' || !payload.revision
@@ -232,7 +259,7 @@ export async function waitForInstanceAndOpen(baseUrl, expectedSourceFingerprint,
 }
 
 function printIdentitySummary(identity) {
-    console.log(`  Versione prodotto: ${identity.version}`);
+    console.log(`  Versione: ${describeLauncherVersion(identity, installedSlot(identity.checkoutPath, identity.revision)).label}`);
     console.log(`  Checkout: ${identity.checkoutPath}`);
     console.log(`  Sorgente: ${identity.sourceFingerprint}`);
 }
