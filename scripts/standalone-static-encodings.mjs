@@ -68,10 +68,13 @@ export function withStaticEncodings(next, distDir) {
   const staticRoot = path.join(web, distDir, 'static');
   const cache = path.join(web, cacheName);
   const assets = new Map(Object.entries(JSON.parse(fs.readFileSync(path.join(cache, indexName), 'utf8'))));
-  return { ...next, async serveStatic(req, res, itemPath, options) {
+  async function serveStatic(req, res, itemPath, options) {
+    if (options?.root !== staticRoot) return next.serveStatic(req, res, itemPath, options);
     let asset;
-    if (options?.root === staticRoot) {
-      try { asset = assets.get(decodeURIComponent(itemPath)); } catch (error) { if (!(error instanceof URIError)) throw error; }
+    try {
+      asset = assets.get(decodeURIComponent(itemPath));
+    } catch {
+      return next.serveStatic(req, res, itemPath, options);
     }
     const policy = String(res.getHeader('Cache-Control') ?? '');
     if (!asset || !policy.split(/\s*,\s*/u).includes('immutable')) return next.serveStatic(req, res, itemPath, options);
@@ -97,8 +100,13 @@ export function withStaticEncodings(next, distDir) {
           res.removeHeader(header);
         }
         res.setHeader('Cache-Control', 'no-store');
+        if (error.statusCode === 412 || error.statusCode === 416) {
+          res.statusCode = error.statusCode;
+          return res.end();
+        }
       }
       throw error;
     }
-  } };
+  }
+  return { ...next, serveStatic };
 }
