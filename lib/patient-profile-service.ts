@@ -212,7 +212,7 @@ function retireProfileReview(state: ScopedReferences): void {
     state.confirmations.clear(); state.review = null; state.reviewGeneration++;
 }
 
-function currentProfileScope(request: Request, cookie: string | null): string {
+export function currentProfileScope(request: Request, cookie: string | null): string {
     const active = cookie ? dbServer.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.id, cookie)).get() : undefined;
     const ambulatory = active ?? dbServer.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.isDefault, true)).get();
     const scope = bindNetworkRequestScope(request, ambulatory?.id ?? null);

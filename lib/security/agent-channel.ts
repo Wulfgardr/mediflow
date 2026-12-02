@@ -47,7 +47,8 @@ export function withAuthenticatedAgentTransaction<T>(database: Database.Database
             if (operation) auditRevokedAgentAttempt(database, match[1]!, operation);
             return { admitted: false } as const;
         }
-        if (operation && (!principal.operations.includes(operation)
+        const desktop = principal.operations.includes('chat.claude') || principal.operations.includes('chat.codex');
+        if (operation && (desktop && operation.startsWith('visita.') || !principal.operations.includes(operation)
             || !clinicalContentAllowed(principal.modelProvider, principal.allowsClinicalEgress))) throw new AgentChannelDenied(403);
         return { admitted: true, value: consume(principal) } as const;
     }).immediate();

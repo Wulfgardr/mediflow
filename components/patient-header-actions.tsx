@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {useEffect,useRef,useState,type ReactNode,type CSSProperties} from 'react';
 import {PatientSheetActionsMenu} from './patient-sheet-actions-menu';
 import dynamic from 'next/dynamic';
 import {Button} from './ui/button';
@@ -9,7 +9,7 @@ import styles from './patient-header.module.css';
 const PatientProfileAccessAction=dynamic(()=>import('./patient-profile-access-action').then(module=>module.PatientProfileAccessAction), { loading: () => null });
 const IntelligentHostCheckupAction=dynamic(()=>import('./intelligent-host-checkup-action').then(module=>module.IntelligentHostCheckupAction), { loading: () => null });
 
-type Panel='assistant'|'checkup';
+type PersistentPanel='assistant'|'checkup';
 
 type Props = {
     patientId: string;
@@ -21,13 +21,14 @@ type Props = {
     onExportFhir: () => void;
     onShareFhir: () => void;
     onReportPdf: () => void;
+    desktopChat?: ReactNode;
     onSendToCodex?: () => void;
 };
 
-export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,...actions}:Props) {
-    const [panel,setPanel]=useState<Panel|null>(null);
-    const [mountedPanels,setMountedPanels]=useState<readonly Panel[]>([]);
-    if(panel&&!mountedPanels.includes(panel))setMountedPanels([...mountedPanels,panel]);
+export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,desktopChat,...actions}:Props) {
+    const [panel,setPanel]=useState<PersistentPanel|'desktop'|null>(null);
+    const [mountedPanels,setMountedPanels]=useState<readonly PersistentPanel[]>([]);
+    if(panel&&panel!=='desktop'&&!mountedPanels.includes(panel))setMountedPanels([...mountedPanels,panel]);
     const [position,setPosition]=useState<CSSProperties>();
     const triggerRef=useRef<HTMLButtonElement>(null);
     const rootRef=useRef<HTMLDivElement>(null);
@@ -66,6 +67,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
     }}>
         <PatientSheetActionsMenu {...actions} triggerRef={triggerRef} onOpen={()=>setPanel(null)} leadingActions={[
             {label:'Accesso assistente',onSelect:()=>setPanel('assistant')},
+            ...(desktopChat ? [{label:'Collega questa chat',onSelect:()=>setPanel('desktop')}] : []),
             {label:'Gestisci checkup',onSelect:()=>setPanel('checkup')},
         ]}/>
         {panel ? <button type="button" tabIndex={-1} aria-label="Chiudi pannello azioni" style={position} className={styles.panelBackdrop} onClick={close}/> : null}
@@ -74,6 +76,10 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
             {mountedPanels.includes('assistant') ? <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/> : null}
             <Button variant="text" onClick={close}>Chiudi</Button>
         </div>
+        {panel === 'desktop' && <div style={position} role="dialog" aria-label="Collega questa chat" tabIndex={-1} className={`mf-popover ${styles.panel} print:hidden`}>
+            <h2 className={styles.panelTitle}>Collega questa chat</h2>{desktopChat}
+            <Button variant="text" onClick={close}>Chiudi e revoca</Button>
+        </div>}
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Gestisci checkup</h2>
             {mountedPanels.includes('checkup') ? <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups} embedded/> : null}

@@ -1,0 +1,79 @@
+import { z } from 'zod';
+
+export const MAX_FACTS = 100;
+export const MAX_REPORTERS = 4;
+export const MAX_REFINEMENTS = 32;
+
+export const recipient = z.discriminatedUnion('host', [
+    z.strictObject({ host: z.literal('claude_desktop'), provider: z.literal('anthropic') }),
+    z.strictObject({ host: z.literal('chatgpt_codex_local'), provider: z.literal('openai') }),
+]);
+export type DesktopRecipient = z.infer<typeof recipient>;
+
+export const operation = z.enum(['history', 'diagnoses', 'therapies', 'measurements', 'checkups', 'document', 'reviewed_visit']);
+export const proposalType = z.enum(['visit_note', 'therapy', 'checkup', 'diagnosis']);
+export const reporterRole = z.enum(['caregiver', 'clinician']);
+export const excludedSegment = z.enum(['tangent', 'third_party', 'interruption', 'phone_call', 'unrepresented']);
+export const alias = z.string().regex(/^[a-f0-9]{32}$/u);
+
+const drug = z.string().regex(/^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$/u);
+const diagnosis = z.string().regex(/^[A-Z0-9]{4}(?:\.[A-Z0-9]{1,3})?$/u);
+const quantity = z.number().min(0).max(10_000).refine(n => Number(n.toFixed(3)) === n);
+
+export const fact = z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('diagnosis'), icd11: diagnosis, status: z.enum(['present', 'absent', 'uncertain']) }),
+    z.strictObject({ kind: z.literal('therapy'), atc: drug, status: z.enum(['active', 'stopped', 'uncertain']),
+        dose: quantity.positive().nullable(), unit: z.enum(['mg', 'g', 'ug', 'mL', '[iU]']).nullable() }),
+    z.strictObject({ kind: z.literal('measurement'), loinc: z.enum(['8480-6', '8462-4', '8867-4', '59408-5', '8310-5', '29463-7']),
+        value: quantity, unit: z.enum(['mm[Hg]', '/min', '%', 'Cel', 'kg']) }),
+    z.strictObject({ kind: z.literal('checkup'), status: z.enum(['planned', 'completed', 'cancelled', 'uncertain']) }),
+]);
+
+export const relativeDay = z.int().min(-3650).max(365);
+
+const releasedFact = z.strictObject({
+    fact: alias, reporters: z.array(z.strictObject({ role: reporterRole, alias })).max(MAX_REPORTERS),
+    dayOffset: relativeDay, value: fact,
+});
+
+export const clinicalProjection = z.strictObject({
+    version: z.literal(1), operation, returnType: proposalType, patient: alias, source: alias, revision: alias,
+    coverage: z.enum(['complete', 'partial']), facts: z.array(releasedFact).max(MAX_FACTS),
+});
+
+export type ReleasedFact = z.infer<typeof releasedFact>;
+export type ClinicalProjection = z.infer<typeof clinicalProjection>;
+
+const routing = z.discriminatedUnion('disposition', [
+    z.strictObject({ disposition: z.literal('patient_fact'), section: z.enum(['history', 'findings', 'assessment', 'plan']) }),
+    z.strictObject({ disposition: z.enum(['tangent', 'third_party', 'interruption', 'phone_call']) }),
+]);
+export type DraftRouting = z.infer<typeof routing>;
+
+export const returnProposal = z.strictObject({
+    version: z.literal(1), type: proposalType, action: z.enum(['refine', 'finish']),
+    draftRevision: z.int().min(0).max(MAX_REFINEMENTS),
+    patient: alias, source: alias, revision: alias,
+    items: z.array(z.strictObject({ fact: alias, routing,
+        reporters: z.array(z.strictObject({ role: reporterRole, alias })).max(MAX_REPORTERS),
+    })).max(MAX_FACTS),
+});
+
+export const visitSegment = z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('candidate'), dayOffset: relativeDay, value: fact }),
+    z.strictObject({ kind: z.enum(['tangent', 'third_party', 'interruption', 'phone_call']) }),
+]);
+export type VisitSegment = z.infer<typeof visitSegment>;
+export const startArguments = z.strictObject({ operation, segments: z.array(visitSegment).min(1).max(32).optional() })
+    .refine(args => (args.operation === 'reviewed_visit') === Boolean(args.segments));
+export const readArguments = z.strictObject({ request: alias, delivery: alias });
+export const draftArguments = z.strictObject({ request: alias, proposal: returnProposal });
+export const desktopCommand = z.discriminatedUnion('tool', [
+    z.strictObject({ tool: z.literal('start'), args: startArguments }),
+    z.strictObject({ tool: z.literal('read'), args: readArguments }),
+    z.strictObject({ tool: z.literal('draft'), args: draftArguments }),
+]);
+export type DesktopCommand = z.infer<typeof desktopCommand>;
+export const startReceipt = z.strictObject({ request: alias, status: z.literal('awaiting_web_consent') });
+export const draftReceipt = z.strictObject({ draftRevision: z.int().min(1).max(MAX_REFINEMENTS + 1),
+    status: z.enum(['refined', 'deposited']) });

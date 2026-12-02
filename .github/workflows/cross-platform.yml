@@ -118,6 +118,8 @@ jobs:
           lib/security/agent-local-kit-context-files.test.ts lib/security/agent-local-kit-context-http.test.ts
           lib/security/agent-local-kit-files.test.ts lib/security/agent-local-kit-http.test.ts
           lib/security/agent-local-kit-reference-secret-read.test.ts lib/security/agent-local-kit-pending-visits.test.ts
+      - name: Exercise Desktop Chat stdio pairing, release and encrypted deposit
+        run: node scripts/run-strip-types.mjs --test lib/desktop-chat/stdio.test.ts
       - name: Verify cross-platform launcher identity and safe reuse
         run: npm run test:launcher-helpers
 
