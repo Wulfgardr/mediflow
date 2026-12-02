@@ -83,7 +83,7 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
                                             <span>{capability.id === 'ocr' ? 'Il registro OCR Fabric e ritirato. La lettura PDF con AnyDoc e Apple Vision usa il percorso documentale separato.' : 'Stato terminale: nessun interruttore può riattivarla'}</span>
                                         ) : capability.killSwitch ? (
                                             <>
-                                                <Link href="/settings/ai/funzioni">Vai agli interruttori delle funzioni</Link>
+                                                <Link href="/settings/intelligenza#chi-fa-cosa">Vai agli interruttori delle funzioni</Link>
                                                 <code className="type-code">{capability.killSwitch}</code>
                                             </>
                                         ) : (

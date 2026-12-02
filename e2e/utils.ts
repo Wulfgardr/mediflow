@@ -310,5 +310,5 @@ export async function openSettingsNavChild(page: Page, sectionId: string, childI
 }
 
 export async function openConnectedAssistants(page: Page): Promise<void> {
-    await openSettingsNavChild(page, 'ai-funzioni', 'agenti');
+    await openSettingsNavChild(page, 'intelligenza', 'agenti');
 }

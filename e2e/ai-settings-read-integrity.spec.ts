@@ -79,7 +79,7 @@ for (const view of ['funzioni', 'modelli']) test(`AI settings ${view}: one faile
     });
     await page.getByRole('link', { name: 'Impostazioni', exact: true }).click();
     if (view === 'modelli') await openSettingsNavChild(page, 'avanzate', 'ai-modelli');
-    else await page.getByTestId('settings-nav-ai-funzioni').click();
+    else await openSettingsNavChild(page, 'avanzate', 'ai-regolazioni');
     const controls = page.getByTestId('ai-settings-controls');
     const error = page.getByText('Impossibile leggere le impostazioni.', { exact: false });
     const save = controls.getByRole('button', { name: view === 'funzioni' ? 'Salva parametri avanzati' : 'Salva configurazione', exact: true });
