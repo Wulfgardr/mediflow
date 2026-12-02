@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { emissionPlan, emissionUnit } from './ai-preparation/emission-plan';
+import { createContentPreparation } from './ai-preparation/preparation-core';
 import { createGlinerRedactionRunner, decodeGlinerEntities, GLINER_REDACTION_REVISION, glinerSandboxProfile } from './gliner-redaction-runner';
 
 test('converts Unicode code points, preserving exact source text and canonical types', () => {
@@ -22,12 +24,17 @@ test('rejects unknown labels, invalid offsets, malformed confidence and excessiv
     }
 });
 
-function fixture(body: string) {
+function workerConfiguration(body: string) {
     const root = mkdtempSync(path.join(os.tmpdir(), 'mediflow-gliner-protocol-'));
     const workerPath = path.join(root, 'worker.py');
     writeFileSync(workerPath, `import sys,json,time,socket,signal\n${body}\n`);
-    const runner = createGlinerRedactionRunner({ pythonExecutable: '/usr/bin/python3', workerPath, modelDirectory: root });
-    return { runner, async cleanup() { await runner.close(); rmSync(root, { recursive: true, force: true }); } };
+    return { pythonExecutable: '/usr/bin/python3', workerPath, modelDirectory: root };
+}
+
+function fixture(body: string) {
+    const configuration = workerConfiguration(body);
+    const runner = createGlinerRedactionRunner(configuration);
+    return { runner, async cleanup() { await runner.close(); rmSync(configuration.modelDirectory, { recursive: true, force: true }); } };
 }
 
 test('Mac runner handles sequential requests, rejects concurrent use and closes idempotently', { skip: process.platform !== 'darwin' }, async () => {
@@ -164,6 +171,56 @@ function onlyNewPrivateDirectory(start: number) {
     assert.match(path.basename(directory), /^mediflow-gliner-/u);
     return directory;
 }
+
+function workerWithReadOnlyFiles(t: TestContext) {
+    const start = spawnedPrivateDirectories.length;
+    const configuration = workerConfiguration(`import os
+locked = os.path.join(os.environ['TMPDIR'], 'locked')
+os.mkdir(locked)
+with open(os.path.join(locked, 'fixture'), 'w') as handle:
+ handle.write('synthetic')
+os.chmod(locked, 0o500)
+print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+for line in sys.stdin:
+ print(json.dumps({'id':json.loads(line)['id'], 'entities':{}}), flush=True)`);
+    t.after(() => {
+        const directory = spawnedPrivateDirectories[start];
+        if (directory) {
+            const locked = path.join(directory, 'locked');
+            if (existsSync(locked)) chmodSync(locked, 0o700);
+            rmSync(directory, { recursive: true, force: true });
+        }
+        rmSync(configuration.modelDirectory, { recursive: true, force: true });
+    });
+    return { configuration, directory: () => onlyNewPrivateDirectory(start) };
+}
+
+const requiresMacFilePermissions = { skip: process.platform !== 'darwin' || process.getuid?.() === 0 };
+
+test('Mac runner rejects unconfirmed cleanup and retries after permissions are restored', requiresMacFilePermissions, async t => {
+    const worker = workerWithReadOnlyFiles(t);
+    const runner = createGlinerRedactionRunner(worker.configuration);
+    t.after(() => runner.close());
+    assert.deepEqual(await runner.extract('Sintetico'), []);
+    const directory = worker.directory();
+    const first = runner.close();
+    assert.equal(runner.close(), first);
+    await assert.rejects(first, { message: 'local_redaction_cleanup_unconfirmed' });
+    assert.ok(existsSync(path.join(directory, 'locked', 'fixture')));
+    await assert.rejects(runner.close(), { message: 'local_redaction_cleanup_unconfirmed' });
+    chmodSync(path.join(directory, 'locked'), 0o700);
+    await runner.close();
+    assert.equal(existsSync(directory), false);
+    await assert.rejects(runner.extract('Sintetico'), { message: 'local_redaction_unavailable' });
+});
+
+test('Mac preparation rejects its result and reports unconfirmed cleanup to the caller', requiresMacFilePermissions, async t => {
+    const worker = workerWithReadOnlyFiles(t);
+    const job = createContentPreparation(emissionPlan([emissionUnit('Sintetico')]), worker.configuration, text => ({ text }));
+    await assert.rejects(job.ready, { message: 'ai_preparation_invalid' });
+    assert.ok(existsSync(path.join(worker.directory(), 'locked', 'fixture')));
+    await assert.rejects(job.close(), { message: 'ai_preparation_cleanup_unconfirmed' });
+});
 
 test('Mac worker writes only into its private 0700 TMPDIR, removed when the runner closes', { skip: process.platform !== 'darwin' }, async () => {
     const start = spawnedPrivateDirectories.length;

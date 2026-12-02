@@ -90,8 +90,15 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
         closing = (async () => {
             const kill = setTimeout(() => processToClose?.kill('SIGKILL'), 500);
             try { await exit; } finally { clearTimeout(kill); child = undefined; }
-            if (privateDirectory !== undefined) await rm(privateDirectory, { recursive: true, force: true }).catch(() => undefined);
+            if (privateDirectory !== undefined) {
+                try {
+                    await rm(privateDirectory, { recursive: true, force: true });
+                } catch {
+                    throw new Error('local_redaction_cleanup_unconfirmed');
+                }
+            }
         })();
+        void closing.catch(() => { closing = undefined; });
         return closing;
     }
     function receive(value: unknown) {
