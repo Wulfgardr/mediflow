@@ -1,17 +1,4 @@
-/**
- * Proposte strutturate del dossier (ADR 0175), solo da etichette esplicite del documento.
- *
- * La segmentazione è conservativa: una sezione inizia solo con un'etichetta del
- * vocabolario seguita da «:» oppure con un titolo markdown di AnyDoc, e finisce alla
- * sezione successiva. Funziona anche quando l'estrattore unisce le righe in un
- * paragrafo. Ogni proposta porta l'evidenza (offset nel testo conservato), la
- * negazione, il soggetto (paziente o familiare), il riferimento temporale e
- * l'incertezza dichiarati nel testo. Nessuna data o codice è dedotto: un campo
- * mancante resta vuoto e blocca l'applicazione finché il medico non lo completa.
- * Il testo che nessuna proposta copre resta un residuo esplicito.
- */
-
-import { clinicalHeadingPattern, contextReview, familyHeadings, headingQualifiers, legacySectionFamily, legacySectionNegation, suspensionHeadings } from './clinical-context-lexicon';
+import { activeTherapyTitle, clinicalHeadings, contextReview, familyHeadings, headingQualifiers, labelSource, legacySectionFamily, legacySectionNegation, suspensionHeadings } from './clinical-context-lexicon';
 import { loincObservationNames, loincReportedUnits } from '../../terminology';
 import type { LabReportUnits } from './lab-report-parser';
 
@@ -21,12 +8,11 @@ export type DossierSectionKind =
 
 export interface DossierSection { kind: DossierSectionKind; label: string; labelStart: number; start: number; end: number }
 
-const labelSource = (label: string) => label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/ /gu, '\\s+');
 const LABELS: Array<{ kind: DossierSectionKind; source: string }> = [
     ...familyHeadings.map((label) => ({ kind: 'anamnesis_family' as const, source: labelSource(label) })),
     { kind: 'anamnesis', source: String.raw`anamnesi(?:\s+(?:patologica\s+(?:remota|prossima)|fisiologica|remota|prossima|clinica))?` },
     { kind: 'diagnosis', source: String.raw`diagnosi(?:\s+(?:principale|secondari[ae]|alla\s+dimissione|di\s+dimissione|clinica|di\s+ingresso))?` },
-    { kind: 'medication', source: String.raw`(?:terapia(?:\s+(?:domiciliare|in\s+atto|attuale|in\s+corso|alla\s+dimissione|consigliata|farmacologica|pregressa|precedente))?|farmaci(?:\s+in\s+uso)?)` },
+    { kind: 'medication', source: String.raw`(?:${activeTherapyTitle}|terapia(?:\s+(?:domiciliare|alla\s+dimissione|consigliata|farmacologica|pregressa|precedente))?|farmaci)` },
     { kind: 'services', source: String.raw`(?:(?:esami|prestazioni|accertamenti|indagini)(?:\s+(?:richiest[ie]|da\s+eseguire|consigliat[ie]|prescritt[ie]))?|si\s+richiede|prestazione\s+richiesta)` },
     { kind: 'clinical_question', source: String.raw`quesito(?:\s+(?:diagnostico|clinico))?` },
     { kind: 'prosthetic', source: String.raw`(?:ausili|ausilio|presidi|presidio|dispositivi|dispositivo|protesi|ortesi)(?:\s+(?:prescritt[oi]|richiest[oi]|forniti|consegnat[oi]))?` },
@@ -38,7 +24,7 @@ const LABELS: Array<{ kind: DossierSectionKind; source: string }> = [
 const LABEL_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(${LABELS.map((label) => `(?:${label.source})`).join('|')})\s*:`, 'giu');
 const HEADING_RE = new RegExp(String.raw`^[ \t]*#{1,6}[ \t]*(${LABELS.map((label) => `(?:${label.source})`).join('|')})[ \t]*:?[ \t]*$`, 'gimu');
 
-const suspensionLabels = suspensionHeadings.map(labelSource);
+const suspensionLabels = suspensionHeadings.map(label => labelSource(label));
 const SUSPENSION_LABEL_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(${suspensionLabels.join('|')})[ \t]*:`, 'giu');
 
 function kindOf(label: string, structured: boolean): DossierSectionKind | undefined {
@@ -55,17 +41,16 @@ export function segmentDossierSections(text: string, structured = false): Dossie
     for (const match of [...text.matchAll(LABEL_RE), ...text.matchAll(HEADING_RE)]) {
         marks.push({ label: match[1], labelStart: match.index, start: match.index + match[0].length });
     }
-    const headings = structured ? [...text.matchAll(clinicalHeadingPattern)] : [];
+    const headings = structured ? [...clinicalHeadings(text)] : [];
     if (structured) {
         for (const match of text.matchAll(SUSPENSION_LABEL_RE)) {
             marks.push({ label: match[1], labelStart: match.index, start: match.index + match[0].length });
         }
-        for (const match of headings) {
-            const label = match[1] ?? match[2];
-            if (kindOf(label, true)) marks.push({ label, labelStart: match.index + match[0].indexOf(label), start: match.index + match[0].length });
+        for (const heading of headings) {
+            if (!heading.boundaryOnly && kindOf(heading.label, true)) marks.push(heading);
         }
     }
-    marks.sort((a, b) => a.labelStart - b.labelStart);
+    marks.sort((a, b) => a.labelStart - b.labelStart || b.start - a.start);
     const unique = marks.filter((mark, index) => index === 0 || mark.labelStart >= marks[index - 1].start);
     return unique.map((mark, index) => {
         const next = unique[index + 1]?.labelStart ?? text.length;

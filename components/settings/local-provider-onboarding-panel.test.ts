@@ -39,7 +39,7 @@ test('mounted panel: inert initial read, single explicit click, refresh, recover
                 if (fail) {
                     res.statusCode = fail === 'unreachable' ? 503 : 409;
                     res.end(JSON.stringify(fail === 'version'
-                        ? { error: 'provider_version_unsupported', versionMismatch: { serverVersion: '0.41.0', supportedVersions: '0.32.x, 0.33.3, 0.34.2, 0.40.4' } }
+                        ? { error: 'provider_version_unsupported', versionMismatch: { serverVersion: '0.39.0', supportedVersions: '0.32.x, 0.33.3, 0.34.2, 0.40.4' } }
                         : fail === 'field'
                             ? { error: 'provider_field_unknown', unknownField: { serverVersion: '0.40.25', endpoint: 'show', field: 'cloud_route' } }
                             : { error: 'provider_unreachable' })); return;
@@ -78,7 +78,7 @@ test('mounted panel: inert initial read, single explicit click, refresh, recover
         await expect(page.getByRole('button', { name: 'Verifica e recupera locale' })).toBeEnabled(); assert.equal(posts, 2);
         fail = 'version';
         await page.getByRole('button', { name: 'Verifica e recupera locale' }).click();
-        await expect(page.getByRole('status')).toContainText('Versione di Ollama trovata: 0.41.0');
+        await expect(page.getByRole('status')).toContainText('Versione di Ollama trovata: 0.39.0');
         await expect(page.getByRole('status')).toContainText('Versioni ammesse: 0.32.x, 0.33.3, 0.34.2, 0.40.4');
         await expect(page.getByRole('status')).toContainText('Aggiorna MediFlow o installa una versione di Ollama ammessa');
         await expect(page.getByRole('status')).not.toContainText('non è raggiungibile');

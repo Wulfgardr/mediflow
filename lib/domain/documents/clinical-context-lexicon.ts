@@ -12,6 +12,17 @@ export function clinicalTokens(text: string): Array<{ text: string; start: numbe
     });
 }
 
+function expandedAbbreviation(word: string, text: string, end: number): string | undefined {
+    if (word === 'sosp' && /^\.[ \t]*dal\b/iu.test(text.slice(end))) return 'sospesa';
+    if (word === 'neg' && /^\.[ \t]*per\b/iu.test(text.slice(end))) return 'negativa';
+}
+
+function cueTokens(text: string) {
+    const tokens = clinicalTokens(text);
+    for (const token of tokens) token.text = expandedAbbreviation(token.text, text, token.end) ?? token.text;
+    return tokens;
+}
+
 const words = (text: string) => clinicalTokens(text).map((token) => token.text);
 const phrases = (entries: readonly string[]) => entries.map((entry) => normalize(entry).split(/\s+/u))
     .sort((left, right) => right.length - left.length);
@@ -31,11 +42,11 @@ function firstCue(passage: readonly string[], entries: readonly string[][]): num
 }
 
 export function hasNegation(text: string): boolean {
-    return firstCue(words(text), negation) >= 0;
+    return negationCues(text).next().done === false;
 }
 
 export function* negationCues(text: string): Generator<{ text: string; index: number }> {
-    const tokens = clinicalTokens(text);
+    const tokens = cueTokens(text);
     const passage = tokens.map((token) => token.text);
     for (let at = 0; at < tokens.length; at += 1) {
         const cue = matchAt(passage, at, negation);
@@ -47,11 +58,11 @@ export function* negationCues(text: string): Generator<{ text: string; index: nu
 }
 
 export function hasSuspension(text: string): boolean {
-    return firstCue(words(text), suspension) >= 0;
+    return firstSuspensionOffset(text) >= 0;
 }
 
 export function firstSuspensionOffset(text: string): number {
-    const tokens = clinicalTokens(text);
+    const tokens = cueTokens(text);
     return tokens[firstCue(tokens.map((token) => token.text), suspension)]?.start ?? -1;
 }
 
@@ -66,7 +77,28 @@ export const isHistoricalTherapy = (status: string | undefined) => status === 's
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const markdownHeading = /^[ \t]*#{1,6}[ \t]+([\p{L}][\p{L}\p{M}\p{N} \t'’()/.-]*)[ \t]*\r?$/u;
-export const clinicalHeadingPattern = new RegExp(`${headingStart.source}[ \\t]*\\r?$|${markdownHeading.source}`, 'gmu');
+export const labelSource = (label: string, separator = String.raw`\s+`) => label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/ /gu, separator);
+export const activeTherapyTitle = String.raw`(?:terapia\s+(?:in\s+atto|attuale|in\s+corso)|farmaci\s+in\s+uso)`;
+const suspensionTitles = suspensionHeadings.map(label => labelSource(label, String.raw`(?:[ \t]+|[ \t]*:[ \t]*)`));
+const suspensionHeading = String.raw`^[ \t]*(?:#{1,6}[ \t]*)?(${suspensionTitles.join('|')})[ \t]*:?[ \t]*\r?$`;
+const listHeading = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’(),/.-]*):[ \t]*\r?$/u;
+const bareSection = String.raw`^[ \t]*(${activeTherapyTitle.replaceAll(String.raw`\s+`, String.raw`[ \t]+`)})[ \t]*\r?$`;
+const standaloneHeading = new RegExp(`${suspensionHeading}|${listHeading.source}|${markdownHeading.source}|${bareSection}`, 'imu');
+const allHeadings = new RegExp(standaloneHeading, 'gimu');
+
+function standaloneLabel(match: RegExpMatchArray) {
+    const raw = match[1] ?? match[2] ?? match[3] ?? match[4];
+    return { raw, label: raw.replace(/[ \t]*:[ \t]*/u, ' ').replace(/[ \t]+/gu, ' ').trim() };
+}
+
+export function* clinicalHeadings(text: string) {
+    for (const match of text.matchAll(allHeadings)) {
+        const { raw, label } = standaloneLabel(match);
+        yield { index: match.index, label, labelStart: match.index + match[0].indexOf(raw),
+            start: match.index + match[0].length, boundaryOnly: Boolean(match[4]) };
+    }
+}
+
 const abbreviations = new Set(lexicon.abbreviations);
 
 function* sentenceSpans(text: string, start: number, end: number) {
@@ -77,8 +109,8 @@ function* sentenceSpans(text: string, start: number, end: number) {
         if (match[0] === '.') {
             const next = text[at + 1] ?? '';
             if (/[\p{L}\p{N}]/u.test(next)) continue;
-            const word = /[\p{L}\p{M}]+$/u.exec(text.slice(0, at))?.[0] ?? '';
-            if (next && abbreviations.has(normalize(word))) continue;
+            const word = normalize(/[\p{L}\p{M}]+$/u.exec(text.slice(0, at))?.[0] ?? '');
+            if (next && (abbreviations.has(word) || expandedAbbreviation(word, text, at))) continue;
         }
         const to = at + 1;
         const span = { start: from, end: to };
@@ -90,8 +122,15 @@ function* sentenceSpans(text: string, start: number, end: number) {
 }
 
 function lineHeading(line: string) {
-    const heading = headingStart.exec(line) ?? markdownHeading.exec(line);
-    return heading && !/^\d/u.test(line.slice(heading[0].length).trimStart()) ? heading : null;
+    const standalone = standaloneHeading.exec(line);
+    if (standalone) {
+        const { label } = standaloneLabel(standalone);
+        return { label, length: standalone[0].length, suspended: Boolean(standalone[1]), active: Boolean(standalone[4]),
+            inherits: !headingStart.test(line) && !markdownHeading.test(line) };
+    }
+    const inline = headingStart.exec(line);
+    return inline && !/^\d/u.test(line.slice(inline[0].length).trimStart())
+        ? { label: inline[1], length: inline[0].length, suspended: false, active: false, inherits: false } : null;
 }
 
 export function contextHeading(text: string, sentenceStart: number, wrappedExemption = false): string {
@@ -99,31 +138,36 @@ export function contextHeading(text: string, sentenceStart: number, wrappedExemp
     const lineEnd = text.indexOf('\n', sentenceStart);
     const line = text.slice(end + 1, lineEnd < 0 ? text.length : lineEnd);
     const inline = lineHeading(text.slice(sentenceStart, lineEnd < 0 ? text.length : lineEnd)) ?? lineHeading(line);
-    if (inline) return inline[1];
+    if (inline) return inline.label;
+    const labels: string[] = [];
+    let inActiveList = false;
     while (end >= 0) {
         const from = end === 0 ? 0 : text.lastIndexOf('\n', end - 1) + 1;
         const previous = text.slice(from, end);
         if (!previous.trim()) break;
         const heading = lineHeading(previous);
         if (heading) {
-            const body = previous.slice(heading[0].length).trim();
+            const body = previous.slice(heading.length).trim();
             if (body) break;
+            if (heading.active) inActiveList = true;
+            const superseded = inActiveList && heading.suspended;
+            if (!heading.active && !superseded) labels.push(heading.label);
             if (wrappedExemption && from > 0 && /^esenzion[ei][ \t]*:$/iu.test(previous.trim())) {
                 const lead = text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1).trim();
                 const clause = lead.split(/[.!?;:]/u).at(-1) ?? '';
-                return `${clause} ${heading[1]}`;
+                labels.push(clause);
             }
-            return heading[1];
+            if (!heading.inherits && !superseded) break;
         }
         end = from - 1;
     }
-    return '';
+    return labels.join(' ');
 }
 
 export interface ClinicalContext { negated: boolean; family: boolean; suspended: boolean }
 
 export function headingQualifiers(label: string, kind?: string): ClinicalContext {
-    const passage = words(label);
+    const passage = cueTokens(label).map(token => token.text);
     return {
         negated: firstCue(passage, negation) >= 0,
         family: firstCue(passage, family) >= 0,

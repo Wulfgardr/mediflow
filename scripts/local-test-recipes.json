@@ -607,6 +607,19 @@
       "prerequisites": "Node 24, installed Chrome and a standalone production build. The benchmark owns its synthetic archives and loopback servers. Run under the shared build lock on the development Mac."
     },
     {
+      "id": "scripts/benchmark-wire-bytes.mjs",
+      "mode": "local",
+      "kind": "node-parameters",
+      "files": [
+        "scripts/benchmark-wire-bytes.mjs"
+      ],
+      "parameters": [
+        "--bundle",
+        "--out"
+      ],
+      "prerequisites": "Node 24, installed Chrome and a standalone production build. Uses an owned synthetic archive and loopback HTTP."
+    },
+    {
       "id": "scripts/benchmark-document-router.ts",
       "mode": "local",
       "kind": "strip-self",

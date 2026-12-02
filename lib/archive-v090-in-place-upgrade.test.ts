@@ -9,6 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { createBackupArtifact, createEmptyDataset } from './backup-artifact';
+import { planBackupRestore } from './backup-restore-policy';
 import { schemaSnapshot } from './sqlite-schema-shape';
 import { openVersionedSqliteDatabase, CURRENT_SQLITE_SCHEMA_VERSION } from './sqlite-schema-open';
 import { deriveUnlockMaterial, hashAccessVerifier, openRecoveryWrapping, openUnlockWrapping } from './security/unlock-credential';
@@ -87,6 +90,25 @@ test('archive-v090: the fixture is the published 0.9.0 schema 3 with its frozen 
             assert.deepEqual(counts, { patients: 3, entries: 1, therapies: 1, attachments: 1, audit_events: 1, prosthetics_catalog_receipts: 1, users: 1 });
         });
     } finally { w.cleanup(); }
+});
+
+test('archive-v090: portable restore identifies unreadable destination holds after an upgrade', async t => {
+    const w = await dataFolder();
+    t.after(w.cleanup);
+    const readHolds = (db: Database.Database) => db.prepare("SELECT value FROM settings WHERE key='retention.holds'").pluck().get();
+    const holds = readOnly(w.file, readHolds);
+    assert.deepEqual(JSON.parse(String(holds)), [{ patientId: 'v090-patient', reason: 'synthetic hold' }]);
+    const db = openVersionedSqliteDatabase(w.file);
+    try {
+        assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION);
+        assert.equal(readHolds(db), holds);
+        const before = tables(db);
+        const portable = await createBackupArtifact(createEmptyDataset());
+        assert.throws(() => planBackupRestore(db, portable, drizzle(db)), {
+            reason: 'retention_unreadable', message: /retention\.holds.*assistenza/iu,
+        });
+        assert.deepEqual(tables(db), before);
+    } finally { db.close(); }
 });
 
 test('archive-v090: in-place upgrade keeps a verified schema 3 original equal to the starting archive and every prior field', async () => {

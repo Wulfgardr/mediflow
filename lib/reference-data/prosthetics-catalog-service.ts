@@ -6,7 +6,7 @@ import type Database from 'better-sqlite3';
 import { buildAttachmentPath } from '../attachment-path';
 import { getAttachmentPayloadByteSize, resolveMaxAttachmentBytes } from '../attachment-payload';
 import { parseProstheticsCsv } from './prosthetics-catalog-parser';
-import { prostheticsImportSource, prostheticsSourceId, prostheticsIdentity, isProstheticsText, type ProstheticsImportOptions, type ProstheticsSourceRecord, type ProstheticsDocument, type ProstheticsCatalogSelection, type ProstheticsSnapshot, type ProstheticsRow, type ProstheticsEntry, type ProstheticsManifest, type ProstheticsChanges, type ProstheticsReceipt, type ProstheticsStatus, type ProstheticsPreview } from './prosthetics-catalog-contract';
+import { PROSTHETICS_WRITE_REFUSALS, prostheticsImportSource, prostheticsSourceId, prostheticsIdentity, isProstheticsText, type ProstheticsImportOptions, type ProstheticsSourceRecord, type ProstheticsDocument, type ProstheticsCatalogSelection, type ProstheticsSnapshot, type ProstheticsRow, type ProstheticsEntry, type ProstheticsManifest, type ProstheticsChanges, type ProstheticsReceipt, type ProstheticsStatus, type ProstheticsPreview } from './prosthetics-catalog-contract';
 
 export class ProstheticsCatalogError extends Error {
     readonly code: string;
@@ -98,16 +98,16 @@ export function createProstheticsCatalog(connection: Database.Database) {
             return { ...doc, bytes };
         },
         snapshot(selection: ProstheticsCatalogSelection): ProstheticsSnapshot {
-            if (revision(connection) !== selection.revision) throw new ProstheticsCatalogError('CATALOG_REVISION_CONFLICT', 'Il repertorio è cambiato: scegli nuovamente la voce.', 409);
+            if (revision(connection) !== selection.revision) throw new ProstheticsCatalogError('CATALOG_REVISION_CONFLICT', PROSTHETICS_WRITE_REFUSALS.CATALOG_REVISION_CONFLICT, 409);
             const entry = connection.prepare(`${SELECT_ENTRIES} WHERE id=?`).get(selection.entryId) as ProstheticsEntry | undefined;
-            if (!entry) throw new ProstheticsCatalogError('ENTRY_NOT_FOUND', 'Voce non disponibile.', 409);
+            if (!entry) throw new ProstheticsCatalogError('ENTRY_NOT_FOUND', PROSTHETICS_WRITE_REFUSALS.ENTRY_NOT_FOUND, 409);
             const row = connection.prepare('SELECT receipt_json FROM prosthetics_catalog_receipts WHERE operation_key=?').get(entry.operationKey) as { receipt_json: string } | undefined;
-            if (!row) throw new ProstheticsCatalogError('SOURCE_NOT_FOUND', 'Provenienza della voce non disponibile.', 409);
+            if (!row) throw new ProstheticsCatalogError('SOURCE_NOT_FOUND', PROSTHETICS_WRITE_REFUSALS.SOURCE_NOT_FOUND, 409);
             const receipt = JSON.parse(row.receipt_json) as ProstheticsReceipt;
             const source = prostheticsImportSource(receipt.manifest, entry.sourceId);
             if (source.sha256 !== entry.sourceSha256 || source.version !== entry.version || source.name !== entry.source || source.scope !== entry.scope
                 || (receipt.manifest.options?.sourceDetails?.id ?? prostheticsSourceId(receipt.manifest.metadata!)) !== entry.sourceId)
-                throw new ProstheticsCatalogError('SOURCE_CHANGED', 'Provenienza della voce incoerente.', 409);
+                throw new ProstheticsCatalogError('SOURCE_CHANGED', PROSTHETICS_WRITE_REFUSALS.SOURCE_CHANGED, 409);
             const originals = documents(connection, source.id, entry.operationKey);
             for (const doc of originals) this.document(doc.id, doc.sha256);
             return { entryId: entry.id, code: entry.code, codeSystem: entry.codeSystem, description: entry.description,

@@ -134,6 +134,11 @@ async function assertBlock(response: Response, reason: string) {
     assert.equal(body.code, 'restore_blocked');
     assert.equal(body.reason, reason);
     assert.doesNotMatch(body.error, /synthetic-/);
+    if (reason === 'retention_unreadable') {
+        assert.match(body.error, /archivio di destinazione/iu);
+        assert.match(body.error, /blocchi di conservazione.*retention\.holds/iu);
+        assert.match(body.error, /assistenza.*ricostruire.*blocchi/iu);
+    }
     if (reason === 'retired_patient_material') assert.match(body.error, /backup successivo alla cancellazione.*nuova destinazione/);
 }
 
