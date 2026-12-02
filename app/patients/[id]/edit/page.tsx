@@ -1,7 +1,8 @@
 'use client';
 
 
-import { ApiConflictError, db } from '@/lib/db';
+import { db } from '@/lib/db';
+import { writeFailureMessage } from '@/lib/write-failure-message';
 import { useRouter, useParams } from 'next/navigation';
 import { Trash2, Archive, Download, ShieldAlert, RotateCcw } from 'lucide-react';
 import PatientEditForm, { type PatientEditLoadedRecord } from '@/components/patient-edit-form';
@@ -18,11 +19,7 @@ import { buildValidationMessage, type ValidatePatientExportResponse } from '@/li
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
 
-function messageFromError(error: unknown, fallback: string): string {
-    if (error instanceof ApiConflictError) return error.message;
-    if (error instanceof Error && error.message) return error.message;
-    return fallback;
-}
+const RELOAD_AND_RETRY = 'Ricarica la pagina e riprova.';
 
 export default function EditPatientPage() {
     const router = useRouter();
@@ -136,7 +133,7 @@ export default function EditPatientPage() {
                 });
                 router.push('/'); // Redirect to dashboard
             } catch (error) {
-                showToast({ tone: 'error', title: 'Eliminazione non riuscita', description: messageFromError(error, "Errore durante l'eliminazione.") });
+                showToast({ tone: 'error', title: 'Eliminazione non riuscita', description: writeFailureMessage(error, RELOAD_AND_RETRY) });
             }
         } else { // This is for archive
             try {
@@ -149,7 +146,7 @@ export default function EditPatientPage() {
                 });
                 router.push('/'); // Redirect to dashboard
             } catch (error) {
-                showToast({ tone: 'error', title: 'Archiviazione non riuscita', description: messageFromError(error, "Errore durante l'archiviazione.") });
+                showToast({ tone: 'error', title: 'Archiviazione non riuscita', description: writeFailureMessage(error, RELOAD_AND_RETRY) });
             }
         }
     };
@@ -174,7 +171,7 @@ export default function EditPatientPage() {
                 updatedAt: new Date()
             });
         } catch (error) {
-            showToast({ tone: 'error', title: 'Ripristino non riuscito', description: messageFromError(error, "Errore durante il ripristino.") });
+            showToast({ tone: 'error', title: 'Ripristino non riuscito', description: writeFailureMessage(error, RELOAD_AND_RETRY) });
         }
         // Stay on page but refresh UI (automatic via liveQuery)
     };

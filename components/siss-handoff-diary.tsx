@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { CheckCircle2, LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, captureSissHandoffWritePrecondition, resolveSissHandoffDraftPrecondition, type SissHandoffWritePrecondition, type SissHandoffEvent, type SissHandoffOutcome } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
+import { writeFailureMessage } from '@/lib/write-failure-message';
 import { ViewState } from '@/components/ui/view-state';
 import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -148,7 +149,7 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
             setForm(emptyForm());
             setIsFormOpen(false);
         } catch (submitError) {
-            setError(submitError instanceof Error ? submitError.message : 'Salvataggio passaggio SISS non riuscito.');
+            setError(writeFailureMessage(submitError, 'Passaggio SISS non salvato. Riprova.'));
         } finally {
             setIsSaving(false);
         }
@@ -275,7 +276,7 @@ function PendingHandoffClosure({ handoff, formOpen }: { handoff: SissHandoffEven
             precondition.current = resolveSissHandoffDraftPrecondition(precondition.current, handoff);
             return true;
         } catch (draftError) {
-            setError(draftError instanceof Error ? draftError.message : 'Ricarica il diario SISS.');
+            setError(writeFailureMessage(draftError, 'Ricarica il diario SISS prima di modificare questa voce.'));
             return false;
         }
     };
@@ -297,7 +298,7 @@ function PendingHandoffClosure({ handoff, formOpen }: { handoff: SissHandoffEven
             setNextAction('');
             setOutcome('completed');
         } catch (submitError) {
-            setError(submitError instanceof Error ? submitError.message : 'Chiusura passaggio SISS non riuscita.');
+            setError(writeFailureMessage(submitError, 'Chiusura non salvata. Il passaggio potrebbe essere cambiato: ricarica il diario e riprova.'));
         } finally {
             setIsSaving(false);
         }
