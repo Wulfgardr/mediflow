@@ -22,7 +22,7 @@ import { birthError, identifierError, IDENTIFIER_LABELS, IDENTIFIER_TYPES, PATIE
 import { allIdentityProposals, IDENTITY_FIELDS, sameIdentityValue, undecidedReason, type IdentityField, type SourcedIdentityProposal, type UndecidedReason } from '@/lib/dossier-new-patient-entry';
 import type { PatientDocumentCreateReview } from '@/lib/patient-document-create-command';
 import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
-import { confirmationPinError, isValidConfirmationPin, validateConfirmationPinSubmission } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 
 /** Dossier (ADR 0175): documento già scelto nel lotto e proposte d'identità con evidenza. */
 export type PatientDocumentDossierSource = Readonly<{
@@ -113,10 +113,11 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
     const [separate, setSeparate] = useState(false);
     const [undecided, setUndecided] = useState<readonly IdentityField[]>([]);
     const [leftOut, setLeftOut] = useState<readonly IdentityField[]>([]);
-    const [pin, setPin] = useState('');
+    const pinEntry = useConfirmationPin();
+    const { pin, setPin } = pinEntry;
     const [dragging, setDragging] = useState(false);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
-    const pinError = confirmationPinError(pin) ?? pinSubmitError;
+    const pinError = pinEntry.error ?? pinSubmitError;
     // The ambulatory scope of the local reference, resolved like the server does (selected, else default).
     const scope = useRef('predefinito-non-letto');
     const resolveScope = useCallback(async () => {
@@ -258,7 +259,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
     }
 
     async function submit(back: Extract<Phase, { kind: 'confirm' }>) {
-        const pinProblem = validateConfirmationPinSubmission(pin);
+        const pinProblem = pinEntry.submissionError;
         if (pinProblem) { setPinSubmitError(pinProblem); return; }
         setPinSubmitError(null);
         const token = work.current, { commandId, viewId } = back.view;
@@ -497,13 +498,14 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                 value={pin} onChange={(event) => {
                                     setPin(event.target.value); setPinSubmitError(null);
                                 }} required />
+                            {pinEntry.legacyControl}
                             {pinError && <p id="patient-document-pin-error" role="alert" className="text-sm text-[color:var(--lume-signal-critical)]">{pinError}</p>}
                         </div>
                     )}
 
                     <div className="flex flex-wrap gap-3">
                         {phase.kind === 'review' && <button type="submit" className="mf-button-primary" disabled={!canConfirm}>Prosegui alla conferma</button>}
-                        {phase.kind === 'confirm' && <button type="submit" className="mf-button-primary" disabled={!isValidConfirmationPin(pin)}>Conferma creazione con PIN</button>}
+                        {phase.kind === 'confirm' && <button type="submit" className="mf-button-primary" disabled={!pinEntry.valid}>Conferma creazione con PIN</button>}
                         {phase.kind === 'confirm' && <button type="button" className="mf-button-secondary" onClick={() => { setPin(''); setPinSubmitError(null); setPhase({ ...phase, kind: 'review' }); }}>Torna alla revisione</button>}
                         <button type="button" className="mf-button-text" onClick={() => void withdraw(phase.view.commandId, fields !== EMPTY)}>Annulla e ritira</button>
                     </div>

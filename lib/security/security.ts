@@ -1,6 +1,9 @@
+import pinPolicy from '../../native/MediFlowMac/Sources/MediFlowAppleShared/Resources/confirmation-pin.json' with { type: 'json' };
+
 export const SECURITY_CONFIG = {
-    PIN_MIN_LENGTH: 4,
-    PIN_MAX_LENGTH: 8,
+    PIN_MIN_LENGTH: pinPolicy.minLength,
+    PIN_MAX_LENGTH: pinPolicy.maxLength,
+    LEGACY_PIN_MAX_LENGTH: 64,
     AUTO_LOCK_TIMEOUT_MS: 15 * 60 * 1000,
     ITERATIONS: 100000, // PBKDF2 iterations (legacy default, kept for byte parity with v1 blobs)
 };

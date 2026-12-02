@@ -1,3 +1,4 @@
+import { isStoredConfirmationPin } from '@/lib/security/pin-input';
 import { cookies } from 'next/headers';
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
 import { erasePatientDocumentFileKey } from '@/lib/patient-document-file-verification';
@@ -15,7 +16,6 @@ const BODY_LIMIT = 30 * 1024 * 1024;
 const reply = (value: unknown, status = 200) => Response.json(value, { status,
     headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 let active = 0;
-const validPin = (pin: unknown): pin is string => typeof pin === 'string' && /^[^\u0000-\u001f\u007f]{4,8}$/u.test(pin);
 
 /** Same closed operations as the native route, for the local Web session that creates patients. */
 export async function POST(request: Request): Promise<Response> {
@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<Response> {
             return reply(await webPatientDocumentService.batchReview(context, input.rows));
         }
         if (typeof input.batchId === 'string' && COMMAND_UUID.test(input.batchId)) {
-            if (input.operation === 'batch-confirm' && keys === 'batchId,fingerprint,operation,pin' && validPin(input.pin)) {
+            if (input.operation === 'batch-confirm' && keys === 'batchId,fingerprint,operation,pin' && isStoredConfirmationPin(input.pin)) {
                 return reply(await webPatientDocumentService.batchConfirm(context, input.batchId, input.fingerprint, input.pin));
             }
             if (input.operation === 'batch-stage' && keys === 'batchId,operation,row,source') {
@@ -65,7 +65,7 @@ export async function POST(request: Request): Promise<Response> {
             return reply(await webPatientDocumentService.preview(context, input.commandId, input.viewId, input.review as PatientDocumentCreateReview));
         }
         if (input.operation === 'execute' && keys === 'commandId,operation,pin'
-            && validPin(input.pin)) {
+            && isStoredConfirmationPin(input.pin)) {
             return reply(await webPatientDocumentService.execute(context, input.commandId, input.pin));
         }
         if (input.operation === 'receipt' && keys === 'commandId,operation') return reply(await webPatientDocumentService.receipt(context, input.commandId));

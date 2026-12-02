@@ -1,3 +1,4 @@
+import { isStoredConfirmationPin } from './pin-input';
 import 'server-only';
 
 import { types } from 'node:util';
@@ -132,7 +133,7 @@ function revoked(value: unknown, actorRef: string, now: number, attestationRef: 
 /** Explicit admin + PIN enrollment. The returned projection is not a grant or write authority. */
 export function createHeadlessCheckupActiveRoleEnrollmentService(sources: HeadlessCheckupActiveRoleEnrollmentSources) {
   const authenticate = async (candidatePin: unknown): Promise<string> => {
-    if (typeof candidatePin !== 'string' || candidatePin.length < 4 || candidatePin.length > 8) {
+    if (!isStoredConfirmationPin(candidatePin)) {
       return fail('enrollment_denied');
     }
     let beforeValue: unknown;

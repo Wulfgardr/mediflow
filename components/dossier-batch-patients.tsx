@@ -8,7 +8,7 @@ import type { DossierBatchProposal } from '@/lib/dossier-batch-patients';
 import { createDossierBatchPatient, dossierBatchReceipts, readDossierBatchOutcome, readDossierBatchScope, type DossierBatchOutcome } from '@/lib/dossier-batch-patient-client';
 import { DOSSIER_BATCH_LIMIT, dossierBatchDigest, dossierBatchRowDigest, type DossierBatchIdentity, type DossierBatchRow } from '@/lib/patient-document-batch-contract';
 import { requestPatientDocument } from '@/lib/patient-document-create-client';
-import { confirmationPinError, isValidConfirmationPin } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 import styles from './patient-bulk-import-panel.module.css';
 
 const fields = [
@@ -53,7 +53,8 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
     const [editing, setEditing] = useState(false);
     const [edits, setEdits] = useState<Record<string, Edit>>({});
     const [reviewed, setReviewed] = useState<Reviewed | null>(null);
-    const [pin, setPin] = useState('');
+    const pinEntry = useConfirmationPin();
+    const { pin, setPin } = pinEntry;
     const [notice, setNotice] = useState('');
     const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
     const [recoveries, setRecoveries] = useState<Record<string, DossierBatchOutcome>>({});
@@ -67,7 +68,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
     const included = rows.filter(row => !row.excluded && !row.proposal.blocked);
     const signature = JSON.stringify([revision, rows.map(row => [row.proposal.groupKey, submittedRow(row), row.excluded, row.proposal.blocked])]);
     const currentReview = reviewed?.signature === signature ? reviewed : null;
-    const pinError = confirmationPinError(pin);
+    const pinError = pinEntry.error;
 
     function edit(row: Row, changes: Partial<Omit<Edit, 'sourceKey'>>) {
         setEdits(current => ({ ...current, [row.proposal.groupKey]: {
@@ -103,7 +104,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
     }
 
     async function create(value: Reviewed) {
-        if (running.current || !isValidConfirmationPin(pin) || currentReview !== value) return;
+        if (running.current || !pinEntry.valid || currentReview !== value) return;
         running.current = true;
         setPin('');
         setNotice('');
@@ -202,8 +203,9 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
                     <input className="mf-input" type="password" autoComplete="off" value={pin} required disabled={busy}
                         aria-invalid={Boolean(pinError)} onChange={event => setPin(event.currentTarget.value)} />
                 </label>
+                {pinEntry.legacyControl}
                 {pinError && <p role="alert">{pinError}</p>}
-                <button type="submit" className="mf-button-primary" disabled={busy || !isValidConfirmationPin(pin)}>Conferma con PIN ({currentReview.rows.length})</button>
+                <button type="submit" className="mf-button-primary" disabled={busy || !pinEntry.valid}>Conferma con PIN ({currentReview.rows.length})</button>
                 <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => closeReview(currentReview)}>Torna alla revisione</button>
             </form> : <div className={styles.actions}>
                 {included.length > DOSSIER_BATCH_LIMIT && <p role="alert">Seleziona al massimo {DOSSIER_BATCH_LIMIT} schede per conferma.</p>}

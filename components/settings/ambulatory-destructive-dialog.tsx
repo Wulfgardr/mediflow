@@ -4,8 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { formatCountLabel } from '@/lib/format-count';
-import { SECURITY_CONFIG } from '@/lib/security/security';
-import { validateConfirmationPinSubmission } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 import {
     AMBULATORY_COMMAND_RETRY_CODES, executeAmbulatoryCommand, prepareAmbulatoryCommand,
     type AmbulatoryReadback, type WebAmbulatoryPlan, type WebAmbulatoryReceipt,
@@ -45,7 +44,8 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
     onReadback: (plan: WebAmbulatoryPlan) => Promise<AmbulatoryReadback>;
 }) {
     const [plan, setPlan] = useState(initialPlan);
-    const [pin, setPin] = useState('');
+    const pinEntry = useConfirmationPin();
+    const { pin, setPin } = pinEntry;
     const [error, setError] = useState('');
     const [refreshed, setRefreshed] = useState(false);
     const [sending, setSending] = useState(false);
@@ -62,7 +62,7 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
     const submit = async (event: FormEvent) => {
         event.preventDefault();
         if (sending || readback) return;
-        const invalid = validateConfirmationPinSubmission(pin);
+        const invalid = pinEntry.submissionError;
         if (invalid) { setError(invalid); return; }
         setSending(true);
         setError('');
@@ -104,9 +104,9 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
             <PlanSummary plan={plan} />
             <label className="mf-field-label grid gap-1">PIN di conferma
                 <input name="pin" type="password" autoComplete="off" required value={pin}
-                    minLength={SECURITY_CONFIG.PIN_MIN_LENGTH} maxLength={SECURITY_CONFIG.PIN_MAX_LENGTH + 1}
                     onChange={event => { setPin(event.target.value); setError(''); }} className="mf-input" aria-invalid={Boolean(error)} />
             </label>
+            {pinEntry.legacyControl}
             {error && <p role="alert" className="text-sm text-[color:var(--lume-signal-critical)]">{error}</p>}
             <div className="flex flex-wrap justify-end gap-3">
                 <Button variant="secondary" onClick={dismiss} disabled={sending}>Annulla</Button>

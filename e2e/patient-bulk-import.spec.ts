@@ -4,7 +4,7 @@ import { test, expect } from './fixtures/isolated-runtime';
 import { renewAccessIfNeeded } from './utils';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
-const PIN = 'bulk086086';
+const PIN = '086086';
 const PASSPHRASE = 'Archivio CSV soltanto sintetico 086086';
 const header = 'nome;cognome;codice_fiscale;data_nascita;indirizzo;telefono';
 const templateHeader = `${header};tipo_identificativo;precisione_nascita;anno_nascita_stimato`;

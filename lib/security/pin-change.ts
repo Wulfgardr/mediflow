@@ -1,4 +1,5 @@
-import { SECURITY_CONFIG, wrapMasterKeyVersioned } from './security';
+import { validateNumericPinSubmission } from './pin-input';
+import { wrapMasterKeyVersioned } from './security';
 
 export const PIN_CHANGE_INVALID_CURRENT_PIN_CODE = 'PIN_CHANGE_INVALID_CURRENT_PIN';
 export const PIN_CHANGE_INVALID_NEW_PIN_CODE = 'PIN_CHANGE_INVALID_NEW_PIN';
@@ -33,9 +34,8 @@ export function validatePinChangeInput(currentPin: string, newPin: string): stri
         return 'Inserisci il PIN attuale.';
     }
 
-    if (newPin.length < SECURITY_CONFIG.PIN_MIN_LENGTH || newPin.length > SECURITY_CONFIG.PIN_MAX_LENGTH) {
-        return `Il nuovo PIN deve avere tra ${SECURITY_CONFIG.PIN_MIN_LENGTH} e ${SECURITY_CONFIG.PIN_MAX_LENGTH} caratteri.`;
-    }
+    const error = validateNumericPinSubmission(newPin);
+    if (error) return error;
 
     if (newPin === currentPin) {
         return 'Il nuovo PIN deve essere diverso dal PIN attuale.';

@@ -8,7 +8,7 @@ import {
     AUTH_LOCKOUT_MAX_FAILURES,
     AUTH_LOCKOUT_WINDOW_MS,
 } from './auth-lockout';
-import { SECURITY_CONFIG } from './security';
+import { isStoredConfirmationPin } from './pin-input';
 import type { AuthenticatedReviewPrincipalV1 } from './authenticated-review-principal';
 import { resolveAuthenticatedReviewPrincipal } from './authenticated-review-principal-production';
 
@@ -78,12 +78,6 @@ function fail(code: FreshReviewPinErrorCode): never {
 
 async function loadCanonicalCredentials(): Promise<readonly CanonicalCredential[]> {
     return dbServer.select({ id: users.id, passwordHash: users.passwordHash }).from(users).all();
-}
-
-function isValidPin(candidatePin: unknown): candidatePin is string {
-    return typeof candidatePin === 'string'
-        && candidatePin.length >= SECURITY_CONFIG.PIN_MIN_LENGTH
-        && candidatePin.length <= SECURITY_CONFIG.PIN_MAX_LENGTH;
 }
 
 function principalFailureCode(error: unknown): FreshReviewPinErrorCode {
@@ -253,7 +247,7 @@ export function createFreshReviewPinUniquenessVerifier(sources: FreshReviewPinUn
 
     return Object.freeze({
         async verify(candidatePin: string): Promise<FreshReviewPinProofV1> {
-            if (!isValidPin(candidatePin)) return fail('pin_input_invalid');
+            if (!isStoredConfirmationPin(candidatePin)) return fail('pin_input_invalid');
 
             const before = await resolvePrincipal(sources.resolvePrincipal);
             const reservation = attemptBudget.reserve(before);

@@ -27,7 +27,7 @@ const { completeExactWebP3Logout } = await import('./web-auth-logout-server.ts')
 
 const transaction = dbServer.transaction.bind(dbServer);
 const USERNAME = ['synthetic', 'recovery', 'admin'].join('-');
-const PIN = ['24', '68'].join('');
+const PIN = ['0123', '4567'].join('');
 type Control = Readonly<{ controlId: string; etag: string }>;
 function request(pathname: string, body: Record<string, unknown>, control: Control): Request {
     return localRequest(`${['http:', '', '127.0.0.1'].join('/')}${pathname}`, {
@@ -62,6 +62,17 @@ async function bootstrapControl(): Promise<Control> {
 
 test.after(() => {
     fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('setup rejects out-of-policy PINs before creating the first account or issuing a session', async () => {
+    for (const password of ['012345678', 'AbC!09', '123', '1234\n']) {
+        const response = await setup(request('/api/auth/setup', {
+            username: USERNAME, password, encryptedMasterKey: 'synthetic-wrapped-key', salt: 'synthetic-salt',
+        }, await bootstrapControl()));
+        assert.equal(response.status, 400);
+        assert.equal(cookieId(response), null);
+        assert.equal(dbServer.select().from(users).get(), undefined);
+    }
 });
 
 test('keeps the committed setup recoverable through ordinary login when final P3 issue denies', async () => {

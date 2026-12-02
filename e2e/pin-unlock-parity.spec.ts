@@ -1,7 +1,7 @@
 import type { Page, Request, Response } from '@playwright/test';
 import { expect, test } from './fixtures/isolated-runtime';
 import { documentRequests } from './fixtures/trusted-web-request';
-import { bootstrapUnlockedSession } from './utils';
+import { bootstrapUnlockedSession, openUnlockedDocument, unlockIfNeeded } from './utils';
 
 const ALPHANUMERIC_PIN = 'demo086086';
 const NUMERIC_PIN = '086086';
@@ -73,6 +73,52 @@ async function unlock(page: Page, pin: string, gesture: 'click' | 'enter', previ
 
 const alphanumeric = test.extend({ existingPin: ALPHANUMERIC_PIN });
 const numeric = test.extend({ existingPin: NUMERIC_PIN });
+alphanumeric('a saved text PIN confirms a mandate and rotates to an eight-digit PIN', async ({ page }) => {
+  await openLegacyPinArchive(page, ALPHANUMERIC_PIN);
+  await openUnlockedDocument(page, '/settings/agenti', ALPHANUMERIC_PIN);
+  const field = page.getByLabel('PIN di conferma', { exact: true });
+  const create = page.getByRole('button', { name: 'Crea mandato', exact: true });
+  const consent = page.getByRole('button', { name: 'È il PIN del mio archivio precedente', exact: true });
+  const requests: Request[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/agent-mandates') requests.push(request);
+  });
+  await field.fill(ALPHANUMERIC_PIN);
+  await field.press('Enter');
+  await expect(create).toBeDisabled();
+  await consent.click();
+  await expect(create).toBeEnabled();
+  await field.fill(ALPHANUMERIC_PIN + '1');
+  await field.fill(ALPHANUMERIC_PIN);
+  await expect(create).toBeDisabled();
+  expect(requests).toHaveLength(0);
+  await consent.click();
+  const created = page.waitForResponse(response => isPost(response, '/api/agent-mandates'));
+  await create.click();
+  expect((await created).status()).toBe(201);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].postDataJSON().pin).toBe(ALPHANUMERIC_PIN);
+
+  await openUnlockedDocument(page, '/settings/accesso', ALPHANUMERIC_PIN);
+  await page.getByRole('button', { name: 'Cambio PIN', exact: true }).click();
+  await page.locator('#current-pin').fill(ALPHANUMERIC_PIN);
+  const change = page.getByRole('button', { name: 'Aggiorna PIN', exact: true });
+  for (const invalid of ['012345678', 'AbC!09']) {
+    await page.locator('#new-pin').fill(invalid);
+    await page.locator('#confirm-pin').fill(invalid);
+    await expect(change).toBeDisabled();
+  }
+  const replacement = '01234567';
+  await page.locator('#new-pin').fill(replacement);
+  await page.locator('#confirm-pin').fill(replacement);
+  const rotated = page.waitForResponse(response => isPost(response, '/api/auth/change-pin'));
+  await change.click();
+  expect((await rotated).status()).toBe(200);
+  await expect(page.getByLabel('PIN operatore', { exact: true })).toBeVisible();
+  await unlockIfNeeded(page, replacement);
+  await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
+});
+
 for (const { name, pin, pinAccount } of [
   { name: 'legacy alphanumeric PIN', pin: ALPHANUMERIC_PIN, pinAccount: alphanumeric },
   { name: 'numeric control including leading zero', pin: NUMERIC_PIN, pinAccount: numeric },

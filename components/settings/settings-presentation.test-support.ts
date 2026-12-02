@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as pinInput from '../../lib/security/pin-input.ts';
 
 export type TestNode = { type: string | symbol | ((props: Record<string, unknown>) => unknown); props: Record<string, unknown> };
 export function element(type: TestNode['type'], props: Record<string, unknown>): TestNode { return { type, props }; }
@@ -39,6 +40,7 @@ export function find(tree: unknown, predicate: (node: TestNode) => boolean): Tes
 }
 export const css = new Proxy({}, { get: (_target, name) => `fixture-${String(name)}` });
 export const frameworkDoubles = {
+    '@/lib/security/pin-input': pinInput,
     'next/link': { default: (props: Record<string, unknown>) => element('a', props) },
     'next/image': { default: (props: Record<string, unknown>) => element('img', props) },
     '@/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
@@ -63,6 +65,7 @@ export function mountContract(file: string, name: string, options: {
         },
         useEffect(callback: () => unknown) { effects.push(callback); },
         useId() { return `synthetic-id-${idCursor++}`; },
+        useCallback(callback: unknown) { return callback; },
         useMemo(callback: () => unknown) { return callback(); },
         useSyncExternalStore(_subscribe: unknown, getSnapshot: () => unknown) { return getSnapshot(); },
         useRef(initial: unknown) { const index = refCursor++; if (!refs.has(index)) refs.set(index, { current: initial }); return refs.get(index); },
@@ -80,6 +83,15 @@ export function mountContract(file: string, name: string, options: {
             Disclosure: (props: Record<string, unknown>) => mountContract('components/disclosure.tsx', 'Disclosure', { props }).render(),
             DisclosureControl: (props: Record<string, unknown>) => mountContract('components/disclosure.tsx', 'DisclosureControl', { props }).render(),
         };
+        if (specifier === '@/components/use-confirmation-pin') {
+            const hook = { exports: {} };
+            const hookFile = resolve('components/use-confirmation-pin.tsx');
+            const compiled = ts.transpileModule(readFileSync(hookFile, 'utf8'), {
+                fileName: hookFile, compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+            });
+            runInNewContext(compiled.outputText, { module: hook, exports: hook.exports, require: requireDouble });
+            return hook.exports;
+        }
         if (specifier === 'react') return react;
         if (specifier === 'react/jsx-runtime') return { jsx: element, jsxs: element, Fragment: Symbol.for('test-fragment') };
         if (Object.hasOwn(imports, specifier)) return { __esModule: true, ...(imports[specifier] as object) };
