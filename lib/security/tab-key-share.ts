@@ -1,61 +1,87 @@
 import type { SessionKeyWrapping } from './client-security-session';
+import { TAB_GRANT_LIFETIME_MS, TAB_REQUEST_ID } from './web-session-proof-header';
 
 export type SharedTabKey<T> = { key: CryptoKey; user: T; wrapping: SessionKeyWrapping | null };
-type Packet<T> =
-    | { type: 'request'; requestId: string; recipient: string }
-    | { type: 'key'; requestId: string; binding: string; value: SharedTabKey<T> }
+type SignalPacket =
+    | { type: 'request-delivery'; requestId: string; recipient: string }
+    | { type: 'offered'; requestId: string }
     | { type: 'retired'; binding: string };
 type Channel = Pick<BroadcastChannel, 'postMessage' | 'close' | 'addEventListener' | 'removeEventListener'>;
+type Admission = { binding: string; delivery: string };
 type Access = {
     currentBinding(): string | null;
     recipient(): Promise<string>;
-    offer(recipient: string): Promise<boolean>;
-    accept(): Promise<string | null>;
+    offer(recipient: string, requestId: string): Promise<string | null>;
+    accept(requestId: string): Promise<Admission | null>;
     reconcile(): void;
 };
 
-export function createTabKeyShare<T>(channel: Channel, access: Access) {
-    let published: { binding: string; value: SharedTabKey<T> } | null = null;
-    let epoch = 0;
-    let disposed = false;
-    const pending = new Map<string, { epoch: number; accepting: boolean; finish(value: SharedTabKey<T> | null): void }>();
-    const validKey = (key: unknown): key is CryptoKey => key instanceof CryptoKey && !key.extractable && key.type === 'secret'
+function validKey(key: unknown): key is CryptoKey {
+    return key instanceof CryptoKey && !key.extractable && key.type === 'secret'
         && key.algorithm.name === 'AES-GCM' && 'length' in key.algorithm && key.algorithm.length === 256
         && key.usages.length === 2 && key.usages.includes('encrypt') && key.usages.includes('decrypt');
-    const onMessage = (event: MessageEvent<Packet<T>>) => {
+}
+
+function deliveryChannel(delivery: string) {
+    return new BroadcastChannel('mediflow.tab-delivery.' + delivery);
+}
+
+export function createTabKeyShare<T>(channel: Channel, access: Access) {
+    type Published = { binding: string; value: SharedTabKey<T> };
+    let published: Published | null = null;
+    let epoch = 0;
+    let disposed = false;
+    const pending = new Map<string, { accept(): void; cancel(): void }>();
+    const offers = new Set<() => void>();
+    const signal = (packet: SignalPacket) => channel.postMessage(packet);
+
+    function clear() {
+        ++epoch;
+        published = null;
+        for (const close of offers) close();
+        for (const request of pending.values()) request.cancel();
+    }
+
+    async function offer(recipient: string, requestId: string, state: Published) {
+        const expiresAt = Date.now() + TAB_GRANT_LIFETIME_MS;
+        const current = () => published === state && access.currentBinding() === state.binding && Date.now() < expiresAt;
+        const delivery = await access.offer(recipient, requestId);
+        if (!delivery || !current()) return;
+        const direct = deliveryChannel(delivery);
+        const close = () => {
+            clearTimeout(timer);
+            offers.delete(close);
+            direct.close();
+        };
+        const timer = setTimeout(close, expiresAt - Date.now());
+        offers.add(close);
+        direct.onmessage = ({ data }) => {
+            try {
+                if (data === 'ready' && current()) direct.postMessage(state);
+            } finally { close(); }
+        };
+        signal({ type: 'offered', requestId });
+    }
+
+    const onMessage = (event: MessageEvent<SignalPacket>) => {
         const packet = event.data;
         if (!packet || disposed) return;
         if (packet.type === 'retired') {
             if (packet.binding === access.currentBinding()) access.reconcile();
             return;
         }
-        if (typeof packet.requestId !== 'string') return;
-        const snapshot = epoch;
-        if (packet.type === 'request') {
-            const state = published;
-            if (!state || access.currentBinding() !== state.binding || !/^[a-f0-9]{64}$/u.test(packet.recipient)) return;
-            void access.offer(packet.recipient).then(offered => {
-                if (offered && !disposed && epoch === snapshot && published === state && access.currentBinding() === state.binding) {
-                    channel.postMessage({ type: 'key', requestId: packet.requestId, binding: state.binding, value: state.value });
-                }
-            }).catch(() => undefined);
-        } else if (packet.type === 'key') {
-            const request = pending.get(packet.requestId);
-            if (!request || request.epoch !== epoch || request.accepting || typeof packet.binding !== 'string'
-                || !packet.value || !validKey(packet.value.key)) return;
-            request.accepting = true;
-            void access.accept().then(binding => {
-                if (!disposed && epoch === snapshot && pending.get(packet.requestId) === request && binding === packet.binding) {
-                    request.finish(packet.value);
-                } else request.finish(null);
-            }).catch(() => request.finish(null));
-        }
+        if (typeof packet.requestId !== 'string' || !TAB_REQUEST_ID.test(packet.requestId)) return;
+        if (packet.type === 'request-delivery' && published && access.currentBinding() === published.binding
+            && typeof packet.recipient === 'string' && /^[a-f0-9]{64}$/u.test(packet.recipient)) {
+            void offer(packet.recipient, packet.requestId, published).catch(() => undefined);
+        } else if (packet.type === 'offered') pending.get(packet.requestId)?.accept();
     };
     channel.addEventListener('message', onMessage as EventListener);
+
     return {
         async publish(value: SharedTabKey<T>): Promise<void> {
-            const snapshot = ++epoch;
-            published = null;
+            clear();
+            const snapshot = epoch;
             const binding = access.currentBinding();
             if (!binding || disposed) return;
             let key = value.key;
@@ -72,23 +98,41 @@ export function createTabKeyShare<T>(channel: Channel, access: Access) {
             if (disposed || epoch !== snapshot) return null;
             const requestId = crypto.randomUUID();
             return new Promise(resolve => {
-                const timer = setTimeout(() => pending.get(requestId)?.finish(null), timeoutMs);
-                pending.set(requestId, { epoch: snapshot, accepting: false, finish(value) {
-                    if (!pending.delete(requestId)) return;
-                    clearTimeout(timer); resolve(value);
-                } });
-                channel.postMessage({ type: 'request', requestId, recipient });
+                let accepting = false;
+                let direct: BroadcastChannel | null = null;
+                const finish = (value: SharedTabKey<T> | null) => {
+                    pending.delete(requestId);
+                    clearTimeout(timer);
+                    direct?.close();
+                    resolve(value);
+                };
+                const timer = setTimeout(() => finish(null), timeoutMs);
+                pending.set(requestId, {
+                    accept() {
+                        if (accepting) return;
+                        accepting = true;
+                        void access.accept(requestId).then(admission => {
+                            if (!pending.has(requestId)) return;
+                            if (!admission || access.currentBinding() !== admission.binding) return finish(null);
+                            direct = deliveryChannel(admission.delivery);
+                            direct.onmessage = ({ data }: MessageEvent<Published>) => {
+                                finish(data?.binding === admission.binding && access.currentBinding() === admission.binding
+                                    && validKey(data.value?.key) ? data.value : null);
+                            };
+                            direct.postMessage('ready');
+                        }).catch(() => finish(null));
+                    },
+                    cancel: () => finish(null),
+                });
+                signal({ type: 'request-delivery', requestId, recipient });
             });
         },
         announceRetirement(binding: string): void {
-            channel.postMessage({ type: 'retired', binding });
+            signal({ type: 'retired', binding });
         },
-        clear(): void {
-            ++epoch; published = null;
-            for (const request of pending.values()) request.finish(null);
-        },
+        clear,
         dispose(): void {
-            this.clear(); disposed = true;
+            clear(); disposed = true;
             channel.removeEventListener('message', onMessage as EventListener); channel.close();
         },
     };
