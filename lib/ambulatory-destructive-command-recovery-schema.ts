@@ -4,6 +4,7 @@ import { initializeSqliteSchema } from './sqlite-schema';
 import { schemaSnapshot, schemaDifferences } from './sqlite-schema-shape';
 
 const PREDECESSORS = new Map([
+    [18, '4f6974c0a2eeab4a33c64291986da3abb9e6a30e6a8ddf49133cd59c4c7cb0aa'],
     [17, 'b4725fc2c4d77c909947d8da241b94d6d5480ccc64dc274e8eaba0897f7ceece'],
     [16, 'ea327353130d278b5b335db78345238d6f46a46049f6009efd76686b364153bb'],
     [15, 'bec9309e8ae86ea150f291ec74cb58bcbb5e55ed49bab11e5fd67d7665a135cc'],
@@ -35,6 +36,10 @@ export const RETIRED_FEATURE_TABLES_SQL: readonly string[] = [
     "CREATE UNIQUE INDEX headless_soap_entry_commits_entry_id_unique ON headless_soap_entry_commits (entry_id)",
     "CREATE UNIQUE INDEX headless_soap_entry_commits_receipt_ref_unique ON headless_soap_entry_commits (receipt_ref)"
 ];
+export function isRecoveryPredecessorVersion(version: number): boolean {
+    return PREDECESSORS.has(version);
+}
+
 export function assertAmbulatoryCommandPredecessorRecoverySchema(probe: Database.Database): void {
     const version = Number(probe.pragma('user_version', { simple: true }));
     const fingerprint = PREDECESSORS.get(version);
@@ -42,6 +47,10 @@ export function assertAmbulatoryCommandPredecessorRecoverySchema(probe: Database
     const canonical = new Database(':memory:');
     try {
         initializeSqliteSchema(canonical);
+        canonical.exec('ALTER TABLE patients DROP COLUMN exemption_details');
+        for (const table of ['entries', 'therapies', 'prosthetic_prescriptions']) {
+            canonical.exec(`ALTER TABLE ${table} DROP COLUMN source_entry_id`);
+        }
         if (version >= 13 && version < 18) {
             canonical.pragma('foreign_keys = OFF');
             const mandateDdl = (canonical.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='agent_mandates'").get() as { sql: string }).sql;

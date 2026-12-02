@@ -106,6 +106,16 @@ function attachmentCurrentness(overrides: Record<string, unknown> = {}) {
     };
 }
 
+test('visit links in a portable archive require a root entry belonging to the same patient', async () => {
+    const entry = basePayload.entries[0];
+    const patients = [...basePayload.patients, { ...basePayload.patients[0], id: 'pat-2' }];
+    for (const [sourceEntryId, patientId] of [['missing', entry.patientId], [entry.id, 'pat-2'], ['child', entry.patientId]]) {
+        const entries = [entry, { ...entry, id: 'child', sourceEntryId, patientId }];
+        await assert.rejects(() => createBackupArtifact({ ...basePayload, patients, entries }),
+            (error: unknown) => error instanceof BackupArtifactError && error.code === 'invalid-patient-link');
+    }
+});
+
 test('patient identities must already be unique text before the SQLite restore', async () => {
     for (const invalid of [[{ id: 42 }], [{ id: 'synthetic' }, { id: 'synthetic' }]]) {
         const artifact = JSON.parse(JSON.stringify(await createBackupArtifact(basePayload)));

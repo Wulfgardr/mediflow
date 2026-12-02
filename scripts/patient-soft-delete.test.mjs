@@ -143,7 +143,7 @@ function assertPatientProfileTombstones({ route, routeSource, profileSource, dis
         operation: PATIENT_PROFILE_READ_OPERATION.id, actor: admitted.actor, purpose: admitted.purpose,
         patientId, scope: admitted.scope,
     } : null;`, 'query must retain admitted patient, purpose and scope');
-    assertSyntax(consume.body.statements[1], 'const snapshot = query ? queryPatientProfile(query) : null;',
+    assertSyntax(consume.body.statements[1], "const snapshot = query ? queryPatientProfile(query, input.projection === 'web') : null;",
         'the admitted query must reach the filtered lookup');
     assertSyntax(consume.body.statements.at(-1), 'return { ok: true, profile: snapshot, scopeAmbulatoryId };',
         'profile read must return the filtered snapshot');
@@ -152,7 +152,7 @@ function assertPatientProfileTombstones({ route, routeSource, profileSource, dis
     assert.ok(!ts.getModifiers(queries[0])?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
         'the raw query must stay private');
     const queryBody = queries[0].body.statements;
-    assert.equal(queryBody.length, 4, 'query must retain operation check, filtered lookup and absent result');
+    assert.equal(queryBody.length, 7, 'query must retain the filtered lookup, absence guard and projection');
     assertSyntax(queryBody[1], 'const condition = and(eq(patients.id, query.patientId), activePatients());',
         'profile predicate must bind the admitted patient and exclude tombstones');
     const patient = constantDeclaration(queryBody[2], 'patient');
@@ -163,8 +163,10 @@ function assertPatientProfileTombstones({ route, routeSource, profileSource, dis
             .where(and(condition, eq(patientsToAmbulatories.ambulatoryId, query.scope.ambulatoryId))).get()?.patient
         : dbServer.select().from(patients).where(condition).get()`,
     'scoped query must retain membership and both branches must retain the active predicate');
-    assertSyntax(queryBody[3], 'return patient ? projectDetail(patient) : null;',
+    assertIfReturn(queryBody[3], '!patient', 'null',
         'absent profile must stay absent before projection');
+    assertSyntax(queryBody[4], 'const profile = projectDetail(patient);', 'project only the filtered patient');
+    assertSyntax(queryBody.at(-1), 'return profile;', 'return the projected patient');
     assert.deepEqual(unfilteredPatientReads('lib/patient-profile-service.ts', profileSource), [],
         'every profile lookup must exclude tombstones');
 
@@ -262,9 +264,11 @@ test('profile tombstone guard rejects broken imports, delegation, filters, 404s 
         ['unscoped profile loses the predicate', 'profileSource', '.where(condition).get()', '.where(eq(patients.id, query.patientId)).get()'],
         ['scoped profile loses membership scope', 'profileSource', '.where(and(condition, eq(patientsToAmbulatories.ambulatoryId, query.scope.ambulatoryId)))', '.where(condition)'],
         ['raw query becomes public', 'profileSource', 'function queryPatientProfile(', 'export function queryPatientProfile('],
-        ['absent profile becomes an object', 'profileSource', 'return patient ? projectDetail(patient) : null;', 'return patient ? projectDetail(patient) : {};'],
+        ['absent profile becomes an object', 'profileSource', 'if (!patient) return null;', 'if (!patient) return {};'],
         ['query scope is replaced with local access', 'profileSource', 'patientId, scope: admitted.scope,', "patientId, scope: { kind: 'local' },"],
-        ['query skips the filtered implementation', 'profileSource', 'const snapshot = query ? queryPatientProfile(query) : null;', 'const snapshot = query ? uncheckedPatientProfile(query) : null;'],
+        ['query skips the filtered implementation', 'profileSource', 'query ? queryPatientProfile(', 'query ? uncheckedPatientProfile('],
+        ['query requests visit details outside the web projection', 'profileSource',
+            "queryPatientProfile(query, input.projection === 'web')", 'queryPatientProfile(query, true)'],
         ['GET ignores admission denial', 'routeSource', 'if (!resolved.ok)', 'if (false)'],
         ['profile preflight loses 404', 'profileSource',
             "if (!existing) return { status: 404, value: { error: 'Not found' } };",

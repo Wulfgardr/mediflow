@@ -4,6 +4,7 @@ export const ENCRYPTED_COLUMNS_BY_TABLE = {
         'phone',
         'caregiver',
         'exemptions',
+        'exemptionDetails',
         'diagnoses',
         'allergies',
         'statusReason',

@@ -191,7 +191,7 @@ di un allegato verificano i formati previsti per quei percorsi.
 ### `entries`: diario clinico
 
 - Cifrate: `title`, `content`, `metadata`, `attachments`, `deletion_reason`
-- In chiaro: `id`, `patient_id`, `type`, `date`, `created_at`, `setting`, `deleted_at`, `version`, `updated_at`, `recorded_by`
+- In chiaro: `id`, `patient_id`, `source_entry_id`, `type`, `date`, `created_at`, `setting`, `deleted_at`, `version`, `updated_at`, `recorded_by`
 - Leggibile senza chiave: tipo, data e setting della nota; chi è il paziente; il nome dell'operatore che l'ha registrata (ADR 0183), come già nell'audit.
 
 ### `exemption_import_receipts`: ricevute di import delle esenzioni
@@ -235,7 +235,7 @@ di un allegato verificano i formati previsti per quei percorsi.
 
 ### `patients`: anagrafica e sintesi clinica
 
-- Cifrate: `address`, `phone`, `caregiver`, `exemptions`, `diagnoses`, `allergies`, `status_reason`, `notes`, `ai_summary`, `document_insights`, `archive_reason`, `archive_note`, `deletion_reason`
+- Cifrate: `address`, `phone`, `caregiver`, `exemptions`, `exemption_details`, `diagnoses`, `allergies`, `status_reason`, `notes`, `ai_summary`, `document_insights`, `archive_reason`, `archive_note`, `deletion_reason`
 - In chiaro: `id`, `first_name`, `last_name`, `tax_code`, `identifier_type`, `identifier_history`, `birth_date_precision`, `birth_year`, `birth_date`, `is_adi`, `is_archived`, `ambulatory_id`, `created_at`, `updated_at`, `monitoring_profile`, `version`, `deleted_at`, `ai_summary_generated_at`, `ai_summary_context_hash`
 - Leggibile senza chiave: nome, cognome, codice fiscale, data di nascita, profilo di monitoraggio, ADI e stato di archiviazione. Quando cambia l’identificativo del paziente, lo storico conserva in chiaro il tipo e il valore prima e dopo la modifica, la versione, la data e il riferimento all’operatore.
 
@@ -252,7 +252,7 @@ di un allegato verificano i formati previsti per quei percorsi.
 ### `prosthetic_prescriptions`: prescrizioni protesiche
 
 - Cifrate: `description`, `measures`, `clinical_reason`, `regional_prescription_id`, `supplier`, `collaudo_outcome`, `document_refs`, `notes`
-- In chiaro: `id`, `patient_id`, `prescribed_at`, `status`, `category`, `iso_code`, `collaudo_at`, `source`, `version`, `created_at`, `updated_at`, `catalog_snapshot`
+- In chiaro: `id`, `patient_id`, `source_entry_id`, `prescribed_at`, `status`, `category`, `iso_code`, `collaudo_at`, `source`, `version`, `created_at`, `updated_at`, `catalog_snapshot`
 - Leggibile senza chiave: categoria, codice ISO, stato, date e snapshot della voce scelta con descrizione, fonte e riferimenti agli originali. Lo snapshot collega una scelta al paziente ed è dato sanitario in chiaro.
 
 ### `prosthetics_catalog_entries`: repertorio della protesica
@@ -317,7 +317,7 @@ dati nel restore. Conservare i backup come gli altri dati sensibili.
 ### `therapies`: terapie farmacologiche
 
 - Cifrate: `motivation`, `deletion_reason`
-- In chiaro: `id`, `patient_id`, `drug_name`, `dosage`, `status`, `start_date`, `end_date`, `created_at`, `active_principle`, `diagnosis_code`, `diagnosis_name`, `version`, `updated_at`, `deleted_at`, `aic`, `atc`
+- In chiaro: `id`, `patient_id`, `source_entry_id`, `drug_name`, `dosage`, `status`, `start_date`, `end_date`, `created_at`, `active_principle`, `diagnosis_code`, `diagnosis_name`, `version`, `updated_at`, `deleted_at`, `aic`, `atc`
 - Leggibile senza chiave: farmaco, dosaggio, principio attivo, codice e nome della diagnosi, AIC, ATC, stato e date.
 
 ### `users`: account locale e involucro della chiave
