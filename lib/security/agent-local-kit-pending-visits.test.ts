@@ -18,7 +18,8 @@ const { dbServer, openDbServer } = await import('../db-server.ts');
 openDbServer();
 const fixture = await import('../test-fixtures/clinical-writer-composition.ts');
 fixture.seedComposition();
-const { createAgentLocalKitStore } = await import('../agent-local-kit-store.ts');
+const { createAgentLocalKitStore, LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY } = await import('../agent-local-kit-store.ts');
+const { PendingAgentVisitsChanged } = await import('../agent-registration-store.ts');
 const { createAgentPairingStore } = await import('../agent-pairing-store.ts');
 const { createAgentCassetteStore } = await import('../agent-cassette-store.ts');
 const { applyAgentVisit } = await import('../agent-visit-application.ts');
@@ -60,7 +61,7 @@ test('a visit deposited by the connected kit stays applicable after the first co
     const { connection, publicKey } = await connectLocalKit();
     const pending = await depositClosedNote(connection.bearerToken, publicKey);
     const kit = createAgentLocalKitStore(database);
-    database.prepare('DELETE FROM settings WHERE key=?').run('agent.localKitPatientReferenceKey');
+    database.prepare('DELETE FROM settings WHERE key=?').run(LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY);
     const kitPath = mkdtempSync(join(directory, 'kit-'));
     restrictNewPrivateDirectory(kitPath);
     const status = kit.saveKitPath(kitPath, fixture.session.userId, generation);
@@ -71,11 +72,25 @@ test('a visit deposited by the connected kit stays applicable after the first co
     assert.equal(receipt.status, 'applied');
 });
 
-test('reconnecting the kit revokes the agent, so visits it deposited before can no longer be applied', async () => {
+test('a confirmed disconnect rotates the reference on reconnect and preserves review of the closed visit', async () => {
     const { connection, publicKey } = await connectLocalKit();
     const pending = await depositClosedNote(connection.bearerToken, publicKey);
     const kit = createAgentLocalKitStore(database);
-    kit.disconnect(fixture.session.userId, generation);
-    await connectLocalKit();
-    assert.throws(() => applyAgentVisit(request, fixture.session, { ...pending, expectedVersion: version() }), /AGENT_APPLICATION_DENIED/);
+    const readSalt = () => database.prepare('SELECT value FROM settings WHERE key=?').pluck().get(LOCAL_KIT_REFERENCE_PARAMETERS_SETTING_KEY);
+    const salt = readSalt();
+    assert.equal(typeof salt, 'string');
+    assert.throws(() => kit.disconnect(fixture.session.userId, generation, connection.agentRef, 0), PendingAgentVisitsChanged);
+    assert.equal(readSalt(), salt);
+    assert.equal(kit.status(fixture.session.userId).active, true);
+
+    kit.disconnect(fixture.session.userId, generation, connection.agentRef, 1);
+    assert.equal(readSalt(), undefined);
+    const replacement = await connectLocalKit();
+    assert.notEqual(replacement.connection.patientReferenceKey, connection.patientReferenceKey);
+    const pairings = createAgentPairingStore(database);
+    assert.equal(database.transaction(() => pairings.principal(connection.bearerToken)).immediate(), null);
+    const receipt = applyAgentVisit(request, fixture.session, { ...pending, expectedVersion: version() });
+    assert.equal(receipt.status, 'applied');
+    assert.deepEqual(database.prepare("SELECT proposer_ref, mandate_ref FROM audit_events WHERE event_type='agent.visit.applied' AND subject_ref=?").all(pending.visitId),
+        [{ proposer_ref: connection.agentRef, mandate_ref: connection.mandateRef }]);
 });
