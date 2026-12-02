@@ -122,6 +122,7 @@ export interface Patient {
     aiSummaryContextHash?: string;
     documentInsights?: DocumentInsight[]; // Last 3 scanned docs
     exemptions?: string[];
+    exemptionDetails?: VisitExemption[];
     notes?: string;
     monitoringProfile?: string;
     diagnoses?: Diagnosis[];
@@ -148,7 +149,18 @@ export interface Ambulatory {
     createdAt: Date;
 }
 
+export interface VisitExemption {
+    catalogUpdatedAt: string | null;
+    id: string;
+    sourceEntryId: string;
+    code: string;
+    description: string;
+    startDate: string;
+}
+
 export interface Diagnosis {
+    id?: string;
+    sourceEntryId?: string;
     code: string;
     description: string;
     system: string;
@@ -158,6 +170,7 @@ export interface Diagnosis {
 }
 
 export interface ClinicalEntry {
+    sourceEntryId?: string | null;
     recordedBy?: string | null;
     id: string;
     patientId: string;
@@ -1057,6 +1070,18 @@ class MedicalApiClient {
         return page;
     }
 
+    async prepareVisitCommit(draft: import('./visit-commit-prepare').VisitDraft) {
+        const signal = this.getSessionReadSignal();
+        if (!this.masterKey) throw new Error('Sessione bloccata.');
+        const snapshot = structuredClone(draft);
+        const patient = await this.patients.get(snapshot.patientId, { signal });
+        if (!patient) throw new Error('Scheda non disponibile.');
+        const { prepareVisitCommit } = await import('./visit-commit-prepare');
+        const command = await prepareVisitCommit(snapshot, patient, value => this.sealLocalDraft(value));
+        signal.throwIfAborted();
+        return command;
+    }
+
     async applyPatientSmartImport(
         patientId: string,
         input: {
@@ -1423,6 +1448,7 @@ export type ProstheticPrescriptionStatus = 'draft' | 'prescribed' | 'submitted' 
 export type ProstheticPrescriptionCategory = 'standard' | 'oxygen' | 'repair' | 'replacement' | 'trial' | 'other';
 
 export interface ProstheticPrescription {
+    sourceEntryId?: string | null;
     catalogSelection?: ProstheticsCatalogSelection;
     catalogSnapshot?: ProstheticsSnapshot | null;
     id: string;
@@ -1545,6 +1571,7 @@ export interface ExemptionCode {
 }
 
 export interface Therapy {
+    sourceEntryId?: string | null;
     id: string;
     patientId: string;
     drugName: string;

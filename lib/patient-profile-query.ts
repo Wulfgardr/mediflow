@@ -32,6 +32,7 @@ export interface PatientProfileView {
     phone: string | null;
     caregiver: string | null;
     exemptions: string | null;
+    exemptionDetails?: string;
     diagnoses: string | null;
     allergies?: string | null;
     monitoringProfile: string | null;

@@ -305,6 +305,7 @@
     "POST agent-mandates/incoming/items": "agent-visit-application.test.ts",
     "POST auth/native/patient-document": "patient-document-create-command.test.ts",
     "POST patients/document-create": "patient-document-create-command.test.ts",
+    "POST patients/[id]/visit-commit": "visit-commit.test.ts",
     "POST patients/[id]/notes-commit": "patient-profile-review.test.ts"
   },
   "registeredWrites": {
@@ -407,6 +408,12 @@
     "lib/test-container-clear.ts": {
       "patients": 2
     },
+    "lib/visit-commit.ts": {
+      "therapies": 1,
+      "prosthetic_prescriptions": 1,
+      "entries": 2,
+      "patients": 1
+    },
     "lib/therapy-write-operation.ts": {
       "therapies": 2
     }
@@ -434,6 +441,7 @@
         "phone",
         "caregiver",
         "exemptions",
+        "exemptionDetails",
         "diagnoses",
         "allergies",
         "statusReason",

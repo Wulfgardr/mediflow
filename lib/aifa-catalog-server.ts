@@ -46,7 +46,7 @@ export type AifaCatalogImportResult = AifaCatalogStatus & {
     totalRecords: number;
 };
 
-function readCatalogStatus(connection: Pick<typeof dbServer, 'select'>): AifaCatalogStatus {
+export function readCatalogStatus(connection: Pick<typeof dbServer, 'select'>): AifaCatalogStatus {
     const countRow = connection.select({ total: sql<number>`count(*)` }).from(drugs).get();
     const manifestRow = connection.select({ value: settings.value }).from(settings)
         .where(eq(settings.key, AIFA_CATALOG_MANIFEST_SETTING_KEY)).get();

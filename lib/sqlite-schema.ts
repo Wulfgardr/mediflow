@@ -789,6 +789,11 @@ function applySchemaGuards(sqlite: Database.Database) {
         retire.run(id);
         if (!retired.get(id)) throw new Error('Patient identity retirement backfill failed');
     }
+    ensureColumn(sqlite, 'patients', 'exemption_details', 'exemption_details TEXT');
+    ensureColumn(sqlite, 'entries', 'source_entry_id', 'source_entry_id TEXT REFERENCES entries(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED');
+    for (const table of ['therapies', 'prosthetic_prescriptions']) {
+        ensureColumn(sqlite, table, 'source_entry_id', 'source_entry_id TEXT REFERENCES entries(id) ON DELETE SET NULL');
+    }
     retireRemovedFeatureTables(sqlite);
 }
 

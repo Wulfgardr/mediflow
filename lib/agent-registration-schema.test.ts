@@ -1,3 +1,4 @@
+import { removeVisitColumnsFromFixture } from './visit-schema.test-support.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ test('v15 admission preserves its original and migrates to the current version w
     try {
         const predecessor = new Database(file);
         initializeSqliteSchema(predecessor);
+        removeVisitColumnsFromFixture(predecessor);
         predecessor.exec('DROP TABLE entry_revisions; DROP TABLE agent_unlock_grants; DROP TABLE agent_registrations');
         const mandateDdl = (predecessor.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='agent_mandates'").get() as { sql: string }).sql;
         predecessor.pragma('foreign_keys = OFF');

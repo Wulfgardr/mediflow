@@ -28,7 +28,7 @@ const prescriptionOrdinalSchema = z.union([
 
 const prostheticStatusSchema = z.enum(PROSTHETIC_PRESCRIPTION_STATUSES);
 const prostheticCategorySchema = z.enum(PROSTHETIC_PRESCRIPTION_CATEGORIES);
-const catalogSelectionSchema = z.object({ entryId: z.string().min(1).max(2048), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const catalogSelectionSchema = z.object({ entryId: z.string().min(1).max(2048), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 const prostheticSourceSchema = z.enum(PROSTHETIC_PRESCRIPTION_SOURCES);
 
 const serviceStatusSchema = z.enum(SERVICE_PRESCRIPTION_STATUSES);

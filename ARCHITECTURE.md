@@ -65,6 +65,14 @@ La UI conserva questi valori dalla voce visualizzata, prima della conferma,
 e rilegge tramite la live query dopo il successo. Non cambia la superficie
 `/api/v1` né introduce collegamenti regionali.
 
+### Registrazione della visita Web
+
+`POST /api/patients/[id]/visit-commit` salva la nota, le voci confermate e un evento di audit nella stessa transazione SQLite. Richiede una sessione operatore Web locale, la generazione corrente dell’archivio e un paziente attivo nell’ambulatorio selezionato. La ricevuta contiene l’ID della nota, gli ID delle singole voci con il relativo `sourceEntryId`, la nuova versione della scheda e l’ID dell’audit.
+
+Il client sbloccato prepara il comando con `db.prepareVisitCommit`. Legge la versione osservata della scheda, aggiunge diagnosi ed esenzioni ai dati precedenti e cifra i campi protetti con la chiave della sessione. L’host verifica le selezioni sui cataloghi locali e la completezza delle risposte alle scale. La corrispondenza tra i valori confermati e il contenuto cifrato dipende dal client Web che possiede la chiave.
+
+Per ripetere una richiesta dopo una perdita di connessione, il client conserva il comando già cifrato e il suo UUID `entryAttempt`. Il reinvio restituisce la stessa ricevuta con HTTP 200. Un contenuto diverso con lo stesso UUID o una versione superata restituiscono 409. Un paziente assente, archiviato, nel cestino o fuori ambulatorio restituisce 404 anche al reinvio.
+
 ### Porte locali (default)
 
 | Componente | Default | Note |

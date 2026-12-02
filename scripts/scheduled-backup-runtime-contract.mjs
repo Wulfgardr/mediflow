@@ -29,7 +29,7 @@ export const SCHEDULED_BACKUP_RUNTIME_ROSTER = Object.freeze([
   ['lib/ambulatory-destructive-command-contract.ts', 'cfe41527fa09e7a0a16afebbbd48fe303c0a2fee229cf7d00bf637e83cd08315'],
   ['lib/agent-cassette-contract.ts', 'c69e207eb24c93d19c02b3de3431db5896baf3e3f11d1a77de5d165a28f6f798'],
   ['lib/agent-cassette-crypto.ts', 'bfe97efa318f110c72c3a0ffbeff91b433248293dff70e0e8ab20c63a7747dc3'],
-  ['lib/backup-artifact.ts', '2f2d0a7dee28672966648baac5f6fd5ec8d1fe36733f0a089a510937b1863954'],
+  ['lib/backup-artifact.ts', 'e8e2d04c68872227e400d9eafe2dd9696160c597c8e19d82d1340011418cf5f6'],
   ['lib/backup-row-layout.ts', '5e423046fa0b666b50e1ad398a228ce2a5a79269d62cabcb761236bca483a9dc'],
   ['lib/entry-revision-backup.ts', 'e21fd3dc8f8d2c847695129fc25f617dab2218da567dd754ad9f163eed189edd'],
   ['lib/diary-revision-envelope.ts', '4fc45b1aa7a61453a183fb6ee911c47e328c9875334c56360104f54e9f37757e'],
