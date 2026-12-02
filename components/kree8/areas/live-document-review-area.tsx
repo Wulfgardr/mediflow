@@ -11,21 +11,46 @@ import {
 } from 'lucide-react';
 
 import type { AreaId } from '../cockpit-shared';
-import type { Kree8Patient, Kree8PatientWorkspace } from '@/lib/patient-workspace';
+import { db } from '@/lib/db';
+import { useLiveQuery } from '@/lib/live-query';
+import { buildPatientWorkspace, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
 import styles from '../kree8-clinical-cockpit-document-review.module.css';
 
 /* Issue 109, riferimento 68 */
 function LiveDocumentReviewArea({
   patient,
-  workspace,
   onOpenArea,
   commandTrigger,
 }: {
   patient?: Kree8Patient | null;
-  workspace?: Kree8PatientWorkspace | null;
   onOpenArea: (area: AreaId) => void;
   commandTrigger?: ReactNode;
 }) {
+  const workspace = useLiveQuery<Kree8PatientWorkspace | null>(
+    async () => {
+      if (!patient) return null;
+      const patientId = patient.id;
+      const [entries, therapies, checkups, observations, attachments] = await Promise.all([
+        db.entries.query({ patientId }).toArray(),
+        db.therapies.query({ patientId }).toArray(),
+        db.checkups.query({ patientId }).toArray(),
+        db.observations.query({ patientId }).toArray(),
+        db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
+      ]);
+
+      return buildPatientWorkspace({
+        patient,
+        entries,
+        therapies,
+        checkups,
+        observations,
+        attachments,
+      });
+    },
+    [patient?.id],
+    undefined,
+    ['patients', 'entries', 'therapies', 'checkups', 'observations', 'attachments'],
+  );
   const isWorkspaceLoading = workspace === undefined;
   const codingHints = workspace?.codingHints ?? [];
   const documentNames = workspace?.recentAttachmentNames ?? [];

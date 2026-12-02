@@ -358,7 +358,7 @@ function IncaricoArea({
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (selected && anchor?.getAttribute('href')?.startsWith(`/patients/${selected.id}/`)) rememberRow(selected.id);
     }} data-patient-directory={proposal ? 'proposal' : undefined}>
-      <PageHeader title="Pazienti" actions={<Link href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link>} />
+      <PageHeader title="Pazienti" actions={<Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link>} />
       <div className={patientStyles.directoryToolbar} data-patient-directory-tools>
         <label className={classNames('mf-composite-field', patientStyles.patientSearchField)}>
           <Search size={16} aria-hidden="true" />
@@ -494,7 +494,7 @@ function IncaricoArea({
               <span>{selected.pathway}</span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
-              <Link href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
+              <Link prefetch={false} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
               </Link>
@@ -529,7 +529,7 @@ function IncaricoArea({
                     onKeyDown={handleActionMenuKeyDown}
                   >
                     {overflowActions.map(({ href, icon, label, run }) => href ? (
-                      <Link key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => setIsActionsOpen(false)}>
+                      <Link prefetch={false} key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => setIsActionsOpen(false)}>
                         {icon}{label}
                       </Link>
                     ) : (

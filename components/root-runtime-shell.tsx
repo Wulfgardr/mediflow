@@ -1,22 +1,28 @@
 'use client';
 
-
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { AgentIncomingRunner } from '@/components/agent-incoming-runner';
 import { LocalUiRuntimeLease } from '@/components/local-ui-runtime-lease';
 import { PluginLocalUiPairing } from '@/components/plugin-local-ui-pairing';
 import { RuntimeTwinWorkspace } from '@/components/runtime-twin-workspace';
 import { AppRevisionGuard } from '@/components/app-revision-guard';
 import { PrivacyProvider } from '@/components/privacy-provider';
-import { SecurityProvider } from '@/components/security-provider';
+import { SecurityProvider, useSecurity } from '@/components/security-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { UIAccessibilityProvider } from '@/components/ui-accessibility-provider';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { ToastProvider } from '@/components/ui/toast-provider';
 
 const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8', '/mockups/scheda']);
+
+const AgentIncomingRunner = dynamic(() => import('@/components/agent-incoming-runner').then(module => module.AgentIncomingRunner), { ssr: false });
+
+function SessionAgentIncoming() {
+  const { isLocked, unlockCredential, user } = useSecurity();
+  return !isLocked && unlockCredential === 'passphrase' && user?.role === 'admin' ? <AgentIncomingRunner /> : null;
+}
 
 export function RootRuntimeShell({
   children,
@@ -42,7 +48,7 @@ export function RootRuntimeShell({
       <ThemeProvider defaultTheme="system" storageKey="mediflow-theme">
         <AppRevisionGuard fingerprint={fingerprint} />
         <SecurityProvider>
-          <AgentIncomingRunner />
+          <SessionAgentIncoming />
           <LocalUiRuntimeLease />
           <PluginLocalUiPairing />
           <UIAccessibilityProvider>
