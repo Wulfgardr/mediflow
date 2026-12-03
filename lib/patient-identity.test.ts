@@ -76,7 +76,7 @@ test('formatPatientNamePart formats uniformly cased fields and preserves curated
         ['d’angelo', 'D’Angelo'], ['oʼneill', 'OʼNeill'], ['ROSSI-BIANCHI', 'Rossi-Bianchi'],
         ['ANNE‑MARIE', 'Anne‑Marie'], ['MARIA DE LOS ANGELES', 'Maria De Los Angeles'],
         ['NICOLÒ', 'Nicolò'], ['giusèppe', 'Giusèppe'], ['E\u0301LISE', 'E\u0301lise'],
-        ['ΑΛΕΞΑΝΔΡΟΣ', 'Αλεξανδρος'], ['李明', '李明'],
+        ['ΑΛΕΞΑΝΔΡΟΣ', 'Αλεξανδρος'], ['李明', '李明'], ['FHIR12345678', 'Fhir12345678'],
         ['McDonald', 'McDonald'], ['DeLuca', 'DeLuca'], ["d'Angelo", "d'Angelo"],
         ['de la Cruz', 'de la Cruz'], ['JO McDonald', 'JO McDonald'],
         ['  DE  LUCA  ', '  De  Luca  '], ['', ''], ['   ', '   '],

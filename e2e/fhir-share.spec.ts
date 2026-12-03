@@ -23,7 +23,7 @@ async function createSyntheticPatient(page: Page): Promise<{ id: string; name: s
     });
     if (!response.ok) throw new Error(`Fixture FHIR: HTTP ${response.status}`);
     const { id } = await response.json() as { id: string };
-    return { id, name: `${lastName} ${firstName}` };
+    return { id, name: `${lastName} Fhir${suffix}` };
   }, marker);
 }
 
