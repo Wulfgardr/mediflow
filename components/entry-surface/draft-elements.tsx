@@ -1,0 +1,131 @@
+'use client';
+
+import { useDeferredValue, useMemo, useRef, useState, type Dispatch } from 'react';
+import Link from 'next/link';
+import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
+import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
+import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { InlineFinder, type FinderRequest } from './inline-finder';
+import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import { RecognizedChips } from './recognized-chips';
+import { RecordToolbar } from '@/components/record-toolbar';
+import styles from './entry-surface.module.css';
+
+function localDay() {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+export function itemDetail(item: SurfaceItem): string {
+    switch (item.kind) {
+        case 'therapy': return [item.drugName, item.packaging, item.dosage].filter(Boolean).join(' · ');
+        case 'exemption': return `dal ${new Date(item.startDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
+        case 'prosthetic': return 'bozza di prescrizione';
+        case 'diagnosis': return item.description;
+    }
+}
+
+export function useSurfaceChips(text: string, state: DraftItemsState, existing: ExistingRecords) {
+    const catalogState = useClinicalEntryCatalog();
+    const catalog = catalogState.status === 'ready' ? catalogState.catalog : undefined;
+    const deferredText = useDeferredValue(text);
+    const diagnoses = catalogState.status === 'ready' ? catalogState.diagnoses : 'idle';
+    if (catalog && diagnoses === 'idle' && mentionsLexiconDiagnosis(deferredText)) loadClinicalEntryDiagnoses();
+    const chips = useMemo(() => catalog ? projectChips(deferredText, matchClinicalEntry(deferredText, catalog.index), state, existing) : [],
+        [catalog, deferredText, state, existing]);
+    return { status: catalogState.status, catalog, chips, diagnoses };
+}
+
+export function DraftElements({ recognition, state, dispatch, patientId, initialFinder }: {
+    recognition: ReturnType<typeof useSurfaceChips>;
+    state: DraftItemsState;
+    dispatch: Dispatch<DraftItemsAction>;
+    patientId: string;
+    initialFinder?: FinderKind;
+}) {
+    const { catalog, chips, status, diagnoses } = recognition;
+    const [finder, setFinder] = useState<FinderRequest | null>(initialFinder ? { kind: initialFinder, query: '' } : null);
+    const trigger = useRef<HTMLElement | null>(null);
+    const open = (request: FinderRequest) => {
+        trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setFinder(request);
+    };
+    const close = () => {
+        setFinder(null);
+        requestAnimationFrame(() => trigger.current?.isConnected ? trigger.current.focus() : undefined);
+    };
+    const activate = (chip: SurfaceChip) => {
+        const candidate = chip.candidates[0];
+        if (chip.action === 'add-diagnosis' && catalog?.diagnosisSnapshot) {
+            const row = catalog.diagnosis(candidate.code);
+            if (row) {
+                dispatch({ type: 'accept', item: { id: crypto.randomUUID(), included: true, chip: chip.key, kind: 'diagnosis', label: candidate.label,
+                    code: row.code, description: row.title, canonicalUri: row.uri, datasetSnapshotId: catalog.diagnosisSnapshot } });
+                return;
+            }
+        }
+        if (chip.action === 'add-exemption' && catalog) {
+            const row = catalog.exemption(candidate.code);
+            if (row) {
+                dispatch({ type: 'accept', item: { id: crypto.randomUUID(), included: true, chip: chip.key, kind: 'exemption', label: row.description,
+                    code: row.code, description: row.description, catalogUpdatedAt: row.updatedAt, startDate: localDay() } });
+                return;
+            }
+        }
+        if (chip.action === 'find-drug') open({ kind: 'drug', query: candidate.label, chip: chip.key });
+        else if (chip.action === 'find-prosthetic') open({ kind: 'prosthetic', query: chip.label, chip: chip.key, candidateIds: chip.candidates.map(item => item.catalogId) });
+        else if (chip.action === 'find-diagnosis' || chip.action === 'add-diagnosis') open({ kind: 'diagnosis', query: candidate.label, chip: chip.key });
+        else if (chip.action === 'find-exemption' || chip.action === 'add-exemption') open({ kind: 'exemption', query: candidate.code, chip: chip.key });
+    };
+    const scaleChip = chips.find(chip => chip.action === 'open-scale' && chip.state === 'proposal');
+
+    return <div className={styles.elements}>
+        <RecognizedChips chips={chips.filter(chip => chip.action !== 'open-scale')} status={status}
+            onActivate={activate} onDismiss={chip => dispatch({ type: 'dismiss', chip: chip.key })} />
+        {scaleChip ? <p className={styles.hint}>
+            <Link href={`/patients/${patientId}/scales/${encodeURIComponent(scaleChip.candidates[0].code)}`} className="mf-button-text">
+                Compila {scaleChip.label} nel registro delle scale</Link>
+        </p> : null}
+        <RecordToolbar className={styles.addRow} label="Aggiungi">
+            <h3 className={styles.sub}>Aggiungi</h3>
+            {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton}
+                aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
+                    if (finder?.kind === kind) { close(); return; }
+                    trigger.current = event.currentTarget;
+                    if (kind === 'diagnosis') loadClinicalEntryDiagnoses();
+                    setFinder({ kind, query: '' });
+                }}>{label}</button>)}
+        </RecordToolbar>
+        {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
+            onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }} /> : null}
+        <section className={styles.items} aria-labelledby="nella-bozza-titolo">
+            <h3 id="nella-bozza-titolo" className={styles.sub}>Nella bozza</h3>
+            <ul>
+                <li className={styles.itemRow}>
+                    <span className={styles.freshDot} aria-hidden="true" />
+                    <span><b>Diario</b> · la voce scritta qui sopra<small>→ Diario</small></span>
+                </li>
+                {state.items.map(item => <li key={item.id} className={styles.itemRow} data-testid="entry-draft-item">
+                    <span className={styles.freshDot} aria-hidden="true" />
+                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
+                        <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
+                    <button type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
+                        onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
+                </li>)}
+            </ul>
+        </section>
+    </div>;
+}
+
+export function ReviewElements({ items, dispatch }: { items: SurfaceItem[]; dispatch: Dispatch<DraftItemsAction> }) {
+    if (!items.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
+    return <ul className={styles.reviewItems} aria-label="Elementi della visita">
+        {items.map(item => <li key={item.id} data-included={item.included}>
+            <label>
+                <input type="checkbox" checked={item.included} onChange={() => dispatch({ type: 'toggle', id: item.id })} />
+                <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
+                    <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
+            </label>
+        </li>)}
+    </ul>;
+}

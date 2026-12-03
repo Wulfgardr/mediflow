@@ -298,5 +298,10 @@
     "path": "e2e/patient-header-commands.ts",
     "reason": "WUL-966: comandi attesi nella testata della scheda con e senza servizio della voce, importati dalle spec della testata; nessun test autonomo.",
     "owner": "WUL-966"
+  },
+  {
+    "path": "lib/desktop-chat/stdio.test-support.ts",
+    "reason": "WUL-874. Archivio sintetico e client stdio condivisi da stdio.test.ts e package.test.ts; nessun test autonomo.",
+    "owner": "@Wulfgardr"
   }
 ]

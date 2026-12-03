@@ -2,7 +2,7 @@
 summary: "Specifica del redesign 0.9.1: scheda «Stabile e cambiato» per larghezza e per stato, ciò che i dati attestano, controlli riconoscibili, ipotesi da smentire e inventario delle viste Web e GPUI."
 read_when:
   - "Implementando la scheda a zone, la fascia «Dall'ultima visita», la fonte o la bozza su Web e GPUI."
-  - "Applicando D17-D31 alle viste fuori dalla scheda, o verificando copertura e lacune per vista."
+  - "Applicando D17-D32 alle viste fuori dalla scheda, o verificando copertura e lacune per vista."
   - "Preparando una simulazione con dato di verità per cambiare una regola di questo documento."
 ---
 
@@ -192,9 +192,10 @@ cambiamento del codice che li usa, come chiede il dossier.
 Per una voce, una nota della scheda o una modifica di terapia, su Web e su
 GPUI:
 
-1. il comando che apre la scrittura ha il nome di ciò che si scrive: «Nuova
-   voce» nella testata, «Modifica» nella riga del titolo «Note della scheda»
-2. la bozza si apre nel Contesto (D30) e mostra i tre passi con il loro nome:
+1. il comando che apre la scrittura ha il nome di ciò che si scrive: la
+   superficie «Nuova voce» in cima alla scheda (D32), «Modifica» nella riga
+   del titolo «Note della scheda»
+2. la bozza si apre nella superficie in cima (D32) e mostra i tre passi con il loro nome:
    «1 · Scrivi», «2 · Rivedi», «3 · Registrata». Il punto dice «Bozza non
    registrata»
 3. il primo comando è «Rivedi». Non promette una scrittura che non fa:
@@ -204,8 +205,7 @@ GPUI:
    registra». Il ritorno si chiama sempre «Torna alla bozza», anche con Esc
 5. a bozza aperta il comando della testata è secondario e chiude la bozza
    («Chiudi la voce», «Chiudi la nota»). In tutta la vista il fondo pieno è
-   uno solo: «Nuova voce» a riposo, «Rivedi» scrivendo, «Conferma e registra»
-   in revisione (D1)
+   uno solo: «Rivedi» scrivendo, «Conferma e registra» in revisione (D1, D32)
 6. dopo la registrazione il passo 3 dice «Registrata alle 22:27» e, sotto,
    mostra il testo riletto dallo stato salvato. L'oggetto registrato si
    rilegge anche dove vive: la voce in cima al diario, la nota al suo posto,
@@ -349,6 +349,48 @@ prevede la specifica, e l'elenco la segnala con il punto. Rientrando la bozza
 
 Vietato smontare la bozza per mostrare una fonte, aprire la fonte sopra la
 bozza nascondendola, o perdere il passo della revisione cambiando zona.
+
+## D32. La superficie di inserimento sta in cima alla scheda
+
+Sostituisce D25 punti 1 e 5 e la parte di D30 sul posto della bozza. Valgono
+il resto di D25 (tre passi, «Che cosa verrà registrato», un solo principale,
+esito riletto) e di D30 (la fonte si apre nel Contesto e non smonta la bozza).
+
+1. Sotto la testata, a tutta larghezza e prima di ogni zona del Riepilogo,
+   c'è sempre la superficie «Nuova voce». A riposo è una riga di scrittura
+   con i comandi «Aggiungi» (Diagnosi, Farmaco, Presidio, Esenzione). Al
+   fuoco o al primo carattere si espande in basso: la testata non si sposta.
+2. La testata non ha più «Nuova voce». A bozza aperta il suo comando è
+   «Chiudi la voce», secondario. Il fondo pieno della vista è «Rivedi»
+   scrivendo e «Conferma e registra» in revisione (D1).
+3. Mentre si scrive compaiono, sotto il testo, i chip a matita dei termini
+   riconosciuti nei cataloghi locali: punto vuoto, bordo tratteggiato,
+   termine, codice in mono, destinazione. Il riconoscimento gira nel browser
+   e non manda il testo al server. Al massimo una riga, poi «altri N».
+4. Un chip non scrive mai. Una diagnosi univoca entra nella bozza con un
+   clic; un farmaco apre il cercatore delle confezioni con la posologia
+   obbligatoria; un presidio apre le voci del nomenclatore con la
+   motivazione clinica; un termine negato o sospetto è attenuato e apre il
+   cercatore; ciò che è già nella scheda non si propone due volte; una scala
+   assente dice «non nel catalogo delle scale». Un chip scartato non torna
+   nella stessa bozza.
+5. «Nella bozza» elenca la voce di diario e gli elementi accettati con la loro
+   destinazione. In revisione ogni elemento ha una casella: tolta, la riga
+   resta barrata e il conteggio del comando cambia («Conferma e registra 3
+   elementi»).
+6. Con almeno un elemento la scrittura è una sola transazione con un audit:
+   tutto o niente. Un rifiuto o un conflitto lasciano la bozza intatta nel
+   blocco della revisione; un esito non confermato offre «Riprova», che
+   rimanda la stessa registrazione.
+7. Testo, elementi accettati e proposte scartate si conservano cifrati nel
+   browser come la bozza di D30: un ricaricamento non perde nulla.
+8. «Svuota la bozza» chiede conferma. Confermato, toglie dal browser testo,
+   elementi e proposte scartate e riapre la superficie vuota; annullato, non
+   cambia nulla.
+
+Vietato un chip che registra da solo, una proposta del riconoscimento che
+entra in revisione senza un gesto, o una scrittura parziale dichiarata
+riuscita.
 
 ## D31. Le viste fuori dalla scheda seguono gli stessi criteri
 
@@ -545,7 +587,7 @@ come accettazione: quella si fa sul candidato installato.
 | Misure | `#parametri`, W-11 | Parametri. Andamento escluso (X05) | Nome, valore con unità, data. ▲ solo con riferimenti numerici. Creazione accanto al titolo | Da provare |
 | Documenti | `#documenti`, W-12 | Documenti | Nome, data e dimensione su una riga. L'originale aperto occupa l'altezza della finestra. Sintesi con provenienza | Web: integrata (PR 1044). GPUI: da provare |
 | Diario | `#diario`, W-15a | Diario | Data, tipo, prosa, «Registrata da». Eventi tecnici solo con il filtro | Da provare |
-| Nuova voce | `?voce=nuova`, `/entries/new`, W-16 | Compositore. Testo ricco e allegati esclusi (X03) | D25 e D30 per intero: tre passi, fonte accanto, esito riletto | In corso |
+| Nuova voce | Superficie in cima alla scheda; `?voce=nuova`, `/entries/new`, W-16 | Compositore. Testo ricco e allegati esclusi (X03) | D25, D30 e D32: tre passi, chip a matita, elementi deselezionabili, scrittura unica, esito riletto | Web: superficie con diagnosi, terapia, esenzione e presidio. GPUI: da fare |
 | Note della scheda | Note nel Riepilogo, `/notes-review` | Note nel Riepilogo | «Modifica» nella riga del titolo, tre passi, nota riletta al suo posto con l'ora. È il compito 1 di Q7 | In corso |
 | Quadro paziente | Area delle proposte, W-13a | Quadro | A matita, con modello, fonti e data. Aprire non genera | Web: ingresso integrato (PR 1044). GPUI: da fare |
 | Importazione assistita | W-13b | Importazione assistita | Ogni elemento è una proposta finché non è accettato. La revisione si conserva | Da provare |
@@ -615,6 +657,7 @@ Stato al 18 novembre 2026.
 | D25 Scrittura ed esito | In corso | In corso: nota della scheda |
 | D26-D30 Zone, larghezze, fascia, fonte e bozza | In corso. La bozza a tre zone (PR 1048, chiusa) è servita da termine di confronto | In corso |
 | D31 Viste fuori dalla scheda | Per vista, nell'inventario | Per vista, nell'inventario |
+| D32 Superficie in cima | In corso: superficie, chip e scrittura unica di diagnosi, terapia, esenzione e presidio. Da fare: scala in linea, nota della scheda, modello locale | Da fare |
 
 Aggiornamento del 25 novembre 2026 (PR 1094, solo Web). Il linguaggio «Vassoio opaco»
 si estende alle viste Web rimanenti; la tabella sopra resta lo stato del

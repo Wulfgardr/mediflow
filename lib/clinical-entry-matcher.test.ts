@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { test } from 'node:test';
 import { parseAifaCsv, parseDelimitedRecords } from './aifa-catalog';
-import { createClinicalEntryIndex, matchClinicalEntry, resolveClinicalEntryProposals, type ClinicalCatalogs } from './clinical-entry-matcher';
+import { createClinicalEntryIndex, matchClinicalEntry, mentionsLexiconDiagnosis, resolveClinicalEntryProposals, type ClinicalCatalogs } from './clinical-entry-matcher';
 import { parseWhoTabulation } from './reference-data/icd11-embedded-parser';
 import { ICD11_ITALIAN_LEXICON, ICD11_ITALIAN_LEXICON_RELEASE } from './reference-data/icd11-italian-lexicon';
 import { PROSTHETICS_COLUMNS, prostheticsIdentity } from './reference-data/prosthetics-catalog-contract';
@@ -145,6 +145,17 @@ test('le scale usano gli identificativi installati e distinguono gli strumenti a
     const installed = createClinicalEntryIndex({ ...empty, scales: [{ id: 'test-barthel', title: 'Indice di Barthel' }] });
     assert.deepEqual(matchClinicalEntry('Barthel', installed).unavailableScales, []);
     assert.equal(matchClinicalEntry('Barthel', installed).candidates[0].code, 'test-barthel');
+});
+
+test('la sola nota dice se serve il catalogo ICD-11: ogni diagnosi riconosciuta dall’indice completo, e nessun altro catalogo', () => {
+    for (const [, , label, ...aliases] of ICD11_ITALIAN_LEXICON) {
+        for (const term of [label, ...aliases]) assert.equal(mentionsLexiconDiagnosis(`📋 (${term})`), true, term);
+    }
+    for (const note of ['', 'Triatec, carrozzina, esenzione 013, MMSE.', 'Riga clinica inventata per verificare la rilettura.',
+        'Paziente con BPCO in follow-up.', 'Non diabete. Tre anni fa caduta.', 'FA parossistica nota.']) {
+        const recognized = matchClinicalEntry(note, index).candidates.some(entry => entry.category === 'diagnosis');
+        assert.equal(mentionsLexiconDiagnosis(note), recognized, note);
+    }
 });
 
 test('cataloghi assenti e associazioni ICD con URI incoerente non autorizzano codici', () => {

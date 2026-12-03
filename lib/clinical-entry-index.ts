@@ -55,26 +55,41 @@ const deviceNames = [
     ['materasso antidecubito', 'materassi antidecubito'], ['cuscino antidecubito', 'cuscini antidecubito'],
 ] as const;
 
+export function genericDeviceNames(description: string) {
+    const words = clinicalWords(description).map(token => token.word).join(' ');
+    return deviceNames.find(forms => forms.some(form => words === form || words.startsWith(form + ' ')));
+}
+
+function addTerm(root: TermNode, term: IndexedTerm, names: readonly string[]) {
+    const key = term.code === null ? term.label : JSON.stringify([term.category, term.catalogId]);
+    for (const name of names) {
+        let current = root;
+        const words = clinicalWords(name);
+        if (!words.length) continue;
+        for (const [i, token] of words.entries()) {
+            const part = i === 0 ? token.word : token.continuation ?? token.word;
+            let child = current.children.get(part);
+            if (!child) {
+                child = node();
+                current.children.set(part, child);
+            }
+            current = child;
+        }
+        current.terms.set(key, term);
+    }
+}
+
+export function createDiagnosisLexiconIndex(): ClinicalEntryIndex {
+    const root = node();
+    for (const [code, entity, label, ...aliases] of ICD11_ITALIAN_LEXICON) {
+        addTerm(root, { category: 'diagnosis', code, codeSystem: 'ICD-11', catalogId: entity, label }, [label, ...aliases]);
+    }
+    return root;
+}
+
 export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEntryIndex {
     const root = node();
-    function add(term: IndexedTerm, names: readonly string[]) {
-        const key = term.code === null ? term.label : JSON.stringify([term.category, term.catalogId]);
-        for (const name of names) {
-            let current = root;
-            const words = clinicalWords(name);
-            if (!words.length) continue;
-            for (const [i, token] of words.entries()) {
-                const part = i === 0 ? token.word : token.continuation ?? token.word;
-                let child = current.children.get(part);
-                if (!child) {
-                    child = node();
-                    current.children.set(part, child);
-                }
-                current = child;
-            }
-            current.terms.set(key, term);
-        }
-    }
+    const add = (term: IndexedTerm, names: readonly string[]) => addTerm(root, term, names);
 
     const diagnoses = new Map(catalogs.diagnoses.map(row => [row.code, row]));
     for (const [code, entity, label, ...aliases] of ICD11_ITALIAN_LEXICON) {
@@ -96,8 +111,7 @@ export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEn
     }
 
     for (const row of catalogs.prosthetics) {
-        const description = clinicalWords(row.description).map(token => token.word).join(' ');
-        const generic = deviceNames.find(forms => forms.some(form => description === form || description.startsWith(form + ' ')));
+        const generic = genericDeviceNames(row.description);
         add({ category: 'prosthetic', code: row.code, codeSystem: row.codeSystem, catalogId: row.id, label: row.description },
             [row.description, ...(generic ?? [])]);
     }

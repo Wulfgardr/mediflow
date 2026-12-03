@@ -176,7 +176,7 @@ async function cleanupFixture(page: Page, id: string) {
 
 const ROUTES = ['/', '/?area=incarico', '/?area=turno', '/?area=diario', '/?area=repertori', '/analytics', '/scales',
   '/patients/[id]/modules', '/patients/[id]/scales', '/patients/[id]/scales/adl',
-  '/patients/[id]/entries/new', '/patients/[id]/edit', '/patients/new', '/patients/import', ...settingsRoutes()];
+  '/patients/[id]/modules?voce=nuova', '/patients/[id]/edit', '/patients/new', '/patients/import', ...settingsRoutes()];
 
 const typographyTest = isolatedTest.extend<{ patientFixture: { id: string; name: string } }>({
   existingPin: process.env.E2E_PIN || '1234',

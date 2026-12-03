@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded, openUnlockedDocument } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded, openUnlockedDocument, startEntry } from './utils';
 import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
 
 async function patient(page: Page) {
@@ -16,13 +16,11 @@ async function patient(page: Page) {
 
 test('conferma senza campi: focus sul ritorno, Escape e chiusura restituiscono il trigger', async ({ page }) => {
     const id = await patient(page);
-    await openUnlockedDocument(page, `/patients/${id}/entries/new`);
-    const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
-    await expect(editor.or(page.getByRole('heading', { name: 'Sblocca MediFlow', exact: true }))).toBeVisible();
-    await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    await openUnlockedDocument(page, `/patients/${id}/modules`);
+    const editor = await startEntry(page);
     await editor.fill('Bozza sintetica per verifica del focus.');
-    const trigger = page.getByRole('link', { name: 'Torna alla scheda paziente', exact: true });
-    const dialog = page.getByRole('dialog', { name: 'Lasciare la compilazione?', exact: true });
+    const trigger = page.getByRole('button', { name: 'Svuota la bozza', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Svuotare la bozza?', exact: true });
     const safe = dialog.getByRole('button', { name: 'Continua la compilazione', exact: true });
     for (const exit of ['Escape', 'Chiudi', 'Continua la compilazione']) {
         await trigger.focus(); await page.keyboard.press('Enter');

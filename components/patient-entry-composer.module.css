@@ -1,36 +1,4 @@
 /* WUL-676: scoped composition for the runtime-twin writing sheet. */
-.page {
-    container: entry-page / inline-size;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 1400px;
-    min-width: 0;
-    margin-inline: auto;
-    padding: 24px 20px 48px;
-    color: var(--lume-ink);
-}
-
-.header { margin-bottom: 20px; }
-.back {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--lume-control-height);
-    color: var(--lume-ink-muted);
-    font-size: 0.75rem;
-    text-decoration: none;
-}
-.back:hover { color: var(--lume-ink); }
-.titleRow {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px 20px;
-    margin-top: 8px;
-}
-.titleRow h1 { margin: 0; letter-spacing: 0; font: var(--type-record-person); }
-.titleRow p { margin: 0; color: var(--lume-ink-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
 
 .sheet {
     min-width: 0;
@@ -65,7 +33,6 @@
 }
 .metadataField input:focus-visible,
 .metadataField select:focus-visible,
-.back:focus-visible,
 .addFile:focus-visible,
 .sessionSummary:focus-visible {
     outline: 2px solid var(--lume-accent);
@@ -159,8 +126,6 @@
 .saveButton { margin-left: auto; min-height: 42px; padding: 10px 16px; border-radius: var(--lume-radius-control); font-size: 0.875rem; }
 
 @media (max-width: 680px) {
-    .page { padding: 16px 16px 32px; }
-    .header { margin-bottom: 16px; }
     .form { padding: 16px; }
     .metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-bottom: 20px; }
     .metadataField:last-child { grid-column: 1 / -1; }
@@ -185,26 +150,6 @@
 .saveButton { border-radius: var(--lume-radius-control); }
 @media (max-width: 680px) { .actions { margin-inline: -16px; margin-bottom: -16px; padding: 16px; } .saveButton { min-height: 44px; } }
 
-.layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 32px; align-items: start; }
-.quadro, .writingColumn { min-width: 0; }
-.writingColumn { container-type: inline-size; }
-.quadro :global(time) { white-space: nowrap; }
-.columnHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
-.columnHeading h2 { margin: 0; color: var(--lume-ink); font: var(--type-section); text-transform: uppercase; letter-spacing: .05em; }
-.columnHeading h2:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 4px; }
-.page .layout .columnHeading .consultQuadro, .page .layout .columnHeading .resumeDraft { display: none; min-height: 44px; }
-.previousEntries { margin-top: 28px; color: var(--lume-ink-muted); }
-.previousEntries h2 { margin: 0 0 12px; font: var(--type-section); text-transform: uppercase; letter-spacing: .05em; }
-.previousEntries p { font: var(--type-prose); white-space: pre-wrap; overflow-wrap: anywhere; }
-@container entry-page (max-width: 1000px) {
-    .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-    .writingColumn { grid-row: 1; }
-    .quadro { grid-row: 2; }
-    .page .layout .columnHeading .consultQuadro { display: inline-flex; }
-    .layout[data-reading-quadro='true'] .writingColumn { display: none; }
-    .layout[data-reading-quadro='true'] .quadro { grid-row: 1; }
-    .page .layout[data-reading-quadro='true'] .columnHeading .resumeDraft { display: inline-flex; }
-}
 
 .editor [data-lume-editor-surface="toolbar"] { flex-wrap: wrap; gap: 4px; }
 .editor [data-lume-editor-surface="toolbar"] > * { flex: none; }
@@ -228,53 +173,23 @@
     .metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .metadataField:last-child { grid-column: 1 / -1; }
 }
-.sourceExcerpt {
-    flex: 1 1 14rem;
-    min-width: 0;
-    font-size: 0.875rem;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-}
-.sourceExcerpt strong { font-weight: 600; color: var(--lume-ink-fresh); }
-.sourceExcerpt p { margin: 2px 0 0; white-space: pre-wrap; }
-.sourceExcerpt mark { background: var(--lume-surface-selected); color: inherit; }
-.sourceCaret { display: inline; border-inline-start: 2px solid var(--lume-ink-fresh); }
 .steps { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 12px; padding: 0; list-style: none; color: var(--lume-ink-muted); font: var(--type-meta); }
 .steps [aria-current='step'] { color: var(--lume-ink); font-weight: 600; }
 .receipt { padding: 14px; background: var(--lume-surface-field); border-radius: var(--lume-radius-control); }
 .receipt > p { margin-block: 10px; }
 
-.entryRoute .titleRow h1, .notesReview h1 { font: var(--type-record-person); letter-spacing: 0; }
-.entryRoute .titleRow h1 > span[aria-hidden='true'] { display: none; }
-.entryRoute .writingColumn {
-    padding: 10px;
-    border-radius: 24px;
-    background: var(--lume-record-tray);
-    box-shadow: inset 0 0 0 1px var(--lume-record-tray-rule),
-        inset 0 1px 0 var(--lume-record-tray-light),
-        inset 0 -12px 18px -18px var(--lume-record-tray-shadow);
-}
-.entryRoute .writingColumn .columnHeading { margin: 4px 6px 10px; }
-.entryRoute .writingColumn .sheet,
+.notesReview h1 { font: var(--type-record-person); letter-spacing: 0; }
 .notesReview > section {
     padding: 14px 16px;
     border: 1px solid var(--lume-record-island-rule);
     border-radius: 14px;
     background: var(--lume-record-island);
 }
-.entryRoute .writingColumn .form { padding: 0; }
-.entryRoute .writingColumn .actions { margin-inline: 0; background: var(--lume-record-island); }
-.entryRoute :is(.metadataField select, .metadataField input, .editor),
 .notesReview :global(.mf-input):not([aria-invalid='true']) { border-color: var(--lume-ink-muted); border-radius: 10px; }
 .notesReview { width: min(100%, 48rem); margin-inline: auto; }
 .notesReview > section { margin: 0; max-width: none; }
 .notesReview h2 { font: var(--type-record-island); }
 
 @media (max-width: 699px) {
-    .entryRoute .page { padding-top: 10px; }
-    .entryRoute .header { margin-bottom: 10px; }
-    .entryRoute .writingColumn { padding: 6px; border-radius: 16px; }
-    .entryRoute .writingColumn .columnHeading { margin: 2px 6px 6px; }
-    .entryRoute .writingColumn .sheet, .notesReview > section { padding: 10px 14px; }
-    .entryRoute .metadata { gap: 8px 12px; padding-bottom: 12px; }
+    .notesReview > section { padding: 10px 14px; }
 }

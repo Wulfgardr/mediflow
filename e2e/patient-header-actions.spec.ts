@@ -32,7 +32,8 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
    expect(await control.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
   }
  };
- await expect(header.getByRole('link',{name:'Nuova voce',exact:true})).toHaveAttribute('href',`/patients/${id}/modules?voce=nuova`);
+ await expect(header.getByRole('link',{name:'Nuova voce',exact:true})).toHaveCount(0);
+ await expect(page.getByTestId('entry-surface-rest').getByRole('textbox',{name:'Scrivi la visita',exact:true})).toBeVisible();
  await expectHeaderCommands(header,voiceServiceDeclared());
  const prescribe = header.getByRole('button', { name: 'Prescrivi', exact: true });
  await prescribe.focus();
@@ -87,9 +88,9 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
  await page.getByRole('dialog').getByRole('button',{name:/Annulla|Chiudi/}).first().click();
  await openPatientSection(page,'terapie');await page.locator('#terapie').getByRole('button',{name:'Nuova terapia',exact:true}).click();
  await expect(header.locator('.mf-button-primary')).toHaveCount(0);
- await expect(header.getByRole('link',{name:'Nuova voce',exact:true})).toHaveClass(/mf-button-secondary/);
  await page.locator('#terapie').getByRole('button',{name:'Annulla',exact:true}).click();
- await expect(header.locator('.mf-button-primary')).toHaveCount(1);
+ await expect(header.locator('.mf-button-primary')).toHaveCount(0);
+ await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
 });
 
 for (const width of [1280, 1440, 768, 390]) for (const theme of ['giorno', 'grafite']) test(`patient header menu reaches Modifica above the view sections ${theme} ${width}x720`,async({page},testInfo)=>{

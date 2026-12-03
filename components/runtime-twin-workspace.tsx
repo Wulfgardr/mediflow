@@ -163,7 +163,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
       if (approved === anchor) { approved = null; return; }
       const destination = new URL(anchor.href, window.location.href);
       const current = new URL(window.location.href);
-      if (destination.origin !== current.origin || (destination.pathname === current.pathname && destination.search === current.search)) return;
+      if (destination.origin !== current.origin || (destination.pathname === current.pathname && destination.search === current.search && !anchor.hasAttribute('data-closes-form'))) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (asking) return;
       asking = true;

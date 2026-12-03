@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
-import { auditEvents, entries, patients, patientsToAmbulatories, therapies, prostheticPrescriptions, drugs, exemptions } from './schema';
+import { attachments, auditEvents, entries, patients, patientsToAmbulatories, therapies, prostheticPrescriptions, drugs, exemptions } from './schema';
 import { assertArchiveGeneration } from './archive-generation';
 import { activePatients } from './patient-lifecycle';
 import { buildPatientVersionConflictPayload } from './patient-concurrency';
@@ -116,6 +116,11 @@ export function commitVisit(input: VisitCommit, patientId: string, host: Authori
             }
             const recordedBy = entryOperator(tx, audit);
             const date = new Date(input.entry.date);
+            for (const attachmentId of input.attachmentIds ?? []) {
+                const attachment = tx.select({ id: attachments.id }).from(attachments)
+                    .where(and(eq(attachments.id, attachmentId), eq(attachments.patientId, patientId))).get();
+                if (!attachment) return deny(422, 'VISIT_ATTACHMENT_UNKNOWN');
+            }
             requireWrite(tx.insert(entries).values({ ...input.entry, id: entryId, patientId, date, recordedBy }).run());
             for (const item of input.items) recordItem(tx, item, { patientId, sourceEntryId: entryId, date, recordedBy });
             const patientVersion = patient.version + 1;

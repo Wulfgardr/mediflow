@@ -121,22 +121,20 @@ async function expectPatientIdentityPrivate(header: Locator, patient: { name: st
   }
 }
 
-async function expectPatientHeaderCommands(page: Page, header: Locator, patientId: string): Promise<void> {
+async function expectPatientHeaderCommands(page: Page, header: Locator): Promise<void> {
   await page.mouse.move(0, 0);
-  const primary = header.getByRole('link', { name: 'Nuova voce', exact: true });
   const actions = header.getByRole('button', { name: 'Azioni', exact: true });
-  await expect(header.locator('.mf-button-primary')).toHaveCount(1);
-  await expect(primary).toHaveClass(/mf-button-primary/);
-  await expect(primary).toHaveAttribute('href', `/patients/${patientId}/modules?voce=nuova`);
+  await expect(header.locator('.mf-button-primary')).toHaveCount(0);
+  await expect(page.getByTestId('entry-surface-rest').getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toBeVisible();
   await expect(actions).toHaveClass(/mf-button-secondary/);
   await expect(actions).toHaveAttribute('aria-haspopup', 'menu');
   await expect(actions).toHaveAttribute('aria-expanded', 'false');
   await expectHeaderCommands(header, voiceServiceDeclared());
-  await expect(header.getByRole('link')).toHaveCount(voiceServiceDeclared() ? 2 : 1);
+  await expect(header.getByRole('link')).toHaveCount(voiceServiceDeclared() ? 1 : 0);
   await expect(header.getByRole('button')).toHaveCount(3);
   await expect(header.getByRole('button', { name: /^Copia codice fiscale / })).toHaveCount(1);
   await expect(header.getByRole('button', { name: 'Prescrivi', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
-  for (const [control, background] of [[primary, '--lume-accent'], [actions, '--lume-surface-field']] as const) {
+  for (const [control, background] of [[actions, '--lume-surface-field']] as const) {
     const material = await control.evaluate((element, variable) => {
       const probe = document.createElement('span');
       probe.style.backgroundColor = `var(${variable})`;
@@ -289,7 +287,7 @@ for (const schedaCase of CASES) {
     await expect(page.locator('#documenti')).toBeHidden();
     await expectSurfaceHierarchyAndNeutralChrome(page, header, schedaCase.viewport === 'narrow' ? 44 : 28);
     await expectInViewport(header);
-    await expectPatientHeaderCommands(page, header, patient.id);
+    await expectPatientHeaderCommands(page, header);
 
     await page.getByRole('navigation', { name: 'Sezioni della vista' }).getByRole('link', { name: 'Riepilogo', exact: true }).click();
     await expect(page).toHaveURL(new URL(`/patients/${patient.id}/modules#quadro`, page.url()).href);
@@ -322,11 +320,9 @@ for (const schedaCase of CASES) {
     await page.getByTestId('privacy-mode-header-toggle').click();
     await expectPatientIdentityPrivate(header, patient);
     await expect(records.getByRole('link', { name: patient.name, exact: true }).locator('.liquid-blur')).toHaveCount(1);
-    await openUnlockedDocument(page, `/patients/${patient.id}/entries/new`);
-    const label = page.getByTestId('progressive-entry-composer').locator('header p').filter({ hasText: patient.name });
-    await expect(label).toHaveCount(1);
-    await expect(label).toContainText(patient.name);
-    await expect(label.locator('.liquid-blur')).toHaveCount(1);
+    await openUnlockedDocument(page, `/patients/${patient.id}/modules?voce=nuova`);
+    await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
+    await expectPatientIdentityPrivate(header, patient);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
     await expectPatientIdentityPrivate(header, patient);
 

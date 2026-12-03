@@ -83,11 +83,12 @@ test.describe('Copertura estesa del gemello', () => {
     });
 
     test('real diary save returns to the folder and survives reload', async () => {
-        await page.goto(`/patients/${patient}/entries/new`);
+        await page.goto(`/patients/${patient}/modules?voce=nuova`);
         const text = `Verifica interattiva sintetica 0.8.6 (${Date.now()}). Nessun dato reale.`;
         await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(text);
         const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/entries' && response.request().method() === 'POST');
-        await page.getByRole('button', { name: 'Registra nel diario', exact: true }).click();
+        await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+        await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
         const response = await created;
         expect(response.status()).toBe(201);
         const saved = await response.json() as { id: string };
