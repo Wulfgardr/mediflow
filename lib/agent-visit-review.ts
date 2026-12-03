@@ -56,6 +56,7 @@ export const agentItemDecided = (review: Pick<AgentVisitReview, 'appliedItemIds'
 const proposalLabels: Record<string, string> = { therapy: 'la terapia', service: 'la prestazione', diagnosis: 'la diagnosi', exemption: 'l’esenzione', observation: 'l’osservazione', checkup: 'il controllo' };
 export const DESKTOP_PROPOSAL_UNREADABLE = 'Proposta della chat non leggibile: scartala.';
 export const CHECKUP_SOURCE_UNVERIFIED = 'Controllo senza fonte verificabile: scarta la proposta.';
+export const MODEL_HYPOTHESIS_NEEDS_DECISION = 'Decidi una per una le ipotesi del modello.';
 export function desktopProposalOrigin(review: Pick<AgentVisitReview, 'desktopChat'>, item: Pick<ReviewItem, 'kind' | 'value'>): DesktopProposalOrigin | null {
     if (!review.desktopChat) return null;
     const parsed = desktopProposalOriginSchema.safeParse(item.value.origin);
@@ -169,6 +170,9 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             const reason = !row.desktopChat ? CHECKUP_SOURCE_UNVERIFIED
                 : desktopProposalItem.safeParse({ kind: item.kind, origin: item.value.origin, values: item.value.values }).success ? null : DESKTOP_PROPOSAL_UNREADABLE;
             if (reason) { itemBlockers.set(item.id, [reason]); proposalBlockers.push(reason); }
+            else if (desktopProposalOrigin(row, item)?.basis === 'model' && !proposalBlockers.includes(MODEL_HYPOTHESIS_NEEDS_DECISION)) {
+                proposalBlockers.push(MODEL_HYPOTHESIS_NEEDS_DECISION);
+            }
             continue;
         }
         const source = documents.get(sourceHash(item));
@@ -249,6 +253,7 @@ export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgen
         return review.itemBlockers.has(item.id)
             || suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}) === null;
     })) return 'Decidi prima le voci segnate.';
+    if (retained.some(item => !pendingDrafts[item.id] && desktopProposalOrigin(review, item)?.basis === 'model')) return MODEL_HYPOTHESIS_NEEDS_DECISION;
 }
 
 export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: AgentPatientIdentity, drafts: DraftAgentVisitDecisions = {},

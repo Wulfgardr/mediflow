@@ -263,7 +263,7 @@ export default function AgentSettingsPage() {
                 }}>
                     <p>OpenAI (Codex) con passaggio di documenti e trascrizioni. Registrazione permanente con mandato di 24 ore rinnovato a ogni sblocco.</p>
                     <ul className="list-disc pl-5 text-sm">
-                        {operationLabels.map(label => <li key={label}>{label}</li>)}
+                        {AGENT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[MANDATE_OPERATIONS.indexOf(operation)]}</li>)}
                     </ul>
                     <label className="block">
                         PIN per collegare Codex
