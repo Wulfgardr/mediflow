@@ -22,6 +22,7 @@ const DOSE_AFTER_NAME = /^\s*,?\s*(?:(?:da|di|a|alla dose di|al dosaggio di)\s+)
 const CORRECTION = /^\s*,?\s*(?:(?:anzi|no|cioe|pardon|scusa|scusi|correggo|volevo dire)\s*,?\s*)+$/u;
 const STOPPED = /(?<![\p{L}])(sospes|sospend|interromp|interrott|smess|smett)/iu;
 const CLAUSE_BREAK = /[,:]|\s(?:e|ed|ma|mentre|pero|invece|poi)\s/gu;
+const COORDINATION = /^\s(?:e|ed)\s$/u;
 const CONTINUED = /(?<![\p{L}])(continu|prosegu|mantien|manten|conferm|prend|assum|rest|riman)/u;
 const REACTION = /(?<![\p{L}])(?:allergi|ipersensibil|intolleran|anafilass|reazion|avvers|effett[oi]\s+(?:collateral|indesiderat)|nause|vomit|orticari|rash|prurit|eritem|esantem|eruzion|angioedem|edem|broncospasm|tosse|diarre|non\s+(?:l[oaie]\s+)?(?:toller|sopport)|dovut|causat|provocat|indott|scatenat)/u;
 const COLLECTIVE = /(?<![\p{L}])(?:li|le|entramb[ei]|tutt[ie]|ambedue|sospes[ie]|interrott[ie]|smess[ie])(?![\p{L}])/u;
@@ -66,8 +67,10 @@ function dosedChain(folded: string, after: number, doses: RegExpMatchArray[]) {
 }
 
 function clausesOf(folded: string) {
-    const starts = [0, ...[...folded.matchAll(CLAUSE_BREAK)].map(match => match.index! + match[0].length)];
-    return starts.map((start, index) => ({ start, text: folded.slice(start, starts[index + 1] ?? folded.length) }));
+    const breaks = [...folded.matchAll(CLAUSE_BREAK)];
+    const starts = [0, ...breaks.map(match => match.index! + match[0].length)];
+    return starts.map((start, index) => ({ start, text: folded.slice(start, starts[index + 1] ?? folded.length),
+        coordinated: index > 0 && COORDINATION.test(breaks[index - 1][0]) }));
 }
 
 function stoppingOf(folded: string, mentionEnds: number[], dosed: boolean) {
@@ -88,9 +91,13 @@ function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const doses = [...folded.matchAll(DOSE)];
     const clauses = clausesOf(folded);
     const reactions = new Set(clauses.flatMap((clause, index) => REACTION.test(clause.text) ? [index] : []));
+    const groups = clauses.reduce<number[]>((ids, clause, index) => [...ids, clause.coordinated ? ids[index - 1] : index], []);
+    const reactionGroups = new Set([...reactions].map(index => groups[index]));
+    const firstReaction = Math.min(...reactions);
     const takenDespiteReaction = (end: number) => {
         const index = clauses.findLastIndex(clause => clause.start <= end - 1);
-        return !reactions.has(index) && (CONTINUED.test(clauses[index].text) || dosedChain(folded, end, doses).length > 0);
+        return !reactionGroups.has(groups[index]) && (CONTINUED.test(clauses[index].text)
+            || (index < firstReaction && dosedChain(folded, end, doses).length > 0));
     };
     const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
         .map(match => ({ atc: drug.atc, end: match.index! + match[0].length })))
