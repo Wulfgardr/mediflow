@@ -28,11 +28,14 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         expect(await visibleHrefs()).toEqual(['/settings', ...firstView]);
         await expect(sidebar.locator('a:visible', { hasText: 'Avanzate' })).toHaveCount(1);
         await expect(content.getByRole('link', { name: /Panoramica|Apri aspetto/u })).toHaveCount(0);
-        if (width >= 1024) await expect(content.getByRole('navigation')).toBeHidden();
-        else await expect(content.getByRole('navigation', { name: 'Sezioni', exact: true })).toBeHidden();
-        const rightEdges = await content.locator('[data-lume-control="theme"]:not(button), [data-settings-section] a[href="/settings/diagnostica"]').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().right));
-        expect(rightEdges).toHaveLength(2);
-        expect(Math.abs(rightEdges[0] - rightEdges[1])).toBeLessThanOrEqual(2);
+        const index = content.getByRole('navigation', { name: 'Sezioni', exact: true });
+        await expect(index).toBeVisible();
+        expect(await index.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual(firstView);
+        await expect(content.getByTestId('settings-network-mode-action')).toHaveCount(0);
+        await expect(content.getByTestId('settings-devices-section')).toHaveCount(0);
+        const rightEdges = await content.locator('[data-lume-control="theme"]:not(button), nav[aria-label="Sezioni"] a').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().right));
+        expect(rightEdges.length).toBe(1 + firstView.length);
+        for (const edge of rightEdges.slice(1)) expect(Math.abs(rightEdges[0] - edge)).toBeLessThanOrEqual(2);
         await capture('panoramica', theme);
 
         if (width >= 1024) {
@@ -112,7 +115,7 @@ test('Impostazioni: le ancore storiche della panoramica portano ancora alla loro
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
     await bootstrapUnlockedSession(page, '1234');
-    for (const [anchor, target] of [['#account', '/settings/profilo'], ['#ai', '/settings/ai/modelli'], ['#backups', '/settings/backup'],
+    for (const [anchor, target] of [['#account', '/settings/profilo'], ['#ai', '/settings/intelligenza'], ['#backups', '/settings/backup'],
         ['#data', '/settings/repertori'], ['#operations', '/settings/diagnostica'], ['#appearance', '/settings/aspetto']]) {
         await openUnlockedDocument(page, `/settings${anchor}`);
         await expect(page).toHaveURL(new RegExp(`${target.replaceAll('/', '\\/')}$`, 'u'));
@@ -172,4 +175,66 @@ test('Impostazioni: ogni sezione si scarica quando il medico la indica o la ragg
     await page.getByTestId('settings-nav-ai-governance').click();
     await expect(page).toHaveURL(/\/settings\/ai\/governance$/u);
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+});
+
+const JARGON = /home.?base|\bnodo\b|canale dati/iu;
+
+test('Impostazioni: la panoramica e le voci di primo livello parlano senza gergo tecnico', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    if (process.env.MF085_SYNTHETIC_E2E !== '1' || !process.env.MEDIFLOW_DATA_DIR || !baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Runtime sintetico isolato richiesto');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
+    await bootstrapUnlockedSession(page, '1234');
+    for (const route of ['/settings', ...firstView]) {
+        await openUnlockedDocument(page, route);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        await page.waitForLoadState('networkidle').catch(() => undefined);
+        const words = await page.locator('[data-runtime-settings]').evaluate(root => {
+            for (const details of root.querySelectorAll('details')) details.open = true;
+            for (const control of root.querySelectorAll<HTMLButtonElement>('[data-disclosure-control][aria-expanded="false"]')) control.click();
+            return [...root.querySelectorAll('*')].flatMap(element => {
+                const own = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent ?? '');
+                return [...own, ...['aria-label', 'title', 'placeholder', 'alt'].map(name => element.getAttribute(name) ?? '')];
+            }).filter(text => text.trim());
+        });
+        expect(words.filter(text => JARGON.test(text)), route).toEqual([]);
+    }
+});
+
+test('Impostazioni: la ricerca apre il blocco che il medico cerca', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    if (process.env.MF085_SYNTHETIC_E2E !== '1' || !process.env.MEDIFLOW_DATA_DIR || !baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Runtime sintetico isolato richiesto');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
+    await bootstrapUnlockedSession(page, '1234');
+    const writes: string[] = [];
+    page.on('request', request => { if (['PUT', 'PATCH', 'DELETE', 'POST'].includes(request.method()) && new URL(request.url()).pathname.startsWith('/api/settings')) writes.push(request.url()); });
+    const search = async (query: string, resultId: string, trail: string) => {
+        await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+        await page.getByTestId('settings-search-input').fill(query);
+        const result = page.getByTestId(`settings-search-result-${resultId}`);
+        await expect(result.locator('[data-settings-search-trail]')).toHaveText(trail);
+        await page.keyboard.press('Enter');
+    };
+    await openUnlockedDocument(page, '/settings');
+    await search('pin', 'accesso', 'Accesso e dispositivi › Cambio PIN');
+    await expect(page).toHaveURL(/\/settings\/accesso#cambio-pin$/u);
+    const pin = page.getByRole('button', { name: 'Cambio PIN', exact: true });
+    await expect(pin).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByLabel('PIN attuale', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Passa dal PIN alla passphrase|Sblocco con passphrase/u })).toHaveAttribute('aria-expanded', 'false');
+
+    await search('home-base', 'accesso', 'Accesso e dispositivi › iPhone e iPad');
+    await expect(page).toHaveURL(/\/settings\/accesso#iphone-ipad$/u);
+    await expect(page.getByTestId('settings-devices-section')).toBeInViewport();
+    await expect(page.getByTestId('settings-network-mode-value')).toContainText('Collegamento');
+
+    await search('repertori', 'repertori', 'Avanzate › Elenchi e codifiche');
+    await expect(page).toHaveURL(/\/settings\/repertori$/u);
+    await search('cambiare pin', 'accesso', 'Accesso e dispositivi › Cambio PIN');
+    await expect(page).toHaveURL(/\/settings\/accesso#cambio-pin$/u);
+    await expect(page.getByRole('button', { name: 'Cambio PIN', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await search('esce dal mac', 'intelligenza', 'Intelligenza e riservatezza');
+    await expect(page).toHaveURL(/\/settings\/intelligenza$/u);
+    expect(writes).toEqual([]);
 });

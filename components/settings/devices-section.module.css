@@ -1,0 +1,23 @@
+.section { composes: island from "./settings-lume.module.css"; scroll-margin-top: var(--settings-space-action); }
+.heading { composes: islandTitle from "./settings-lume.module.css"; }
+.row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--settings-space-field) var(--settings-space-action);
+    padding-top: var(--settings-space-field);
+    border-top: 1px solid var(--lume-record-island-rule);
+}
+.row > * { min-width: 0; }
+.stack { display: grid; align-content: start; gap: var(--settings-space-related); }
+.status { margin: 0; font: var(--type-body); color: var(--lume-ink-muted); }
+.status strong { color: var(--lume-ink); font: var(--type-strong); }
+.notice { margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--settings-space-field); }
+.actions > :is(button, a) { white-space: normal; }
+.devices { padding-top: var(--settings-space-field); border-top: 1px solid var(--lume-record-island-rule); }
+
+@media (max-width: 640px) {
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .actions { justify-content: flex-start; }
+}

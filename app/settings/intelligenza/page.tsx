@@ -24,6 +24,11 @@ import {
 } from '@/lib/intelligence-overview';
 import type { FunctionModelPreferences } from '@/lib/ai-providers/fabric/function-model-preferences';
 import { notifyDbChange } from '@/lib/live-query';
+import { useHashTarget } from '@/lib/hooks/use-hash-target';
+import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
+import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
+import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
+import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
 import styles from './page.module.css';
 
@@ -35,15 +40,6 @@ const SETTING_PLACES = [
     { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
     { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
 ] as const;
-
-function subscribeHash(onChange: () => void) {
-    window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
-}
-
-function useHashTarget(id: string): boolean {
-    return useSyncExternalStore(subscribeHash, () => window.location.hash === `#${id}`, () => false);
-}
 
 function formatTime(value: number): string {
     return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -148,6 +144,7 @@ export default function SettingsIntelligencePage() {
     const readings = useIntelligenceReadings(active, revision);
     usePreferencesRead(client, active, revision);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
+    const voiceModel = useLocalVoiceModelInstall();
     const reread = () => setRevision(value => value + 1);
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
@@ -216,6 +213,12 @@ export default function SettingsIntelligencePage() {
                 <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla</button>
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>Applica</button>
             </div> : null}
+
+            {localVoiceModelView(voiceModel.state) ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
+                aria-labelledby="intelligence-dictation-title" data-settings-section="local-voice">
+                <h2 id="intelligence-dictation-title" className={lume.islandTitle}>Dettatura</h2>
+                <LocalVoiceModelInstallView {...voiceModel} />
+            </section> : null}
 
             <section className={lume.island} aria-labelledby="intelligence-places-title">
                 <h2 id="intelligence-places-title" className={lume.islandTitle}>Dove si regola</h2>
