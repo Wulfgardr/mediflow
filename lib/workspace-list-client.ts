@@ -32,6 +32,11 @@ if (cookieChanges) {
     });
 }
 
+export function hasWorkspaceListValidator(endpoint: string, session: AbortSignal): boolean {
+    return !session.aborted && active?.session === session && active.authorized()
+        && active.cookie === clientAmbulatoryCookie() && active.lists.get(endpoint)?.url === endpoint;
+}
+
 export function captureWorkspaceList(endpoint: string, url: string, session: AbortSignal | null) {
     if (!session || session.aborted || !cookieChanges
         || !['/api/patients', '/api/checkups', '/api/entries'].includes(endpoint)

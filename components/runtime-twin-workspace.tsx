@@ -21,6 +21,9 @@ import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import styles from './runtime-twin-workspace.module.css';
 import { PatientSheetMenu } from './patient-sheet-menu';
+import { WorkspaceIntentLink } from './workspace-intent-link';
+import { useExpiry } from '@/lib/hooks/effects/use-expiry';
+import { recordUndoMs } from '@/lib/ui/clinical-tactile';
 
 const destinations = [
   { href: '/?area=incarico', label: 'Pazienti', icon: Users },
@@ -101,6 +104,21 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const unifiedShell = proposal && desktop;
   const wideRecord = !!patientId && unifiedShell;
   const [opened, setOpened] = useState<string[]>([]);
+  const [closed, setClosed] = useState<{ id: string; index: number; href: string | null } | null>(null);
+  const [undoFocused, setUndoFocused] = useState(false);
+  useExpiry(undoFocused ? null : closed, setClosed, recordUndoMs);
+  function closeRecord(id: string) {
+    const href = patientId === id ? window.location.pathname + window.location.search + window.location.hash : null;
+    setClosed({ id, index: opened.indexOf(id), href });
+    setUndoFocused(false);
+    setOpened(current => current.filter(value => value !== id));
+  }
+  function restoreRecord() {
+    if (!closed) return;
+    setOpened(current => current.includes(closed.id) ? current
+      : [...current.slice(0, closed.index), closed.id, ...current.slice(closed.index)]);
+    setClosed(null);
+  }
   const [area, setArea] = useState<string | null>(null);
   const [openCommands, setOpenCommands] = useState<CommandHandler>(null);
   const registerCommand = useCallback((handler: CommandHandler) => setOpenCommands(() => handler), []);
@@ -183,15 +201,20 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <header className={styles.workspaceBar}>
           {!unifiedShell ? railToggle : null}
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
-            <Link prefetch={false} className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
-            {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
-              <Link prefetch={false} href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
+            <WorkspaceIntentLink className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</WorkspaceIntentLink>
+            {records.filter(patient => opened.includes(patient.id)).map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
+              <WorkspaceIntentLink href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></WorkspaceIntentLink>
               {patient.id === patientId ? pageCrumbLink : null}
-              {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
-                : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></button>}
+              {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onNavigate={() => closeRecord(patient.id)}><X size={13} aria-hidden /></Link>
+                : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => closeRecord(patient.id)}><X size={13} aria-hidden /></button>}
             </span>)}
             {records.some(patient => patient.id === patientId) ? null : pageCrumbLink}
           </nav>
+          {closed && !opened.includes(closed.id) ? <div className={styles.undoClose} onFocus={() => setUndoFocused(true)} onBlur={() => setUndoFocused(false)}>
+            <span role="status">Cartella chiusa</span>
+            {closed.href ? <Link prefetch={false} className="mf-button-text" href={closed.href} onNavigate={restoreRecord}>Annulla</Link>
+              : <button type="button" className="mf-button-text" onClick={restoreRecord}>Annulla</button>}
+          </div> : null}
           {!unifiedShell ? <PrivacyModeToggle className={styles.privacy} /> : null}
         </header>
   );
@@ -304,7 +327,7 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }
         const count = item.meta?.match(/^\d+/)?.[0];
         return <a key={item.href} href={item.href} title={item.meta} aria-current={active === item.href.slice(1) ? 'location' : undefined}>{patientTabLabels[item.href] ?? item.label}{count && count !== '0' ? <span>{count}</span> : null}</a>;
       })}
-      <PatientSheetMenu label="Altre sezioni della cartella" className={styles.moreSections}
+      <PatientSheetMenu label="Altre sezioni della cartella" className={styles.moreSections} navigationGrace
         trigger={props => <button {...props} aria-label="Altro" title="Altre sezioni" aria-current={!props['aria-expanded'] && secondary.some(item => item.href === `#${active}`) ? 'location' : undefined}><span>Altro</span><ChevronDown size={14} aria-hidden /></button>}>
         {secondary.map(item => <a key={item.href} href={item.href} role="menuitem" tabIndex={-1} className="mf-popover-row"
           aria-current={active === item.href.slice(1) ? 'location' : undefined}><span>{item.label}</span>{item.meta !== undefined ? <small>{item.meta}</small> : null}</a>)}

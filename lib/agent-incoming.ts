@@ -370,9 +370,10 @@ export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Pr
     });
 }
 
-export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: string, decision: AgentItemDecision, correction?: Record<string, string>): Promise<boolean> {
+export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: string, decision: AgentItemDecision,
+    correction?: Record<string, string>, onCommitted?: (receipt: AgentItemDecisionReceipt) => void): Promise<boolean> {
     const visitId = reviewed.visit.cassette.id;
-    let decided = false;
+    let committed: AgentItemDecisionReceipt | undefined;
     await writeAgentIncoming(async signal => {
         publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
@@ -385,7 +386,8 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (!response.ok) throw new Error(notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
-            if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
+            if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision
+                || typeof receipt.eventId !== 'string' || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
             const updated: AgentVisitReview = { ...review, patient,
@@ -393,11 +395,12 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
                 discardedItemIds: decision === 'discard' ? [...new Set([...reopened.discardedItemIds, itemId])] : reopened.discardedItemIds,
                 correctedItemIds: decision === 'correct' ? [...new Set([...reopened.correctedItemIds, itemId])] : reopened.correctedItemIds };
             publish({ ...snapshot, visits: snapshot.visits.map(value => value === review ? updated : value) });
-            decided = true;
+            committed = receipt;
         } catch (error) {
             if (!signal.aborted) publishApplicationError(visitId, { itemId, message: error instanceof Error ? error.message : notDecided });
         }
+        if (committed && !signal.aborted) onCommitted?.(committed);
         await readAgentIncoming(signal);
     });
-    return decided;
+    return committed !== undefined;
 }

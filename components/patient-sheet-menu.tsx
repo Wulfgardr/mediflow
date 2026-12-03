@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ComponentPropsWithRef, type ReactNode, type RefObject } from 'react';
 import styles from './patient-header.module.css';
+import { navigationBlurGraceMs } from '@/lib/ui/clinical-tactile';
 
 type PatientSheetMenuProps = {
     label: string;
@@ -10,17 +11,19 @@ type PatientSheetMenuProps = {
     triggerRef?: RefObject<HTMLButtonElement | null>;
     onOpen?: () => void;
     className?: string;
+    navigationGrace?: boolean;
 };
 
 function menuItems(menu: HTMLDivElement | null) {
     return Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])') ?? []);
 }
 
-export function PatientSheetMenu({ label, trigger, children, triggerRef: suppliedRef, onOpen, className = '' }: PatientSheetMenuProps) {
+export function PatientSheetMenu({ label, trigger, children, triggerRef: suppliedRef, onOpen, className = '', navigationGrace }: PatientSheetMenuProps) {
     const [isOpen, setIsOpen] = useState(false);
     const ownTriggerRef = useRef<HTMLButtonElement>(null);
     const triggerRef = suppliedRef ?? ownTriggerRef;
     const menuRef = useRef<HTMLDivElement>(null);
+    const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const initialFocus = useRef<'first' | 'last'>('first');
     const menuId = useId();
     const close = (restoreFocus = true) => {
@@ -59,14 +62,18 @@ export function PatientSheetMenu({ label, trigger, children, triggerRef: supplie
         };
         document.addEventListener('pointerdown', closeOutside);
         return () => {
+            clearTimeout(blurTimer.current);
             observer.disconnect();
             document.removeEventListener('pointerdown', closeOutside);
             window.removeEventListener('resize', position);
             window.removeEventListener('scroll', position, true);
         };
     }, [isOpen, triggerRef]);
-    return <div className={`${styles.actionsMenu} ${className}`} onBlur={event => {
-        if (!menuRef.current?.contains(event.relatedTarget) && event.relatedTarget !== triggerRef.current) setIsOpen(false);
+    return <div className={`${styles.actionsMenu} ${className}`} onFocus={() => clearTimeout(blurTimer.current)} onBlur={event => {
+        clearTimeout(blurTimer.current);
+        if (menuRef.current?.contains(event.relatedTarget) || event.relatedTarget === triggerRef.current) return;
+        if (navigationGrace && isOpen && !event.relatedTarget) blurTimer.current = setTimeout(() => setIsOpen(false), navigationBlurGraceMs);
+        else setIsOpen(false);
     }} onKeyDown={event => {
         if (isOpen && (event.key === 'Escape' || event.key === 'Tab')) { event.preventDefault(); event.stopPropagation(); close(); }
     }}>

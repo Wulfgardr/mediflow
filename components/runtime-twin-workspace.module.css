@@ -210,3 +210,19 @@
   .workspace[data-unified-shell='true'] .railTools svg { width: 14px; height: 14px; }
   .workspace[data-rail-open='false'] .railTools, .workspace[data-rail-open='false'] .account { flex-direction: column; }
 }
+
+.undoClose {
+  position: fixed;
+  inset-inline-end: 1rem;
+  inset-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  border: 1px solid var(--lume-rule-strong);
+  border-radius: var(--lume-radius-control);
+  background: var(--lume-surface-focal);
+  color: var(--lume-ink);
+  font: var(--type-record-data);
+}
