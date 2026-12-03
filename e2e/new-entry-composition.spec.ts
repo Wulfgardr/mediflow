@@ -137,7 +137,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
 
                 const confirm = form.getByRole('button', { name: 'Conferma e registra', exact: true });
                 await expect(form.getByRole('region', { name: 'Riepilogo della voce', exact: true })).toContainText(draft);
-                await confirm.scrollIntoViewIfNeeded();
+                await confirm.evaluate(element => element.scrollIntoView({ block: 'end' }));
                 await expect(confirm).toBeInViewport({ ratio: 1 });
                 await expect(confirm).toBeEnabled();
                 if (directory) await page.screenshot({ path: `${directory}/incorporato-${width}x${height}-zoom-${factor}-rivedi.png`, animations: 'disabled' });
