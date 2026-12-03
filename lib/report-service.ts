@@ -1,3 +1,4 @@
+import { formatPatientNamePart, patientDisplayName } from './patient-identity';
 import { parsePatientDatedRecords } from './patient-structured-fields';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -55,7 +56,7 @@ export const generatePatientReport = (
     doc.setFontSize(14);
     doc.setTextColor(...COLORS.lightText);
     doc.setFont("helvetica", "normal");
-    doc.text(`${patient.lastName} ${patient.firstName}`, 14, 27);
+    doc.text(patientDisplayName(patient), 14, 27);
 
     doc.setFontSize(8);
     doc.text(`Generato il: ${new Date().toLocaleDateString('it-IT')} alle ${new Date().toLocaleTimeString('it-IT')}`, pageWidth - 14, 20, { align: 'right' });
@@ -318,6 +319,6 @@ export const generatePatientReport = (
     }
 
     // Save
-    const filename = `Report_${patient.lastName}_${patient.firstName}_${new Date().toISOString().split('T')[0]}.pdf`;
+    const filename = `Report_${formatPatientNamePart(patient.lastName)}_${formatPatientNamePart(patient.firstName)}_${new Date().toISOString().split('T')[0]}.pdf`;
     doc.save(filename);
 };

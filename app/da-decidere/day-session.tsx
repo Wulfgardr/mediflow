@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,7 @@ function subscribe(notify: () => void) {
 const date = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeZone: 'UTC' });
 const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
 const dayLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
-const patientName = (patient: Patient) => `${patient.firstName} ${patient.lastName}`;
+const patientName = (patient: Patient) => patientDisplayName(patient, 'given-first');
 const readPatients = () => db.patients.toArray({ signal: db.getSessionReadSignal(), rejectAuthUnavailable: true });
 
 function Time({ at }: { at: number | null }) {

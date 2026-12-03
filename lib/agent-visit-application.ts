@@ -6,7 +6,7 @@ import { dbServer } from './db-server';
 import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { hasPatientIdentifierConflict } from './patient-identifier-conflict';
-import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
+import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
 import { cassetteItems } from './agent-cassette-contract';
@@ -221,7 +221,8 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
                 || tx.select({ id: patientRetiredIds.id }).from(patientRetiredIds).where(eq(patientRetiredIds.id, id)).get()
                 || tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).get()
                 || hasPatientIdentifierConflict(tx, { id, ambulatoryId, taxCode, identifierType: 'cf' })) throw new AgentApplicationDenied(409);
-            tx.insert(patients).values({ id, firstName, lastName, taxCode, identifierType: 'cf', ambulatoryId,
+            tx.insert(patients).values({ id, firstName: formatPatientNamePart(firstName), lastName: formatPatientNamePart(lastName),
+                taxCode, identifierType: 'cf', ambulatoryId,
                 birthDate: birthDate ? new Date(birthDate) : null, birthDatePrecision: birthDate ? 'exact' : 'unknown' }).run();
             tx.insert(patientsToAmbulatories).values({ patientId: id, ambulatoryId }).run();
             writeAuditEventInTransaction(tx, { ...audit, eventType: 'patient.created', outcome: 'success', subjectType: 'patient', subjectRef: id,

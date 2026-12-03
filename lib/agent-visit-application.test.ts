@@ -343,7 +343,7 @@ test('a note-only visit and the named new chart commit together within the revie
     const other = 'synthetic-other-clinic';
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(other, 'Altro ambulatorio sintetico');
-    const newPatient = { ambulatoryId, taxCode: 'RSSMRA80A01F205X', firstName: 'Ada', lastName: 'Sintetica', birthDate: '1980-01-01' };
+    const newPatient = { ambulatoryId, taxCode: 'RSSMRA80A01F205X', firstName: 'NICOLÒ', lastName: 'DeLuca', birthDate: '1980-01-01' };
     const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
     const before = snapshot();
     for (const [input, scope] of [[plan, other], [{ ...plan, patientId: fixture.patientId }, ambulatoryId],
@@ -365,7 +365,7 @@ test('a note-only visit and the named new chart commit together within the revie
     assert.equal(receipt.status, 'applied');
     assert.deepEqual(added(updated, before), [1, 0, 0, 0, 0, 0]);
     assert.deepEqual(database.prepare('SELECT first_name, last_name, tax_code FROM patients WHERE id=?').get(f.id),
-        { first_name: newPatient.firstName, last_name: newPatient.lastName, tax_code: newPatient.taxCode });
+        { first_name: 'Nicolò', last_name: 'DeLuca', tax_code: newPatient.taxCode });
     const membership = database.prepare('SELECT ambulatory_id AS id FROM patients_to_ambulatories WHERE patient_id = ?').all(f.id);
     assert.deepEqual(membership, [{ id: ambulatoryId }]);
     assert.equal(applyAgentVisit(request, fixture.session, plan, ambulatoryId).eventId, receipt.eventId);

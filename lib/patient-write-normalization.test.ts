@@ -248,3 +248,19 @@ test('allergies: create/update accept only sealed data or null, omission preserv
         assert.equal(normalizePatientCreateInput({ firstName: 'Ada', lastName: 'Sintetica', taxCode: 'SYNTHETIC', allergies }, { id: 'synthetic-allergy' }).ok, false);
     }
 });
+
+test('creating a patient formats names, and updates keep the supplied spelling or omit untouched names', () => {
+    const names = { firstName: 'nicolò', lastName: 'McDonald' };
+    const created = normalizePatientCreateInput({ ...names, identifierType: 'none', birthYear: 1985 }, { id: 'synthetic-name' });
+    assert.ok(created.ok);
+    assert.equal(created.values.firstName, 'Nicolò');
+    assert.equal(created.values.lastName, 'McDonald');
+    const edited = normalizePatientUpdateInput(names, { expectedVersion: 1 });
+    assert.ok(edited.ok);
+    assert.equal(edited.values.firstName, names.firstName);
+    assert.equal(edited.values.lastName, names.lastName);
+    const unrelated = normalizePatientUpdateInput({ isAdi: true }, { expectedVersion: 1 });
+    assert.ok(unrelated.ok);
+    assert.equal(unrelated.values.firstName, undefined);
+    assert.equal(unrelated.values.lastName, undefined);
+});

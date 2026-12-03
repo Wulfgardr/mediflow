@@ -2,6 +2,7 @@
 
 /* WUL-676: one application frame; open record ids live only in the
    unlocked React session. The SecurityProvider unmounts this frame on lock. */
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useEntryDraftMarker } from '@/hooks/use-entry-local-draft';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -184,7 +185,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
             <Link prefetch={false} className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</Link>
             {records.map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
-              <Link prefetch={false} href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
+              <Link prefetch={false} href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></Link>
               {patient.id === patientId ? pageCrumbLink : null}
               {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></Link>
                 : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => setOpened(value => value.filter(id => id !== patient.id))}><X size={13} aria-hidden /></button>}

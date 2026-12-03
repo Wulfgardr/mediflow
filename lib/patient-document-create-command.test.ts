@@ -310,13 +310,14 @@ test('journal schema keeps only opaque references and rejects malformed partial 
 test('labelled approved fields are the only fields inserted; omitted birth date stays empty', async () => {
     const f = await fixture(), api = service();
     const source = { ...f.source, identity: 'labelled' as const,
-        candidates: { firstName: 'Ada', lastName: randomUUID(), taxCode: syntheticTaxCode(randomUUID()), birthDate: '1950-01-02' } };
+        candidates: { firstName: 'MARIA DE LOS ANGELES', lastName: 'ROSSI', taxCode: syntheticTaxCode(randomUUID()), birthDate: '1950-01-02' } };
     const view = api.open(f.host, { ...f.port, readCurrent: () => source });
     api.preview(f.host, view.viewId, { firstName: { action: 'approve', value: source.candidates.firstName },
         lastName: { action: 'approve', value: source.candidates.lastName }, taxCode: { action: 'approve', value: source.candidates.taxCode }, duplicate: 'none' });
     assert.deepEqual(await api.execute(f.host, view.commandId, pin), { outcome: 'applied' });
     const row = dbServer.select().from(patients).where(eq(patients.taxCode, source.candidates.taxCode)).get();
     assert(row); assert.equal(row.birthDate, null);
+    assert.equal(row.firstName, 'Maria De Los Angeles'); assert.equal(row.lastName, 'Rossi');
 });
 test('revocation before preview cannot be renewed and a reused source cannot create another patient', async () => {
     const f = await fixture();

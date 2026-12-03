@@ -1,6 +1,6 @@
 'use client';
 import { ALLERGY_SEVERITY_LABELS } from '@/lib/patient-allergies';
-import { IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
+import { patientDisplayName, IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
 
 import { formatCountLabel } from '@/lib/format-count';
 import styles from './clinical-register.module.css';
@@ -560,7 +560,7 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
             </div>
             <aside className={styles.patientSummary} aria-label="Riepilogo del modulo" data-testid="patient-form-summary">
                 <h3>Riepilogo del modulo</h3>
-                <p className={styles.previewName}><PrivacyBlur>{[watch('lastName'), watch('firstName')].filter(Boolean).join(' ') || 'Nome da completare'}</PrivacyBlur></p>
+                <p className={styles.previewName}><PrivacyBlur>{patientDisplayName({ firstName: watch('firstName'), lastName: watch('lastName') }) || 'Nome da completare'}</PrivacyBlur></p>
                 <p className={styles.muted}>{disabled ? 'Compilazione sospesa: verifica l’esito prima di continuare.' : isEditMode ? 'Dati del modulo aperto. Le modifiche richiedono il salvataggio.' : 'Controlla i dati prima di salvare.'}</p>
                 <dl>
                     <dt>{IDENTIFIER_LABELS[identifierType]}</dt><dd className={watchedTaxCode ? 'type-code' : 'type-meta'}><PrivacyBlur>{watchedTaxCode || 'Da completare'}</PrivacyBlur></dd>

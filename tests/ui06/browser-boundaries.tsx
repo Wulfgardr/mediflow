@@ -35,7 +35,7 @@ export class DocumentSynthesisBrowserOrchestratorError extends Error { construct
 export class DocumentSynthesisReviewBrowserControllerError extends Error { constructor(readonly code: string) { super(code); } }
 export class SmartImportSelectionBrowserAdapterError extends Error { constructor(readonly code: string) { super(code); } }
 const proposal: DocumentSynthesisContextProposal = {
-    patientId: 'ui06-patient', patientName: 'Persona Sintetica', patientVersion: 1,
+    patientId: 'ui06-patient', firstName: 'Persona', lastName: 'Sintetica', patientVersion: 1,
     ambulatories: [{ ambulatoryId: 'ui06-ambulatory', name: 'Ambulatorio inventato UI06', address: '', version: 1 }],
 };
 const blockedFetch: typeof fetch = async () => { throw new Error('UI06: unexpected network access'); };

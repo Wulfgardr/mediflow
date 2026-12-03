@@ -34,3 +34,32 @@ test('modifica note con CF storico invalido, mantenendo il rifiuto dei cambi inv
     expect(stored.version).toBe(2);
     expect(stored.notes).toMatch(/^ENC:/);
 });
+
+test('creazione, elenco, testata e modifica conservano la grafia dello storico', async ({ page }) => {
+    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+    const api = documentRequests(page);
+    const created = await api.post('/api/patients', { data: {
+        firstName: 'giusèppe', lastName: 'McDonald', taxCode: crypto.randomUUID(),
+    } });
+    expect(created.status()).toBe(201);
+    const { id } = await created.json();
+    const path = `/api/patients/${id}`;
+    const initial = await (await api.get(path)).json();
+    expect(initial).toMatchObject({ firstName: 'Giusèppe', lastName: 'McDonald', version: 1 });
+    const historical = { firstName: 'MARIA DE LOS ANGELES', lastName: "D'ANGELO" };
+    expect((await api.put(path, { data: { version: initial.version, ...historical } })).status()).toBe(200);
+    const before = await (await api.get(path)).json();
+    expect(before).toMatchObject(historical);
+
+    await openUnlockedDocument(page, '/?area=incarico');
+    await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' }).fill(before.taxCode);
+    const row = page.getByRole('option').filter({ hasText: "D'Angelo Maria De Los Angeles" });
+    await expect(row).toBeVisible();
+    await row.click();
+    await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
+    await expect(page.getByRole('heading', { name: "D'Angelo Maria De Los Angeles", exact: true })).toBeVisible();
+    await openUnlockedDocument(page, `/patients/${id}/edit`);
+    await expect(page.locator('#patient-firstName')).toHaveValue(historical.firstName);
+    await expect(page.locator('#patient-lastName')).toHaveValue(historical.lastName);
+    expect(await (await api.get(path)).json()).toEqual(before);
+});

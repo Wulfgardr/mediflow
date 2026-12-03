@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { dbServer } from './db-server';
 import { patients, patientsToAmbulatories } from './schema';
-import { normalizeIdentifierValue, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType } from './patient-identity';
+import { patientDisplayName, normalizeIdentifierValue, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType } from './patient-identity';
 import { activePatients } from './patient-lifecycle';
 
 export { PATIENT_IDENTIFIER_DUPLICATE, PatientIdentifierConflictError } from './patient-identity';
@@ -69,7 +69,7 @@ export function findPatientIdentifierConflict(
             }
             return {
                 code: PATIENT_IDENTIFIER_DUPLICATE.code,
-                error: `La scheda di ${other.firstName} ${other.lastName} ha già questo identificativo. Aprila per verificare a chi appartiene.`,
+                error: `La scheda di ${patientDisplayName(other, 'given-first')} ha già questo identificativo. Aprila per verificare a chi appartiene.`,
             };
         }
     }

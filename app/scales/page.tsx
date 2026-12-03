@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -200,12 +201,12 @@ export default function ScalesLibraryPage() {
                                     key={patient.id}
                                     type="button"
                                     onClick={() => handleSelectPatient(patient.id)}
-                                    aria-label={`Avvia ${scaleDisplayTitle(selectedScaleDefinition)} per ${patient.lastName} ${patient.firstName}`}
+                                    aria-label={`Avvia ${scaleDisplayTitle(selectedScaleDefinition)} per ${patientDisplayName(patient)}`}
                                     className={scaleStyles.catalogLink}
                                 >
                                     <span className="min-w-0">
                                         <strong className={styles.patientName} style={{ color: 'var(--lume-ink)' }}>
-                                            {patient.lastName} {patient.firstName}
+                                            {patientDisplayName(patient)}
                                         </strong>
                                         <span className={`lume-code ${styles.patientIdentity}`} style={{ color: 'var(--lume-ink-muted)' }}>{patient.taxCode}</span>
                                     </span>

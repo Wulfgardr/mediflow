@@ -1,6 +1,7 @@
 
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { usePluginLocalUiWork } from './use-plugin-local-ui-work';
 import { Disclosure } from '@/components/disclosure';
 import styles from './clinical-register.module.css';
@@ -186,7 +187,7 @@ function DocumentSynthesisFabricReviewCardSession({
             {phase === 'confirm' && proposal && (
                 <div className="mt-4 grid gap-4 text-sm leading-relaxed">
                     <div className="grid min-w-0 gap-1 break-words">
-                        <p><PrivacyBlur>Paziente: {proposal.patientName}</PrivacyBlur></p>
+                        <p><PrivacyBlur>Paziente: {patientDisplayName(proposal, 'given-first')}</PrivacyBlur></p>
                         <p><PrivacyBlur>Documento: {attachmentName}</PrivacyBlur></p>
                     </div>
                     <ChoiceField label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''} onChange={(event) => {

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { FhirExportPrecheckError, buildFhirDiagnosisWarningMessage, prepareFhirBundleFromRecords } from './export-precheck';
 import { buildFhirExportBlockingToast } from './export-error-message';
+import { patientDisplayName } from '../patient-identity';
 import { SCALES } from '../scale-definitions';
 import { prepareScaleSubmission } from '../scale-submission';
 import type { FhirBundleInput, FhirClinicalEntryInput } from './types';
@@ -47,7 +48,7 @@ function fixture(metadata: Record<string, unknown>): FhirBundleInput {
 async function runConsumer(consumer: 'modules' | 'editor' | 'share', input: FhirBundleInput) {
     const toasts: unknown[] = [];
     const logs: unknown[] = [];
-    const calls = { download: 0, share: 0, objectUrl: 0, confirmations: 0, recordReads: 0 };
+    const calls = { download: 0, shareTitles: [] as string[], objectUrl: 0, confirmations: 0, recordReads: 0 };
     const table = <T,>(records: T[]) => ({ query: (params: { patientId: string }) => {
         assert.equal(params.patientId, input.patient.id);
         return { toArray: async (options: { rejectAuthUnavailable: boolean }) => {
@@ -76,7 +77,7 @@ async function runConsumer(consumer: 'modules' | 'editor' | 'share', input: Fhir
         : ['prepareFhirExport', 'handleExportConfirm', 'handleShareFhir'];
     const context = vm.createContext({
         id: input.patient.id, patient: { ...input.patient, version: 1 }, actionType: 'export', db,
-        FhirExportPrecheckError, buildFhirExportBlockingToast,
+        FhirExportPrecheckError, buildFhirExportBlockingToast, patientDisplayName,
         require: (name: string) => {
             assert.equal(name, '@/lib/fhir/bundle-generator');
             return generatorExports;
@@ -91,7 +92,7 @@ async function runConsumer(consumer: 'modules' | 'editor' | 'share', input: Fhir
             createElement: () => ({ click: () => { calls.download++; } }),
             body: { appendChild: () => {}, removeChild: () => {} },
         },
-        navigator: { share: async () => { calls.share++; } },
+        navigator: { share: async ({ title }: { title: string }) => { calls.shareTitles.push(title); } },
     });
     vm.runInContext(transpile(handlerSource(consumer === 'editor' ? editorPath : modulesPath, names)), context);
     await vm.runInContext(consumer === 'editor' ? 'handleAction({})'
@@ -116,17 +117,20 @@ for (const consumer of ['modules', 'editor', 'share'] as const) {
             const before = structuredClone(input);
             const { calls, toasts, logs } = await runConsumer(consumer, input);
             assert.deepEqual(toasts, [[{ tone: 'error', title: 'Esportazione bloccata', description: expected }]]);
-            assert.deepEqual(calls, { download: 0, share: 0, objectUrl: 0, confirmations: 0, recordReads: 1 });
+            assert.deepEqual(calls, { download: 0, shareTitles: [], objectUrl: 0, confirmations: 0, recordReads: 1 });
             assert.deepEqual(logs, []);
             assert.deepEqual(input, before);
         });
     }
     test(`${consumer}: valid scale reaches the requested handoff`, async () => {
-        const { calls, logs } = await runConsumer(consumer, fixture({ title: 'Scala sintetica', score: '03' }));
-        assert.equal(calls.download, consumer === 'share' ? 0 : 1);
-        assert.equal(calls.share, consumer === 'share' ? 1 : 0);
-        assert.equal(calls.recordReads, 0);
+        const input = fixture({ title: 'Scala sintetica', score: '03' });
+        input.patient.firstName = 'GIULIA';
+        input.patient.lastName = 'DeLuca';
+        const { calls, logs } = await runConsumer(consumer, input);
         assert.deepEqual(logs, []);
+        assert.equal(calls.download, consumer === 'share' ? 0 : 1);
+        assert.deepEqual(calls.shareTitles, consumer === 'share' ? ['FHIR DeLuca Giulia'] : []);
+        assert.equal(calls.recordReads, 0);
     });
 }
 

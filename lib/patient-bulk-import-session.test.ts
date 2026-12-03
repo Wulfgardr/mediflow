@@ -75,7 +75,8 @@ test('oversized file is denied without calling arrayBuffer', async () => {
 });
 test('manual confirmation calls the create port sequentially and verifies each UUID', async () => {
     const h = harness(); const session = h.session();
-    await session.prepare(file()); await confirmed(session);
+    await session.prepare(file(csv().replaceAll('Ada;Sintetica;', "giusèppe;D'ANGELO;"))); await confirmed(session);
+    assert.deepEqual(h.writes.map(row => [row.firstName, row.lastName]), Array(3).fill(['Giusèppe', "D'Angelo"]));
     assert.equal(h.writes.length, 3); assert.equal(new Set(h.writes.map(row => row.id)).size, 3);
     assert.deepEqual(h.reads, h.writes.map(row => row.id));
     assert.deepEqual(outcomes(h), ['confirmed', 'confirmed', 'confirmed']);

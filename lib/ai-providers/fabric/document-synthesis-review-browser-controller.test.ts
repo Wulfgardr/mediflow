@@ -26,7 +26,7 @@ function fixture(pause?: string, status = 200) {
         if (pauseOnce && url.endsWith(pause ?? 'never')) { pauseOnce = false; entered(); await new Promise<void>((resolve) => { resume = resolve; }); }
         // The ordinary session has no ambulatory cookie; this route must not be needed.
         if (url === '/api/context') return Response.json({ ambulatoryId: null });
-        if (url === `/api/patients/${PATIENT}`) return Response.json({ id: PATIENT, firstName: 'Alice', lastName: 'Esempio', version: state.version });
+        if (url === `/api/patients/${PATIENT}`) return Response.json({ id: PATIENT, firstName: 'ALICE', lastName: 'Esempio', version: state.version });
         if (url === '/api/ambulatories') return Response.json([
             { id: 'synthetic-centro', name: state.name, address: 'Via Centrale', version: 1, isDefault: true },
             { id: 'synthetic-nord', name: 'Ambulatorio Nord', address: null, version: 1 },
@@ -47,7 +47,7 @@ const intent = { patientId: PATIENT, attachmentId: ATTACHMENT };
 
 test('missing cookie still offers named choices; only the explicit non-default selection reaches DS', async () => {
     const f = fixture(); const proposal = await f.controller.readProposal(PATIENT);
-    assert.equal(proposal.patientName, 'Alice Esempio');
+    assert.equal(proposal.firstName, 'ALICE'); assert.equal(proposal.lastName, 'Esempio');
     assert.deepEqual(proposal.ambulatories.map((a) => a.name), ['Ambulatorio Centro', 'Ambulatorio Nord']);
     assert.equal(f.calls.some(({ url }) => url === '/api/context' || url.includes('/api/ai/')), false);
     const ambulatory = proposal.ambulatories[1];
@@ -109,7 +109,7 @@ test('missing patient or empty ambulatory catalog never produces a confirmable c
             calls.push(String(url));
             if (unavailable === 'session') return Response.json({}, { status: 401 });
             if (String(url).includes('/patients/')) return unavailable === 'patient' ? Response.json({}, { status: 404 })
-                : Response.json({ id: PATIENT, firstName: 'Alice', lastName: 'Esempio', version: 1 });
+                : Response.json({ id: PATIENT, firstName: 'ALICE', lastName: 'Esempio', version: 1 });
             return Response.json([]);
         } });
         await assert.rejects(controller.readProposal(PATIENT), { code: unavailable === 'session' ? 'session_unavailable' : 'context_unavailable' });

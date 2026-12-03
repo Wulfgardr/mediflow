@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import surface from '@/components/record-surface.module.css';
@@ -177,7 +178,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
     useEffect(() => {
         if (!therapies || !patient || patient.id !== patientId) return;
         const age = patient.birthDate ? differenceInYears(new Date(), new Date(patient.birthDate)) : NaN;
-        statusChange.recover(therapies, `${patient.lastName} ${patient.firstName}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`);
+        statusChange.recover(therapies, `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`);
     }, [therapies, patient, patientId, statusChange]);
 
     useEffect(() => {
@@ -384,7 +385,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || !patient || patient.id !== patientId) return;
         const age = patient.birthDate ? differenceInYears(new Date(), new Date(patient.birthDate)) : NaN;
-        const patientLabel = `${patient.lastName} ${patient.firstName}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`;
+        const patientLabel = `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`;
         statusChange.begin(therapy, status, patientLabel);
     };
 
