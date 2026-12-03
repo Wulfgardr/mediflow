@@ -124,3 +124,21 @@ test('a drug named as the cause of a reaction or intolerance is never proposed a
         assert.equal(source.unrepresented, false, text);
     }
 });
+
+test('a dose never turns a drug coordinated with a reaction into a therapy', () => {
+    const chart = [{ atc: 'C09AA05', names: ['Ramipril'] }, { atc: 'R05DA04', names: ['Codeina'] },
+        { atc: 'N02AX02', names: ['Tramadolo'] }, { atc: 'J01CE01', names: ['Penicillina'] }, { atc: 'J01CA04', names: ['Amoxicillina'] }];
+    const known = (system: string, code: string) => system === 'ATC' && chart.some(drug => drug.atc === code);
+    for (const text of ['Allergia alla penicillina e amoxicillina 500 mg.', 'Nausea con codeina e tramadolo 50 mg.',
+        'Codeina e amoxicillina 500 mg hanno dato orticaria.', 'Codeina e Ramipril 5 mg hanno dato orticaria.',
+        'Codeina 30 mg e amoxicillina hanno dato orticaria.', 'Allergia alla penicillina, amoxicillina 500 mg.',
+        'Assume codeina e amoxicillina 500 mg che hanno dato orticaria.']) {
+        const source = reviewedVisitSource(text, chart, known);
+        assert.deepEqual(source.candidates, [], text);
+        assert.equal(source.unrepresented, true, text);
+    }
+    const taken = reviewedVisitSource('Prende Ramipril 5 mg, allergia a penicillina e amoxicillina 500 mg.', chart, known);
+    assert.deepEqual(taken.candidates.map(item => item.kind === 'candidate' && item.value),
+        [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
+    assert.equal(taken.unrepresented, true);
+});
