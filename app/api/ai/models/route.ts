@@ -1,16 +1,17 @@
 import { logServerWarning } from '@/lib/server-error-log';
+import { apiFailure } from '@/lib/api-error-response';
 import { NextRequest, NextResponse } from 'next/server';
 /* @Codex */
 import { requireSessionOrLocalToken, unauthorizedResponse } from '@/lib/security/server-auth';
 import {
     isLocalOllamaModelDescriptor,
-    OllamaLocalityError,
     strictOllamaLoopbackBaseUrl,
 } from '@/lib/ai-providers/ollama-locality';
 import { ollamaLocalityErrorResponse } from '@/lib/ai-providers/ollama-locality-response';
 
 // The settings page stops waiting after 15 s: the server answers before it.
 const OLLAMA_INVENTORY_TIMEOUT_MS = 10_000;
+const unavailable = (status = 503) => apiFailure('provider_unready', 'Elenco dei modelli Ollama non disponibile.', status);
 
 export async function GET(req: NextRequest) {
     /* @Codex */
@@ -25,16 +26,11 @@ export async function GET(req: NextRequest) {
             redirect: 'error', signal: AbortSignal.timeout(OLLAMA_INVENTORY_TIMEOUT_MS),
         });
         if (!response.ok) {
-            return NextResponse.json({ error: `Ollama Error: ${response.statusText}` }, { status: response.status });
+            return unavailable(response.status >= 400 ? response.status : 503);
         }
-        // A body that is not JSON is an unready provider, not an internal error.
-        const data = await response.json().catch(() => {
-            throw new OllamaLocalityError('provider_unready');
-        });
-        /* @Codex */
-        // Return a stable, minimal contract across web/native clients.
-        const rawModels = Array.isArray(data?.models) ? data.models : [];
-        const models = rawModels
+        const data = await response.json();
+        if (!Array.isArray(data?.models)) return unavailable();
+        const models = data.models
             .filter(isLocalOllamaModelDescriptor)
             .map((model: unknown) => {
                 const descriptor = model as Record<string, unknown>;
@@ -50,6 +46,6 @@ export async function GET(req: NextRequest) {
         if (localityResponse) return localityResponse;
         // Without AI, an absent, refused or silent local provider is an expected state.
         logServerWarning('Ollama: list models', error);
-        return ollamaLocalityErrorResponse(new OllamaLocalityError('provider_unready'))!;
+        return unavailable();
     }
 }

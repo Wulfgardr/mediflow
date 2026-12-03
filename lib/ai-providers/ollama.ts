@@ -200,7 +200,10 @@ export class OllamaProviderAdapter implements ProviderAdapter {
                     ? { headers: { 'x-target-url': targetUrl }, redirect: 'error' }
                     : { redirect: 'error' },
             );
-            if (!response.ok) throw new Error('Failed to fetch models');
+            if (!response.ok) {
+                await response.body?.cancel();
+                throw new Error('Failed to fetch models');
+            }
             const data = await response.json();
             const models = Array.isArray(data.models) ? data.models : [];
             return browserRuntime

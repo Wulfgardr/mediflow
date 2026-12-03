@@ -46,7 +46,10 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
                 const res = await fetch('/api/ai/models', {
                     headers: { 'x-target-url': targetUrl }, signal: controller.signal,
                 });
-                if (!res.ok) throw new Error('Impossibile leggere i modelli. Verifica la connessione e riprova.');
+                if (!res.ok) {
+                    await res.body?.cancel();
+                    throw new Error('Impossibile leggere i modelli. Verifica la connessione e riprova.');
+                }
                 const models = parseInstalledOllamaModels(await res.json());
                 if (current) setInventory({ url: targetUrl, provider, models, error: null, loading: false });
             } catch {
