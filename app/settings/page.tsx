@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, Mic, Monitor, Palette, Smartphone } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { SettingsSectionLink } from '@/components/settings/settings-section-link';
 import { DevicePairingPanel, readDevicePairingList } from '@/components/settings/device-pairing-panel';
@@ -14,10 +14,8 @@ import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-m
 import { ViewState } from '@/components/ui/view-state';
 import { SettingsThemeControl } from '@/components/settings/settings-theme-control';
 import surface from '@/components/record-surface.module.css';
-import {
-    deriveNetworkOperatingModeViewModel,
-    type NetworkOverviewPayload,
-} from '@/lib/network-operating-mode';
+import type { NetworkOverviewPayload } from '@/lib/network-operating-mode';
+import { EXPLICIT_EXPORTS_NOTE, READ_FAILED, READ_PENDING } from '@/lib/settings-copy';
 import { SETTINGS_ADVANCED_ID, SETTINGS_SECTIONS } from '@/lib/settings-navigation';
 import { SettingsIndexList } from '@/components/settings/settings-index-list';
 
@@ -53,11 +51,6 @@ export default function SettingsPage() {
     const [networkError, setNetworkError] = useState<string | null>(null);
     const [isNetworkUnverified, setIsNetworkUnverified] = useState(false);
 
-    const networkViewModel = useMemo(
-        () => (networkOverview ? deriveNetworkOperatingModeViewModel(networkOverview) : null),
-        [networkOverview],
-    );
-
     useEffect(() => {
         const target = LEGACY_ANCHOR_REDIRECTS[window.location.hash];
         if (target) router.replace(target);
@@ -76,7 +69,7 @@ export default function SettingsPage() {
                 }
             })
             .catch(() => {
-                if (!cancelled) setNetworkError('Stato rete non disponibile. Riprova dalla diagnostica.');
+                if (!cancelled) setNetworkError('Stato del collegamento non letto. Controlla in Stato del sistema.');
             })
             .finally(() => {
                 if (!cancelled) setIsNetworkLoading(false);
@@ -104,8 +97,8 @@ export default function SettingsPage() {
             if ([400, 401, 403, 409].includes(response.status)) {
                 const refusal = await response.json().catch(() => null) as { code?: string } | null;
                 setNetworkError(refusal?.code === 'NETWORK_MODE_LOCAL_ADMIN_REQUIRED'
-                    ? 'Solo un amministratore su questo computer può attivare il modo di rete. La modalità non è cambiata.'
-                    : 'La richiesta è stata rifiutata. La modalità non è cambiata.');
+                    ? 'Solo un amministratore su questo Mac può attivare il collegamento. Il collegamento non è cambiato.'
+                    : 'Richiesta rifiutata. Il collegamento non è cambiato.');
                 return;
             }
             if (!response.ok) throw new Error('network mode update not confirmed');
@@ -116,22 +109,22 @@ export default function SettingsPage() {
                 setConfirmedNetworkMode(refreshedOverview.session.operatingMode);
             } catch {
                 setNetworkOverview(null);
-                setNetworkError('Modalità aggiornata. I dettagli del nodo non sono ancora disponibili.');
+                setNetworkError('Collegamento aggiornato. I dettagli non sono ancora stati letti.');
             }
         } catch {
             setNetworkOverview(null);
             setConfirmedNetworkMode(null);
             setIsNetworkUnverified(true);
             setIsNetworkLoading(true);
-            setNetworkError('Esito del cambio non verificato. Rileggo la modalità corrente.');
+            setNetworkError('Esito del cambio non verificato. Rileggo lo stato del collegamento.');
             try {
                 const refreshedOverview = await readNetworkOverview();
                 setNetworkOverview(refreshedOverview);
                 setConfirmedNetworkMode(refreshedOverview.session.operatingMode);
                 setIsNetworkUnverified(false);
-                setNetworkError('La risposta al cambio è stata interrotta. È mostrata la modalità corrente riletta.');
+                setNetworkError('La risposta al cambio si è interrotta. Lo stato mostrato è stato riletto.');
             } catch {
-                setNetworkError('Esito del cambio non verificato. La modalità corrente non è disponibile. Verificala dalla diagnostica.');
+                setNetworkError('Esito del cambio non verificato e stato del collegamento non letto. Controlla in Stato del sistema.');
             } finally {
                 setIsNetworkLoading(false);
             }
@@ -143,12 +136,12 @@ export default function SettingsPage() {
     const currentNetworkMode = networkOverview?.session.operatingMode ?? confirmedNetworkMode;
     const isHomeBase = currentNetworkMode === 'network-home-base';
     const connectionDetail = !currentNetworkMode
-        ? 'La modalità operativa non è verificabile. Home-base non confermato.'
+        ? 'Lo stato del collegamento non è stato letto.'
         : isHomeBase
             ? networkOverview
-                ? 'Il canale dati resta disponibile solo ai dispositivi associati con sessione operatore valida.'
-                : 'Abbinamento e sessione non sono verificabili finché i dettagli del nodo non tornano disponibili.'
-            : 'Questa postazione non espone il canale dati ai dispositivi associati.';
+                ? 'Solo iPhone e iPad abbinati, con una sessione aperta, leggono l’archivio di questo Mac.'
+                : 'Abbinamenti e sessioni non sono ancora stati letti.'
+            : 'Nessun iPhone o iPad può leggere l’archivio di questo Mac.';
 
     return (
         <div className={overviewStyles.overview} data-testid="settings-overview-section">
@@ -157,20 +150,19 @@ export default function SettingsPage() {
                     data-testid="settings-focus-section" data-settings-section="system-status">
                     <div className={surface.islandHeader}>
                         <span className={surface.islandIcon}><Monitor size={16} aria-hidden="true" /></span>
-                        <h2 id="settings-workstation-title">Postazione</h2>
+                        <h2 id="settings-workstation-title">iPhone e iPad</h2>
                     </div>
                     <div className={overviewStyles.row}>
                         <div>
                             <div data-testid="settings-network-mode-value" aria-live="polite">
-                                {currentNetworkMode ? <p className={overviewStyles.status}>Modalità operativa <strong>{isHomeBase ? 'Home-base' : 'Locale'}</strong></p>
+                                {currentNetworkMode ? <p className={overviewStyles.status}><strong>{isHomeBase ? 'Collegamento attivo' : 'Collegamento spento'}</strong>: {isHomeBase ? 'iPhone e iPad abbinati possono collegarsi a questo Mac.' : 'resta tutto su questo Mac.'}</p>
                                     : <ViewState state={isNetworkUnverified || networkError ? 'unavailable' : 'loading'}
-                                        title={isNetworkUnverified ? 'Non verificata' : networkError ? 'Non disponibile' : 'Lettura della modalità operativa…'}
+                                        title={isNetworkUnverified || networkError ? READ_FAILED : READ_PENDING}
                                         detail={networkError ?? undefined} />}
                             </div>
                             <Disclosure title="Dettagli della connessione">
                                 <p>{connectionDetail}</p>
-                                {networkViewModel ? <p>{networkViewModel.currentState.label}. {networkViewModel.currentState.description}</p> : null}
-                                <p>Esportazione e backup restano percorsi separati ed espliciti.</p>
+                                <p>{EXPLICIT_EXPORTS_NOTE}</p>
                             </Disclosure>
                             {currentNetworkMode && networkError ? <p className={overviewStyles.notice} role="status">{networkError}</p> : null}
                         </div>
@@ -179,11 +171,11 @@ export default function SettingsPage() {
                                 data-testid="settings-network-mode-action" disabled={isNetworkLoading || isNetworkSaving || !currentNetworkMode}
                                 onClick={() => void updateNetworkMode()}>
                                 {isNetworkSaving ? 'Aggiornamento' : !currentNetworkMode
-                                    ? isNetworkLoading ? 'Lettura stato' : 'Stato non disponibile'
-                                    : isHomeBase ? 'Disattiva home-base' : 'Abilita home-base'}
+                                    ? isNetworkLoading ? READ_PENDING : READ_FAILED
+                                    : isHomeBase ? 'Spegni il collegamento' : 'Attiva il collegamento'}
                             </button>
                             <SettingsSectionLink href="/settings/diagnostica" className={styles.secondaryAction}>
-                                Apri diagnostica<ArrowUpRight size={16} aria-hidden="true" />
+                                Stato del sistema<ArrowUpRight size={16} aria-hidden="true" />
                             </SettingsSectionLink>
                         </div>
                     </div>
@@ -192,7 +184,7 @@ export default function SettingsPage() {
                     <section className={surface.island} aria-labelledby="settings-devices-title">
                         <div className={surface.islandHeader}>
                             <span className={surface.islandIcon}><Smartphone size={16} aria-hidden="true" /></span>
-                            <h2 id="settings-devices-title">Dispositivi</h2>
+                            <h2 id="settings-devices-title">Dispositivi abbinati</h2>
                         </div>
                         <DevicePairingPanel networkEnabled={isHomeBase} clients={pairings.clients}
                             onClientsChange={clients => setPairings({ clients })} />
@@ -202,7 +194,7 @@ export default function SettingsPage() {
                     <section className={surface.island} aria-labelledby="settings-voice-title" data-settings-section="local-voice">
                         <div className={surface.islandHeader}>
                             <span className={surface.islandIcon}><Mic size={16} aria-hidden="true" /></span>
-                            <h2 id="settings-voice-title">Voce locale</h2>
+                            <h2 id="settings-voice-title">Dettatura</h2>
                         </div>
                         <LocalVoiceModelInstallView {...voiceModel} />
                     </section>

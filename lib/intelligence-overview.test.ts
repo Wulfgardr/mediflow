@@ -61,7 +61,7 @@ test('tutto locale: la risposta è No soltanto con tutte le letture riuscite', (
     }
     assert.deepEqual(byId.get('treatment_reasoning')?.status, { kind: 'unavailable' });
     assert.equal(byId.get('treatment_reasoning')?.who, 'Non disponibile in questa versione');
-    assert.equal(byId.get('agents')?.leaves.label, 'No, nessun mandato attivo');
+    assert.equal(byId.get('agents')?.leaves.label, 'No, nessuna autorizzazione attiva');
 });
 
 test('ChatGPT collegato: uscita possibile solo con conferma del singolo invio', () => {
@@ -84,7 +84,7 @@ test('mandato con invio: l’assistente è un’uscita fino alla scadenza più l
     assert.equal(agents?.expiresAt, NOW + 3 * HOUR);
     const row = overview.rows.find(entry => entry.id === 'agents');
     assert.deepEqual(row?.status, { kind: 'mandates', active: 2, latestExpiry: NOW + 3 * HOUR });
-    assert.equal(row?.leaves.label, 'Sì, il mandato lo autorizza');
+    assert.equal(row?.leaves.label, 'Sì, l’autorizzazione lo consente');
     assert.equal(overview.counts.external, 1);
 });
 
@@ -94,7 +94,7 @@ test('mandato senza invio, scaduto o revocato non è un’uscita', () => {
     }
     const local = deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'read', value: [mandate({ provider: 'local', allowsClinicalEgress: false })] } });
     assert.equal(local.counts.external, 0);
-    assert.equal(local.rows.find(row => row.id === 'agents')?.leaves.label, 'No, il mandato non autorizza invii');
+    assert.equal(local.rows.find(row => row.id === 'agents')?.leaves.label, 'No, l’autorizzazione non consente invii');
 });
 
 test('home-base attiva: iPhone e iPad in rete locale sono un’uscita dal Mac', () => {

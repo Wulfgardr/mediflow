@@ -9,6 +9,7 @@ import { SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, SETTINGS_PRIMARY_BUTTON_CLA
 import styles from '@/components/settings/maintenance-pages.module.css';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { ViewState } from '@/components/ui/view-state';
+import { READ_PENDING, REREAD } from '@/lib/settings-copy';
 import { AmbulatoryDestructiveDialog } from '@/components/settings/ambulatory-destructive-dialog';
 import { prepareAmbulatoryCommand, readAmbulatoriesAfterCommand, type AmbulatoryReadback, type WebAmbulatoryPlan, type WebAmbulatoryReceipt } from '@/lib/web-ambulatory-destructive-client';
 import type { AmbulatoryDestructiveOperation } from '@/lib/ambulatory-destructive-command-contract';
@@ -59,7 +60,7 @@ export default function AmbulatoryManagerPage() {
             setActionError('');
         } catch (e) {
             console.error("Failed to load ambulatories", e);
-            setReadError('Impossibile leggere gli ambulatori.');
+            setReadError('Elenco delle sedi non letto.');
         } finally {
             setIsLoading(false);
         }
@@ -218,10 +219,10 @@ export default function AmbulatoryManagerPage() {
 
     return (
         <section className={styles.page} data-testid="settings-ambulatories-section">
-            <header className={styles.intro}><h2>Ambulatori</h2><p>Sedi e contesti clinici per il lavoro quotidiano.</p></header>
-            {isLoading ? <ViewState state="loading" title="Caricamento sedi..." detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined} />
+            <header className={styles.intro}><h2>Sedi e ambulatori</h2></header>
+            {isLoading ? <ViewState state="loading" title={READ_PENDING} detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined} />
                 : readError || actionError ? <ViewState state="error" title={readError || actionError} detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined}
-                    action={{ label: 'Riprova', onClick: () => void loadAmbulatories() }} />
+                    action={{ label: REREAD, onClick: () => void loadAmbulatories() }} />
                     : <p className={styles.meta}>{formatCountLabel(ambulatories.length, 'sede configurata', 'sedi configurate')}.</p>}
             {acceptedAction && <p role="status" className={styles.meta}>{acceptedAction}</p>}
             <section id="nuova-sede" className={styles.section}>

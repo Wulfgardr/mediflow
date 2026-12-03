@@ -68,7 +68,6 @@ export default function SettingsProfilePage() {
         <section className={styles.page} data-testid="settings-profile-section">
             <header className={styles.intro}>
                 <h2>Profilo</h2>
-                <p>Identità mostrata nei documenti generati: intestazione, ricette e referti.</p>
             </header>
             <section className={styles.section} aria-labelledby="settings-account-profile-title" aria-busy={state.busy}>
                 <h3 id="settings-account-profile-title" className={styles.heading}>Nome medico e ambulatorio</h3>

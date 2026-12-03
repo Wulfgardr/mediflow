@@ -14,8 +14,7 @@ export default function SettingsBackupPage() {
     const engageSchedule = () => setScheduleEngaged(true);
     return (
         <section className={composition.page} data-testid="settings-backup-section" aria-labelledby="settings-backup-title">
-            <h2 id="settings-backup-title" className={composition.sectionTitle}>Backup e ripristino</h2>
-            <p className={composition.introduction}>Conserva una copia dell’archivio e verifica che sia leggibile. Backup completo di recupero ed esportazione portabile hanno contenuti e percorsi distinti.</p>
+            <h2 id="settings-backup-title" className={composition.sectionTitle}>Backup</h2>
             <BackupRestoreUI recoveryPrimary={!scheduleLeads} onRestorePendingChange={setRestorePending}>
                 <div className={composition.scheduleScope} onFocus={engageSchedule} onChange={engageSchedule}>
                     <Disclosure title="Backup automatici" headingLevel={3} className={composition.schedule}

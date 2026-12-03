@@ -78,7 +78,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'agenti',
                 href: '/settings/agenti',
                 label: 'Assistenti collegati',
-                description: 'Codex e altri assistenti, mandati e richieste di abbinamento',
+                description: 'Codex e altri assistenti, autorizzazioni e richieste di abbinamento',
                 keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento'],
             },
         ],
@@ -136,7 +136,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'diagnostica',
                 href: '/settings/diagnostica',
                 label: 'Stato del sistema',
-                description: 'Servizi, aggiornamenti, diagnostica',
+                description: 'Servizi, aggiornamenti e controlli',
                 keywords: ['diagnostica', 'stato servizi', 'servizi', 'architettura', 'aggiornamenti', 'manutenzione', 'rete'],
             },
             {

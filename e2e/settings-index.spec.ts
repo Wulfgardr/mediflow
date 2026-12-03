@@ -60,16 +60,16 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
         const original = await documentRequests(page).get(networkOverviewReadback); expect(original.ok()).toBe(true);
         const from = (await original.json()).session.operatingMode as string;
         expect(from).toBe('local-only');
-        await expect(value).toContainText('Locale');
+        await expect(value).toContainText('Collegamento spento');
         await expect(page.locator('[data-settings-primary="true"]')).toHaveCount(baseline ? 2 : 1);
         await capture('indice');
         const details = page.locator('summary, [data-disclosure-control]').filter({ hasText: 'Dettagli della connessione' });
         await details.focus(); await expect(details).toBeFocused(); await page.keyboard.press('Enter');
-        await expect(page.getByTestId('settings-focus-section').getByText(/Esportazione e backup restano percorsi separati ed espliciti\./u).last()).toBeVisible();
-        await expect(page.getByTestId('settings-focus-section')).toContainText('Esportazione e backup restano percorsi separati ed espliciti.');
+        await expect(page.getByTestId('settings-focus-section').getByText(/Backup ed esportazioni restano gesti espliciti/u).last()).toBeVisible();
+        await expect(page.getByTestId('settings-focus-section')).toContainText('Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.');
         await capture('dettagli'); await details.click();
         await action.focus(); await expect(action).toBeFocused();
-        await page.keyboard.press('Tab'); await expect(page.getByRole('link', { name: 'Apri diagnostica', exact: true })).toBeFocused();
+        await page.keyboard.press('Tab'); await expect(page.getByRole('link', { name: 'Stato del sistema', exact: true })).toBeFocused();
         gate = deferred(); hold = true; overviewReads = 0;
         let committed: unknown;
         await page.route('**/api/settings/network.mode', async route => {
@@ -80,21 +80,21 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
         await action.click();
         if (baseline && !causal) {
             await expect(page.getByText('La modalità non è cambiata. Riprova dalla diagnostica.', { exact: true })).toBeVisible();
-            await expect(value).toContainText('Locale'); await expect(action).toBeEnabled();
+            await expect(value).toContainText('Collegamento spento'); await expect(action).toBeEnabled();
         } else {
-            await expect(page.getByText('Esito del cambio non verificato. Rileggo la modalità corrente.', { exact: true })).toBeVisible();
-            await expect(value).toContainText('Non verificata'); await expect(value).not.toContainText('Locale'); await expect(action).toBeDisabled();
+            await expect(page.getByText('Esito del cambio non verificato. Rileggo lo stato del collegamento.', { exact: true })).toBeVisible();
+            await expect(value).toContainText('Non letto'); await expect(value).not.toContainText('Collegamento spento'); await expect(action).toBeDisabled();
         }
         const readback = await documentRequests(page).get(networkOverviewReadback); expect(readback.ok()).toBe(true);
         const actualMode = (await readback.json()).session.operatingMode;
         expect(actualMode).toBe('network-home-base'); expect(writes).toHaveLength(1);
         if (directory) await writeFile(`${directory}/lost-response-receipt.json`, JSON.stringify({ from, actualMode, committed, writes, observedValue: await value.innerText() }, null, 2));
         await capture('risposta-persa'); hold = false; gate.release();
-        if (!baseline) { await expect(value).toContainText('Home-base'); await expect(action).toBeEnabled(); expect(writes).toHaveLength(1); expect(overviewReads).toBe(1); }
+        if (!baseline) { await expect(value).toContainText('Collegamento attivo'); await expect(action).toBeEnabled(); expect(writes).toHaveLength(1); expect(overviewReads).toBe(1); }
         await page.unroute('**/api/settings/network.mode');
         expect(await page.evaluate(async () => (await fetch('/api/settings/network.mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'local-only' }) })).ok)).toBe(true);
         failRead = true; await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
-        await expect(value).toContainText('Non disponibile'); await expect(action).toBeDisabled();
+        await expect(value).toContainText('Non letto'); await expect(action).toBeDisabled();
         await capture('indisponibile'); failRead = false;
         expect(errors).toEqual([]);
         if (directory) await writeFile(`${directory}/surfaces.json`, JSON.stringify({ surfaces, errors, writes }, null, 2));
@@ -130,7 +130,7 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         expect(await page.evaluate(async () => (await fetch('/api/settings/network.mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'local-only' }) })).ok)).toBe(true);
         await openUnlockedDocument(page, '/settings');
         const value = page.getByTestId('settings-network-mode-value'), action = page.getByTestId('settings-network-mode-action');
-        await expect(value).toContainText('Locale'); writes.length = 0;
+        await expect(value).toContainText('Collegamento spento'); writes.length = 0;
         const denials: unknown[] = [];
         await page.route('**/api/settings/network.mode', async route => {
             if (scenario === 'denied') {
@@ -143,8 +143,8 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
             return scenario === 'unknown' ? route.abort('connectionreset') : route.fulfill({ response });
         });
         await action.click();
-        await expect(page.getByText('La richiesta è stata rifiutata. La modalità non è cambiata.', { exact: true })).toBeVisible();
-        await expect(value).toContainText('Locale'); await expect(action).toBeEnabled();
+        await expect(page.getByText('Richiesta rifiutata. Il collegamento non è cambiato.', { exact: true })).toBeVisible();
+        await expect(value).toContainText('Collegamento spento'); await expect(action).toBeEnabled();
         expect((await (await documentRequests(page).get(networkOverviewReadback)).json()).session.operatingMode).toBe('local-only');
         expect(writes).toHaveLength(1); await capture('diniego');
         scenario = 'confirmed'; writes.length = 0;
@@ -152,29 +152,29 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         await action.click(); await putArrived.promise;
         await expect(action).toHaveText('Aggiornamento'); await expect(action).toBeDisabled();
         await capture('aggiornamento'); responseGate.release();
-        await expect(value).toContainText('Home-base');
-        await expect(page.getByText('Modalità aggiornata. I dettagli del nodo non sono ancora disponibili.', { exact: true })).toBeVisible();
+        await expect(value).toContainText('Collegamento attivo');
+        await expect(page.getByText('Collegamento aggiornato. I dettagli non sono ancora stati letti.', { exact: true })).toBeVisible();
         await expect(action).toBeEnabled(); expect(writes).toHaveLength(1); expect(overviewReads).toBe(1);
         await capture('ricevuta-senza-dettagli');
         scenario = 'unknown'; writes.length = 0; overviewReads = 0; responseGate = deferred(); putArrived = deferred();
         await action.click(); await putArrived.promise; responseGate.release();
-        await expect(value).toContainText('Non verificata');
-        await expect(page.getByText('Esito del cambio non verificato. La modalità corrente non è disponibile. Verificala dalla diagnostica.', { exact: true })).toBeVisible();
-        await expect(value).not.toContainText('Home-base'); await expect(value).not.toContainText('Locale'); await expect(action).toBeDisabled();
+        await expect(value).toContainText('Non letto');
+        await expect(page.getByText('Esito del cambio non verificato e stato del collegamento non letto. Controlla in Stato del sistema.', { exact: true })).toBeVisible();
+        await expect(value).not.toContainText('Collegamento attivo'); await expect(value).not.toContainText('Collegamento spento'); await expect(action).toBeDisabled();
         expect(writes).toHaveLength(1); expect(overviewReads).toBe(1);
         const readback = await documentRequests(page).get(networkOverviewReadback); expect(readback.ok()).toBe(true);
         expect((await readback.json()).session.operatingMode).toBe('local-only');
         await capture('riconciliazione-indisponibile');
         if (directory) await writeFile(`${directory}/update-states-receipt.json`, JSON.stringify({ denials, writes, overviewReads, errors, actualMode: 'local-only' }, null, 2));
         await page.unroute('**/api/system/network-overview'); await page.unroute('**/api/settings/network.mode');
-        await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234'); await expect(value).toContainText('Locale');
+        await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234'); await expect(value).toContainText('Collegamento spento');
         const overview = page.getByTestId('settings-overview-section');
         await expect(overview.getByRole('heading', { level: 1 })).toHaveCount(0);
-        await expect(overview.getByRole('heading', { name: 'Postazione', level: 2, exact: true })).toHaveCSS('font-size', '17px');
+        await expect(overview.getByRole('heading', { name: 'iPhone e iPad', level: 2, exact: true })).toHaveCSS('font-size', '17px');
         await expect(overview.getByRole('heading', { name: 'Aspetto', level: 2, exact: true })).toHaveCSS('font-size', '17px');
         const appearance = page.locator('a[href="/settings/aspetto"]:visible');
         await appearance.focus(); await expect(appearance).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/\/settings\/aspetto$/u);
-        await page.goBack(); await expect(value).toContainText('Locale');
+        await page.goBack(); await expect(value).toContainText('Collegamento spento');
         const profile = page.locator('a[href="/settings/profilo"]:visible'); await profile.focus(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/\/settings\/profilo$/u);
         expect(errors).toEqual([]);
     } finally { responseGate.release(); await zoom.close(); }
@@ -190,7 +190,7 @@ test('Indice Impostazioni: tastiera e bersagli in compatto e zoom reale', async 
         await bootstrapUnlockedSession(page, '1234'); await openUnlockedDocument(page, '/settings');
         const action = page.getByTestId('settings-network-mode-action'); await expect(action).toBeEnabled();
         const details = page.getByRole('button', { name: 'Dettagli della connessione', exact: true });
-        const diagnostic = page.getByRole('link', { name: 'Apri diagnostica', exact: true });
+        const diagnostic = page.getByRole('link', { name: 'Stato del sistema', exact: true });
         const directory = process.env.SETTINGS_INDEX_SCREENSHOTS;
         for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '768', '390', '320', 'zoom-200', 'zoom-400']) {
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);
