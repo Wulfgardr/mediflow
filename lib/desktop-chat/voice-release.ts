@@ -33,8 +33,12 @@ export function readVoiceSource(webSession: string): VoiceSource | null {
 function knownDrugs(db: Database.Database, patientId: string, contains: CatalogContains): KnownDrug[] {
     const rows = db.prepare('SELECT drug_name,active_principle,atc FROM therapies WHERE patient_id=? AND deleted_at IS NULL AND atc IS NOT NULL')
         .all(patientId) as { drug_name: string; active_principle: string | null; atc: string }[];
-    return rows.filter(row => contains('ATC', row.atc)).map(row => ({ atc: row.atc,
-        names: [row.drug_name, row.active_principle ?? ''].filter(name => name && !isEncryptedFieldValue(name)) }));
+    const names = new Map<string, Set<string>>();
+    for (const row of rows.filter(row => contains('ATC', row.atc))) {
+        const known = names.get(row.atc) ?? names.set(row.atc, new Set()).get(row.atc)!;
+        for (const name of [row.drug_name, row.active_principle]) if (name && !isEncryptedFieldValue(name)) known.add(name);
+    }
+    return [...names].map(([atc, known]) => ({ atc, names: [...known] }));
 }
 
 export async function shareVoiceSource(db: Database.Database, bridge: LocalVoiceBridge, caller: VoiceVisit, voiceId: string,

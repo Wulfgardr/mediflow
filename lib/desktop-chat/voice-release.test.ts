@@ -65,6 +65,7 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
         .run(id, id === patientId ? 'RSSMRA80A01H501U' : 'VRDLGI80A01H501X', 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
     database.prepare("INSERT INTO drugs(aic,name,atc) VALUES ('000000901','RAMIPRIL SINTETICO','C09AA05')").run();
     database.prepare("INSERT INTO therapies(id,patient_id,drug_name,atc,dosage,status,start_date) VALUES ('rx',?,'Ramipril','C09AA05','5 mg','active',unixepoch())").run(patientId);
+    database.prepare("INSERT INTO therapies(id,patient_id,drug_name,active_principle,atc,dosage,status,start_date) VALUES ('rx-old',?,'Ramipril Sintetico','ramipril','C09AA05','2.5 mg','completed',unixepoch())").run(patientId);
     const web = issueSyntheticWebSessionContext({ id: actor, username: actor, role: 'admin' }, 'desktop-voice');
     const session = resolve(web.session.id, web.controlId);
     assert(session.status === 'active');
