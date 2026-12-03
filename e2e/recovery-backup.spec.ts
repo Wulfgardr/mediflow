@@ -41,7 +41,7 @@ test('complete backup is encrypted in the browser and verification never claims 
     await page.route('**/api/system/recovery-backup', route => route.request().method() === 'GET'
         ? route.fulfill({ json: { warning: 'local_space' } }) : route.fallback());
     await page.getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.locator('a[href="/settings/backup"]:visible').click();
+    await page.getByTestId('settings-overview-link-backup').click();
     const panel = page.getByRole('region', { name: 'Backup completo di recupero', exact: true });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('alert')).toContainText('Libera spazio prima di creare la copia.');
