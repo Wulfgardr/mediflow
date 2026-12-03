@@ -131,6 +131,11 @@ function openRequest(scope: Scope, authority: Authority, tabCurrent: () => boole
         const validated = validateReturnReferences(wire, packet.projection, expectedRevision);
         if (!validated || !current('delivered', packet.sourceRevision) || draftRevision !== expectedRevision) return null;
         if (validated.routing.some((item, index) => isolated.has(index) && item.disposition === 'patient_fact')) return null;
+        for (const proposed of validated.proposals) {
+            if (proposed.evidence.some(index => isolated.has(index))
+                || (proposed.type === 'therapy' && authority.catalogContains('ATC', proposed.atc) !== true)
+                || (proposed.type === 'diagnosis' && authority.catalogContains('ICD-11', proposed.icd11) !== true)) return null;
+        }
         const patientFacts: (LocalFact & { section: Extract<DraftRouting, { disposition: 'patient_fact' }>['section'] })[] = [];
         const excluded: { factId: string; reason: Exclude<DraftRouting['disposition'], 'patient_fact'> }[] = [];
         validated.routing.forEach((routing, index) => {
@@ -141,8 +146,10 @@ function openRequest(scope: Scope, authority: Authority, tabCurrent: () => boole
                 excluded.push({ factId: fact.factId, reason: routing.disposition });
             }
         });
+        const proposals = validated.proposals.map(({ evidence, ...proposed }) => ({
+            ...proposed, evidence: evidence.map(index => packet!.originals[index].factId) }));
         const draft = { type: scope.returnType, action: validated.action, draftRevision: ++draftRevision,
-            selection: scope.selection, sourceId: scope.sourceId, sourceRevision: packet.sourceRevision, patientFacts, excluded };
+            selection: scope.selection, sourceId: scope.sourceId, sourceRevision: packet.sourceRevision, patientFacts, excluded, proposals };
         if (validated.action === 'finish') close();
         return draft;
     }

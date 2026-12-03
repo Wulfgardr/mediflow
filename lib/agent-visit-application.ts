@@ -16,6 +16,7 @@ import type { AgentCassette } from './agent-cassette-contract';
 import { createEntryOperationInTransaction } from './entry-write-operation';
 import { createTherapyOperationInTransaction } from './therapy-write-operation';
 import { createObservationOperationInTransaction } from './observation-write-operation';
+import { createCheckupOperationInTransaction } from './checkup-write-operation';
 import { createWebAttachmentInTransaction } from './attachment-web-create';
 import { createHostServicePrescriptionInTransaction, createHostServicePrescriptionItemInTransaction } from './service-prescription-write';
 import { updatePatientOperationInTransaction } from './patient-update-operation';
@@ -102,7 +103,8 @@ function normalizedValues<T>(result: { ok: true; values: T } | { ok: false; erro
 }
 function admitAgentItemFields(item: AgentApplication['items'][number]): void {
     const refused = item.kind === 'therapy' ? rejectLockedFieldWrite('therapies', item.values)
-        : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values) : null;
+        : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values)
+        : item.kind === 'checkup' ? rejectLockedFieldWrite('checkups', item.values) : null;
     if (refused) throw new AgentApplicationDenied(409);
 }
 function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number): number {
@@ -133,6 +135,10 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
         case 'observation':
             result = createObservationOperationInTransaction(tx, { patientId: base.patientId, observationId: item.id, values: normalizedValues(normalizeObservationCreateInput(item.values, base)),
                 changedFields: Object.keys(item.values), mode: 'web', audit }); break;
+        case 'checkup':
+            result = createCheckupOperationInTransaction(tx, { patientId: base.patientId, checkupId: item.id, mode: 'web', audit,
+                values: { ...base, title: item.values.title, date: new Date(item.values.date), notes: item.values.notes, status: 'pending', source: 'ai_suggestion' },
+                changedFields: Object.keys(item.values) }); break;
         case 'diagnosis': case 'exemption':
             result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
                 patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;

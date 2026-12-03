@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { clinicalProjection, draftArguments, draftReceipt, readArguments, startArguments, startReceipt,
     type DesktopCommand } from '../../aip/src/desktop-chat-channel.ts';
+import { registerDesktopProposalTools } from './desktop-chat-proposal-tools.ts';
 import { LOCAL_UI_CONTENT, LOCAL_UI_RESULT, localUiArgumentsSchema } from './local-ui-contract.ts';
 
 export const privacyBoundary = 'Nomi e codice fiscale si cercano nel Web di MediFlow. Il testo digitato o dettato nella chat arriva al provider prima del filtro. MediFlow rilascia solo fatti codificati confermati nella scheda. Il medico decide in MediFlow se applicare la proposta.';
@@ -48,5 +49,6 @@ export function createDesktopChatMcpServer(call: Call, authorized: boolean) {
         try { return text(JSON.stringify(draftReceipt.parse(await call({ tool: 'draft', args }, ctx.mcpReq.signal)))); }
         catch { return failure(); }
     });
+    registerDesktopProposalTools(server, call, failure, text);
     return server;
 }

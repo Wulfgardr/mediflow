@@ -5,9 +5,9 @@ import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
-import { AGENT_DOSAGE_NOT_STATED, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
+import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
 import surface from '@/components/record-surface.module.css';
 import DocumentViewer from '@/components/document-viewer';
@@ -51,6 +51,7 @@ function proposalHeadline(item: VisitItem, pdfLabels: ReadonlyMap<string, string
     if (item.kind === 'diagnosis' && values.description) return values.code ? `${values.code} · ${values.description}` : values.description;
     if (item.kind === 'exemption' && values.code) return `Esenzione ${values.code}`;
     if (item.kind === 'observation' && values.display) return [values.display, [values.value, values.unitCode].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+    if (item.kind === 'checkup' && values.title) return values.date ? `${values.title} · ${agentReviewDay(values.date)}` : values.title;
     if (item.kind === 'pdf' && typeof item.value.name === 'string') return pdfLabels.get(item.value.name) ?? agentReviewDocumentLabel(item.value.name, null);
     return agentReviewItemLabels[item.kind];
 }
@@ -368,6 +369,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                 const source = itemSource(item);
                                 const sourcePdfId = source ? pdfByName.get(source.fileName) : undefined;
                                 const sourceLabel = source ? pdfLabel(source.fileName) : null;
+                                const origin = desktopProposalOrigin(review, item);
                                 const currentInRecord = review.currentSummary.get(item.id);
                                 const itemBlockers = review.itemBlockers.get(item.id) ?? [];
                                 const decision = decisions[item.id];
@@ -417,6 +419,11 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                                     </button>
                                                 ) : <span className={css.sourceName}>{sourceLabel}</span>
                                             ) : null}
+                                            {origin?.basis === 'model' && <span className={surface.pillWarning}>Ipotesi del modello</span>}
+                                            {origin?.basis === 'chart' && <>
+                                                <span className={css.sourceName}>Dai fatti in scheda</span>
+                                                <ul className={css.quote}>{origin.evidence.map(line => <li key={line}>{line}</li>)}</ul>
+                                            </>}
                                             {typeof item.value.quote === 'string' && <blockquote className={css.quote}>{item.value.quote}</blockquote>}
                                         </aside>
                                     </div>
