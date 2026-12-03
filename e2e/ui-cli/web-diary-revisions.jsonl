@@ -7,8 +7,8 @@
 {"op":"expect","target":{"role":"heading","name":"Proteggi l’accesso"},"state":"visible"}
 {"op":"fill","target":{"label":"Passphrase di accesso"},"value":"Archivio sintetico del collaudo 091"}
 {"op":"fill","target":{"label":"Conferma passphrase"},"value":"Archivio sintetico del collaudo 091"}
-{"op":"fill","target":{"label":"PIN di conferma"},"value":"collaudo091"}
-{"op":"fill","target":{"label":"Conferma PIN"},"value":"collaudo091"}
+{"op":"fill","target":{"label":"PIN di conferma"},"value":"482916"}
+{"op":"fill","target":{"label":"Conferma PIN"},"value":"482916"}
 {"op":"click","target":{"role":"button","name":"Prepara il kit di recupero"}}
 {"op":"expect","target":{"role":"heading","name":"Conserva il nuovo kit prima di continuare"},"state":"visible"}
 {"op":"download","target":{"role":"button","name":"Scarica kit di recupero"}}
