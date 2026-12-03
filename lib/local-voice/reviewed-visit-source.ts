@@ -23,6 +23,7 @@ const CORRECTION = /^\s*,?\s*(?:(?:anzi|no|cioe|pardon|scusa|scusi|correggo|vole
 const STOPPED = /(?<![\p{L}])(sospes|sospend|interromp|interrott|smess|smett)/iu;
 const CLAUSE_BREAK = /[,:]|\s(?:e|ed|ma|mentre|pero|invece|poi)\s/gu;
 const CONTINUED = /(?<![\p{L}])(continu|prosegu|mantien|manten|conferm|prend|assum|rest|riman)/u;
+const REACTION = /(?<![\p{L}])(?:allergi|ipersensibil|intolleran|anafilass|reazion|avvers|effett[oi]\s+(?:collateral|indesiderat)|nause|vomit|orticari|rash|prurit|eritem|esantem|eruzion|angioedem|edem|broncospasm|tosse|diarre|non\s+(?:l[oaie]\s+)?(?:toller|sopport)|dovut|causat|provocat|indott|scatenat)/u;
 const COLLECTIVE = /(?<![\p{L}])(?:li|le|entramb[ei]|tutt[ie]|ambedue|sospes[ie]|interrott[ie]|smess[ie])(?![\p{L}])/u;
 const MEASURES: { pattern: RegExp; facts: (values: number[]) => { loinc: '8480-6' | '8462-4' | '8867-4' | '59408-5' | '8310-5' | '29463-7'; value: number; unit: 'mm[Hg]' | '/min' | '%' | 'Cel' | 'kg' }[] }[] = [
     { pattern: /(?<![\p{L}])(?:pressione|PA)(?![\p{L}])[^\d]{0,24}?(\d{2,3})\s*(?:su|\/)\s*(\d{2,3})(?!\d)/giu,
@@ -84,11 +85,18 @@ function stoppingOf(folded: string, mentionEnds: number[], dosed: boolean) {
 
 function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const folded = fold(sentence);
-    const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
-        .map(match => ({ atc: drug.atc, end: match.index! + match[0].length })));
-    const atcs = new Set(mentions.map(mention => mention.atc));
-    if (atcs.size !== 1) return atcs.size ? null : { facts: [], partial: false };
     const doses = [...folded.matchAll(DOSE)];
+    const clauses = clausesOf(folded);
+    const reactions = new Set(clauses.flatMap((clause, index) => REACTION.test(clause.text) ? [index] : []));
+    const takenDespiteReaction = (end: number) => {
+        const index = clauses.findLastIndex(clause => clause.start <= end - 1);
+        return !reactions.has(index) && (CONTINUED.test(clauses[index].text) || dosedChain(folded, end, doses).length > 0);
+    };
+    const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
+        .map(match => ({ atc: drug.atc, end: match.index! + match[0].length })))
+        .filter(mention => !reactions.size || takenDespiteReaction(mention.end));
+    const atcs = new Set(mentions.map(mention => mention.atc));
+    if (atcs.size !== 1) return atcs.size ? null : { facts: [], partial: reactions.size > 0 };
     const chains = mentions.map(mention => dosedChain(folded, mention.end, doses)).filter(chain => chain.length);
     const finals = new Set(chains.map(chain => chain.at(-1)!));
     if (finals.size > 1) return null;
@@ -97,7 +105,7 @@ function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const dose = last ? amount(last[1]) : null;
     const valid = dose !== null && Number.isFinite(dose) && dose > 0;
     const { status, foreign } = stoppingOf(folded, mentions.map(mention => mention.end), finals.size > 0);
-    return { partial: foreign || doses.some((_, index) => !attached.has(index)),
+    return { partial: reactions.size > 0 || foreign || doses.some((_, index) => !attached.has(index)),
         facts: status === null ? [] : [{ kind: 'therapy' as const, atc: [...atcs][0], status,
             dose: valid ? dose : null, unit: valid ? UNITS[last![2]] : null }] };
 }

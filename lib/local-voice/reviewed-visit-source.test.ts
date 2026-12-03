@@ -94,3 +94,33 @@ test('the chat can ask for the recorded visit but cannot supply its facts', () =
     assert.equal(startArguments.safeParse({ operation: 'recorded_visit' }).success, true);
     assert.equal(startArguments.safeParse({ operation: 'recorded_visit', segments: [{ kind: 'tangent' }] }).success, false);
 });
+
+test('a drug named as the cause of a reaction or intolerance is never proposed as a therapy', () => {
+    const chart = [{ atc: 'C09AA05', names: ['Ramipril'] }, { atc: 'A10BA02', names: ['Metformina'] },
+        { atc: 'R05DA04', names: ['Codeina'] }, { atc: 'N02BA01', names: ['Aspirina'] },
+        { atc: 'J01CE01', names: ['Penicillina', 'penicilline'] }, { atc: 'J01CA04', names: ['Amoxicillina'] }];
+    const known = (system: string, code: string) => system === 'ATC' && chart.some(drug => drug.atc === code);
+    for (const text of ['Ha avuto nausea con la codeina.', 'Nausea da codeina.', 'Riferisce nausea da codeina 30 mg.',
+        'Orticaria dopo aspirina.', 'È intollerante alla metformina.', 'Intolleranza alla codeina.', 'Allergia a penicilline.',
+        'Rash da amoxicillina.', 'Orticaria con aspirina.', 'Effetti collaterali con la metformina.',
+        'La codeina non la tollera.', 'Ha avuto vomito, dovuto alla codeina.', 'Pressione 130 su 80, nausea da codeina.']) {
+        const source = reviewedVisitSource(text, chart, known);
+        assert.doesNotMatch(JSON.stringify(source.candidates), /"therapy"/u, text);
+        assert.equal(source.unrepresented, true, text);
+    }
+    const mixed = reviewedVisitSource('Prende Ramipril 5 mg, riferisce nausea da codeina.', chart, known);
+    assert.deepEqual(mixed.candidates.map(item => item.kind === 'candidate' && item.value),
+        [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
+    assert.equal(mixed.unrepresented, true);
+    const unknownCause = reviewedVisitSource('Prende Ramipril 5 mg, riferisce nausea da codeina.', [chart[0]], known);
+    assert.deepEqual(unknownCause.candidates.map(item => item.kind === 'candidate' && item.value),
+        [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
+    assert.equal(unknownCause.unrepresented, true);
+    for (const [text, status, dose] of [['Prende la metformina 500 mg.', 'active', 500], ['Continua la codeina 30 mg.', 'active', 30],
+        ['Sospendiamo la metformina.', 'stopped', null], ['Aspirina 100 mg ben tollerata.', 'active', 100]] as const) {
+        const source = reviewedVisitSource(text, chart, known);
+        assert.deepEqual(source.candidates.map(item => item.kind === 'candidate' && item.value.kind === 'therapy'
+            && [item.value.status, item.value.dose]), [[status, dose]], text);
+        assert.equal(source.unrepresented, false, text);
+    }
+});
