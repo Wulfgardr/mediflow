@@ -2,8 +2,8 @@
 
 import { useDeferredValue, useMemo, useRef, useState, type Dispatch } from 'react';
 import Link from 'next/link';
-import { matchClinicalEntry } from '@/lib/clinical-entry-matcher';
-import { useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
+import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
+import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
 import { InlineFinder, type FinderRequest } from './inline-finder';
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
@@ -28,9 +28,11 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     const catalogState = useClinicalEntryCatalog();
     const catalog = catalogState.status === 'ready' ? catalogState.catalog : undefined;
     const deferredText = useDeferredValue(text);
+    const diagnoses = catalogState.status === 'ready' ? catalogState.diagnoses : 'idle';
+    if (catalog && diagnoses === 'idle' && mentionsLexiconDiagnosis(deferredText)) loadClinicalEntryDiagnoses();
     const chips = useMemo(() => catalog ? projectChips(deferredText, matchClinicalEntry(deferredText, catalog.index), state, existing) : [],
         [catalog, deferredText, state, existing]);
-    return { status: catalogState.status, catalog, chips };
+    return { status: catalogState.status, catalog, chips, diagnoses };
 }
 
 export function DraftElements({ recognition, state, dispatch, patientId, initialFinder }: {
@@ -40,7 +42,7 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
     patientId: string;
     initialFinder?: FinderKind;
 }) {
-    const { catalog, chips, status } = recognition;
+    const { catalog, chips, status, diagnoses } = recognition;
     const [finder, setFinder] = useState<FinderRequest | null>(initialFinder ? { kind: initialFinder, query: '' } : null);
     const trigger = useRef<HTMLElement | null>(null);
     const open = (request: FinderRequest) => {
@@ -53,11 +55,11 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
     };
     const activate = (chip: SurfaceChip) => {
         const candidate = chip.candidates[0];
-        if (chip.action === 'add-diagnosis' && catalog?.payload.diagnosisSnapshot) {
+        if (chip.action === 'add-diagnosis' && catalog?.diagnosisSnapshot) {
             const row = catalog.diagnosis(candidate.code);
             if (row) {
                 dispatch({ type: 'accept', item: { id: crypto.randomUUID(), included: true, chip: chip.key, kind: 'diagnosis', label: candidate.label,
-                    code: row.code, description: row.title, canonicalUri: row.uri, datasetSnapshotId: catalog.payload.diagnosisSnapshot } });
+                    code: row.code, description: row.title, canonicalUri: row.uri, datasetSnapshotId: catalog.diagnosisSnapshot } });
                 return;
             }
         }
@@ -89,10 +91,11 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
                     trigger.current = event.currentTarget;
+                    if (kind === 'diagnosis') loadClinicalEntryDiagnoses();
                     setFinder({ kind, query: '' });
                 }}>{label}</button>)}
         </div>
-        {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog}
+        {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
             onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }} /> : null}
         <section className={styles.items} aria-labelledby="nella-bozza-titolo">
             <h3 id="nella-bozza-titolo" className={styles.sub}>Nella bozza</h3>

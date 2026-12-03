@@ -1,4 +1,4 @@
-import { clinicalWords, type CatalogTerm, type ClinicalCategory, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
+import { clinicalWords, createDiagnosisLexiconIndex, type CatalogTerm, type ClinicalCategory, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
 
 export { createClinicalEntryIndex } from './clinical-entry-index';
 export type { ClinicalCatalogs, ClinicalCategory, ClinicalEntryIndex } from './clinical-entry-index';
@@ -97,6 +97,13 @@ function scanClinicalEntry(text: string, words: Words, index: ClinicalEntryIndex
 
 export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): ClinicalMatches {
     return scanClinicalEntry(text, clinicalWords(text), index);
+}
+
+let diagnosisLexicon: ClinicalEntryIndex | undefined;
+
+export function mentionsLexiconDiagnosis(text: string): boolean {
+    diagnosisLexicon ??= createDiagnosisLexiconIndex();
+    return matchClinicalEntry(text, diagnosisLexicon).candidates.length > 0;
 }
 
 export type ClinicalTermProposal = {

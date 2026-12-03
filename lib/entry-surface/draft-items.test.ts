@@ -7,7 +7,8 @@ import { parseWhoTabulation } from '../reference-data/icd11-embedded-parser';
 import { ICD11_ITALIAN_LEXICON } from '../reference-data/icd11-italian-lexicon';
 import { readScaleCatalog } from '../scale-catalog';
 import { visitCommitSchema } from '../visit-commit-contract';
-import { buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, type ClinicalEntryCatalogPayload } from './catalog-payload';
+import { buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, parseClinicalEntryDiagnosesPayload,
+    type ClinicalEntryCatalogPayload, type ClinicalEntryDiagnosesPayload } from './catalog-payload';
 import { draftItemsReducer, includedItems, projectChips, toVisitDraft, type DraftItemsState, type SurfaceItem } from './draft-items';
 
 const manifest = JSON.parse(readFileSync('assets/reference-data/icd11/manifest.json', 'utf8'));
@@ -26,9 +27,11 @@ function syntheticDrugs(count: number) {
     return rows;
 }
 
-const payloadJson = JSON.stringify({
+const diagnosesJson = JSON.stringify({
     diagnoses: who.entries.filter(entry => lexiconCodes.has(entry.code)).map(({ code, uri, title }) => ({ code, uri, title })),
     diagnosisSnapshot: 'sha256:' + manifest.sha256,
+} satisfies ClinicalEntryDiagnosesPayload);
+const payloadJson = JSON.stringify({
     drugs: syntheticDrugs(20_000),
     drugCatalog: { version: 'sintetica', sha256: 'a'.repeat(64) },
     prosthetics: [
@@ -40,7 +43,7 @@ const payloadJson = JSON.stringify({
     scales: readScaleCatalog().scales.map(({ id, title }) => ({ id, title })),
 } satisfies ClinicalEntryCatalogPayload);
 
-const catalog = buildClinicalEntryCatalog(parseClinicalEntryCatalogPayload(JSON.parse(payloadJson)));
+const catalog = buildClinicalEntryCatalog(parseClinicalEntryCatalogPayload(JSON.parse(payloadJson)), parseClinicalEntryDiagnosesPayload(JSON.parse(diagnosesJson)));
 const none = { diagnosisCodes: new Set<string>(), therapyAtc: new Set<string>(), exemptionCodes: new Set<string>() };
 const empty: DraftItemsState = { items: [], dismissed: [] };
 const note = 'Paziente con BPCO in follow-up. Inizia tiotropio, prosegue ramipril. Valutata carrozzina. Non diabete. Barthel non disponibile, eseguita ADL. ';

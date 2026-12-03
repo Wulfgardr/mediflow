@@ -8,9 +8,9 @@ import { ICD11_ITALIAN_LEXICON } from './reference-data/icd11-italian-lexicon';
 import { createProstheticsCatalog } from './reference-data/prosthetics-catalog-service';
 import { readScaleCatalog } from './scale-catalog';
 import { genericDeviceNames } from './clinical-entry-index';
-import type { ClinicalEntryCatalogPayload } from './entry-surface/catalog-payload';
+import type { ClinicalEntryCatalogPayload, ClinicalEntryDiagnosesPayload } from './entry-surface/catalog-payload';
 
-function readDiagnoses(): Pick<ClinicalEntryCatalogPayload, 'diagnoses' | 'diagnosisSnapshot'> {
+export function readClinicalEntryDiagnoses(): ClinicalEntryDiagnosesPayload {
     if (!whoCatalogEnabled()) return { diagnoses: [], diagnosisSnapshot: null };
     const store = getWhoCatalogStore();
     const status = store.status();
@@ -49,7 +49,6 @@ export function readClinicalEntryCatalogs(): ClinicalEntryCatalogPayload {
     const exemptionRows = dbServer.select({ code: exemptions.code, description: exemptions.description, updatedAt: exemptions.updatedAt })
         .from(exemptions).orderBy(asc(exemptions.code)).all();
     return {
-        ...readDiagnoses(),
         ...readDrugs(),
         ...readProsthetics(),
         exemptions: exemptionRows.map(row => ({ code: row.code, description: row.description, updatedAt: row.updatedAt?.toISOString() ?? null })),
