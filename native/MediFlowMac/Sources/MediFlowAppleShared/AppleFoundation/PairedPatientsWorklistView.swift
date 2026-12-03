@@ -778,8 +778,7 @@ struct PairedPatientsWorklistView: View {
                  ? "\(summary.displayText)  +\(summary.additionalCount)"
                  : summary.displayText)
                 .font(.caption)
-                .lineLimit(2)
-                .truncationMode(.tail)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(PlatformColors.secondaryInk)
                 .accessibilityLabel(summary.additionalCount > 0

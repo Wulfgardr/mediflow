@@ -16,10 +16,9 @@ final class MobileVisitProductUITests: XCTestCase {
         app.launch()
         let row = app.buttons["patient-cell-visit-synthetic-patient"]
         XCTAssertTrue(row.waitForExistence(timeout: 15))
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.waitForExistence(timeout: 10))
+        let readingFrame = app.worklistReadingFrame()
         XCTAssertTrue(row.isHittable)
-        XCTAssertLessThanOrEqual(row.frame.maxY, tabBar.frame.minY)
+        XCTAssertTrue(readingFrame.contains(row.frame))
 
         openVisit(app)
         let close = app.buttons["mobile-visit-close"]
@@ -27,7 +26,7 @@ final class MobileVisitProductUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
         XCTAssertTrue(row.isHittable)
-        XCTAssertLessThanOrEqual(row.frame.maxY, tabBar.frame.minY)
+        XCTAssertTrue(readingFrame.contains(row.frame))
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any)
             .matching(identifier: "patient-detail-name").firstMatch.waitForExistence(timeout: 10))

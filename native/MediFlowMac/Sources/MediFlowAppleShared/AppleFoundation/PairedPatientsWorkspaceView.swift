@@ -573,7 +573,7 @@ struct PairedPatientsWorkspaceView: View {
             if let spread = MobilePatientSpread.read(from: proxy) {
                 spreadWorkspace(spread)
             } else {
-                mobileWorkspace(containerWidth: proxy.size.width)
+                mobileWorkspace(containerSize: proxy.size)
             }
         }
         .onAppear {
@@ -834,13 +834,15 @@ struct PairedPatientsWorkspaceView: View {
         .toolbar { mobileWorklistToolbar(isRegional: previewsPatient) }
     }
 
-    private func mobileWorkspace(containerWidth: CGFloat) -> some View {
+    private func mobileWorkspace(containerSize: CGSize) -> some View {
+        let containerWidth = containerSize.width
         let isWide = usesSplitLayout(containerWidth: containerWidth)
         return NavigationSplitView(
             columnVisibility: .constant(isWide && patientDestinationID != nil ? .detailOnly : .all),
             preferredCompactColumn: $preferredPatientColumn
         ) {
             mobileWorklist(isWide: isWide)
+                .navigationBarTitleDisplayMode(!isWide && containerSize.height < 700 ? .inline : .automatic)
                 .navigationSplitViewColumnWidth(
                     min: PatientsWorkspaceLayout.minimumListWidth,
                     ideal: PatientsWorkspaceLayout.listWidth(forContainerWidth: containerWidth),

@@ -72,10 +72,10 @@ struct PatientChartSummaryReturn: Hashable {
 
 struct PatientChartReadingAnchor: Equatable {
     let id: String
-    let distanceFromTop: CGFloat
+    let windowY: CGFloat
 
-    func offset(anchorMinY: CGFloat, insetTop: CGFloat) -> CGFloat {
-        anchorMinY - distanceFromTop - insetTop
+    func restoredOffset(currentOffset: CGFloat, currentWindowY: CGFloat) -> CGFloat {
+        currentOffset + currentWindowY - windowY
     }
 }
 
