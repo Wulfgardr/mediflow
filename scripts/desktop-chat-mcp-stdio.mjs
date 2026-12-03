@@ -10,7 +10,7 @@ function transportFingerprint() {
     for (const file of ['package-lock.json', 'scripts/desktop-chat-mcp-stdio.mjs', 'scripts/desktop-chat-child.mjs',
         'scripts/register-strip-types-loader.mjs', 'scripts/local-ui-runtime.mjs', 'lib/bounded-request-body.ts',
         'packages/aip/src/operation-rpc.ts', 'packages/aip/src/desktop-chat-channel.ts', 'packages/mcp/src/desktop-chat-ipc.ts',
-        'packages/mcp/src/desktop-chat-server.ts', 'packages/mcp/src/local-ui-contract.ts', 'packages/agent-client/src/credentials.ts',
+        'packages/mcp/src/desktop-chat-server.ts', 'packages/mcp/src/desktop-chat-proposal-tools.ts', 'packages/mcp/src/local-ui-contract.ts', 'packages/agent-client/src/credentials.ts',
         'packages/agent-client/src/visit-client.ts']) {
         hash.update(file).update(createHash('sha256').update(readFileSync(new URL('../' + file, import.meta.url))).digest());
     }
@@ -51,6 +51,7 @@ async function main() {
     const { createAipOperationRpcHostV1 } = await import('../packages/aip/src/operation-rpc.ts');
     const { localUiArgumentsSchema, LOCAL_UI_RESULT } = await import('../packages/mcp/src/local-ui-contract.ts');
     const { desktopRpc } = await import('../packages/mcp/src/desktop-chat-ipc.ts');
+    const { PROPOSAL_OPERATIONS } = await import('../packages/mcp/src/desktop-chat-proposal-tools.ts');
     const { agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing } = await import('../packages/agent-client/src/visit-client.ts');
     const { defaultAgentCredentialDirectory, readAgentCredential, readAgentRegistration } = await import('../packages/agent-client/src/credentials.ts');
     const { createLocalUiRuntimeNavigator } = await import('./local-ui-runtime.mjs');
@@ -63,7 +64,7 @@ async function main() {
     const scope = host.provider === 'openai' ? 'chat.codex' : 'chat.claude';
     if (mode === 'collega' && !agentRef) {
         const pairing = await requestAgentPairing(directory, origin, host.provider === 'openai' ? 'Codex in ChatGPT' : 'Claude Desktop',
-            [scope, 'visita.apri', 'visita.nota', 'visita.chiudi']);
+            [scope, 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS]);
         process.stdout.write(JSON.stringify(pairing) + '\n');
         return;
     }
@@ -77,7 +78,7 @@ async function main() {
             await completeAgentPairing(directory, agentRef, signal);
         }
         const { access, modelProvider, allowsClinicalEgress, operations } = await loadAgentVisitContext(directory, agentRef, signal, origin);
-        if (modelProvider !== host.provider || !allowsClinicalEgress || !operations.includes(scope)) throw new Error();
+        if (modelProvider !== host.provider || !allowsClinicalEgress || ![scope, ...PROPOSAL_OPERATIONS].every(operation => operations.includes(operation))) throw new Error();
         return access;
     }
     async function execute(input, signal) {

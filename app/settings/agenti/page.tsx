@@ -57,7 +57,7 @@ export default function AgentSettingsPage() {
     const [egress, setEgress] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita', 'Chat desktop Claude', 'Chat desktop Codex'];
+    const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita', 'Chat desktop Claude', 'Chat desktop Codex', 'Proporre controlli'];
     const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
     const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
@@ -263,7 +263,7 @@ export default function AgentSettingsPage() {
                 }}>
                     <p>OpenAI (Codex) con passaggio di documenti e trascrizioni. Registrazione permanente con mandato di 24 ore rinnovato a ogni sblocco.</p>
                     <ul className="list-disc pl-5 text-sm">
-                        {operationLabels.map(label => <li key={label}>{label}</li>)}
+                        {AGENT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[MANDATE_OPERATIONS.indexOf(operation)]}</li>)}
                     </ul>
                     <label className="block">
                         PIN per collegare Codex

@@ -20,6 +20,7 @@ import { startFakeLocalVoice } from '../local-voice/fake-service.test-support.ts
 import { createLocalVoiceBridge } from '../local-voice/web-bridge';
 import { readVoiceSource, shareVoiceSource } from './voice-release';
 import type { ClinicalProjection } from './release-contract';
+import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
 
 const cli = fileURLToPath(new URL('../../scripts/desktop-chat-mcp-stdio.mjs', import.meta.url));
 function stdio(t: TestContext, args: string[], env: NodeJS.ProcessEnv) {
@@ -130,7 +131,7 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
     const result = await promisify(execFile)(process.execPath, [cli, 'collega', 'claude_desktop', origin], { env });
     const { requestId, code } = JSON.parse(result.stdout);
     const mandate = createAgentMandateStore(database).create({ id: randomUUID(), durationMs: 120000, provider: 'anthropic',
-        operations: ['chat.claude', 'visita.apri', 'visita.nota', 'visita.chiudi'], allowsClinicalEgress: true, publicKey,
+        operations: ['chat.claude', 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS], allowsClinicalEgress: true, publicKey,
         wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, actor, generation);
     createAgentPairingStore(database).approve(requestId, code, mandate.id, actor, generation);
     const chat = stdio(t, ['claude_desktop', origin, requestId], env);
@@ -145,7 +146,7 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
     const tabKey = randomUUID();
     const prepare = (id: string, approved: number[], selection = select) => previewDesktopRequest(id, session.projection, generation, tabKey,
         lifetime.signal, { patientId: selection().patientId, patientVersion: 1, diagnoses: null, documentId: null, page: 0, approved },
-        database, selection, catalog);
+        database, selection, catalog, () => null);
     const receipts = () => database.prepare(`SELECT outcome,subject_ref AS subject,mandate_ref AS mandate,model_provider AS provider,redacted_metadata AS metadata
         FROM audit_events WHERE event_type='agent.operation.attempted' AND redacted_metadata LIKE '%desktop_chat_release%' ORDER BY rowid`).all() as
         { outcome: string; subject: string; mandate: string; provider: string; metadata: string }[];

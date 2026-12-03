@@ -5,6 +5,7 @@ export const AGENT_CASSETTE_COMPLETE = 'cassette_complete';
 export const correctionOpened = 'agent.cassette.correction.opened';
 export const superseded = 'agent.cassette.superseded';
 export const visitDiscarded = 'agent.visit.discarded';
+export const desktopChatDeposit = 'desktop_chat_deposit';
 
 export const pendingCassetteVisibility = `NOT EXISTS (
     SELECT 1 FROM audit_events AS event

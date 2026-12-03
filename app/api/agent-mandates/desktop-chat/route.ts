@@ -57,9 +57,12 @@ export async function POST(request: Request) {
             const pair = owner.dereferenceSelection(session, { sessionRef, selectionEpoch, patientRef, ambulatoryRef, leaseRef });
             return { archiveGeneration: generation, selectionEpoch, patientId: pair.patientId, visitId: null };
         };
+        const title = (system: 'ATC' | 'ICD-11', code: string) => system === 'ATC'
+            ? db.prepare("SELECT coalesce(nullif(trim(active_principle),''),name) FROM drugs WHERE atc=? ORDER BY aic LIMIT 1").pluck().get(code) as string | undefined ?? null
+            : whoCatalogEnabled() ? getWhoCatalogStore().findCode(code)?.title ?? null : null;
         const preview = await previewDesktopRequest(body.request, session, generation, body.tab, signal, body.source, db,
             selection, (system, code) => system === 'ATC' ? Boolean(db.prepare('SELECT 1 FROM drugs WHERE atc=? LIMIT 1').get(code))
-                : whoCatalogEnabled() && Boolean(getWhoCatalogStore().findCode(code)));
+                : whoCatalogEnabled() && Boolean(getWhoCatalogStore().findCode(code)), title);
         const stream = new ReadableStream<Uint8Array>({
             start(controller) {
                 controller.enqueue(new TextEncoder().encode(JSON.stringify(preview) + '\n'));

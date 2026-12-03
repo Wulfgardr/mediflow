@@ -7,7 +7,7 @@ import { createAgentRegistrationStore } from './agent-registration-store';
 import { AGENT_ITEM_OPERATION, cassetteItems, validAgentCassetteItem, type AgentCassette } from './agent-cassette-contract';
 import { isAgentId, validAgentEnvelope } from './agent-cassette-crypto';
 import type { AgentCassetteReviewStatus } from './agent-visit-application-contract';
-import { pendingCassetteVisibility, correctionOpened, superseded, visitDiscarded } from './agent-cassette-queue';
+import { pendingCassetteVisibility, correctionOpened, superseded, visitDiscarded, desktopChatDeposit } from './agent-cassette-queue';
 export { readAgentCassetteIndex, AGENT_CASSETTE_COMPLETE } from './agent-cassette-queue';
 
 export class AgentCassetteDenied extends Error {
@@ -51,7 +51,11 @@ export function agentCassetteReviewStatus(database: Database.Database, cassette:
     if (!validAgentOperations(operations) || !required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) {
         return { reviewBlock: 'deposit_unverified' };
     }
-    return client.revokedAt === null ? {} : { agentDisconnected: true };
+    const desktop = database.prepare(`SELECT 1 FROM audit_events AS event, json_each(event.redacted_metadata,'$.flags') AS flag
+        WHERE event.event_type='agent.operation.attempted' AND event.subject_type='agent_operation' AND event.subject_ref=?
+        AND event.actor_ref=? AND event.proposer_ref=? AND event.mandate_ref=? AND event.outcome='success' AND event.source_surface='agent'
+        AND flag.value=?`).get(cassette.id, cassette.actorRef, cassette.agentRef, cassette.mandateRef, desktopChatDeposit);
+    return { ...(desktop ? { desktopChat: true as const } : {}), ...(client.revokedAt === null ? {} : { agentDisconnected: true as const }) };
 }
 export function createAgentCassetteStore(database: Database.Database, now = Date.now) {
     function admit(principal: AgentPrincipal, operation: AgentOperation) {

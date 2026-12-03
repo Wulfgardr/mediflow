@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const MAX_FACTS = 100;
 export const MAX_REPORTERS = 4;
 export const MAX_REFINEMENTS = 32;
+export const MAX_PROPOSALS = 16;
+export const MAX_EVIDENCE = 8;
 
 export const recipient = z.discriminatedUnion('host', [
     z.strictObject({ host: z.literal('claude_desktop'), provider: z.literal('anthropic') }),
@@ -19,11 +21,12 @@ export const alias = z.string().regex(/^[a-f0-9]{32}$/u);
 const drug = z.string().regex(/^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$/u);
 const diagnosis = z.string().regex(/^[A-Z0-9]{4}(?:\.[A-Z0-9]{1,3})?$/u);
 const quantity = z.number().min(0).max(10_000).refine(n => Number(n.toFixed(3)) === n);
+const doseUnit = z.enum(['mg', 'g', 'ug', 'mL', '[iU]']);
 
 export const fact = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('diagnosis'), icd11: diagnosis, status: z.enum(['present', 'absent', 'uncertain']) }),
     z.strictObject({ kind: z.literal('therapy'), atc: drug, status: z.enum(['active', 'stopped', 'uncertain']),
-        dose: quantity.positive().nullable(), unit: z.enum(['mg', 'g', 'ug', 'mL', '[iU]']).nullable() }),
+        dose: quantity.positive().nullable(), unit: doseUnit.nullable() }),
     z.strictObject({ kind: z.literal('measurement'), loinc: z.enum(['8480-6', '8462-4', '8867-4', '59408-5', '8310-5', '29463-7']),
         value: quantity, unit: z.enum(['mm[Hg]', '/min', '%', 'Cel', 'kg']) }),
     z.strictObject({ kind: z.literal('checkup'), status: z.enum(['planned', 'completed', 'cancelled', 'uncertain']) }),
@@ -59,6 +62,17 @@ export const returnProposal = z.strictObject({
     })).max(MAX_FACTS),
 });
 
+const evidence = z.array(alias).max(MAX_EVIDENCE);
+export const structuredProposal = z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('therapy'), evidence, atc: drug, dose: quantity.positive(), unit: doseUnit }),
+    z.strictObject({ type: z.literal('checkup'), evidence, dayOffset: z.int().min(0).max(365) }),
+    z.strictObject({ type: z.literal('diagnosis'), evidence, icd11: diagnosis }),
+]);
+export type StructuredProposal = z.infer<typeof structuredProposal>;
+export const proposalDeposit = returnProposal.extend({
+    action: z.literal('finish'), proposals: z.array(structuredProposal).min(1).max(MAX_PROPOSALS),
+});
+
 export const visitSegment = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('candidate'), dayOffset: relativeDay, value: fact }),
     z.strictObject({ kind: z.enum(['tangent', 'third_party', 'interruption', 'phone_call']) }),
@@ -68,12 +82,16 @@ export const startArguments = z.strictObject({ operation, segments: z.array(visi
     .refine(args => (args.operation === 'reviewed_visit') === Boolean(args.segments));
 export const readArguments = z.strictObject({ request: alias, delivery: alias });
 export const draftArguments = z.strictObject({ request: alias, proposal: returnProposal });
+export const proposalArguments = z.strictObject({ request: alias, proposal: proposalDeposit });
 export const desktopCommand = z.discriminatedUnion('tool', [
     z.strictObject({ tool: z.literal('start'), args: startArguments }),
     z.strictObject({ tool: z.literal('read'), args: readArguments }),
     z.strictObject({ tool: z.literal('draft'), args: draftArguments }),
+    z.strictObject({ tool: z.literal('propose'), args: proposalArguments }),
 ]);
 export type DesktopCommand = z.infer<typeof desktopCommand>;
 export const startReceipt = z.strictObject({ request: alias, status: z.literal('awaiting_web_consent') });
 export const draftReceipt = z.strictObject({ draftRevision: z.int().min(1).max(MAX_REFINEMENTS + 1),
     status: z.enum(['refined', 'deposited']) });
+export const proposalReceipt = z.strictObject({ draftRevision: z.int().min(1).max(MAX_REFINEMENTS + 1),
+    status: z.literal('deposited'), items: z.int().min(1).max(MAX_PROPOSALS + 1) });
