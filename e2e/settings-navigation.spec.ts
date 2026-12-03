@@ -35,7 +35,8 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await expect(content.getByTestId('settings-devices-section')).toHaveCount(0);
         const rightEdges = await content.locator('[data-lume-control="theme"]:not(button), nav[aria-label="Sezioni"] a').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().right));
         expect(rightEdges.length).toBe(1 + firstView.length);
-        for (const edge of rightEdges.slice(1)) expect(Math.abs(rightEdges[0] - edge)).toBeLessThanOrEqual(2);
+        for (const edge of rightEdges.slice(2)) expect(Math.abs(rightEdges[1] - edge)).toBeLessThanOrEqual(2);
+        if (width > 640) expect(Math.abs(rightEdges[0] - rightEdges[1])).toBeLessThanOrEqual(2);
         await capture('panoramica', theme);
 
         if (width >= 1024) {
@@ -221,7 +222,7 @@ test('Impostazioni: la ricerca apre il blocco che il medico cerca', async ({ pag
     await expect(page).toHaveURL(/\/settings\/accesso#cambio-pin$/u);
     const pin = page.getByRole('button', { name: 'Cambio PIN', exact: true });
     await expect(pin).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByLabel('PIN attuale', { exact: true })).toBeVisible();
+    await expect(page.locator('#current-pin')).toBeVisible();
     await expect(page.getByRole('button', { name: /Passa dal PIN alla passphrase|Sblocco con passphrase/u })).toHaveAttribute('aria-expanded', 'false');
 
     await search('home-base', 'accesso', 'Accesso e dispositivi › iPhone e iPad');

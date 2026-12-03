@@ -182,7 +182,7 @@ test('web smoke: unlock/setup + patients filters + settings navigation', async (
   await expect(page.getByRole('heading', { name: 'Impostazioni', level: 1, exact: true })).toBeVisible();
   await expect(page.getByTestId('settings-overview-section')).toBeVisible();
 
-  await page.locator('a[href="/settings/aspetto"]:visible').click();
+  await page.getByTestId('settings-nav-aspetto').click();
   await expect(page).toHaveURL(/\/settings\/aspetto$/);
   await expect(page.getByTestId('settings-nav-sidebar')).toBeVisible();
   await expect(page.getByTestId('settings-appearance-section')).toBeVisible();

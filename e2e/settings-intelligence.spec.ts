@@ -32,6 +32,7 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
         if (path === '/api/settings/ai/chatgpt/status') return route.fulfill({ json: {
             state: value.chatgpt, notice: null, plan: null, loginExpiresAt: null, actions: [value.chatgpt === 'connected' ? 'logout' : 'connect'],
             inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
+        if (path === '/api/local-voice/model') return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/network-overview') return value.network === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
             : route.fulfill({ json: { session: { operatingMode: value.network } } });
