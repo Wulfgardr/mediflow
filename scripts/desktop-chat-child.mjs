@@ -3,7 +3,9 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { parseStrictJson } from '../lib/bounded-request-body.ts';
 import { createDesktopChatMcpServer, unavailable } from '../packages/mcp/src/desktop-chat-server.ts';
 import { desktopIpcRequest } from '../packages/mcp/src/desktop-chat-ipc.ts';
+import { CARD_META, CARD_MIME_TYPE, CARD_URI, readDesktopCard } from '../plugins/mediflow-desktop/src/card-resource.mjs';
 
+const card = { uri: CARD_URI, mimeType: CARD_MIME_TYPE, html: readDesktopCard(), meta: CARD_META };
 let pending = Buffer.alloc(0);
 const input = new Transform({
     transform(chunk, _, done) {
@@ -34,7 +36,7 @@ transport.send = frame => {
 };
 const handle = serveStdio(async () => {
     const allowed = await desktopIpcRequest({ tool: 'catalog' }, AbortSignal.timeout(15000)).catch(() => false);
-    return createDesktopChatMcpServer(desktopIpcRequest, allowed === true);
+    return createDesktopChatMcpServer(desktopIpcRequest, allowed === true, card);
 }, { legacy: 'serve', transport,
     onerror: () => process.stderr.write('MediFlow: richiesta non valida.\n') });
 let closed = false;
