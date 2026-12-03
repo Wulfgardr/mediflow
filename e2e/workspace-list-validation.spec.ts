@@ -131,12 +131,7 @@ test('each committed clinical change invalidates all three lists, including iden
 });
 
 test.describe('expiry', () => {
-    const previous = process.env.MEDIFLOW_SESSION_TTL_MS;
-    test.beforeAll(() => { process.env.MEDIFLOW_SESSION_TTL_MS = '1500'; });
-    test.afterAll(() => {
-        if (previous === undefined) delete process.env.MEDIFLOW_SESSION_TTL_MS;
-        else process.env.MEDIFLOW_SESSION_TTL_MS = previous;
-    });
+    test.use({ sessionTtlMs: 1500 });
     test('an expired session receives 401 with its original list validators', async ({ request, isolatedRuntime }) => {
         const { transport } = await login(request, isolatedRuntime.url);
         const first = await lists(request, transport);
