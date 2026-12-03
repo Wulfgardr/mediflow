@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEntryLocalDraft, restoreEntryDraftDate, type EntryLocalDraft } from './entry-local-draft';
+import { createEntryLocalDraft, entryDraftToPersist, restoreEntryDraftDate, type EntryLocalDraft } from './entry-local-draft';
+import { draftItemsEditState, draftItemsReducer } from './entry-surface/draft-items';
 import { encryptData, decryptData } from './security/security';
 const scope = { archive: 'synthetic-archive', user: 'synthetic-user', patient: 'synthetic-patient' };
 const draft: EntryLocalDraft = { editState: 'dirty', dateSource: 'user', type: 'visit', setting: 'home', content: '<p>Bozza sintetica 757</p>', dictatedDraft: 'Da rivedere', entryDate: '2026-10-29T21:00' };
@@ -84,4 +85,19 @@ test('accepted items and dismissed proposals survive a reload; a malformed item 
     const writer = f.create(); await writer.read();
     await writer.save({ ...withItems, items: [{ ...items[0], startDate: 'ieri' }] });
     await assert.rejects(f.create().read(), /Bozza non riconosciuta/u);
+});
+
+test('an item added before any text marks the draft and survives a reload', async () => {
+    const f = await fixture(), owner = f.create(); await owner.read();
+    const empty: EntryLocalDraft = { editState: 'pristine', dateSource: 'default', type: 'visit', setting: 'ambulatory', content: '', dictatedDraft: '', entryDate: '' };
+    const item = { id: '5a2d1c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d', kind: 'exemption' as const, included: true, label: 'Esenzione sintetica',
+        code: 'SYN', description: 'Esenzione sintetica', catalogUpdatedAt: null, startDate: '2026-12-03' };
+    const action = { type: 'accept' as const, item };
+    const elements = draftItemsReducer({ items: [], dismissed: [] }, action);
+    const value: EntryLocalDraft = { ...empty, editState: draftItemsEditState(empty.editState, action), items: elements.items, dismissed: elements.dismissed };
+    assert.equal(value.editState, 'dirty');
+    assert.notEqual(entryDraftToPersist(value), null);
+    await owner.save(value);
+    assert.deepEqual((await f.create().read())?.items, [item]);
+    assert.equal(draftItemsEditState('pristine', { type: 'restore', state: elements }), 'pristine');
 });

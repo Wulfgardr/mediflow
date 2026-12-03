@@ -32,9 +32,10 @@ import { DraftElements, ReviewElements, itemDetail, useSurfaceChips } from '@/co
 import type { FinderKind } from '@/components/entry-surface/finder-kinds';
 import surfaceStyles from '@/components/entry-surface/entry-surface.module.css';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
-import { ITEM_DESTINATION, ITEM_TAG, draftItemsReducer, includedItems, itemCode, toVisitDraft, type DraftItemsState, type ExistingRecords } from '@/lib/entry-surface/draft-items';
+import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, type DraftItemsAction, type DraftItemsState, type ExistingRecords } from '@/lib/entry-surface/draft-items';
 import { runVisitCommit, type PreparedVisitCommit } from '@/lib/entry-surface/visit-commit-flow';
 import { sendVisitCommit } from '@/lib/visit-commit-client';
+import { patientDocumentScope } from '@/lib/patient-document-create-client';
 import type { VisitReceipt } from '@/lib/visit-commit-contract';
 
 /* WUL-420 */
@@ -120,6 +121,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [isContextOpen, setIsContextOpen] = useState(false);
     const editorFocus = useRef<ClinicalEditorFocus>(null);
     const [elements, dispatchElements] = useReducer(draftItemsReducer, NO_ELEMENTS);
+    const editElements = useCallback((action: DraftItemsAction) => {
+        setEditState(current => draftItemsEditState(current, action));
+        dispatchElements(action);
+    }, []);
     const [sourceExcerpt, setSourceExcerpt] = useState<ClinicalSelectionExcerpt | null>(null);
     const preparedCommit = useRef<PreparedVisitCommit | null>(null);
     const [commitFailure, setCommitFailure] = useState<CommitFailure | null>(null);
@@ -391,12 +396,13 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const committedReceipt = useRef<VisitReceipt | undefined>(undefined);
     const commitStructured = async (entryId: string, html: string, attachmentIds: string[]) => {
-        if (!patient?.ambulatoryId || typeof patient.version !== 'number') {
+        if (typeof patient?.version !== 'number') {
             setCommitFailure('rejected');
             return false;
         }
         setUploadProgress('Registrazione della visita…');
-        const draft = toVisitDraft({ entryAttempt: entryId, patientId: id, ambulatoryId: patient.ambulatoryId, expectedVersion: patient.version, attachmentIds,
+        const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
+        const draft = toVisitDraft({ entryAttempt: entryId, patientId: id, ambulatoryId, expectedVersion: patient.version, attachmentIds,
             entry: { type, date: new Date(entryDate).toISOString(), setting, title: ENTRY_TITLES[type], content: html } }, elements.items);
         const result = await runVisitCommit(draft, preparedCommit.current, { prepare: value => db.prepareVisitCommit(value), send: sendVisitCommit });
         preparedCommit.current = result.prepared;
@@ -1003,7 +1009,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     );
 
 
-    const draftElements = inlineSheet ? <DraftElements key="elements" recognition={recognition} state={elements} dispatch={dispatchElements}
+    const draftElements = inlineSheet ? <DraftElements key="elements" recognition={recognition} state={elements} dispatch={editElements}
         patientId={id} initialFinder={initialFinder} /> : null;
     const fields = <>
         {metadataFields}
@@ -1058,7 +1064,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur>
                     {inlineSheet ? <div className={surfaceStyles.reviewGroup}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
-                        <ReviewElements items={elements.items} dispatch={dispatchElements} />
+                        <ReviewElements items={elements.items} dispatch={editElements} />
                         {pendingProposals ? <p>Una proposta a matita resta fuori finché non la accetti.</p> : null}
                         {chosenItems.length ? <p>La scrittura è unica: o tutto o niente.</p> : null}
                     </div> : null}

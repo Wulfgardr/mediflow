@@ -45,7 +45,7 @@
 {"op":"screenshot","file":"02-fonte"}
 {"op":"click","target":[{"role":"complementary","name":"Originale del documento"},{"role":"button","name":"Chiudi"}]}
 {"op":"click","target":{"role":"link","name":"Riepilogo"}}
-{"op":"click","target":{"role":"link","name":"Nuova voce"}}
+{"op":"click","target":{"role":"textbox","name":"Scrivi la visita"}}
 {"op":"expect","target":{"role":"textbox","name":"Resoconto clinico"},"state":"visible"}
 {"op":"fill","target":{"role":"textbox","name":"Resoconto clinico"},"value":"Bozza sintetica della prova CLI."}
 {"op":"expectText","target":{"role":"form","name":"Nuova voce clinica"},"contains":true,"value":"Testo e dati della bozza conservati cifrati"}

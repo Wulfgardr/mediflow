@@ -57,3 +57,11 @@ test('le risposte del server si classificano senza scambiare un rifiuto per un e
     assert.deepEqual(classifyVisitCommitResponse(422, { code: 'VISIT_DRUG_UNKNOWN' }, command), { outcome: 'rejected', status: 422, code: 'VISIT_DRUG_UNKNOWN' });
     assert.equal(classifyVisitCommitResponse(503, null, command).outcome, 'uncertain');
 });
+
+test('la visita prende l’ambulatorio selezionato nella sessione, anche se la scheda ha un altro ambulatorio principale', async t => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: 'mediflow_auth_control=x; ambulatory_id=sede%20secondaria' } });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, 'document', previous); else Reflect.deleteProperty(globalThis, 'document'); });
+    const { patientDocumentScope } = await import('../patient-document-create-client');
+    assert.equal(await patientDocumentScope(async () => 'sede-principale'), 'sede secondaria');
+});
