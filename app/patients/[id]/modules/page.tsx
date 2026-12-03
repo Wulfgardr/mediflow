@@ -840,7 +840,8 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         surfaceClassName: workspaceStyles.clinicalSection,
                         keepMounted: true,
                     }} />}
-                    composer={writing ? <PatientEntryComposer key={id} embedded sheetSource={sourceSelection} focusRef={composerFocus} /> : undefined}
+                    composer={writing ? <PatientEntryComposer key={id} embedded sheetSource={sourceSelection} focusRef={composerFocus}
+                        chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} /> : undefined}
                     diaryTools={writing ? { full: fullDiary, control: diaryControl, show: showFullDiary, resume: returnFromDiary } : undefined}
                     sources={<PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
                         onRefresh={refreshAttachments} archiveLink />}
