@@ -39,6 +39,11 @@ jobs:
         run: |
           npm run test:test-selection
           npm run check:test-selection
+      - name: Reject empty test matrices and silent skips
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run test:test-vacuity
+          npm run check:test-vacuity
       - name: Claims guard and self-test
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
