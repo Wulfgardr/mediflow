@@ -176,7 +176,7 @@ async function assertEditorComposition(page: Page, viewCase: ViewCase): Promise<
     await assertInsideViewport(attachment, 'allegati narrow');
     await field.focus();
     await page.keyboard.press('Tab');
-    await expect(attachment).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Aggiungi una diagnosi', exact: true })).toBeFocused();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   }
