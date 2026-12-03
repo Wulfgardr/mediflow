@@ -1,156 +1,114 @@
 import SwiftUI
 
 struct PairedHomeBaseCredentialsView: View {
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var model: PairedPatientsWorkspaceModel
     @Binding var confirmsClearingPairing: Bool
 
-    private var actionColumns: [GridItem] {
-        // #143: keep setup actions as readable rows at accessibility sizes.
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 170), spacing: 12)]
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Collegamento MediFlow")
-                .font(.headline)
-            Text("Per collegare il dispositivo, apri Impostazioni sul computer MediFlow e scegli «Collega un dispositivo».")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Label(model.connectionState.title, systemImage: model.connectionState.symbolName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(model.connectionState.tintColor)
-                .accessibilityIdentifier("homebase-connection-state")
-            Text(model.reconciliationLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("homebase-reconciliation-state")
-            credentialField("Indirizzo del computer") {
-                TextField("https://…", text: $model.serverURL)
-                    .accessibilityIdentifier("homebase-server-url-field")
-            }
-            credentialField("Impronta SHA-256 confermata sul Mac") {
-                TextField("Impronta SHA-256", text: $model.tlsPin)
-                    .accessibilityIdentifier("homebase-tls-pin-field")
-            }
-            Button("Cerca nella rete locale") {
-                Task { await model.discoverHomeBase() }
-            }
-            .accessibilityIdentifier("homebase-discover-button")
-            .disabled(model.isWorking)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
-            credentialField("Identificativo del dispositivo") {
-                TextField("Identificativo", text: $model.pairedClientId)
-                    .accessibilityIdentifier("homebase-paired-client-id-field")
-            }
-            credentialField("Codice di abbinamento") {
-                SecureField("Codice di abbinamento", text: $model.pairedClientToken)
-                    .accessibilityIdentifier("homebase-paired-client-token-field")
-            }
-            Divider()
-            credentialField("Utente (facoltativo se unico)") {
-                TextField("Nome utente", text: $model.username)
-                    .accessibilityIdentifier("homebase-username-field")
-            }
-            credentialField("Passphrase o PIN precedente") {
-                SecureField("Passphrase o PIN precedente", text: $model.password)
-                    .accessibilityIdentifier("homebase-password-field")
-            }
-            credentialField("Ambulatorio attivo (opzionale)") {
-                TextField("Identificativo dell’ambulatorio", text: $model.ambulatoryId)
-                    .accessibilityIdentifier("homebase-ambulatory-field")
-            }
-            // The ambulatory scope picker used to live here, in the pairing form.
-            // It has moved to the patients workspace toolbar: the active
-            // ambulatory is the scope a clinician works in and changes during a
-            // shift, not a setting they configured once when pairing the device.
-            // Buried in "Collegamento MediFlow" it was unreachable without
-            // opening a configuration sheet — and on iOS that sheet is not even
-            // on the same screen as the list it scopes.
-            LazyVGrid(columns: actionColumns, alignment: .leading, spacing: 12) {
-                Button("Accedi operatore") {
-                    Task { await model.login() }
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(model.pairingStatusTitle, systemImage: model.connectionState.symbolName)
+                    .font(.headline)
+                    .accessibilityIdentifier("homebase-connection-state")
+                if model.connectionState == .notLoaded {
+                    Text("Sul computer MediFlow, apri Impostazioni e scegli «Collega un dispositivo».")
+                        .font(.subheadline)
+                        .foregroundStyle(PlatformColors.secondaryInk)
                 }
-                .accessibilityIdentifier("homebase-login-button")
-                .disabled(model.isWorking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button("Carica pazienti") {
-                    Task { await model.loadPatients() }
+                Text(model.reconciliationLine)
+                    .font(.footnote)
+                    .foregroundStyle(PlatformColors.secondaryInk)
+                    .accessibilityIdentifier("homebase-reconciliation-state")
+            }
+            credentialSection("Computer") {
+                credentialField("Indirizzo") {
+                    TextField("https://…", text: $model.serverURL)
+                        .accessibilityIdentifier("homebase-server-url-field")
                 }
+                Divider()
+                credentialField("Impronta SHA-256") {
+                    TextField("Impronta mostrata sul computer", text: $model.tlsPin, axis: .vertical)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .accessibilityIdentifier("homebase-tls-pin-field")
+                }
+                Button("Cerca nella rete locale", systemImage: "magnifyingglass") {
+                    Task { await model.discoverHomeBase() }
+                }
+                .accessibilityIdentifier("homebase-discover-button")
+                if let message = model.discoveryMessage {
+                    Text(message).font(.footnote).accessibilityIdentifier("homebase-discovery-message")
+                }
+            }
+            credentialSection("Dispositivo") {
+                credentialField("Identificativo del dispositivo") {
+                    TextField("Identificativo", text: $model.pairedClientId)
+                        .accessibilityIdentifier("homebase-paired-client-id-field")
+                }
+                Divider()
+                credentialField("Codice di abbinamento") {
+                    SecureField("Codice di abbinamento", text: $model.pairedClientToken)
+                        .accessibilityIdentifier("homebase-paired-client-token-field")
+                }
+                Button("Salva dispositivo") { Task { await model.savePairing() } }
+                    .accessibilityIdentifier("homebase-save-pairing-button")
+            }
+            credentialSection("Accesso") {
+                credentialField("Utente (facoltativo se unico)") {
+                    TextField("Nome utente", text: $model.username)
+                        .accessibilityIdentifier("homebase-username-field")
+                }
+                Divider()
+                credentialField("Passphrase o PIN precedente") {
+                    SecureField("Passphrase o PIN precedente", text: $model.password)
+                        .accessibilityIdentifier("homebase-password-field")
+                }
+                Divider()
+                credentialField("Ambulatorio attivo (facoltativo)") {
+                    TextField("Identificativo dell’ambulatorio", text: $model.ambulatoryId)
+                        .accessibilityIdentifier("homebase-ambulatory-field")
+                }
+                Button("Accedi operatore") { Task { await model.login() } }
+                    .accessibilityIdentifier("homebase-login-button")
+            }
+            Button("Carica pazienti") { Task { await model.loadPatients() } }
                 .accessibilityIdentifier("homebase-load-patients-button")
-                .disabled(model.isWorking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button("Salva dispositivo") {
-                    Task { await model.savePairing() }
-                }
-                .accessibilityIdentifier("homebase-save-pairing-button")
-                .disabled(model.isWorking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button("Dissocia") {
-                    confirmsClearingPairing = true
-                }
-                .tint(PlatformColors.signal(.critical))
-                .accessibilityIdentifier("homebase-clear-pairing-button")
-                .disabled(model.isWorking)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Text("Credenziale e sessione non vengono salvate e sono richieste a ogni riapertura.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let message = model.discoveryMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("homebase-discovery-message")
-            }
-            if let message = model.statusMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("homebase-status-message")
-            }
             if let error = model.errorMessage {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(LumePalette.critical)
+                Text(error).font(.footnote).foregroundStyle(LumePalette.critical)
                     .accessibilityIdentifier("homebase-error-message")
+            } else if let message = model.statusMessage {
+                Text(message).font(.footnote).accessibilityIdentifier("homebase-status-message")
             }
+            Button("Dissocia", role: .destructive) { confirmsClearingPairing = true }
+                .accessibilityIdentifier("homebase-clear-pairing-button")
         }
-        .textFieldStyle(.roundedBorder)
         .buttonStyle(.bordered)
         .controlSize(.large)
-        .padding(20)
-        .lumeSurface(zone: .field)
+        .disabled(model.isWorking)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homebase-configuration-form")
-        .confirmationDialog(
-            "Dissociare questo dispositivo?",
-            isPresented: $confirmsClearingPairing,
-            titleVisibility: .visible
-        ) {
-            Button("Dissocia dispositivo", role: .destructive) {
-                Task { await model.clearPairing() }
-            }
+        .confirmationDialog("Dissociare questo dispositivo?", isPresented: $confirmsClearingPairing, titleVisibility: .visible) {
+            Button("Dissocia dispositivo", role: .destructive) { Task { await model.clearPairing() } }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Rimuove credenziali paired e snapshot locale da questo dispositivo.")
+            Text("Rimuove da questo dispositivo le credenziali di abbinamento e la copia locale dei dati.")
+        }
+    }
+
+    private func credentialSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 12, content: content)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PlatformColors.chartCardSurface, in: RoundedRectangle(cornerRadius: LumeGeometry.planeRadius))
         }
     }
 
     private func credentialField<Field: View>(_ title: String, @ViewBuilder field: () -> Field) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(PlatformColors.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
-            field().frame(minHeight: 44)
+            field().textFieldStyle(.plain).frame(minHeight: 44)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -158,6 +116,17 @@ struct PairedHomeBaseCredentialsView: View {
         }
     }
 
+}
+
+extension PairedPatientsWorkspaceModel {
+    var pairingStatusTitle: String {
+        switch connectionState {
+        case .notLoaded: "Collegamento non verificato"
+        case .pairedOnline: "Collegato"
+        case .pairedOfflineDegraded: "Offline, sola lettura"
+        default: connectionState.title
+        }
+    }
 }
 
 struct PairedHomeBaseCredentialsSheet: View {
@@ -174,6 +143,7 @@ struct PairedHomeBaseCredentialsSheet: View {
                 )
                 .padding(20)
             }
+            .background(PlatformColors.groupedBackground)
             .navigationTitle("Collegamento MediFlow")
             #if os(iOS)
             // #143: keep the setup title readable on compact screens.
@@ -215,7 +185,7 @@ struct PairedPatientsWorklistView: View {
     var onOpenVisitComposer: (() -> Void)? = nil
     var isTabletList: Bool = false
     var previewedPatientID: String?
-    var showsInlineHeading = true
+    var isRegional = false
 
     private var mobileVisitPresentation: Binding<Bool> {
         Binding(get: { showingMobileVisit }, set: { showingMobileVisit = $0
@@ -226,7 +196,7 @@ struct PairedPatientsWorklistView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             #if os(iOS)
-            if !usesToolbarVisitAction {
+            if !usesToolbarVisitAction && !isRegional {
                 mobileVisitAction
                     .frame(minHeight: 44)
                     .buttonStyle(.bordered)
@@ -265,7 +235,7 @@ struct PairedPatientsWorklistView: View {
             }
             #if os(iOS)
             .toolbar {
-                if usesToolbarVisitAction {
+                if usesToolbarVisitAction && (!isRegional || dynamicTypeSize.isAccessibilitySize) {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             mobileVisitAction
@@ -331,26 +301,50 @@ struct PairedPatientsWorklistView: View {
         // worklist. As a bare ViewBuilder sequence every top-level element
         // received the caller's padding and background separately, which drew
         // the list as a stack of loose cards instead of one list.
-        VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
-            // A named collection, followed directly by its filters and rows.
-            if showsInlineHeading && verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Pazienti")
-                        .mobileChartRole(.patient)
-                        .accessibilityHeading(.h1)
-                        .accessibilityIdentifier("patient-worklist-heading")
-                    Spacer(minLength: 8)
-                    mobileResultCount
+        if isRegional {
+            List {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    HStack(spacing: 8) {
+                        patientViewModePicker
+                        Menu {
+                            mobileVisitAction
+                            csvImportAction
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel("Azioni elenco pazienti")
+                        .accessibilityIdentifier("patient-worklist-tools-menu")
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
+                worklistContent
             }
-            if !usesCompactWorklistControls && !dynamicTypeSize.isAccessibilitySize {
-                csvImportAction
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .accessibilityLabel("Elenco pazienti")
+        } else {
+            VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
+                if isTabletList && verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Pazienti")
+                            .mobileChartRole(.patient)
+                            .accessibilityHeading(.h1)
+                            .accessibilityIdentifier("patient-worklist-heading")
+                        Spacer(minLength: 8)
+                        mobileResultCount
+                    }
+                }
+                if !usesCompactWorklistControls && !dynamicTypeSize.isAccessibilitySize {
+                    csvImportAction
+                }
+                worklistContent
             }
-            worklistContent
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Elenco pazienti")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Elenco pazienti")
         #endif
     }
 
@@ -474,7 +468,7 @@ struct PairedPatientsWorklistView: View {
             // macOS hoists the filters above the list, so the column keeps them
             // in place while the list scrolls.
             #if !os(macOS)
-            if !dynamicTypeSize.isAccessibilitySize { mobileWorklistControls }
+            if !isRegional && !dynamicTypeSize.isAccessibilitySize { mobileWorklistControls }
             #endif
             let results = filteredPatients
             if results.isEmpty {
@@ -569,15 +563,15 @@ struct PairedPatientsWorklistView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(!model.canChangePatientSelection)
+                        .disabled(isRegional ? !model.canLoadPatientPreview : !model.canChangePatientSelection)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: MobileChartV2Radius.row)
-                                    .fill(PlatformColors.chartCardSurface)
+                                    .fill(PlatformColors.selection)
                             }
                         }
                         .overlay(alignment: .bottom) {
-                            if patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
+                            if !isRegional && patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
                         }
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("patient-cell-\(patient.id)")
@@ -594,11 +588,13 @@ struct PairedPatientsWorklistView: View {
                     )
                 )
                 #else
-                VStack(alignment: .leading, spacing: 0) {
+                if isRegional {
                     rows
+                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                        .listRowBackground(Color.clear)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) { rows }
                 }
-                .padding(6)
-                .mobileChartIsland()
                 #endif
             }
         }
@@ -782,8 +778,7 @@ struct PairedPatientsWorklistView: View {
                  ? "\(summary.displayText)  +\(summary.additionalCount)"
                  : summary.displayText)
                 .font(.caption)
-                .lineLimit(2)
-                .truncationMode(.tail)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(PlatformColors.secondaryInk)
                 .accessibilityLabel(summary.additionalCount > 0

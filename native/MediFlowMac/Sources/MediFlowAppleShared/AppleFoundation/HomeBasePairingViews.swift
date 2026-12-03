@@ -10,47 +10,74 @@ struct HomeBasePairingConfirmationView: View {
     var body: some View {
         let previousClientID = model.pairingReplacementID
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(previousClientID == nil ? "Collega a MediFlow" : "Sostituisci collegamento")
-                    .font(.headline)
-                Text(offer.computer)
-                Text(offer.origin.absoluteString)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Impronta SHA-256").font(.subheadline)
-                    Text(displayedFingerprint).font(.system(.footnote, design: .monospaced))
+            VStack(alignment: .leading, spacing: 20) {
+                Label(previousClientID == nil ? "Collega a MediFlow" : "Sostituisci collegamento",
+                      systemImage: "link")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(offer.computer).font(.headline)
+                    Text(offer.origin.absoluteString).font(.subheadline)
+                        .foregroundStyle(PlatformColors.secondaryInk)
                         .textSelection(.enabled)
                 }
-                Text("Confronta l’impronta con quella mostrata in Impostazioni sul computer.")
-                    .font(.subheadline)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Impronta SHA-256", systemImage: "checkmark.shield")
+                        .font(.headline)
+                    Text(displayedFingerprint)
+                        .font(.system(.body, design: .monospaced))
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(offer.fingerprint)
+                        .accessibilityIdentifier("homebase-offer-fingerprint")
+                    Text("Confronta l’impronta con quella in Impostazioni sul computer.")
+                        .font(.footnote)
+                        .foregroundStyle(PlatformColors.secondaryInk)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.planeRadius))
                 if let message = router.pairingMessage { Text(message).foregroundStyle(.secondary) }
                 if router.pairingInProgress { ProgressView("Collegamento in corso") }
                 ViewThatFits(in: .horizontal) {
-                    HStack { actions(previousClientID) }
-                    VStack(alignment: .leading) { actions(previousClientID) }
+                    HStack(spacing: 12) { actions(previousClientID) }
+                    VStack(alignment: .leading, spacing: 12) { actions(previousClientID) }
                 }
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .interactiveDismissDisabled(router.pairingInProgress)
         #if os(macOS)
-        .frame(width: 440, height: 305)
+        .frame(width: 460, height: 390)
+        #else
+        .presentationDetents([.fraction(0.78), .large])
+        .presentationBackground(PlatformColors.chartCardSurface)
+        .presentationDragIndicator(.visible)
         #endif
     }
 
     private var displayedFingerprint: String {
         let bytes = Array(offer.fingerprint.utf8)
-        return stride(from: 0, to: bytes.count, by: 4)
-            .map { String(decoding: bytes[$0..<($0 + 4)], as: UTF8.self) }.joined(separator: " ")
+        let groups = stride(from: 0, to: bytes.count, by: 4)
+            .map { String(decoding: bytes[$0..<min($0 + 4, bytes.count)], as: UTF8.self) }
+        return stride(from: 0, to: groups.count, by: 4)
+            .map { groups[$0..<min($0 + 4, groups.count)].joined(separator: " ") }.joined(separator: "\n")
     }
 
     @ViewBuilder
     private func actions(_ previousClientID: String?) -> some View {
         Button(router.pairingMessage == nil ? "Annulla" : "Chiudi", role: .cancel) { router.dismissPairing() }
+            .buttonStyle(.bordered)
             .disabled(router.pairingInProgress)
         Button(previousClientID == nil ? "Collega" : "Sostituisci") {
             Task { await router.confirmPairing(offer, model: model, replacing: previousClientID, navigate: navigate) }
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(LumePrimaryButtonStyle())
         .disabled(router.pairingInProgress || router.pairingMessage != nil || !model.canConfirmPairing)
         .accessibilityIdentifier("homebase-confirm-link")
     }

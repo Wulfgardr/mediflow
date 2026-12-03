@@ -450,31 +450,17 @@ struct SettingsWorkspaceView: View {
     var body: some View {
         Group {
             if usesSidebar {
-                HStack(spacing: 0) {
-                    List {
-                        ForEach(SettingsArea.allCases) { area in
-                            Button { selectedArea = area } label: {
-                                Label(area.title, systemImage: area.symbol)
-                                    .fontWeight(selectedArea == area ? .semibold : .regular)
-                                    .foregroundStyle(PlatformColors.ink)
-                                    .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
-                                    .padding(.horizontal, 12)
-                                    .background(selectedArea == area ? PlatformColors.selection : .clear)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            .accessibilityAddTraits(selectedArea == area ? .isSelected : [])
-                        }
+                #if os(iOS)
+                GeometryReader { geometry in
+                    if let spread = MobilePatientSpread.read(from: geometry) {
+                        spread.regions { areaSidebar } trailing: { settingsDetail }
+                    } else {
+                        sidebarLayout
                     }
-                    .scrollContentBackground(.hidden)
-                    .background(PlatformColors.groupedBackground)
-                    .listStyle(.sidebar)
-                    .frame(width: sidebarWidth)
-                    .accessibilityIdentifier("settings-area-navigation")
-                    Divider()
-                    settingsDetail
                 }
+                #else
+                sidebarLayout
+                #endif
             } else {
                 VStack(spacing: 0) {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -525,8 +511,35 @@ struct SettingsWorkspaceView: View {
         }
     }
 
-    private var sidebarWidth: CGFloat {
-        240
+    private var sidebarLayout: some View {
+        HStack(spacing: 0) {
+            areaSidebar.frame(width: 240)
+            Divider()
+            settingsDetail
+        }
+    }
+
+    private var areaSidebar: some View {
+        List {
+            ForEach(SettingsArea.allCases) { area in
+                Button { selectedArea = area } label: {
+                    Label(area.title, systemImage: area.symbol)
+                        .fontWeight(selectedArea == area ? .semibold : .regular)
+                        .foregroundStyle(PlatformColors.ink)
+                        .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .background(selectedArea == area ? PlatformColors.selection : .clear)
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .accessibilityAddTraits(selectedArea == area ? .isSelected : [])
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PlatformColors.groupedBackground)
+        .listStyle(.sidebar)
+        .accessibilityIdentifier("settings-area-navigation")
     }
 
     private var usesSidebar: Bool {
@@ -535,11 +548,25 @@ struct SettingsWorkspaceView: View {
 
     private var settingsDetail: some View {
         List {
-            Section(selectedArea.title) {
+            Section(selectedArea == .connection ? "Computer MediFlow" : selectedArea.title) {
                 switch selectedArea {
                 case .connection:
+                    LabeledContent("Stato", value: workspaceModel.pairingStatusTitle)
+                    if !workspaceModel.tlsPin.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Impronta SHA-256").font(.subheadline.weight(.semibold))
+                            Text(workspaceModel.tlsPin).font(.system(.footnote, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                    }
                     Button { showsConnectionSetup = true } label: {
-                        Label("Collegamento MediFlow", systemImage: "link")
+                        HStack {
+                            Label("Configura collegamento", systemImage: "link")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityHint("Apre la configurazione del collegamento al computer MediFlow.")
                     .accessibilityIdentifier("settings-mediflow-connection-button")
@@ -552,7 +579,11 @@ struct SettingsWorkspaceView: View {
                 }
             }
         }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #else
         .clinicalRegisterList()
+        #endif
         .id(selectedArea)
         .accessibilityIdentifier("settings-area-\(selectedArea.rawValue)")
     }

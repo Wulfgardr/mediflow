@@ -28,8 +28,8 @@ struct MobilePairedStatusPresentation: Equatable {
         if cacheIsStale {
             return Self(phase: .stale, title: "Cache scaduta", detail: reconciliationLine, symbolName: "clock.badge.exclamationmark", actionTitle: "Ricollega")
         }
-        if errorMessage != nil {
-            return Self(phase: .error, title: "Aggiornamento non riuscito", detail: "Verifica il collegamento e lo stato della sessione.", symbolName: "exclamationmark.triangle.fill", actionTitle: "Riprova")
+        if let errorMessage {
+            return Self(phase: .error, title: "Aggiornamento non riuscito", detail: errorMessage, symbolName: "exclamationmark.triangle.fill", actionTitle: "Riprova")
         }
         switch connectionState {
         case .pairedOnline:
@@ -54,23 +54,33 @@ struct MobilePairedStatusView: View {
 
     let presentation: MobilePairedStatusPresentation
     var showsCompactSetup = false
+    var showsWorkspaceFeedback = false
     let onPrimaryAction: () -> Void
 
     var body: some View {
-        HStack(alignment: showsCompactSetup && presentation.phase == .notLoaded ? .center : .top, spacing: 12) {
-            if showsCompactSetup && presentation.phase == .notLoaded {
+        HStack(alignment: showsCompactSetup ? .center : .top, spacing: 12) {
+            if showsCompactSetup {
                 statusSymbol.accessibilityHidden(true)
-                Text(presentation.title)
-                    .font(.subheadline)
-                    .layoutPriority(1)
-                Spacer(minLength: 8)
-                Button(action: onPrimaryAction) {
-                    Text("Configura")
-                        .foregroundStyle(PlatformColors.freshInk)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(presentation.title)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(showsWorkspaceFeedback ? "mobile-connection-state-title" : "workspace-status-message")
+                    if [.offline, .error, .stale, .sessionExpired].contains(presentation.phase) {
+                        Text(presentation.detail).font(.footnote).foregroundStyle(mutedColor)
+                    }
                 }
-                .buttonStyle(.plain)
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                if let title = presentation.actionTitle {
+                    Button(action: onPrimaryAction) {
+                        Text(title)
+                            .foregroundStyle(PlatformColors.freshInk)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             } else if dynamicTypeSize.isAccessibilitySize {
                 // The outer element retains the complete status and detail for
                 // assistive technologies. Keeping only the state symbol and its
@@ -97,9 +107,9 @@ struct MobilePairedStatusView: View {
                 primaryActionButton()
             }
         }
-        .padding(showsCompactSetup && presentation.phase == .notLoaded ? 0 : (dynamicTypeSize.isAccessibilitySize || isShortViewport ? 8 : 14))
+        .padding(showsCompactSetup ? 0 : (dynamicTypeSize.isAccessibilitySize || isShortViewport ? 8 : 14))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(showsCompactSetup && presentation.phase == .notLoaded ? .clear : PlatformColors.chartCardSurface)
+        .background(showsCompactSetup ? .clear : PlatformColors.chartCardSurface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Stato operativo")
         .accessibilityValue("\(presentation.title). \(presentation.detail)")
