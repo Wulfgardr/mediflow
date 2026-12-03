@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CornerDownLeft, Search } from 'lucide-react';
 
+import { requestHashTarget } from '@/lib/hooks/use-hash-target';
 import { searchSettingsNav } from '@/lib/settings-navigation';
 import { cn } from '@/lib/utils';
 
@@ -59,7 +60,7 @@ export function SettingsSearchOverlay({
     const navigateTo = useCallback((href: string) => {
         onClose();
         const target = new URL(href, window.location.href);
-        if (target.hash && target.pathname === window.location.pathname) window.location.hash = target.hash;
+        if (target.hash && target.pathname === window.location.pathname) requestHashTarget(target.hash);
         else router.push(href);
     }, [onClose, router]);
 
