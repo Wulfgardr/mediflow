@@ -1,6 +1,36 @@
 import XCTest
 
 extension XCUIApplication {
+    func clinicalTabButtons() -> [XCUIElement] {
+        let bar = tabBars.firstMatch
+        let labels = ["Pazienti", "Agenda", "Diario", "Altro"]
+        let sideQueries = labels.map { toolbars.buttons.matching(NSPredicate(format: "label == %@", $0)) }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            bar.exists || sideQueries.allSatisfy { $0.firstMatch.exists }
+        }, object: nil)
+        _ = XCTWaiter.wait(for: [ready], timeout: 5)
+        if bar.exists { return bar.buttons.allElementsBoundByIndex }
+        return sideQueries.flatMap(\.allElementsBoundByIndex).sorted { $0.frame.midY < $1.frame.midY }
+    }
+
+    func worklistReadingFrame() -> CGRect {
+        let window = windows.firstMatch.frame
+        let tabBar = tabBars.firstMatch
+        if tabBar.exists {
+            return window.divided(atDistance: tabBar.frame.minY - window.minY, from: .minYEdge).slice
+        }
+        let buttons = clinicalTabButtons()
+        guard buttons.count == 4, buttons.allSatisfy({ $0.isHittable }) else {
+            XCTFail("La barra delle schede deve essere presente in basso o sul lato")
+            return .null
+        }
+        let tabs = buttons.reduce(CGRect.null) { $0.union($1.frame) }
+        if tabs.midX >= window.midX {
+            return window.divided(atDistance: tabs.minX - window.minX, from: .minXEdge).slice
+        }
+        return window.divided(atDistance: window.maxX - tabs.maxX, from: .maxXEdge).slice
+    }
+
     var navigationBarOverflowButton: XCUIElement {
         buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", "OverflowBarButtonItem")).firstMatch
     }

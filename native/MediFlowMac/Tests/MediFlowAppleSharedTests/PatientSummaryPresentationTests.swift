@@ -16,8 +16,8 @@ final class PatientSummaryPresentationTests: XCTestCase {
 
     func testChartReadingAnchorsAreScopedToPatient() {
         var state = PatientChartReturnState()
-        let first = PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 183.5)
-        let second = PatientChartReadingAnchor(id: "patient-summary-diary", distanceFromTop: 92)
+        let first = PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 183.5)
+        let second = PatientChartReadingAnchor(id: "patient-summary-diary", windowY: 92)
         state.leave(patientID: "patient-a", category: .scales, anchor: first)
         state.leave(patientID: "patient-b", category: .diary, anchor: second)
         XCTAssertEqual(state.position(patientID: "patient-a"), first)
@@ -26,10 +26,14 @@ final class PatientSummaryPresentationTests: XCTestCase {
     }
 
     func testReadingAnchorKeepsRowDistanceAfterReloadChangesGeometry() {
-        let anchor = PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 233)
+        let anchor = PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 233)
         for newContentY in [CGFloat(933), 1133, 733] {
-            let offset = anchor.offset(anchorMinY: newContentY, insetTop: 100)
-            XCTAssertEqual(newContentY - offset - 100, 233, accuracy: 0.01)
+            for viewportTop in [CGFloat(0), 58, 100] {
+                let currentOffset: CGFloat = 600
+                let visibleY = viewportTop + newContentY - currentOffset
+                let offset = anchor.restoredOffset(currentOffset: currentOffset, currentWindowY: visibleY)
+                XCTAssertEqual(viewportTop + newContentY - offset, 233, accuracy: 0.01)
+            }
         }
     }
 
@@ -38,7 +42,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
         for disclosure in PatientChartDisclosure.allCases {
             XCTAssertFalse(state.isExpanded(disclosure, patientID: "patient-a"))
             state.setExpanded(true, disclosure: disclosure, patientID: "patient-a")
-            state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
+            state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
             _ = state.returnToChart(patientID: "patient-a")
             XCTAssertTrue(state.isExpanded(disclosure, patientID: "patient-a"))
             XCTAssertFalse(state.isExpanded(disclosure, patientID: "patient-b"))
@@ -49,8 +53,8 @@ final class PatientSummaryPresentationTests: XCTestCase {
 
     func testSummaryReturnFocusIsScopedToPatientAndConsumedOnce() {
         var state = PatientChartReturnState()
-        state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
-        state.leave(patientID: "patient-b", category: .measures, anchor: PatientChartReadingAnchor(id: "patient-summary-measures", distanceFromTop: 100))
+        state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
+        state.leave(patientID: "patient-b", category: .measures, anchor: PatientChartReadingAnchor(id: "patient-summary-measures", windowY: 100))
         XCTAssertNil(state.returnToChart(patientID: "patient-c"))
         XCTAssertEqual(state.returnToChart(patientID: "patient-a"),
                        PatientChartSummaryReturn(patientID: "patient-a", category: .scales))
@@ -60,7 +64,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
 
     func testSummaryReturnConsumesItsReadingAnchor() {
         var state = PatientChartReturnState()
-        state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
+        state.leave(patientID: "patient-a", category: .scales, anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
         XCTAssertNotNil(state.position(patientID: "patient-a"))
         XCTAssertNotNil(state.returnToChart(patientID: "patient-a"))
         XCTAssertNil(state.position(patientID: "patient-a"))
@@ -71,7 +75,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
         var state = PatientChartReturnState()
         state.setExpanded(true, disclosure: .aiTools, patientID: "patient-a")
         state.leave(patientID: "patient-a", category: .scales,
-                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
+                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
         state.discardReturns()
         XCTAssertNil(state.position(patientID: "patient-a"))
         XCTAssertNil(state.returnToChart(patientID: "patient-a"))
@@ -83,7 +87,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
         let h = try LockReadHarness(test: self)
         var state = PatientChartReturnState()
         state.leave(patientID: "patient-a", category: .scales,
-                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
+                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
         state.setExpanded(true, disclosure: .aiTools, patientID: "patient-a")
         let observation = h.model.clinicalSessionInvalidationEvents.sink { _ in state.discardReturns(endingSession: true) }
         h.model.cancelMobileVisitAuthentication()
@@ -97,7 +101,7 @@ final class PatientSummaryPresentationTests: XCTestCase {
         let h = try LockReadHarness(test: self)
         var state = PatientChartReturnState()
         state.leave(patientID: "patient-a", category: .scales,
-                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", distanceFromTop: 200))
+                    anchor: PatientChartReadingAnchor(id: "patient-summary-scales", windowY: 200))
         let observation = h.model.clinicalSessionInvalidationEvents.sink { _ in state.discardReturns(endingSession: true) }
         let started = h.transport.hold(LockReadFixture.logout)
         let locking = Task { await h.model.lockSessionNow() }

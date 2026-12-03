@@ -58,7 +58,7 @@ final class PatientChartScrollMemory: ObservableObject {
         guard let frame = frame(id: id, patientID: patientID, in: scroll) else { return }
         state.leave(patientID: patientID, category: category,
             anchor: PatientChartReadingAnchor(id: id,
-                distanceFromTop: frame.minY - scroll.contentOffset.y - scroll.adjustedContentInset.top))
+                windowY: scroll.convert(frame, to: scroll.window).minY))
     }
 }
 
@@ -167,8 +167,8 @@ struct PatientChartScrollRestoration: UIViewRepresentable {
             guard section == .overview, let config = configuration, config.isCurrent(), let scroll = scrollView else { return }
             if let anchor = protectedAnchor,
                let frame = config.memory.frame(id: anchor.id, patientID: config.patientID, in: scroll) {
-                let distance = frame.minY - scroll.contentOffset.y - scroll.adjustedContentInset.top
-                if frame != validatedFrame || abs(distance - anchor.distanceFromTop) > 1 {
+                let windowY = scroll.convert(frame, to: scroll.window).minY
+                if frame != validatedFrame || abs(windowY - anchor.windowY) > 1 {
                     needsRestore = true; config.memory.isRestoring = true
                 }
             }
@@ -192,12 +192,12 @@ struct PatientChartScrollRestoration: UIViewRepresentable {
                 finish(config); return
             }
             guard let frame = config.memory.frame(id: anchor.id, patientID: config.patientID, in: scroll) else { return }
-            let desired = anchor.offset(anchorMinY: frame.minY, insetTop: scroll.adjustedContentInset.top)
+            let desired = anchor.restoredOffset(currentOffset: scroll.contentOffset.y, currentWindowY: scroll.convert(frame, to: scroll.window).minY)
             let maximum = max(minimum, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
             let target = min(maximum, max(minimum, desired))
             if abs(scroll.contentOffset.y - target) > 0.1 { scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false) }
-            let distance = frame.minY - scroll.contentOffset.y - scroll.adjustedContentInset.top
-            guard abs(distance - anchor.distanceFromTop) <= 1 else { validatedFrame = nil; return }
+            let windowY = scroll.convert(frame, to: scroll.window).minY
+            guard abs(windowY - anchor.windowY) <= 1 else { validatedFrame = nil; return }
             if validatedFrame == frame { finish(config) }
             else { validatedFrame = frame; scheduleRestore() }
         }
