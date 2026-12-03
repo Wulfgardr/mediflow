@@ -243,7 +243,12 @@ test('nuova voce Lume espone stato, focus, errori e salvataggio senza affidarsi 
     await editor.focus();
     await expect(editor).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Aggiungi una diagnosi', exact: true })).toBeFocused();
+    const add = page.getByRole('toolbar', { name: 'Aggiungi', exact: true });
+    await expect(add.getByRole('button', { name: 'Aggiungi una diagnosi', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(add.getByRole('button', { name: 'Aggiungi un farmaco', exact: true })).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(add.getByRole('button', { name: 'Aggiungi un’esenzione', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(editor).toBeFocused();
 
