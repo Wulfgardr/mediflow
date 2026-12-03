@@ -956,6 +956,17 @@
       "classification": "legacy-node-service"
     },
     {
+      "file": "lib/clinical-entry-catalogs-server.ts",
+      "target": "lib/db-server.ts",
+      "capability": "server:lib/db-server.ts",
+      "form": "import",
+      "symbols": [
+        "dbServer"
+      ],
+      "count": 1,
+      "classification": "reference-data"
+    },
+    {
       "file": "lib/db-server.ts",
       "target": "better-sqlite3",
       "capability": "driver:better-sqlite3",
