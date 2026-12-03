@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "mediflow-desktop": {
+      "type": "stdio",
+      "command": "./bin/mediflow-desktop",
+      "args": [
+        "stdio",
+        "chatgpt_codex_local"
+      ]
+    }
+  }
+}

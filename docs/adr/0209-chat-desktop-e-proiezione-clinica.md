@@ -26,7 +26,17 @@ La chat può restituire un riferimento per ciascun fatto nell’ordine del rilas
 
 Il medico può rifinire una bozza di visita in più passaggi. Ogni ritorno dichiara la revisione della bozza che intende sostituire. Può collocare un fatto in anamnesi, reperti, valutazione o piano, lasciarlo tra le tangenti scartabili, oppure isolarlo come tratto per conto di terzi, interruzione o telefonata. Soltanto i fatti del paziente selezionati entrano nella parte clinica. I tratti già classificati localmente come estranei restano esclusi fin dalla preparazione. La bozza accetta fino a 32 rifiniture ed una chiusura. Una revisione superata o una risposta incompleta viene scartata per intero. I passaggi lavorano sul contenuto già autorizzato. La consegna di nuovi byte clinici richiede un nuovo gesto.
 
-La vista MCP App `ui://` prevista è una scheda dinamica nello stile **Punto d’inchiostro**. Il medico potrà consultare la proiezione, rifinire la bozza e confermare la versione che vuole sottoporre al Web. La carta riceverà soltanto dati ammessi. La decisione clinica con scrittura in archivio spetta a «Da decidere». [ADR 0202](./0202-da-decidere-e-decisione-voce-per-voce.md)
+La vista MCP App `ui://mediflow-desktop/card-v1.html` è una carta nello stile **Punto d’inchiostro**, servita dallo stesso server stdio. Mostra il codice della richiesta, i fatti letti e l’esito del deposito. Il medico vi assegna ogni fatto ad una sezione della nota oppure lo isola, aggiorna la bozza e la deposita. La carta chiama gli stessi strumenti della chat, con lo stesso contratto chiuso: non ha autorità propria, non apre un rilascio e non decide una voce. La decisione clinica con scrittura in archivio spetta a «Da decidere». [ADR 0202](./0202-da-decidere-e-decisione-voce-per-voce.md)
+
+La carta è un solo documento HTML con uno stile ed uno script in linea, ammessi dalla loro impronta SHA-256 in una Content Security Policy che nega ogni altra origine, connessione, immagine, font e cornice. Scrive nel documento soltanto testo. Convalida di nuovo la forma di ogni risultato prima di mostrarlo e non usa memoria persistente, appunti o aggiornamenti automatici del contesto del modello. Toglie i fatti dallo schermo dopo cinque minuti senza gesti, a richiesta annullata, a vista chiusa e ad ogni rifiuto di MediFlow. Un cambiamento incompatibile richiede un nuovo URI.
+
+## Pacchetto per Claude Desktop e Codex in ChatGPT
+
+`scripts/package-desktop-chat.mjs` compone da una build ammessa un file `.mcpb` per Claude Desktop ed un plugin locale per Codex. I due manifest avviano gli stessi file: trasporto e server in due moduli senza dipendenze esterne, carta, `runtime.json` con Node, revisione, checkout e directory dati, ed un registro con le impronte SHA-256. All’avvio il trasporto ricalcola le impronte e non parte se un file manca, è cambiato o è stato aggiunto. La stessa revisione e gli stessi percorsi producono gli stessi byte.
+
+Il pacchetto non contiene chiavi, credenziali o dati clinici e non scrive nella propria cartella. Le credenziali del collegamento stanno in una directory privata distinta per host e per impronta del pacchetto. Ogni host ha un solo collegamento: quello nuovo elimina il precedente, comprese le directory di altre impronte. Dopo un aggiornamento il collegamento va chiesto di nuovo ed i consensi precedenti non si ereditano. Senza collegamento, con mandato revocato o con fornitore diverso da quello dell’host, il catalogo contiene la sola navigazione.
+
+L’installazione nelle due app, il rendering della carta nei loro renderer e la conservazione dell’host restano da osservare nella seduta descritta in [docs/quality/desktop-chat/host-matrix.md](../quality/desktop-chat/host-matrix.md).
 
 ## Proposte di terapia, controllo e diagnosi
 
@@ -44,4 +54,6 @@ La suite `lib/desktop-chat/release-owner.test.ts` usa il proprietario reale dell
 
 Per ripetere il controllo diretto, eseguire TLC 2.19 (tla2tools v1.7.4) su `DesktopChatRelease.tla` con `-config MC.cfg`. In una copia della configurazione, porre a `FALSE` una sola delle sette costanti `Check*` per volta. Le invarianti sulla riga `INVARIANTS` corrispondono nello stesso ordine. Sostituire poi quella riga con una sola delle invarianti `NoTwoRecipientsWitness` e `NoRefinedFinishWitness` per ottenere le tracce di raggiungibilità.
 
-Questa PR consegna il proprietario ed il contratto. Il collegamento alla selezione effettiva, ai cataloghi dinamici, al canale MCP autenticato, alla carta ed al deposito durevole richiede prove nelle PR di integrazione. Prima dell’uso clinico occorrono la deliberazione sul confine dei dati, la valutazione dei passaggi esclusi ed il collaudo nelle app sulle piattaforme dichiarate.
+`lib/desktop-chat/package.test.ts` e `lib/desktop-chat/card.test.ts` verificano manifest, riproducibilità, registro, assenza di chiavi ed identificativi nei byte del pacchetto, ciclo installazione, collegamento, aggiornamento, revoca e rimozione, policy e contratto della carta. `e2e/desktop-chat-package.spec.ts` avvia il pacchetto installato contro il Web costruito e rende la carta in un host sintetico.
+
+Prima dell’uso clinico occorrono la deliberazione sul confine dei dati, la valutazione dei passaggi esclusi ed il collaudo nelle app sulle piattaforme dichiarate.
