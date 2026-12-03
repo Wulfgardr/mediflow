@@ -11,7 +11,7 @@ const sheetOperator = { displayName: 'Dott. Sintetico', ambulatoryName: 'Ambulat
 
 type SyntheticWrapping = { encryptedMasterKey: string; salt: string };
 
-async function syntheticArchiveSealer(archivePath: string, userId: string, pin: string) {
+export async function syntheticArchiveSealer(archivePath: string, userId: string, pin: string) {
     const database = new Database(archivePath, { readonly: true, fileMustExist: true });
     let wrapping: SyntheticWrapping | undefined;
     try {

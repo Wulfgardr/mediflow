@@ -1,4 +1,5 @@
 import { captureWorkspaceList } from './workspace-list-client';
+import { countIcd11WithoutReferences, type Icd11ReferenceCountSource } from './icd11-reference-count';
 import type { EntryRevisionPage } from './entry-revision-view';
 import { PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
 import {
@@ -1176,6 +1177,28 @@ class MedicalApiClient {
         await assertBackupReadableWithKey(artifact, key, ENCRYPTED_FIELDS, signal);
         // A lock or key change while the check ran voids its answer.
         if (this.masterKey !== key) throw new BackupRestoreKeyError('Ripristino non avviato: la sessione è stata bloccata durante il controllo. Sblocca e riprova.');
+    }
+
+    async countIcd11WithoutReferences(): Promise<number> {
+        const signal = this.getSessionReadSignal();
+        signal.throwIfAborted();
+        const key = this.masterKey;
+        if (!key) throw new Error('Archivio bloccato.');
+        const response = await fetch('/api/system/icd11-reference-count', { signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('Conteggio non disponibile.');
+        const { plainCount, encryptedLists }: Icd11ReferenceCountSource = await response.json();
+        if (!Number.isSafeInteger(plainCount) || plainCount < 0 || !Array.isArray(encryptedLists)) {
+            throw new Error('Conteggio non disponibile.');
+        }
+        let count = plainCount;
+        for (const envelope of encryptedLists) {
+            signal.throwIfAborted();
+            const [prefix, iv, ciphertext, ...extra] = envelope.split(':');
+            if (prefix !== 'ENC' || !iv || !ciphertext || extra.length) throw new Error('Lista diagnosi illeggibile.');
+            count += countIcd11WithoutReferences(await decryptData(ciphertext, iv, key));
+        }
+        signal.throwIfAborted();
+        return count;
     }
 
     async decryptPatientProfileNotes(notes: string | null): Promise<string | null> {
