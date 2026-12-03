@@ -41,7 +41,7 @@ export function RecoveryBackupUI({ primary = true }: { primary?: boolean }) {
     const warning = useSyncExternalStore(allowed ? capacity.subscribe : inactiveSubscription,
         allowed ? capacity.snapshot : noWarning, noWarning);
     return <section className={composition.section} aria-labelledby="recovery-backup-heading">
-        <h3 id="recovery-backup-heading" className={composition.sectionTitle}>Backup completo di recupero</h3>
+        <h2 id="recovery-backup-heading" className={composition.sectionTitle}>Backup completo di recupero</h2>
         <p>Copia cifrata dell’intero archivio, compresi account, chiavi protette e storico. Per recuperarla servono il kit corrispondente a questo backup e la sua chiave su carta, conservata separatamente.</p>
         {!allowed && <p>{RECOVERY_BACKUP_REQUIREMENT}</p>}
         {allowed && !saveSupported && <p>{RECOVERY_BACKUP_BROWSER_REQUIREMENT}</p>}

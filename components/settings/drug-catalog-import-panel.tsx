@@ -12,6 +12,7 @@ import { commitDrugCatalog, DrugCatalogClientError, previewDrugCatalog, type Dru
 import styles from './repertori-settings.module.css';
 
 const control = { minHeight: 'var(--lume-control-height, 44px)', borderRadius: 'var(--lume-control-radius, 10px)' };
+const field = { ...control, height: 'var(--lume-control-height, 44px)' };
 const EMPTY_SOURCE: DrugCatalogSourceInput = { agency: '', codeSystem: '', version: '', date: '', sourceUrl: null };
 const DELIMITER_LABELS: Record<DrugCatalogMapping['delimiter'], string> = { ',': 'Virgola', ';': 'Punto e virgola', '\t': 'Tabulazione' };
 
@@ -73,23 +74,23 @@ export default function DrugCatalogImportPanel({ expanded, onExpandedChange }: {
                 <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy}>
                     <legend className="mb-2 text-sm font-semibold">Fonte dichiarata</legend>
                     <label className="text-sm">Agenzia o ente
-                        <input className="mf-input mt-1 w-full" style={control} maxLength={200} value={source.agency}
+                        <input className="mf-input mt-1 w-full" style={field} maxLength={200} value={source.agency}
                             onChange={e => { setSource({ ...source, agency: e.target.value }); resetPreview(); }} />
                     </label>
                     <label className="text-sm">Codifica dei farmaci
-                        <input className="mf-input mt-1 w-full" style={control} maxLength={120} value={source.codeSystem} placeholder="es. NDC, CIS, PZN"
+                        <input className="mf-input mt-1 w-full" style={field} maxLength={120} value={source.codeSystem} placeholder="es. NDC, CIS, PZN"
                             onChange={e => { setSource({ ...source, codeSystem: e.target.value }); resetPreview(); }} />
                     </label>
                     <label className="text-sm">Versione
-                        <input className="mf-input mt-1 w-full" style={control} maxLength={120} value={source.version}
+                        <input className="mf-input mt-1 w-full" style={field} maxLength={120} value={source.version}
                             onChange={e => { setSource({ ...source, version: e.target.value }); resetPreview(); }} />
                     </label>
                     <label className="text-sm">Data del catalogo
-                        <input type="date" className="mf-input mt-1 w-full" style={control} value={source.date}
+                        <input type="date" className="mf-input mt-1 w-full" style={field} value={source.date}
                             onChange={e => { setSource({ ...source, date: e.target.value }); resetPreview(); }} />
                     </label>
                     <label className="text-sm sm:col-span-2">URL della fonte (facoltativo)
-                        <input type="url" className="mf-input mt-1 w-full" style={control} value={source.sourceUrl ?? ''}
+                        <input type="url" className="mf-input mt-1 w-full" style={field} value={source.sourceUrl ?? ''}
                             onChange={e => { setSource({ ...source, sourceUrl: e.target.value }); resetPreview(); }} />
                     </label>
                 </fieldset>

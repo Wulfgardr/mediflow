@@ -148,7 +148,7 @@ pinAccount('an account moved to a passphrase is unlocked by it, and the passphra
   await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
   await expect(page.getByTestId('settings-access-passphrase')).toContainText('Questo archivio si sblocca con la passphrase.');
   await expect(page.getByRole('button', { name: 'Aggiorna PIN', exact: true })).toHaveCount(0);
-  await expect(page.getByText('Il blocco richiede la passphrase al prossimo accesso.')).toBeVisible();
+  await expect(page.getByText('Dopo il blocco serve la passphrase per rientrare.')).toBeVisible();
 
   expect(logins).toHaveLength(2);
   for (const body of logins) {

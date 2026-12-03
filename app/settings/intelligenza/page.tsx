@@ -9,7 +9,8 @@ import { FabricProviderSection } from '@/components/settings/fabric-provider-sec
 import { FabricVenueSection } from '@/components/settings/fabric-venue-section';
 import { FunctionStatusPanel } from '@/components/settings/function-status-panel';
 import { SettingsSectionLink } from '@/components/settings/settings-section-link';
-import { SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS, SettingsSectionIntro } from '@/components/settings/settings-ui';
+import { SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
+import lume from '@/components/settings/settings-lume.module.css';
 import { createPreferencesClient } from '@/lib/function-models/browser';
 import { useIntelligenceReadings, usePreferencesRead } from '@/lib/hooks/effects/use-intelligence-readings';
 import {
@@ -23,6 +24,12 @@ import {
 } from '@/lib/intelligence-overview';
 import type { FunctionModelPreferences } from '@/lib/ai-providers/fabric/function-model-preferences';
 import { notifyDbChange } from '@/lib/live-query';
+import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
+import { useHashTarget } from '@/lib/hooks/use-hash-target';
+import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
+import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
+import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
+import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
 import styles from './page.module.css';
 
@@ -31,18 +38,9 @@ const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
 const SETTING_PLACES = [
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Collegamento a Ollama e scelta dei modelli' },
     { href: '/settings/ai/chatgpt', title: 'ChatGPT (servizio esterno)', description: 'Collegamento dell’account e prova con dati dimostrativi' },
-    { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Mandati a tempo per gli assistenti esterni' },
+    { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
     { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
 ] as const;
-
-function subscribeHash(onChange: () => void) {
-    window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
-}
-
-function useHashTarget(id: string): boolean {
-    return useSyncExternalStore(subscribeHash, () => window.location.hash === `#${id}`, () => false);
-}
 
 function formatTime(value: number): string {
     return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -106,7 +104,7 @@ function StatusCell({ row, control }: { row: OverviewRow; control: SwitchControl
         <SettingsSectionLink href="/settings/ai/funzioni" className="mf-button-text">Regola</SettingsSectionLink></span>;
     if (status.kind === 'mandates') return <span className={styles.statusCell}>
         {status.active > 0 && status.latestExpiry !== null
-            ? <span>{status.active === 1 ? '1 mandato attivo' : `${status.active} mandati attivi`} {formatMandateExpiry(status.latestExpiry, control.now)}</span> : null}
+            ? <span>{status.active === 1 ? '1 autorizzazione attiva' : `${status.active} autorizzazioni attive`} {formatMandateExpiry(status.latestExpiry, control.now)}</span> : null}
         <SettingsSectionLink href="/settings/agenti" className="mf-button-text">Gestisci</SettingsSectionLink></span>;
     const pending = control.pending.get(status.functionId);
     const shown = pending ?? status.enabled;
@@ -147,6 +145,9 @@ export default function SettingsIntelligencePage() {
     const readings = useIntelligenceReadings(active, revision);
     usePreferencesRead(client, active, revision);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
+    const voiceModel = useLocalVoiceModelInstall();
+    const dictationView = localVoiceModelView(voiceModel.state);
+    useHashArrival(DICTATION_ANCHOR, { ready: dictationView !== null });
     const reread = () => setRevision(value => value + 1);
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
@@ -177,8 +178,7 @@ export default function SettingsIntelligencePage() {
     };
 
     return (
-        <section className={styles.page} data-testid="settings-intelligence-section">
-            <SettingsSectionIntro title="Intelligenza e riservatezza" description="Chi fa cosa e se qualche dato esce dal Mac." />
+        <section className={lume.page} data-testid="settings-intelligence-section">
             <p className={styles.readLine} data-testid="intelligence-read-line">
                 {ready ? <>Letto dalla configurazione alle <time dateTime={new Date(ready.readAt).toISOString()}>{formatTime(ready.readAt)}</time>. Dice cosa è permesso; non prova che una funzione sia pronta.</>
                     : <span role="status">Lettura della configurazione…</span>}{' '}
@@ -186,19 +186,19 @@ export default function SettingsIntelligencePage() {
             </p>
 
             <div className={styles.answers}>
-                <section className={styles.answerCard} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
-                    <h3 id="intelligence-egress-question" className={styles.question}>Esce qualche dato dal Mac?</h3>
+                <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
+                    <h2 id="intelligence-egress-question" className={lume.islandTitle}>Esce qualche dato dal Mac?</h2>
                     {overview ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
                     <p className={styles.note}>Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.</p>
                 </section>
-                <section className={styles.answerCard} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
-                    <h3 id="intelligence-who-question" className={styles.question}>Chi fa cosa?</h3>
+                <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
+                    <h2 id="intelligence-who-question" className={lume.islandTitle}>Chi fa cosa?</h2>
                     {overview ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
                 </section>
             </div>
 
-            <section className={styles.plane} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
-                <h3 id="intelligence-table-title" className={styles.planeTitle}>Chi fa cosa</h3>
+            <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
+                <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
                 {overview ? <WhoDoesWhatTable rows={overview.rows} control={control} /> : null}
                 {!active ? <p>Sblocca MediFlow per accendere o spegnere le funzioni.</p> : null}
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
@@ -217,8 +217,14 @@ export default function SettingsIntelligencePage() {
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>Applica</button>
             </div> : null}
 
-            <section className={styles.plane} aria-labelledby="intelligence-places-title">
-                <h3 id="intelligence-places-title" className={styles.planeTitle}>Dove si regola</h3>
+            {dictationView ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
+                aria-labelledby="intelligence-dictation-title" data-settings-section="local-voice">
+                <h2 id="intelligence-dictation-title" className={lume.islandTitle}>Dettatura</h2>
+                <LocalVoiceModelInstallView {...voiceModel} />
+            </section> : null}
+
+            <section className={lume.island} aria-labelledby="intelligence-places-title">
+                <h2 id="intelligence-places-title" className={lume.islandTitle}>Dove si regola</h2>
                 <ul className={styles.places}>
                     {SETTING_PLACES.map(place => <li key={place.href}>
                         <SettingsSectionLink href={place.href} className={styles.placeLink}>
@@ -229,7 +235,7 @@ export default function SettingsIntelligencePage() {
                 </ul>
             </section>
 
-            <section className={styles.technical} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
+            <section className={lume.island} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
                 {readings.kind === 'loading' ? <FabricLoadingState /> : null}
                 {ready?.fabric.kind === 'unread' ? <FabricErrorState unauthorized={ready.fabric.unauthorized} /> : null}
                 <details id={TECHNICAL_DETAILS_ID} className={styles.disclosure} open={detailsTargeted || undefined}>

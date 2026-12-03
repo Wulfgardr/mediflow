@@ -13,6 +13,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { semanticSignalSurfaceClass } from '@/components/ui/semantic-signal';
 import { AifaRemoteNotice, useAifaRemoteStatus } from './aifa-remote-notice';
 import type { AifaDownloadProgress } from '@/lib/aifa-catalog-download';
+import { SETTINGS_INPUT_CLASS } from './settings-ui';
 import styles from './repertori-settings.module.css';
 
 const AIFA_COMMAND_STYLE = { minHeight: 'var(--lume-control-height, 44px)', minWidth: 'var(--lume-control-height, 44px)', borderRadius: 'var(--lume-control-radius, 10px)', fontWeight: 600, gap: 8 };
@@ -153,7 +154,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                                 <input
                                     value={datasetVersion}
                                     onChange={(event) => setDatasetVersion(event.target.value)}
-                                    className="mf-input mt-1 w-full"
+                                    className={`${SETTINGS_INPUT_CLASS} mt-1`}
                                     placeholder="es. confezioni 2026-07-16"
                                     disabled={writeDisabled}
                                 />
@@ -164,7 +165,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                                     type="date"
                                     value={downloadedAt}
                                     onChange={(event) => setDownloadedAt(event.target.value)}
-                                    className="mf-input mt-1 w-full"
+                                    className={`${SETTINGS_INPUT_CLASS} mt-1`}
                                     disabled={writeDisabled}
                                 />
                             </label>
@@ -175,7 +176,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                                 type="url"
                                 value={sourceUrl}
                                 onChange={(event) => setSourceUrl(event.target.value)}
-                                className="mf-input mt-1 w-full"
+                                className={`${SETTINGS_INPUT_CLASS} mt-1`}
                                 disabled={writeDisabled}
                             />
                         </label>

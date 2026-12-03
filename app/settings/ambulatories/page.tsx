@@ -9,6 +9,7 @@ import { SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, SETTINGS_PRIMARY_BUTTON_CLA
 import styles from '@/components/settings/maintenance-pages.module.css';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { ViewState } from '@/components/ui/view-state';
+import { READ_PENDING, REREAD } from '@/lib/settings-copy';
 import { AmbulatoryDestructiveDialog } from '@/components/settings/ambulatory-destructive-dialog';
 import { prepareAmbulatoryCommand, readAmbulatoriesAfterCommand, type AmbulatoryReadback, type WebAmbulatoryPlan, type WebAmbulatoryReceipt } from '@/lib/web-ambulatory-destructive-client';
 import type { AmbulatoryDestructiveOperation } from '@/lib/ambulatory-destructive-command-contract';
@@ -59,7 +60,7 @@ export default function AmbulatoryManagerPage() {
             setActionError('');
         } catch (e) {
             console.error("Failed to load ambulatories", e);
-            setReadError('Impossibile leggere gli ambulatori.');
+            setReadError('Elenco delle sedi non letto.');
         } finally {
             setIsLoading(false);
         }
@@ -211,21 +212,25 @@ export default function AmbulatoryManagerPage() {
     const handleAddChild = (parentId: string) => {
         setNewParentId(parentId);
         setNewName('');
-        // Smooth scroll to top
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.getElementById('nuova-sede')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         setTimeout(() => nameInputRef.current?.focus(), 500);
     };
 
     return (
         <section className={styles.page} data-testid="settings-ambulatories-section">
-            <header className={styles.intro}><h2>Ambulatori</h2><p>Sedi e contesti clinici per il lavoro quotidiano.</p></header>
-            {isLoading ? <ViewState state="loading" title="Caricamento sedi..." detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined} />
-                : readError || actionError ? <ViewState state="error" title={readError || actionError} detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined}
-                    action={{ label: 'Riprova', onClick: () => void loadAmbulatories() }} />
-                    : <p className={styles.meta}>{formatCountLabel(ambulatories.length, 'sede configurata', 'sedi configurate')}.</p>}
-            {acceptedAction && <p role="status" className={styles.meta}>{acceptedAction}</p>}
+            <section id="sedi" className={styles.section} aria-busy={isLoading || isPreparing}>
+                <h2 className={styles.heading}>Sedi configurate</h2>
+                {isLoading ? <ViewState state="loading" title={READ_PENDING} detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined} />
+                    : readError || actionError ? <ViewState state="error" title={readError || actionError} detail={ambulatories.length ? 'L’elenco mostrato potrebbe non essere aggiornato.' : undefined}
+                        action={{ label: REREAD, onClick: () => void loadAmbulatories() }} />
+                        : <p className={styles.meta}>{formatCountLabel(ambulatories.length, 'sede configurata', 'sedi configurate')}.</p>}
+                {acceptedAction && <p role="status" className={styles.meta}>{acceptedAction}</p>}
+                <p className={styles.meta}>La sede predefinita viene usata per i nuovi dati quando non scegli un contesto diverso.</p>
+                {ambulatories.length > 0 ? <div role="tree" aria-label="Sedi configurate">{buildTree(ambulatories).map(root => renderAmbulatoryNode(root))}</div>
+                    : !isLoading && !readError && !actionError ? <ViewState state="empty" title="Nessuna sede configurata." /> : null}
+            </section>
             <section id="nuova-sede" className={styles.section}>
-                <header><h3 className={styles.heading}>Nuova sede o reparto</h3>{selectedParent && <p className={styles.meta}><CornerDownRight size={14} aria-hidden />Reparto di: {selectedParent.name}</p>}</header>
+                <header><h2 className={styles.heading}>Nuova sede o reparto</h2>{selectedParent && <p className={styles.meta}><CornerDownRight size={14} aria-hidden />Reparto di: {selectedParent.name}</p>}</header>
                 <div className={styles.fields}>
                     <label className={SETTINGS_LABEL_CLASS}>Nome<input ref={nameInputRef} placeholder="Nome sede o reparto (es. Cardiologia)" value={newName} onChange={e => setNewName(e.target.value)} className={SETTINGS_INPUT_CLASS} /></label>
                     <label className={SETTINGS_LABEL_CLASS}>Indirizzo (opzionale)<input placeholder="Indirizzo (opzionale)" value={newAddress} onChange={e => setNewAddress(e.target.value)} className={SETTINGS_INPUT_CLASS} /></label>
@@ -235,12 +240,6 @@ export default function AmbulatoryManagerPage() {
                     <label className={SETTINGS_LABEL_CLASS}>Tipo<select value={newType} onChange={e => setNewType(e.target.value as 'live' | 'test')} aria-label="Tipo sede" className={SETTINGS_INPUT_CLASS}><option value="live">Clinico</option><option value="test">Test</option></select></label>
                 </div>
                 <div className={styles.actions}><button onClick={handleCreate} disabled={!newName || actionsBlocked} className={SETTINGS_PRIMARY_BUTTON_CLASS} data-settings-primary="true">{isCreating ? <Loader2 aria-hidden /> : <Plus aria-hidden />}Aggiungi</button></div>
-            </section>
-            <section id="sedi" className={styles.section} aria-busy={isLoading || isPreparing}>
-                <h3 className={styles.heading}>Sedi configurate</h3>
-                <p className={styles.meta}>La sede predefinita viene usata per i nuovi dati quando non scegli un contesto diverso.</p>
-                {ambulatories.length > 0 ? <div role="tree" aria-label="Sedi configurate">{buildTree(ambulatories).map(root => renderAmbulatoryNode(root))}</div>
-                    : !isLoading && !readError && !actionError ? <ViewState state="empty" title="Nessuna sede configurata." /> : null}
             </section>
             {command && <AmbulatoryDestructiveDialog key={command.reference} plan={command} onClose={() => setCommand(null)}
                 onApplied={handleCommandApplied}

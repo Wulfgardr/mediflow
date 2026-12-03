@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { AGENT_OPERATIONS, MANDATE_OPERATIONS } from '../lib/agent-mandate-contract.ts';
 import { formatMandateExpiry } from '../lib/mandate-expiry.ts';
 import { validatePinChangeInput } from '../lib/security/pin-change.ts';
+import * as settingsNavigation from '../lib/settings-navigation.ts';
 import { element, find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
 
 const PASSPHRASE = 'cavallo batteria graffetta corretta';
@@ -194,6 +195,9 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
                 }),
             },
             '@/components/recovery-kit': { PassphraseAccessForm: () => element('div', {}) },
+            '@/components/settings/devices-section': { SettingsDevicesSection: () => element('div', {}) },
+            '@/lib/hooks/effects/use-hash-arrival': { useHashArrival: () => {} },
+            '@/lib/settings-navigation': settingsNavigation,
         },
     });
     let tree = mounted.render();
@@ -226,6 +230,42 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
     assert.equal(enabledButton.props.disabled, false);
     await (enabledButton.props.onClick as () => Promise<void>)();
     assert.deepEqual(calls, [{ currentPin: DEMO_LONG_PIN, newPin: '01234567' }]);
+});
+
+test('Accesso riapre il cambio PIN quando la ricerca riseleziona la sua ancora già nell’URL', async () => {
+    const pinInput = await import('../lib/security/pin-input.ts').catch(() => null);
+    const arrivals: Array<{ id: string; onArrive?: () => void }> = [];
+    const mounted = mountContract('app/settings/accesso/page.tsx', 'default', {
+        imports: {
+            ...sharedPinImports(pinInput ?? undefined),
+            '@/lib/security/pin-change': { validatePinChangeInput },
+            '@/components/security-provider': {
+                useSecurity: () => ({
+                    user: { id: 'u1', displayName: 'Medico', ambulatoryName: 'Studio' },
+                    changePin: async () => ({ ok: true }),
+                    lock: () => {},
+                    unlockCredential: 'pin',
+                    preparePassphraseChange: async () => ({ ok: true }),
+                }),
+            },
+            '@/components/recovery-kit': { PassphraseAccessForm: () => element('div', {}) },
+            '@/components/settings/devices-section': { SettingsDevicesSection: () => element('div', {}) },
+            '@/lib/hooks/effects/use-hash-arrival': { useHashArrival: (id: string, options: { onArrive?: () => void }) => { arrivals.push({ id, onArrive: options.onArrive }); } },
+            '@/lib/settings-navigation': settingsNavigation,
+        },
+    });
+    const pinOpen = () => find(mounted.render(), node => node.props.id === settingsNavigation.CHANGE_PIN_ANCHOR).props['data-expanded'];
+    assert.equal(pinOpen(), false);
+    const arrival = arrivals.at(-1);
+    assert.equal(arrival?.id, settingsNavigation.CHANGE_PIN_ANCHOR);
+
+    arrival?.onArrive?.();
+    assert.equal(pinOpen(), true);
+
+    mounted.values.set(2, 'passphrase');
+    assert.equal(pinOpen(), false);
+    arrivals.at(-1)?.onArrive?.();
+    assert.equal(pinOpen(), true);
 });
 
 test('PatientDocumentCreate confirmation PIN uses the shared length check without truncation', () => {

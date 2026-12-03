@@ -23,3 +23,11 @@ export const LEGACY_SETTINGS_MOVES: Readonly<Record<string, string>> = {
     '/settings/ai/fabric': '/settings/intelligenza',
     '/settings/ai/funzioni': '/settings/intelligenza',
 };
+
+const LEGACY_SETTINGS_TERM_MOVES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    '/settings': { 'home-base': '/settings/accesso' },
+};
+
+export function legacySettingsOwner(route: string, term: string): string {
+    return LEGACY_SETTINGS_TERM_MOVES[route]?.[term] ?? LEGACY_SETTINGS_MOVES[route] ?? route;
+}

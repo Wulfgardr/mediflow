@@ -179,8 +179,10 @@ test.describe('Qualifica Q-8', () => {
           await assertNoHorizontalOverflow(page, [{ label: 'compositore', selector: 'document' }]);
           await open(page, '/settings');
           await expect(page.getByTestId('settings-overview-section')).toBeVisible();
-          await expect(page.getByTestId('settings-network-mode-value')).toHaveText('Modalità operativa Locale');
-          await expect(page.getByTestId('settings-network-mode-action')).toHaveText('Abilita home-base');
+          await assertNoHorizontalOverflow(page, [{ label: 'panoramica', selector: 'document' }]);
+          await open(page, '/settings/accesso');
+          await expect(page.getByTestId('settings-network-mode-value')).toHaveText('Collegamento spento: resta tutto su questo Mac.');
+          await expect(page.getByTestId('settings-network-mode-action')).toHaveText('Attiva il collegamento');
           const privacy = page.getByTestId('privacy-mode-header-toggle');
           await expect(privacy).toBeVisible();
           const privacyBox = await privacy.boundingBox();

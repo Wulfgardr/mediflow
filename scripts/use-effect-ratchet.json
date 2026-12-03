@@ -6,7 +6,7 @@
     "app/patients/[id]/scales/page.tsx": 2,
     "app/scales/page.tsx": 3,
     "app/settings/ambulatories/page.tsx": 1,
-    "app/settings/page.tsx": 2,
+    "app/settings/page.tsx": 1,
     "app/settings/profilo/page.tsx": 2,
     "app/settings/repertori/page.tsx": 1,
     "app/settings/zona-pericolo/page.tsx": 1,

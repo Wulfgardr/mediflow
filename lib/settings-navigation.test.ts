@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import {
+    CHANGE_PIN_ANCHOR,
+    DEVICES_ANCHOR,
+    DICTATION_ANCHOR,
     SETTINGS_ADVANCED_ID,
     SETTINGS_NAV_ENTRIES,
     SETTINGS_OVERVIEW,
@@ -11,10 +14,11 @@ import {
     isSettingsItemActive,
     isSettingsSectionOpen,
     searchSettingsNav,
+    settingsPageHeading,
     settingsReturnTarget,
     settingsRoutePath,
 } from './settings-navigation';
-import { LEGACY_SETTINGS_MOVES, LEGACY_SETTINGS_SEARCH_TERMS } from './settings-navigation.test-support.ts';
+import { LEGACY_SETTINGS_MOVES, LEGACY_SETTINGS_SEARCH_TERMS, legacySettingsOwner } from './settings-navigation.test-support.ts';
 
 const items = SETTINGS_NAV_ENTRIES.map(entry => entry.item);
 const advanced = SETTINGS_SECTIONS.find(section => section.id === SETTINGS_ADVANCED_ID);
@@ -65,10 +69,12 @@ test('no existing address disappears: every route of the previous navigation is 
 test('every previous label and keyword is still a search term of the same page and finds it', () => {
     const normalized = (value: string) => value.toLowerCase();
     for (const [route, terms] of Object.entries(LEGACY_SETTINGS_SEARCH_TERMS)) {
-        const owner = LEGACY_SETTINGS_MOVES[route] ?? route;
-        const owners = items.filter(item => settingsRoutePath(item) === owner);
         for (const term of terms) {
-            assert.ok(owners.some(item => normalized(item.label) === normalized(term) || item.keywords.includes(normalized(term))),
+            const owner = legacySettingsOwner(route, term);
+            const owners = items.filter(item => settingsRoutePath(item) === owner);
+            const listed = (item: (typeof items)[number]) => [item, ...(item.anchors ?? [])]
+                .some(target => normalized(target.label) === normalized(term) || target.keywords.includes(normalized(term)));
+            assert.ok(owners.some(listed),
                 `«${term}» is still listed on ${route}`);
             assert.ok(searchSettingsNav(term, 20).some(match => settingsRoutePath(match.item) === owner),
                 `«${term}» finds ${owner}`);
@@ -80,7 +86,7 @@ test('everyday words from the proposal find the right page first', () => {
     const expectations: Array<[string, string]> = [
         ['tema scuro', 'aspetto'], ['cambiare pin', 'accesso'], ['sede predefinita', 'ambulatori'],
         ['copia dell’archivio', 'backup'], ['spegnere l’intelligenza', 'intelligenza'], ['esce dal mac', 'intelligenza'],
-        ['iphone', 'panoramica'], ['ollama', 'ai-modelli'], ['come il sistema', 'aspetto'],
+        ['iphone', 'accesso'], ['ollama', 'ai-modelli'], ['come il sistema', 'aspetto'],
     ];
     for (const [query, id] of expectations) assert.equal(searchSettingsNav(query)[0]?.item.id, id, query);
 });
@@ -88,18 +94,20 @@ test('everyday words from the proposal find the right page first', () => {
 test('technical words removed from titles still lead to their page', () => {
     const expectations: Array<[string, string]> = [
         ['fabric', '/settings/intelligenza'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
-        ['zona pericolo', '/settings/zona-pericolo'], ['home-base', '/settings'], ['agenti', '/settings/agenti'],
+        ['zona pericolo', '/settings/zona-pericolo'], ['home-base', `/settings/accesso#${DEVICES_ANCHOR}`], ['agenti', '/settings/agenti'],
         ['mandato', '/settings/agenti'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
         ['compliance', '/settings/compliance'],
     ];
-    for (const [query, href] of expectations) assert.equal(searchSettingsNav(query)[0]?.item.href, href, query);
+    for (const [query, href] of expectations) assert.equal(searchSettingsNav(query)[0]?.href, href, query);
 });
 
 test('results inside Avanzate and Intelligenza show their path', () => {
     assert.equal(searchSettingsNav('repertori')[0]?.trail, 'Avanzate › Elenchi e codifiche');
     assert.equal(searchSettingsNav('zona pericolo')[0]?.trail, 'Avanzate › Ripristino della configurazione iniziale');
     assert.equal(searchSettingsNav('chatgpt')[0]?.trail, 'Intelligenza e riservatezza › ChatGPT (servizio esterno)');
-    assert.equal(searchSettingsNav('pin')[0]?.trail, 'Accesso e dispositivi');
+    assert.equal(searchSettingsNav('pin')[0]?.trail, 'Accesso e dispositivi › Cambio PIN');
+    assert.equal(searchSettingsNav('iphone')[0]?.trail, 'Accesso e dispositivi › iPhone e iPad');
+    assert.equal(searchSettingsNav('dettatura')[0]?.trail, 'Intelligenza e riservatezza › Dettatura');
 });
 
 test('searching "pin", "backup", "tema" and "conformita" surfaces the expected page first', () => {
@@ -147,4 +155,53 @@ test('pages inside Avanzate return to the Avanzate index, the others to the over
     for (const pathname of ['/settings/avanzate', '/settings/profilo', '/settings/ai/chatgpt']) {
         assert.deepEqual(settingsReturnTarget(pathname), { href: '/settings', label: 'Torna alle impostazioni' });
     }
+});
+
+test('the page title is the index label and the path names only the parent page', () => {
+    assert.deepEqual(settingsPageHeading('/settings'), { title: 'Impostazioni' });
+    assert.deepEqual(settingsPageHeading('/settings/unknown'), { title: 'Impostazioni' });
+    for (const section of SETTINGS_SECTIONS) assert.deepEqual(settingsPageHeading(section.href), { title: section.label }, section.href);
+    for (const { item, parent } of SETTINGS_NAV_ENTRIES.filter(entry => entry.parent)) {
+        assert.deepEqual(settingsPageHeading(settingsRoutePath(item)), { title: item.label, parent: { href: parent!.href, label: parent!.label } }, item.href);
+    }
+    assert.equal(settingsPageHeading('/settings/ai/funzioni').title, 'Regolazioni delle funzioni');
+});
+
+test('every keyword of the proposal opens its page, and the block inside it when there is one', () => {
+    const expectations: Array<[string, string]> = [
+        ['tema scuro', '/settings/aspetto'], ['cambiare pin', `/settings/accesso#${CHANGE_PIN_ANCHOR}`], ['pin', `/settings/accesso#${CHANGE_PIN_ANCHOR}`],
+        ['sede predefinita', '/settings/ambulatories'], ['copia dell’archivio', '/settings/backup'], ['copia dell\'archivio', '/settings/backup'],
+        ['spegnere l’intelligenza', '/settings/intelligenza'], ['esce dal mac', '/settings/intelligenza'],
+        ['iphone', `/settings/accesso#${DEVICES_ANCHOR}`], ['ipad', `/settings/accesso#${DEVICES_ANCHOR}`], ['home-base', `/settings/accesso#${DEVICES_ANCHOR}`],
+        ['collega un dispositivo', `/settings/accesso#${DEVICES_ANCHOR}`], ['dettatura', `/settings/intelligenza#${DICTATION_ANCHOR}`],
+        ['voce locale', `/settings/intelligenza#${DICTATION_ANCHOR}`], ['ollama', '/settings/ai/modelli'], ['fabric', '/settings/intelligenza'],
+        ['repertori', '/settings/repertori'], ['zona pericolo', '/settings/zona-pericolo'], ['accesso', '/settings/accesso'],
+        ['parametri avanzati', '/settings/ai/funzioni#functions-advanced-title'], ['governance', '/settings/ai/governance'],
+        ['conservazione', '/settings/conservazione'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
+        ['chatgpt', '/settings/ai/chatgpt'], ['mandato', '/settings/agenti'], ['compliance', '/settings/compliance'],
+    ];
+    for (const [query, href] of expectations) assert.equal(searchSettingsNav(query)[0]?.href, href, query);
+});
+
+test('every keyword of every page and block finds that page in the first results', () => {
+    for (const { item } of SETTINGS_NAV_ENTRIES) {
+        for (const keyword of item.keywords) {
+            assert.ok(searchSettingsNav(keyword, 20).some(match => match.item.id === item.id), `«${keyword}» → ${item.id}`);
+        }
+        for (const anchor of item.anchors ?? []) {
+            const href = `${settingsRoutePath(item)}#${anchor.id}`;
+            for (const keyword of [anchor.label, ...anchor.keywords]) {
+                assert.ok(searchSettingsNav(keyword, 20).some(match => match.href === href), `«${keyword}» → ${href}`);
+            }
+        }
+    }
+});
+
+test('the anchors the search opens exist on their page', () => {
+    const sources: Array<[string, string]> = [
+        ['app/settings/accesso/page.tsx', 'id={CHANGE_PIN_ANCHOR}'],
+        ['components/settings/devices-section.tsx', 'id={DEVICES_ANCHOR}'],
+        ['app/settings/intelligenza/page.tsx', 'id={DICTATION_ANCHOR}'],
+    ];
+    for (const [file, marker] of sources) assert.ok(readFileSync(path.join(process.cwd(), file), 'utf8').includes(marker), `${file} ${marker}`);
 });
