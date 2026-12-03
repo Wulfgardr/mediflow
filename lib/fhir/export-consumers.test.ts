@@ -131,7 +131,9 @@ for (const consumer of ['modules', 'editor', 'share'] as const) {
 }
 
 test('all current scale writers produce accepted titles and integer scores at both answer extremes', async () => {
-    for (const definition of Object.values(SCALES).filter(scale => !scale.retired)) {
+    const activeScales = Object.values(SCALES).filter(scale => !scale.retired);
+    assert.ok(activeScales.length > 0, 'active scale writers');
+    for (const definition of activeScales) {
         for (const extreme of ['min', 'max'] as const) {
             const answers = Object.fromEntries(definition.questions.map(question => [question.id,
                 Math[extreme](...question.options!.map(option => Number(option.value)))]));

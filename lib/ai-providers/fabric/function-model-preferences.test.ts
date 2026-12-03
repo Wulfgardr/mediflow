@@ -229,7 +229,9 @@ test('invalid explicit model roles and remote provider configuration do not fall
 
 test('the three available functions can persist their admitted binding and disable independently', () => {
     let sources = fixture();
-    for (const functionId of FUNCTION_MODEL_IDS.filter(id => id !== 'treatment_reasoning')) {
+    const available = FUNCTION_MODEL_IDS.filter(id => id !== 'treatment_reasoning');
+    assert.equal(available.length, 3);
+    for (const functionId of available) {
         const row = readFunctionModelPreferences(sources).functions.find(item => item.id === functionId)!;
         const enabled = planFunctionModelUpdate(sources, setCommand(sources, { functionId, enabled: true, defaultModelOptionId: row.options[0].modelOptionId }));
         sources = { ...sources, settings: { ...sources.settings, ...enabled.writes } };

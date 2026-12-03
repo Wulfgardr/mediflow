@@ -12,7 +12,9 @@ const schema='mediflow.anydoc_pdf_child_protocol.v1';
 test('Windows ICU identity is pinned; other target profiles acquire no data asset',()=>{
  const windows=profiles.find(p=>p.platform==='win32'&&p.arch==='x64');
  assert.deepEqual(windows.icuData,{file:'icudtl.dat',byteLength:10468208,sha256:'9ae98c06cbb0ea43c5cd6b5725310c008c65e46072421a1118cb88e1de9a8b92'});
- for(const p of profiles.filter(p=>p.platform!=='win32'))assert.equal(p.icuData,undefined);
+ const otherPlatforms = profiles.filter(profile => profile.platform !== 'win32');
+ assert.ok(otherPlatforms.length > 0, 'non-Windows renderer profiles');
+ for (const profile of otherPlatforms) assert.equal(profile.icuData, undefined);
 });
 
 for(const scenario of ['valid','missing','same-size-corrupt','truncated','symlink','directory','missing-profile-asset','unsafe-profile-name']){

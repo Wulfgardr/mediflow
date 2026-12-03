@@ -85,6 +85,8 @@ function runTlc(jar, outputDir, name, { modelDir, tlaFile, configText, deadlock 
     ];
     return runCommand(outputDir, name, process.env.JAVA || 'java', args, (status, log) => {
         if (expectViolation) {
+            if (expectViolation === 'deadlock') return status === 11 && log.includes('Error: Deadlock reached.') && log.includes('The behavior up to this point is:');
+            if (expectViolation === 'stuttering') return status === 13 && log.includes('Error: Temporal properties were violated.') && /^State \d+: Stuttering$/m.test(log);
             const isInvariant = log.includes(`Invariant ${expectViolation} is violated.`);
             const isProperty = log.includes(`Action property ${expectViolation} is violated.`);
             const expectedStatus = isProperty ? 13 : 12;
@@ -208,7 +210,7 @@ function withCodeCopy(outputDir, name, verify) {
     }
 }
 
-function checkModel(jar, outputDir, name, module, mutants, witnesses, coveragePath = `${name}/coverage.json`) {
+function checkModel(jar, outputDir, name, module, mutants, witnesses, { coveragePath = `${name}/coverage.json`, progress } = {}) {
     const modelDir = path.join(ROOT, 'docs/formal', name);
     verifyCoverageHashes(ROOT, `docs/formal/${coveragePath}`);
     const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
@@ -220,7 +222,19 @@ function checkModel(jar, outputDir, name, module, mutants, witnesses, coveragePa
             ...model, configText: config.replace(setting, replacement), expectViolation: rule,
         });
     }
-    for (const witness of witnesses) {
+    if (progress) {
+        const properties = config.match(/^PROPERTIES (.+)$/m)?.[1].trim().split(/\s+/) ?? [];
+        if (!properties.length || properties.toSorted().join(' ') !== Object.keys(progress).sort().join(' ')
+            || !/^CHECK_DEADLOCK TRUE$/m.test(config) || !/^SPECIFICATION Spec$/m.test(config)) {
+            throw new Error(name + ': enable deadlock checking and map each progress property to its antecedent witness');
+        }
+        for (const property of properties) {
+            const unfair = config.replace(/^SPECIFICATION Spec$/m, 'INIT Init\nNEXT Next')
+                .replace(/^PROPERTIES .+$/m, 'PROPERTY ' + property);
+            runTlc(jar, outputDir, name + '-unfair-' + property, { ...model, configText: unfair, expectViolation: 'stuttering' });
+        }
+    }
+    for (const witness of [...witnesses, ...Object.values(progress ?? {})]) {
         runTlc(jar, outputDir, name + '-reach-' + witness, {
             ...model, configText: config.replace(/^INVARIANTS? .*$/m, 'INVARIANT ' + witness), expectViolation: witness,
         });
@@ -264,7 +278,7 @@ function verifyDurableCommands(jar, outputDir, dataDir) {
     checkModel(jar, outputDir, 'local-operation', 'LocalOperation', [
         ['UnsafePreparation = FALSE', 'UnsafePreparation = TRUE', 'NoUnreconciledPreparation'],
         ['UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE', 'NoDispatchBeforeMarker'],
-    ], ['NoAutomaticWitness'], 'local-operation/reconciliation-coverage.json');
+    ], ['NoAutomaticWitness'], { coveragePath: 'local-operation/reconciliation-coverage.json' });
     checkTest('local-operation-marker-code-current', 'lib/local-operation/review-regressions.test.ts', 'dispatch unico vincolato a marker');
     checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
 }
@@ -349,7 +363,15 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
         ['KeepSnapshot = TRUE', 'KeepSnapshot = FALSE', 'OriginalAvailable'],
         ['KeepLive = TRUE', 'KeepLive = FALSE', 'Survivor'],
         ['CheckOwner = TRUE', 'CheckOwner = FALSE', 'OwnerTerminated'],
-    ], ['NoRollback', 'NoRollForward', 'NoPartialCleanup', 'NoRetiredIntent', 'NoIntentWithoutJournal']);
+        ['RecognizeRetiredIntent = TRUE', 'RecognizeRetiredIntent = FALSE', 'deadlock'],
+    ], ['NoRollback', 'NoRollForward', 'NoPartialCleanup', 'NoRetiredIntent', 'NoIntentWithoutJournal', 'NoRetiredCleanOpen'], {
+        progress: { RecoverableRestartSelects: 'NoRecoverableRestart', AmbiguousRestartHolds: 'NoAmbiguousRestart', CleanRestartOpens: 'NoRetiredCleanRestart' },
+    });
+    const cleanRestart = 'a clean restart reopens the recovered archive with only retired intent evidence';
+    runCommand(outputDir, 'archive-swap-clean-restart', process.execPath,
+        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', '--test-name-pattern', cleanRestart, 'lib/sqlite-swap-startup.test.ts'],
+        (status, log) => status === 0 && log.includes(' - ' + cleanRestart) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log),
+        { MEDIFLOW_DATA_DIR: dataDir });
     checkRuntimePair(outputDir, dataDir, {
         name: 'archive-swap-recovery', file: 'lib/sqlite-swap-recovery.test.ts',
         title: 'recovery selects a decryptable corpus with the expected digest for every table',
@@ -367,7 +389,9 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
     checkModel(jar, outputDir, 'manual-web-lock', 'ManualWebLock', [
         ['ConfirmRetirement = TRUE', 'ConfirmRetirement = FALSE', 'RetiredBeforeConfirmation'],
         ['CheckCurrent = TRUE', 'CheckCurrent = FALSE', 'NoLateWrite'],
-    ], ['NoValidWrite', 'NoWebDenial', 'NoAgentDenial', 'NoRevocationFailure']);
+    ], ['NoValidWrite', 'NoWebDenial', 'NoAgentDenial', 'NoRevocationFailure'], {
+        progress: { LockReturnsReceipt: 'NoPendingRetirement', RetiredIsConfirmed: 'NoRetiredPendingReceipt' },
+    });
     checkRuntimePair(outputDir, dataDir, {
         name: 'manual-web-lock', file: 'lib/security/agent-mandate-lock.test.ts',
         title: 'manual lock confirms retirement before pending Web and agent writes can resume',
@@ -384,6 +408,11 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
             (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log),
             { MEDIFLOW_DATA_DIR: dataDir });
     }
+}
+
+function passedSuiteWith(title) {
+    return (status, log) => status === 0 && /^# fail 0$/m.test(log) && /^# skipped 0$/m.test(log)
+        && log.split('\n').some(line => /^ok \d+ - /.test(line) && line.endsWith(' - ' + title));
 }
 
 async function main() {
@@ -428,7 +457,7 @@ async function main() {
         'ambulatory-flow-code-current',
         process.execPath,
         ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', 'lib/security/ambulatory-destructive-capacity.test.ts'],
-        (status, log) => status === 0 && /# fail 0/.test(log),
+        passedSuiteWith('un login ancora in corso sul controllo di un flow potato non può più aprire una sessione admin'),
         { MEDIFLOW_DATA_DIR: flowData },
     );
     runAmbulatoryPr943CodeMutant(outputDir, dataDir);
@@ -466,7 +495,7 @@ async function main() {
         'agent-unlock-code-current',
         process.execPath,
         ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', 'lib/agent-registration-store.test.ts'],
-        (status, log) => status === 0 && /# fail 0/.test(log),
+        passedSuiteWith('only a registered agent retrieves current unlock authority, once per unlock, with original policy and provenance'),
         { MEDIFLOW_DATA_DIR: unlockData },
     );
 
@@ -498,7 +527,7 @@ async function main() {
         'visit-confirmation-code-current',
         process.execPath,
         ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', 'lib/agent-visit-application.test.ts'],
-        (status, log) => status === 0 && /# fail 0/.test(log),
+        passedSuiteWith('native approval commits and audits exactly one plan, and a valid proof cannot be reused or moved'),
         { MEDIFLOW_DATA_DIR: confirmData },
     );
 
@@ -517,7 +546,7 @@ async function main() {
         ['ConfirmReplay = TRUE', 'ConfirmReplay = FALSE', 'ExactRetryConfirmed'],
         ['CheckBinding = TRUE', 'CheckBinding = FALSE', 'ReceiptBound'],
         ['AuditReplay = FALSE', 'AuditReplay = TRUE', 'SingleCreationAudit'],
-    ], ['NoLostCreateReplayed', 'NoChangedVersionConflict'], 'therapy-status/coverage.json');
+    ], ['NoLostCreateReplayed', 'NoChangedVersionConflict'], { coveragePath: 'therapy-status/coverage.json' });
     verifyDurableCommands(jar, outputDir, dataDir);
     verifyCredentialGeneration(jar, outputDir, dataDir);
     verifyDocumentCreateTuple(jar, outputDir, dataDir);

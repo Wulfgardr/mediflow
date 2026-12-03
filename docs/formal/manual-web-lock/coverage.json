@@ -1,8 +1,8 @@
 {
   "files": {
     "app/api/auth/lock/route.ts": "1b72bc7111651605eac48506f8f73574d2124063dd080d53e6bb7ee579fba504",
-    "docs/formal/manual-web-lock/MC.cfg": "cf968ae1a67ff9c733e988705c8277b68b9ebcaaa434108ebe830791626e10a9",
-    "docs/formal/manual-web-lock/ManualWebLock.tla": "6aaf4326a1417eebd5ac44bb61f30ef657784197d0818bde4094d049250348e3",
+    "docs/formal/manual-web-lock/MC.cfg": "b84073e0ef30527d0f056bc9a16bcda363f3cf9bc975525ede913a9d1d2b40e6",
+    "docs/formal/manual-web-lock/ManualWebLock.tla": "fb43cd99a354e745d907914f0270502d212977db0c50355302a3a6ab916e89e5",
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
     "lib/agent-registration-store.ts": "64cbfafcb89ff0b138084cc126d6f9400f911b49bf22d5490595cd0517c0bb26",
     "lib/security/agent-channel.ts": "afbc3fd2be4acfb1b730e4ea194fe0de40bc8e0a0958721f4cb265a8be7f904b",
@@ -14,5 +14,5 @@
     "lib/therapy-status-command-http.ts": "7b0a7a7780d5c98973a14f17fba32b722a3cb962cc2787c7e5edcf9789b43423",
     "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3"
   },
-  "filesSha256": "9e135e1fc8e44ddd08d28cf352601a7489d9b223ca819695def9c6948715e137"
+  "filesSha256": "d8aaea409f6ffe249c514702e8a170d81b57ab0c1a7689c1796d2783bbb033ea"
 }
