@@ -100,11 +100,12 @@ export function buildProposal(released, routings, draftRevision, action) {
       reporters: item.reporters })) };
 }
 
-function mount(view, host) {
+export function mount(view, host) {
   const page = view.document;
   const title = page.getElementById('title'), status = page.getElementById('status'), content = page.getElementById('content');
   const pending = new Map();
   let sequence = 0, epoch = 0, request = null, released = null, routings = [], draftRevision = 0, idle = null, busy = false;
+  let accepting = true, gone = false;
 
   const post = message => host.postMessage({ jsonrpc: '2.0', ...message }, '*');
   const ask = (method, params) => new Promise((resolve, reject) => {
@@ -241,18 +242,19 @@ function mount(view, host) {
       return;
     }
     if (message.method === 'ui/notifications/tool-input') {
-      forget();
+      if (gone) return;
+      forget(); accepting = true;
       const reference = message.params?.arguments?.request;
       request = typeof reference === 'string' && ALIAS.test(reference) ? reference : null;
-    } else if (message.method === 'ui/notifications/tool-result') result(message.params);
-    else if (message.method === 'ui/notifications/tool-cancelled') close('Richiesta annullata', 'Ripeti la richiesta nella chat.');
+    } else if (message.method === 'ui/notifications/tool-result') { if (accepting) result(message.params); }
+    else if (message.method === 'ui/notifications/tool-cancelled') { accepting = false; close('Richiesta annullata', 'Ripeti la richiesta nella chat.'); }
     else if (message.method === 'ui/notifications/host-context-changed') theme(message.params);
-    else if (message.method === 'ui/resource-teardown') { close('Vista chiusa', ''); post({ id: message.id, result: {} }); }
+    else if (message.method === 'ui/resource-teardown') { gone = true; accepting = false; close('Vista chiusa', ''); post({ id: message.id, result: {} }); }
     else if (message.method === 'ping') post({ id: message.id, result: {} });
     else if (message.id !== undefined) post({ id: message.id, error: { code: -32601, message: 'Method not found' } });
   });
   for (const type of ['pointerdown', 'keydown']) page.addEventListener(type, touch, { passive: true });
-  view.addEventListener('pagehide', forget);
+  view.addEventListener('pagehide', () => close('Vista chiusa', ''));
 
   ask('ui/initialize', { protocolVersion: CARD_PROTOCOL, appInfo: { name: 'mediflow-desktop-card', version: '1.0.0' }, appCapabilities: {} })
     .then(initialized => { theme(initialized?.hostContext); post({ method: 'ui/notifications/initialized' }); resized(); })

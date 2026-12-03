@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { clinicalProjection, draftReceipt, proposalReceipt, returnProposal, startReceipt, type ClinicalProjection } from '../../packages/aip/src/desktop-chat-channel';
 import { unavailable } from '../../packages/mcp/src/desktop-chat-server';
 import { assembleDesktopCard, readDesktopCard } from '../../plugins/mediflow-desktop/src/card-resource.mjs';
-import { buildProposal, CARD_PROTOCOL, defaultRouting, describeDay as cardDay, describeFact as cardFact, parseResult, ROUTINGS, UNAVAILABLE } from '../../plugins/mediflow-desktop/src/card.mjs';
+import { buildProposal, CARD_PROTOCOL, defaultRouting, describeDay as cardDay, describeFact as cardFact, mount, parseResult, ROUTINGS, UNAVAILABLE } from '../../plugins/mediflow-desktop/src/card.mjs';
 import { describeDay, describeFact } from './fact-label';
 
 const source = (name: string) => readFileSync(new URL('../../plugins/mediflow-desktop/src/' + name, import.meta.url), 'utf8');
@@ -96,4 +96,83 @@ test('every routing offered by the card builds a return the release owner contra
     const initial = buildProposal(released, released.facts.map(defaultRouting), 0, 'refine');
     assert.deepEqual(returnProposal.parse(initial).items.map(item => item.routing.disposition === 'patient_fact' && item.routing.section),
         ['assessment', 'assessment', 'plan', 'plan', 'plan', 'plan', 'findings', 'findings', 'findings', 'findings', 'findings', 'findings']);
+});
+
+class Node {
+    textContent = '';
+    className = '';
+    value = '';
+    children: Node[] = [];
+    dataset: Record<string, string> = {};
+    replaceChildren(...nodes: Node[]) { this.children = nodes; }
+    append(...nodes: Node[]) { this.children.push(...nodes); }
+    addEventListener() {}
+    setAttribute() {}
+    focus() {}
+    get text(): string { return this.textContent + this.children.map(child => child.text).join(''); }
+}
+
+function card() {
+    const listeners = new Map<string, (event: unknown) => void>(), timers = new Map<number, () => void>();
+    const elements = { title: new Node(), status: new Node(), content: new Node() };
+    let clock = 0;
+    const host = { postMessage() {} };
+    const view = {
+        document: { getElementById: (id: keyof typeof elements) => elements[id], createElement: () => new Node(),
+            documentElement: { scrollWidth: 0, scrollHeight: 0, dataset: {} }, addEventListener() {} },
+        addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+        setTimeout: (run: () => void) => { timers.set(++clock, run); return clock; },
+        clearTimeout: (id: number) => timers.delete(id),
+    };
+    mount(view, host);
+    const notify = (method: string, params: unknown = {}) => listeners.get('message')!({ source: host, data: { jsonrpc: '2.0', method, params } });
+    const pending = () => [...timers.keys()].filter(id => id !== 1);
+    return { elements, notify, pending, hide: () => listeners.get('pagehide')!({}) };
+}
+
+const facts = (shown: ReturnType<typeof card>) => shown.elements.content.text.includes(cardFact(released.facts[0].value));
+
+test('the card shows the facts of a tool result that follows its tool input', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(facts(shown));
+    assert.equal(shown.pending().length, 1);
+});
+
+test('the card discards a tool result that arrives after the tool was cancelled', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/notifications/tool-cancelled');
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(shown));
+    assert.equal(shown.elements.title.textContent, 'Richiesta annullata');
+    assert.deepEqual(shown.pending(), []);
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(facts(shown));
+});
+
+test('the card discards every tool input and result after the resource is torn down', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/resource-teardown');
+    shown.notify('ui/notifications/tool-result', result(released));
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(shown));
+    assert.equal(shown.elements.title.textContent, 'Vista chiusa');
+    assert.deepEqual(shown.pending(), []);
+});
+
+test('the card clears the rendered facts and the idle timer when the page is hidden', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(facts(shown));
+    shown.hide();
+    assert.ok(!facts(shown));
+    assert.deepEqual(shown.elements.content.children, []);
+    assert.equal(shown.elements.status.textContent, '');
+    assert.deepEqual(shown.pending(), []);
 });
