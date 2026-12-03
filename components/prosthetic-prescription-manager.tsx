@@ -308,7 +308,7 @@ export default function ProstheticPrescriptionManager({ patientId, embedded = fa
                         </label>
                         <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
                             Allegati / riferimenti
-                            <input className="input-field" value={form.documentRefs} onChange={(event) => updateForm('documentRefs', event.target.value)} placeholder="ID allegato, nome file o riferimento pratica" />
+                            <input className="input-field" value={form.documentRefs} onChange={(event) => updateForm('documentRefs', event.target.value)} placeholder="Nome del file, codice dell’allegato o riferimento della pratica" />
                         </label>
                         <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
                             Note operative

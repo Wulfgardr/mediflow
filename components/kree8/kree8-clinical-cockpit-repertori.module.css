@@ -47,7 +47,6 @@
 .empty { margin: 0; color: var(--lume-ink-muted); font: var(--type-record-data); }
 
 .detail > p { margin: 0; max-width: 70ch; color: var(--lume-ink); font: var(--type-record-text); }
-.detailMeta { color: var(--lume-ink-muted); font: var(--type-record-data); }
 .detail > a { justify-self: start; }
 
 @media (max-width: 1100px) {
