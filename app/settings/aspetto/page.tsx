@@ -19,7 +19,7 @@ export default function SettingsAppearancePage() {
     return (
         <section className={styles.page} data-testid="settings-appearance-section">
             {enabled && <fieldset className={styles.section} data-testid="settings-navigation-layout">
-                <legend className={styles.heading}>Navigazione</legend>
+                <legend><h2 className={styles.heading}>Navigazione</h2></legend>
                 {([
                     { value: 'stream', title: 'Barra superiore', detail: 'Diario come ingresso della cartella' },
                     { value: 'workbench', title: 'Barra laterale', detail: 'Riepilogo come ingresso della cartella' },
