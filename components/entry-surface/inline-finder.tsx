@@ -6,6 +6,7 @@ import type { AifaDrug } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import { clinicalWords } from '@/lib/clinical-entry-index';
 import { ICD11_ITALIAN_LEXICON } from '@/lib/reference-data/icd11-italian-lexicon';
+import type { DiagnosesIndexStatus } from '@/lib/entry-surface/catalog-index-store';
 import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
 import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
 import { FINDER_TITLE, type FinderKind } from './finder-kinds';
@@ -58,9 +59,10 @@ function DrugSearch({ query, onPick }: { query: string; onPick: (drug: AifaDrug)
             detail: [drug.packaging, drug.atc ? `ATC ${drug.atc}` : undefined, `AIC ${drug.aic}`].filter(Boolean).join(' · ') }))} />;
 }
 
-export function InlineFinder({ request, catalog, onAccept, onClose }: {
+export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }: {
     request: FinderRequest;
     catalog: ClinicalEntryCatalog | undefined;
+    diagnoses: DiagnosesIndexStatus;
     onAccept: (item: SurfaceItem) => void;
     onClose: () => void;
 }) {
@@ -79,9 +81,10 @@ export function InlineFinder({ request, catalog, onAccept, onClose }: {
     };
 
     let body: ReactNode;
-    if (!catalog) body = <p className={styles.hint} role="status">Lettura dei cataloghi locali…</p>;
-    else if (request.kind === 'diagnosis') {
-        const snapshot = catalog.payload.diagnosisSnapshot;
+    if (!catalog || (request.kind === 'diagnosis' && (diagnoses === 'idle' || diagnoses === 'loading'))) {
+        body = <p className={styles.hint} role="status">Lettura dei cataloghi locali…</p>;
+    } else if (request.kind === 'diagnosis') {
+        const snapshot = catalog.diagnosisSnapshot;
         const choices = snapshot ? ICD11_ITALIAN_LEXICON.flatMap(([code, , label, ...aliases]) => {
             const row = catalog.diagnosis(code);
             if (!row || !matches(query, code, label, ...aliases)) return [];
