@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { AGENT_OPERATIONS, MANDATE_OPERATIONS } from '../lib/agent-mandate-contract.ts';
 import { formatMandateExpiry } from '../lib/mandate-expiry.ts';
 import { validatePinChangeInput } from '../lib/security/pin-change.ts';
+import * as settingsNavigation from '../lib/settings-navigation.ts';
 import { element, find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
 
 const PASSPHRASE = 'cavallo batteria graffetta corretta';
@@ -194,6 +195,9 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
                 }),
             },
             '@/components/recovery-kit': { PassphraseAccessForm: () => element('div', {}) },
+            '@/components/settings/devices-section': { SettingsDevicesSection: () => element('div', {}) },
+            '@/lib/hooks/use-hash-target': { useHashTarget: () => false },
+            '@/lib/settings-navigation': settingsNavigation,
         },
     });
     let tree = mounted.render();
