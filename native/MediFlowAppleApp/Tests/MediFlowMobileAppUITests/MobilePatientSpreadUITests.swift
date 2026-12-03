@@ -1,6 +1,43 @@
 import XCTest
 
 final class MobilePatientSpreadUITests: XCTestCase {
+    func testOpenSpreadExposesConnectionAndSectionsAtAX5() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENTS"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_DEV_SKIP_KEYCHAIN"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENT_ALLERGIES"] = "recorded"
+        app.launch()
+        defer { app.terminate() }
+        try XCTSkipUnless(elements(app, "patient-spread-worklist").firstMatch.waitForExistence(timeout: 10),
+                          "Richiede il simulatore Duo aperto")
+        let actions = app.buttons["patient-regional-worklist-menu"]
+        XCTAssertTrue(actions.isHittable)
+        actions.tap()
+        let connection = app.buttons["patient-worklist-connection-button"]
+        XCTAssertTrue(connection.waitForExistence(timeout: 5))
+        XCTAssertEqual(connection.label, "Collegamento, Home-base non configurato")
+        connection.tap()
+        let close = app.buttons["homebase-configuration-close-button"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        let row = app.buttons["patient-cell-uitest-1"]
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        let chart = elements(app, "patient-spread-chart").firstMatch
+        let sections = chart.buttons["patient-section-picker"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(sections.frame.maxX, chart.frame.maxX)
+        XCTAssertGreaterThanOrEqual(sections.frame.minX, chart.frame.minX)
+        chart.scrollViews["patient-chart-scroll-view"].swipeUp()
+        let allergy = elements(app, "patient-allergy-pill").firstMatch
+        XCTAssertTrue(allergy.isHittable)
+        XCTAssertTrue(allergy.label.contains("Amoxicillina"))
+        XCTAssertTrue(sections.isHittable)
+    }
+
     func testOpenSpreadKeepsTheDiaryDraftAcrossClosingAndReopening() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MEDIFLOW_UITEST_DUO_TRANSITIONS"] == "1",
                           "Run with an open foldable simulator and a host driving the two posture changes")
@@ -24,14 +61,26 @@ final class MobilePatientSpreadUITests: XCTestCase {
                         trailing: elements(app, "patient-spread-preview").firstMatch)
         XCTAssertEqual(worklistBar.frame.midY, previewBar.frame.midY, accuracy: 2)
 
-        row.tap()
         XCTAssertTrue(elements(app, "patient-preview-last-entry").firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(elements(app, "patient-detail-diagnoses").firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Ramipril"].exists)
-        app.buttons["patient-spread-open-chart"].tap()
+        XCTAssertTrue(app.buttons["patient-spread-open-chart"].isHittable)
+        row.tap()
 
         let identity = elements(app, "patient-detail-name")
         let chartBar = app.navigationBars["Scheda"]
+        let list = elements(app, "patient-spread-worklist").firstMatch
+        let chart = elements(app, "patient-spread-chart").firstMatch
+        XCTAssertTrue(chartBar.waitForExistence(timeout: 10))
+        XCTAssertEqual(worklistBar.frame.midY, chartBar.frame.midY, accuracy: 2)
+        assertSeparated(row, identity.firstMatch, leading: list, trailing: chart)
+        let compose = app.buttons["homebase-open-new-entry-button"]
+        XCTAssertTrue(compose.isHittable)
+        XCTAssertTrue(chart.frame.contains(compose.frame))
+        XCTAssertLessThan(compose.frame.maxY, chart.staticTexts["Stabile"].frame.minY)
+        app.buttons["patient-actions-overflow"].tap()
+        app.buttons["patient-spread-show-diary"].tap()
+
         let diaryBar = app.navigationBars["Diario clinico"]
         XCTAssertTrue(identity.firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(chartBar.waitForExistence(timeout: 10))

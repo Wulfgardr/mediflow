@@ -1,106 +1,140 @@
 #if os(iOS)
 import SwiftUI
 
-/* Presentation only; selection remains owned by the patient workspace. */
 struct MobilePatientSectionNavigation: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var scheme
     @Binding var selection: PatientWorkspaceSection
-    var showsAllSections = false
+    @Binding var showsMeasuresFirst: Bool
+    var isWriting = false
 
     var body: some View {
         Group {
-            if showsAllSections {
-                ViewThatFits(in: .horizontal) {
-                    sectionRow(PatientWorkspaceSection.allCases)
-                    VStack(alignment: .leading, spacing: 0) {
-                        sectionRow([.overview, .diary, .scales, .therapies])
-                        sectionRow([.clinical, .prescriptions, .documents])
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(PatientWorkspaceSection.allCases) { sectionButton($0) }
-                    }
-                }
-            } else if dynamicTypeSize.isAccessibilitySize {
-                sectionMenu(showsCurrentTitle: true)
+            if dynamicTypeSize.isAccessibilitySize || isWriting {
+                sectionMenu(compact: true)
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 2) {
                         sectionButton(.overview)
                         sectionButton(.diary)
+                        sectionButton(.therapies)
                         sectionButton(.documents)
-                        sectionMenu(showsCurrentTitle: false)
+                        measuresButton
+                        sectionButton(.clinical)
+                        sectionMenu(compact: false, iconOnly: true)
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    sectionMenu(showsCurrentTitle: true)
+                    HStack(spacing: 0) {
+                        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                            GridRow {
+                                sectionButton(.overview)
+                                sectionButton(.diary)
+                                sectionButton(.therapies)
+                            }
+                            GridRow {
+                                sectionButton(.documents)
+                                measuresButton
+                                sectionButton(.clinical)
+                            }
+                        }
+                        sectionMenu(compact: false, iconOnly: true)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: 2) {
+                        sectionButton(.overview)
+                        sectionButton(.diary)
+                        sectionMenu(compact: false)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    sectionMenu(compact: true)
                 }
             }
         }
+        .padding(3)
+        .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sezioni della cartella")
         .accessibilityIdentifier("patient-section-navigation")
     }
 
-    private func sectionRow(_ sections: [PatientWorkspaceSection]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(sections) { sectionButton($0) }
-        }
-        .fixedSize(horizontal: true, vertical: false)
+    private func select(_ section: PatientWorkspaceSection, measuresFirst: Bool = false) {
+        selection = section
+        showsMeasuresFirst = measuresFirst
     }
 
     private func sectionButton(_ section: PatientWorkspaceSection) -> some View {
-        let palette = MobileChartV2Palette(scheme: scheme)
-        return Button { selection = section } label: {
-            Text(shortTitle(section))
-                .mobileChartRole(.action)
-                .foregroundStyle(selection == section ? PlatformColors.freshInk : PlatformColors.secondaryInk)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(minWidth: 44, minHeight: 44)
-                .background(selection == section ? palette.changed : .clear, in: Capsule())
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(section.title)
-        .accessibilityAddTraits(selection == section ? .isSelected : [])
-        .accessibilityIdentifier("patient-section-\(section.rawValue)")
+        let active = section == selection && !(section == .clinical && showsMeasuresFirst)
+        return Button { select(section) } label: { segment(title(section), selected: active) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(section.title)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("patient-section-\(section.rawValue)")
     }
 
-    private func sectionMenu(showsCurrentTitle: Bool) -> some View {
+    private var measuresButton: some View {
+        let active = selection == .clinical && showsMeasuresFirst
+        return Button { select(.clinical, measuresFirst: true) } label: { segment("Parametri", selected: active) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("patient-section-measures")
+    }
+
+    private func segment(_ text: String, selected: Bool) -> some View {
+        Text(text)
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? PlatformColors.ink : PlatformColors.secondaryInk)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(selected ? PlatformColors.chartCardSurface : .clear, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func sectionMenu(compact: Bool, iconOnly: Bool = false) -> some View {
         Menu {
-            Picker("Sezione clinica", selection: $selection) {
-                ForEach(PatientWorkspaceSection.allCases) { section in
-                    Label(section.title, systemImage: section.symbolName).tag(section)
-                }
+            ForEach([PatientWorkspaceSection.overview, .diary, .therapies, .documents]) { item in
+                menuOption(item)
             }
+            Button("Parametri", systemImage: "waveform.path.ecg") { select(.clinical, measuresFirst: true) }
+            menuOption(.clinical)
+            Divider()
+            menuOption(.scales)
+            menuOption(.prescriptions)
         } label: {
-            HStack(spacing: 8) {
-                Text(showsCurrentTitle ? selection.title : menuTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.down").font(.caption)
+            HStack(spacing: 5) {
+                if !iconOnly {
+                    Text(compact || ![.overview, .diary].contains(selection) ? selectedTitle : "Sezioni")
+                }
+                Image(systemName: iconOnly ? "ellipsis" : "chevron.down").font(.caption2.weight(.semibold))
             }
-            .padding(.horizontal, 8)
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(PlatformColors.ink)
+            .padding(.horizontal, 9)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Sezione clinica")
-        .accessibilityValue(selection.title)
-        .accessibilityHint("Mostra tutte le sezioni della cartella.")
+        .accessibilityValue(selection == .clinical && showsMeasuresFirst ? "Parametri" : selection.title)
         .accessibilityIdentifier("patient-section-picker")
     }
 
-    private var menuTitle: String {
-        [.overview, .diary, .documents].contains(selection) ? "Sezioni" : shortTitle(selection)
+    private func menuOption(_ item: PatientWorkspaceSection) -> some View {
+        Button { select(item) } label: {
+            Label(title(item), systemImage: item == selection && !(item == .clinical && showsMeasuresFirst) ? "checkmark" : item.symbolName)
+        }
+        .accessibilityLabel(item.title)
     }
 
-    private func shortTitle(_ section: PatientWorkspaceSection) -> String {
-        switch section {
+    private var selectedTitle: String {
+        selection == .clinical && showsMeasuresFirst ? "Parametri" : title(selection)
+    }
+
+    private func title(_ item: PatientWorkspaceSection) -> String {
+        switch item {
+        case .overview: "Riepilogo"
         case .diary: "Diario"
-        case .scales: "Scale"
         case .clinical: "Controlli"
-        default: section.title
+        default: item.title
         }
     }
 }

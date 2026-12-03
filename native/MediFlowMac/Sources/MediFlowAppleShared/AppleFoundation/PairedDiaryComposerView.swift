@@ -286,13 +286,7 @@ struct PairedDiaryComposerView: View {
         }
         .padding(16)
         #if os(iOS)
-        .mobileChartPanel()
-        .overlay {
-            RoundedRectangle(cornerRadius: MobileChartV2Radius.panel)
-                .strokeBorder(MobileChartV2Palette(scheme: colorScheme).draft,
-                    style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                .allowsHitTesting(false)
-        }
+        .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.writingRadius))
         #else
         .background(
             LumePalette.palette(for: colorScheme, isGuardia: isGuardia).writing,

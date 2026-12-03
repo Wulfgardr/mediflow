@@ -51,7 +51,7 @@ final class ClinicalCardStyleTests: XCTestCase {
         XCTAssertTrue(source.contains(".background(palette.minerale, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius"))
         let workspace = try appleSource("AppleFoundation/PairedPatientsWorkspaceView.swift")
         XCTAssertTrue(workspace.contains(".buttonStyle(LumePrimaryButtonStyle())"))
-        XCTAssertTrue(workspace.contains("mobilePatientThreshold(isWide: isWide)"))
+        XCTAssertTrue(workspace.contains(#".accessibilityIdentifier("homebase-create-entry-button")"#))
     }
 
     func testTabletScopeContainerAndSelectionUseTheControlRadius() throws {
@@ -126,7 +126,7 @@ final class ClinicalCardStyleTests: XCTestCase {
     func testWritingThresholdStaysOutsideTheScrollingComposer() throws {
         let workspace = try appleSource("AppleFoundation/PairedPatientsWorkspaceView.swift")
         let composer = try appleSource("AppleFoundation/PairedDiaryComposerView.swift")
-        XCTAssertTrue(workspace.contains("mobilePatientThreshold(isWide: isWide)"))
+        XCTAssertTrue(workspace.contains("if !separatesDiary { mobilePatientThreshold("))
         XCTAssertTrue(workspace.contains("diary-writing-threshold"))
         XCTAssertTrue(composer.contains("@Binding var isCreatingEntry: Bool"))
         XCTAssertTrue(workspace.contains(".disabled(!model.canCreateEntry)"))
