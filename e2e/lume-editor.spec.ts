@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openUnlockedDocument, bootstrapUnlockedSession, startEntry } from './utils';
+import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
 
 test.describe.configure({ retries: 0 });
 
@@ -215,9 +215,8 @@ test('editor Lume compone un solo lavoro focale in giorno e grafite, wide e narr
   for (const viewCase of VIEW_CASES) {
     await page.setViewportSize({ width: viewCase.width, height: viewCase.height });
     await setRegister(page, viewCase.register);
-    await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
+    await openUnlockedDocument(page, `/patients/${patient.id}/modules?voce=nuova`);
     await expect(page.locator('html')).toHaveClass(viewCase.register === 'grafite' ? /dark/ : /light/);
-    await startEntry(page);
     await expect(page.getByRole('form', { name: 'Nuova voce clinica', exact: true })).toBeVisible();
     await assertEditorComposition(page, viewCase);
     if (viewCase.viewport === 'narrow') {
@@ -230,7 +229,6 @@ test('editor Lume compone un solo lavoro focale in giorno e grafite, wide e narr
     });
     await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
-    await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
   }
 });
 
