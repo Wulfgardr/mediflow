@@ -229,7 +229,11 @@ struct PairedPatientDiarySection: View {
                     observations: model.observations, therapies: model.therapies)
             }
             #endif
+            #if os(iOS)
+            if !isCreatingEntry { diaryHeading }
+            #else
             diaryHeading
+            #endif
 
             if isCreatingEntry || model.isEditingEntry || model.isWorking {
                 PairedDiaryComposerView(
@@ -240,6 +244,9 @@ struct PairedPatientDiarySection: View {
                     showsNewEntryHeading: !usesRegionalControls
                 )
             }
+            #if os(iOS)
+            if isCreatingEntry { diaryHeading }
+            #endif
 
             if case .message(let message) = listContent {
                 Text(message)
@@ -513,20 +520,24 @@ struct PairedPatientDiarySection: View {
 #if os(iOS)
 struct MobileNewDiaryEntryButton: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
+    var onOpenPatient: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         Button {
+            onOpenPatient?()
             model.activePatientSection = .diary
             model.isDiaryComposerOpen = true
         } label: {
-            Image(systemName: "plus")
-                    .mobileChartRole(.island)
-                    .frame(width: 46, height: 46)
-                    .foregroundStyle(palette.onAccent)
-                    .background(palette.accent, in: Circle())
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            Label(actionTitle, systemImage: "square.and.pencil")
+                .font(.headline)
+                .foregroundStyle(palette.onAccent)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(actionTitle)

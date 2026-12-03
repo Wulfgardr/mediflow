@@ -4,6 +4,7 @@ struct PatientClinicalOverview: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     let detail: HomeBasePatientDetail
     var showsMonitoring = true
+    var showsVisitChanges = false
     #if os(iOS)
     @Environment(\.colorScheme) private var scheme
     #endif
@@ -23,6 +24,14 @@ struct PatientClinicalOverview: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 16) {
             zone("Stabile") { stableGroups }
+            if showsVisitChanges {
+                if model.selectedPatientEntriesRead {
+                    MobilePatientChanges(patientID: detail.id, entries: model.entries, observations: model.observations,
+                                         therapies: model.therapies, expandsFirstReading: false)
+                } else {
+                    zone("Cambiato") { Text("Diario non ancora letto.").foregroundStyle(PlatformColors.secondaryInk) }
+                }
+            }
             if showsMonitoring { zone("Contesto") { monitoringGroups } }
         }
         #else
@@ -161,8 +170,7 @@ struct PatientClinicalOverview: View {
             Text(title).mobileChartRole(.zone).accessibilityAddTraits(.isHeader)
             content()
         }
-        .padding(10)
-        .mobileChartTray()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     #endif
 

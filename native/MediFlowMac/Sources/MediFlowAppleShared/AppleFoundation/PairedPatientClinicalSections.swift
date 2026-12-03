@@ -9,13 +9,15 @@ struct PairedPatientClinicalSections: View {
     @Binding var checkupDeletionCandidateId: String?
     @Binding var confirmsDeletingObservation: Bool
     @Binding var observationDeletionCandidateId: String?
+    var showsMeasuresFirst = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumeGuardia) private var isGuardia
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if showsMeasuresFirst { observationsSection }
             checkupsSection
-            observationsSection
+            if !showsMeasuresFirst { observationsSection }
         }
     }
 

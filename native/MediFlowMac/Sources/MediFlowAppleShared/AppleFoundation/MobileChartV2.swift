@@ -2,8 +2,6 @@
 import SwiftUI
 
 enum MobileChartV2Radius {
-    static let window: CGFloat = 24
-    static let panel: CGFloat = 18
     static let island: CGFloat = 14
     static let row: CGFloat = 10
     static let badge: CGFloat = 8
@@ -15,7 +13,6 @@ struct MobileChartV2Palette {
     var canvas: Color { color(0xE4E7EC, 0x0D0F12) }
     var panel: Color { color(0xFFFFFF, 0x17191E) }
     var island: Color { color(0xF3F4F6, 0x1F2228) }
-    var tray: Color { color(0xF0F2F4, 0x101216) }
     var liftedIsland: Color { color(0xFFFFFF, 0x1F2228) }
     var line: Color { color(0x141828, 0xFFFFFF).opacity(scheme == .dark ? 0.10 : 0.09) }
     var ink: Color { color(0x14161A, 0xECEEF1) }
@@ -65,14 +62,6 @@ extension View {
         font(role.font).monospacedDigit()
     }
 
-    func mobileChartPanel() -> some View {
-        modifier(MobileChartV2Surface(kind: .panel))
-    }
-
-    func mobileChartTray() -> some View {
-        modifier(MobileChartV2Surface(kind: .tray))
-    }
-
     func mobileChartIsland(raised: Bool = false, changed: Bool = false) -> some View {
         modifier(MobileChartV2Surface(kind: .island(raised, changed)))
     }
@@ -84,7 +73,7 @@ extension View {
 
 private struct MobileChartV2Surface: ViewModifier {
     enum Kind {
-        case panel, tray, island(Bool, Bool), glass
+        case island(Bool, Bool), glass
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -94,32 +83,18 @@ private struct MobileChartV2Surface: ViewModifier {
     func body(content: Content) -> some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         switch kind {
-        case .panel:
-            let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.panel)
-            content.background {
-                shape.fill(palette.panel)
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 10, y: 4)
-            }
-            .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
-        case .tray:
-            let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.window)
-            content.background(palette.tray, in: shape)
-                .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
         case .island(let raised, let changed):
             let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.island)
             content.background(changed ? palette.changed : raised ? palette.liftedIsland : palette.island, in: shape)
                 .overlay { shape.strokeBorder(changed ? palette.changedLine : palette.line).allowsHitTesting(false) }
         case .glass:
             let shape = Capsule()
-            content.background {
-                if reduceTransparency {
-                    shape.fill(palette.glassFallback)
-                } else {
-                    shape.fill(.regularMaterial)
-                }
+            if #available(iOS 26, *), !reduceTransparency {
+                content.glassEffect(.regular, in: shape)
+            } else {
+                content.background(palette.glassFallback, in: shape)
+                    .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
             }
-            .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         }
     }
 }
@@ -171,26 +146,43 @@ struct MobileChartV2PatientFlags: View {
     let allergies: [String]
     let allergiesUnavailable: Bool
     let isADI: Bool
+    var horizontal = false
 
     var body: some View {
+        if horizontal {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) { flags }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        } else {
+            VStack(alignment: .leading, spacing: 5) { flags }
+        }
+    }
+
+    @ViewBuilder
+    private var flags: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
-        VStack(alignment: .leading, spacing: 5) {
-            if allergiesUnavailable {
-                Label("Allergie non disponibili", systemImage: "lock.fill")
-                    .mobileChartRole(.metadata)
-                    .foregroundStyle(palette.secondary)
-                    .accessibilityIdentifier("patient-allergies-unavailable")
-            } else {
-                ForEach(allergies.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, id: \.self) { allergy in
-                    MobileChartV2Badge(text: "Allergia: \(allergy)", symbol: "exclamationmark.triangle.fill",
-                        ink: palette.allergy, fill: palette.allergyFill)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("patient-allergy-pill")
-                }
+        let recorded = allergies.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if allergiesUnavailable {
+            Label("Allergie non disponibili", systemImage: "lock.fill")
+                .mobileChartRole(.metadata)
+                .foregroundStyle(palette.secondary)
+                .accessibilityIdentifier("patient-allergies-unavailable")
+        } else if recorded.isEmpty {
+            Text("Allergie: nessuna registrata")
+                .mobileChartRole(.metadata)
+                .foregroundStyle(palette.secondary)
+                .accessibilityIdentifier("patient-allergies-empty")
+        } else {
+            ForEach(recorded, id: \.self) { allergy in
+                MobileChartV2Badge(text: "Allergia: \(allergy)", symbol: "exclamationmark.triangle.fill",
+                    ink: palette.allergy, fill: palette.allergyFill)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("patient-allergy-pill")
             }
-            if isADI {
-                MobileChartV2Badge(text: "ADI attiva", ink: palette.care, fill: palette.careFill)
-            }
+        }
+        if isADI {
+            MobileChartV2Badge(text: "ADI attiva", ink: palette.care, fill: palette.careFill)
         }
     }
 }
