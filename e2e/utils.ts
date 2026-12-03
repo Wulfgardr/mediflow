@@ -19,6 +19,14 @@ export async function startEntry(page: Page): Promise<Locator> {
   return editor;
 }
 
+export async function registerEntry(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+  await page.getByRole('button', { name: /^Conferma e registra/u }).click();
+  await expect(page.getByRole('region', { name: 'Esito della registrazione', exact: true })).toContainText('Registrata alle');
+  await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+  await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
+}
+
 export async function openPatientSection(page: Page, id: string): Promise<void> {
   const navigation = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
   const link = navigation.locator(`a[href="#${id}"]`);

@@ -320,11 +320,9 @@ for (const schedaCase of CASES) {
     await page.getByTestId('privacy-mode-header-toggle').click();
     await expectPatientIdentityPrivate(header, patient);
     await expect(records.getByRole('link', { name: patient.name, exact: true }).locator('.liquid-blur')).toHaveCount(1);
-    await openUnlockedDocument(page, `/patients/${patient.id}/entries/new`);
-    const label = page.getByTestId('progressive-entry-composer').locator('header p').filter({ hasText: patient.name });
-    await expect(label).toHaveCount(1);
-    await expect(label).toContainText(patient.name);
-    await expect(label.locator('.liquid-blur')).toHaveCount(1);
+    await openUnlockedDocument(page, `/patients/${patient.id}/modules?voce=nuova`);
+    await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
+    await expectPatientIdentityPrivate(header, patient);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
     await expectPatientIdentityPrivate(header, patient);
 

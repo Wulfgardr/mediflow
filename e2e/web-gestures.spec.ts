@@ -290,7 +290,7 @@ test('Nuova scheda da ricerca vuota mantiene il focus sulle nuove navigazioni e 
     await expect(page.getByRole('option').filter({ hasText: lastName })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Tab');
     await page.keyboard.press('n');
-    await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/entries/new$`, 'u'));
+    await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules\\?voce=nuova$`, 'u'));
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico' })).toBeVisible();
   }
 });

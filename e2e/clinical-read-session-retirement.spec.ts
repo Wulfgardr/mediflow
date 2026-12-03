@@ -40,7 +40,7 @@ async function installGate(page: Page, query: Record<string, string>) {
     }, query);
 }
 
-for (const consumer of ['EntryAttachments', 'NewEntryPage']) test(`${consumer}: a delayed read denial preserves the new session and populated attachments`, async ({ page }) => {
+for (const consumer of ['EntryAttachments', 'EntrySurface']) test(`${consumer}: a delayed read denial preserves the new session and populated attachments`, async ({ page }) => {
     test.setTimeout(90_000);
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const fixture = await page.evaluate(async seal => {
@@ -60,14 +60,14 @@ for (const consumer of ['EntryAttachments', 'NewEntryPage']) test(`${consumer}: 
     }, await diaryEntrySealer(page));
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    const query: Record<string, string> = consumer === 'NewEntryPage' ? { patientId: fixture.patientId, metadata: 'true' } : {};
+    const query: Record<string, string> = consumer === 'EntrySurface' ? { patientId: fixture.patientId, metadata: 'true' } : {};
     await installGate(page, query);
-    const path = `/patients/${fixture.patientId}/${consumer === 'NewEntryPage' ? 'entries/new' : 'modules'}`;
+    const path = `/patients/${fixture.patientId}/modules${consumer === 'EntrySurface' ? '?voce=nuova' : ''}`;
     await openUnlockedDocument(page, path);
     if (consumer === 'EntryAttachments') await openPatientSection(page, 'diario');
     await page.waitForFunction(() => window.clinicalReadGate.captured);
     expect(await page.evaluate(() => window.clinicalReadGate.request)).toEqual({
-        method: 'GET', url: `/api/attachments${consumer === 'NewEntryPage' ? `?patientId=${fixture.patientId}&metadata=true` : ''}`,
+        method: 'GET', url: `/api/attachments${consumer === 'EntrySurface' ? `?patientId=${fixture.patientId}&metadata=true` : ''}`,
     });
     const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Blocca', exact: true }).click();
@@ -84,8 +84,8 @@ for (const consumer of ['EntryAttachments', 'NewEntryPage']) test(`${consumer}: 
         await openPatientSection(page, 'diario');
         await expect(page.locator('#diario').getByRole('button', { name: /fonte-sessione-inventata/u })).toBeVisible();
     } else {
-        await page.getByText('Consulta cartella', { exact: true }).click();
-        await expect(page.getByRole('region', { name: 'Documenti in cartella' })).toContainText('fonte-sessione-inventata.txt');
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Documenti recenti', exact: true })).toContainText('fonte-sessione-inventata.txt');
     }
     const before = await page.evaluate(() => window.clinicalReadGate.denials);
     expect(await page.evaluate(() => window.clinicalReadGate.signal?.aborted)).toBe(true);
@@ -99,7 +99,7 @@ for (const consumer of ['EntryAttachments', 'NewEntryPage']) test(`${consumer}: 
     if (consumer === 'EntryAttachments') {
         await expect(page.locator('#diario').getByRole('button', { name: /fonte-sessione-inventata/u })).toBeVisible();
     } else {
-        await expect(page.getByRole('region', { name: 'Documenti in cartella' })).toContainText('fonte-sessione-inventata.txt');
+        await expect(page.getByRole('region', { name: 'Documenti recenti', exact: true })).toContainText('fonte-sessione-inventata.txt');
     }
     const status = await page.evaluate(async id => (await fetch(`/api/attachments/${id}`)).status, fixture.attachmentId);
     expect(status).toBe(200);

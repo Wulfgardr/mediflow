@@ -154,7 +154,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <aside aria-labelledby="riepilogo-contesto" data-record-tray="contesto" className={reading.context}>
                     <h2 id="riepilogo-contesto" className={reading.zoneTitle}>Contesto</h2>
                     {clinicalSupport ? <div className={reading.support}>{clinicalSupport}</div> : null}
-                    <div className={reading.contextRows}>{context}{sources}</div>
+                    <div className={reading.contextRows}>{context}{writing ? null : sources}</div>
                 </aside>
             </div>
         </div> : <>{stableWithNotes}{context}</>}

@@ -27,14 +27,12 @@ test.describe('Copertura estesa del gemello', () => {
     test.afterAll(async () => { if (enabled) { fs.writeFileSync('tmp-086-twin/workbench-review/errors.json', JSON.stringify(errors)); await context?.close(); } });
 
     test('progressive entry preserves writing through tools, comparison and cancelled navigation', async () => {
-      await page.goto('/patients/twin-086-02/entries/new');
-      await expect(page.getByTestId('progressive-entry-composer')).toBeVisible();
+      await page.goto('/patients/twin-086-02/modules?voce=nuova');
+      await expect(page.getByTestId('entry-surface')).toBeVisible();
       const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
       const draft = 'Nota sintetica non salvata per verifica della composizione.';
       await editor.fill(draft);
       await page.locator('summary').filter({ hasText: 'Bozza locale e sessione' }).click();
-      await expect(editor).toContainText(draft);
-      await page.locator('summary').filter({ hasText: 'Consulta cartella' }).click();
       await expect(editor).toContainText(draft);
       await choose('B · Diario'); await expect(editor).toContainText(draft);
       await choose('Originale'); await expect(editor).toContainText(draft);
@@ -174,7 +172,7 @@ test.describe('Qualifica Q-8', () => {
               await info.attach(`${value}-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
             });
           }
-          await open(page, `/patients/${record.id}/entries/new`);
+          await open(page, `/patients/${record.id}/modules?voce=nuova`);
           await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
           await assertNoHorizontalOverflow(page, [{ label: 'compositore', selector: 'document' }]);
           await open(page, '/settings');

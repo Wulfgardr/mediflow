@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { openUnlockedDocument, bootstrapUnlockedSession, setAiLaneKillSwitch } from './utils';
+import { openUnlockedDocument, bootstrapUnlockedSession, openPatientSection, registerEntry, setAiLaneKillSwitch, startEntry } from './utils';
 
 const SYNTHETIC_ENTRY = 'Controllo sintetico senza dati clinici reali. Nessun elemento richiede una decisione.';
 type SyntheticPatient = { id: string; expectedPatientName: string };
@@ -25,11 +25,10 @@ async function createSyntheticPatient(page: Page, suffix: string): Promise<Synth
 }
 
 async function openNewEntry(page: Page, patient: SyntheticPatient): Promise<void> {
-  await openUnlockedDocument(page, `/patients/${patient.id}/entries/new`);
-  await expect(page.getByRole('heading', { name: 'Nuova voce clinica', exact: true })).toBeVisible();
+  await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
+  await startEntry(page);
   await expect(page.getByRole('form', { name: 'Nuova voce clinica', exact: true })).toBeVisible();
-  await expect(page.getByTestId('progressive-entry-composer').locator('header')
-    .getByText(patient.expectedPatientName, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('lume-scheda-header')).toContainText(patient.expectedPatientName);
 }
 
 async function forceSyntheticDraftError(page: Page): Promise<void> {
@@ -86,7 +85,7 @@ async function attachVisualProof(
   await editor.focus();
   await expect(editor).toBeFocused();
 
-  const overflowProof = await page.getByTestId('progressive-entry-composer').evaluate((composer) => {
+  const overflowProof = await page.getByTestId('entry-surface').evaluate((composer) => {
     const form = composer.querySelector<HTMLElement>('form[aria-label="Nuova voce clinica"]');
     const sheet = composer.querySelector<HTMLElement>('[data-testid="lume-editor-workflow"]');
     if (!form || !sheet) throw new Error('Composer sheet/form missing');
@@ -236,31 +235,25 @@ test('nuova voce Lume espone stato, focus, errori e salvataggio senza affidarsi 
     await page.keyboard.press('Tab');
     await expect(dateInput).toBeFocused();
 
-    await page.getByRole('button', { name: 'Registra nel diario', exact: true }).click();
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const emptyEntryAlert = page.getByRole('alert').filter({ hasText: 'Resoconto clinico mancante' });
     await expect(emptyEntryAlert).toContainText('Inserisci un resoconto clinico prima di registrare la voce.');
-    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/entries/new$`));
+    await expect(page.getByRole('region', { name: 'Riepilogo della voce', exact: true })).toHaveCount(0);
 
     await editor.focus();
     await expect(editor).toBeFocused();
     await page.keyboard.press('Tab');
-    const attachmentButton = page.getByRole('button', { name: 'Aggiungi allegati alla voce clinica', exact: true });
-    await expect(attachmentButton).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Aggiungi una diagnosi', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(editor).toBeFocused();
 
     await forceSyntheticDraftError(page);
     await editor.fill(SYNTHETIC_ENTRY);
-    await page.getByRole('button', { name: 'Registra nel diario', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`), { timeout: 45_000 });
+    await registerEntry(page);
+    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
+    await openPatientSection(page, 'diario');
+    await expect(page.locator('#diario article').filter({ hasText: SYNTHETIC_ENTRY })).toContainText('Visita ambulatoriale');
 
-    await openNewEntry(page, patient);
-    const context = page.getByRole('form', { name: 'Nuova voce clinica', exact: true })
-      .locator(':scope > details').filter({ has: page.locator('summary').filter({ hasText: 'Consulta cartella' }) });
-    await context.locator(':scope > summary').click();
-    await expect(context).toHaveAttribute('open', '');
-    const recentEntries = page.getByRole('region', { name: 'Ultime voci registrate', exact: true });
-    await expect(recentEntries.locator('summary')).toHaveText(/ · Visita ambulatoriale$/);
   } finally {
     await setAiLaneKillSwitch(page, 'aiPatientInsightKillSwitch', 'enabled');
   }

@@ -11,7 +11,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { AlertTriangle, Building2, Calendar, CheckCircle2, ChevronDown, ClipboardList, Clock, FileCheck2, FileText, Home, Loader2, Mic, MicOff, Paperclip, Pause, Play, RotateCcw, Save, Square, Stethoscope, Upload, Video, Wand2, X } from 'lucide-react';
 
 import { InkState } from '@/components/ui/ink-state';
-import { ClinicalRichTextEditor, type ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
+import { ClinicalRichTextEditor, type ClinicalEditorFocus, type ClinicalSelectionExcerpt } from '@/components/clinical-rich-text-editor';
+import { PatientSheetSources, type SheetSourceSelection } from '@/components/patient-sheet-sources';
 import { ClinicalRichTextContent } from '@/components/clinical-rich-text-content';
 import { AttachmentCollectionChangedError, AttachmentCollectionView, uploadFilesOnce } from '@/lib/attachment-collection-client';
 import { db, type Attachment, type ClinicalEntry, type Therapy } from '@/lib/db';
@@ -86,7 +87,7 @@ const ENTRY_TITLES: Record<'visit' | 'remote' | 'note', string> = {
 };
 type CommitFailure = 'conflict' | 'rejected' | 'uncertain';
 
-export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void }) {
+export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded, sheetSource, sheetEntries }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void; sheetSource?: SheetSourceSelection; sheetEntries?: ClinicalEntry[] }) {
     const params = useParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -119,6 +120,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [isContextOpen, setIsContextOpen] = useState(false);
     const editorFocus = useRef<ClinicalEditorFocus>(null);
     const [elements, dispatchElements] = useReducer(draftItemsReducer, NO_ELEMENTS);
+    const [sourceExcerpt, setSourceExcerpt] = useState<ClinicalSelectionExcerpt | null>(null);
     const preparedCommit = useRef<PreparedVisitCommit | null>(null);
     const [commitFailure, setCommitFailure] = useState<CommitFailure | null>(null);
     const [receipt, setReceipt] = useState<{ value: VisitReceipt; read: ReadonlySet<string> | null } | null>(null);
@@ -919,6 +921,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 description={proposal ? "Tab passa al controllo successivo." : undefined}
                 value={content}
                 onChange={value => { setEditState('dirty'); setContent(value); }}
+                onLeaveSelection={inlineSheet ? setSourceExcerpt : undefined}
                 placeholder={'S: Sintomi e motivo della visita\nO: Parametri, esame obiettivo, dati oggettivi\nA: Valutazione clinica e ipotesi\nP: Piano, follow-up, indicazioni'}
             />
             <p className="type-meta mt-3" role="status" data-testid="local-draft-status">{localDraft.error || (!localDraft.hasDraft ? '' : localDraft.state === 'recovered'
@@ -1134,6 +1137,29 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         )}
                     </button>
                 </div>
+                {inlineSheet && sheetSource ? <PatientSheetSources patientId={id} selection={sheetSource} entries={sheetEntries} data={attachmentsRead.data}
+                    loading={attachmentsRead.loading} error={attachmentsRead.error} onRefresh={attachmentsRead.refresh}
+                    closeLabel="Torna alla bozza"
+                    draftPreview={<div className={composerStyles.sourceExcerpt}>
+                        <strong>{writeFailed && entryAttempt ? 'Registrazione da verificare' : 'Bozza non registrata'}</strong>
+                        {sourceExcerpt && (sourceExcerpt.before || sourceExcerpt.after || sourceExcerpt.selected) ? <p>
+                            <PrivacyBlur>{sourceExcerpt.before}{sourceExcerpt.selected
+                                ? <mark>{sourceExcerpt.selected}</mark>
+                                : <span className={composerStyles.sourceCaret} aria-hidden="true" />
+                            }{sourceExcerpt.after}</PrivacyBlur>
+                        </p> : null}
+                    </div>}
+                    onCloseSource={() => requestAnimationFrame(() => reviewing ? reviewHeading.current?.focus() : editorFocus.current?.resume())}>
+                    {!attachmentsRead.loading && !attachmentsRead.error && patientAttachments.length > 0 ? (
+                        <details className={composerStyles.context}>
+                            <summary className={composerStyles.sessionSummary}>
+                                <span>Sintesi dei documenti</span>
+                                <ChevronDown className={composerStyles.disclosureIcon} aria-hidden="true" />
+                            </summary>
+                            <section aria-label="Documenti in cartella" className={composerStyles.contextBody}>{documentSummaryRows}</section>
+                        </details>
+                    ) : null}
+                </PatientSheetSources> : null}
             </form>
         </div>
     );
