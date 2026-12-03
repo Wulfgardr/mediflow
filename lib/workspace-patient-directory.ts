@@ -1,16 +1,13 @@
 'use client';
 
+import { clientAmbulatoryCookie } from './workspace-list-client';
 import { db } from './db';
 import { subscribeDbChange } from './live-query';
 import { captureClientAccountAuthority } from './security/client-auth-api';
 
 const scope = ['patients', 'patients_to_ambulatories'];
 
-export function clientAmbulatoryCookie(): string | null {
-  const values = document.cookie.split(';').map(value => value.trim()).filter(value => value.startsWith('ambulatory_id='));
-  if (values.length > 1) throw new Error('Ambulatory selection ambiguous.');
-  return values[0]?.length > 'ambulatory_id='.length ? values[0] : null;
-}
+export { clientAmbulatoryCookie } from './workspace-list-client';
 
 type Directory = {
   session: AbortSignal;

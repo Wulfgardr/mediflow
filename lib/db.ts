@@ -1,3 +1,4 @@
+import { captureWorkspaceList } from './workspace-list-client';
 import type { EntryRevisionPage } from './entry-revision-view';
 import { PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
 import {
@@ -374,7 +375,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     async toArray(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<T[]> {
         const { signal, sessionSignal, assertCurrent } = captureApiReadSession(this.getReadSession, options?.signal);
         assertCurrent();
-        const res = await fetch(this.buildListEndpoint(), { cache: 'no-store', ...(signal ? { signal } : {}) });
+        const url = this.buildListEndpoint();
+        const workspace = captureWorkspaceList(this.endpoint, url, sessionSignal);
+        const res = workspace ? await workspace.fetch(signal) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
         if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
@@ -383,6 +386,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             return [];
         }
         if (!res.ok) throw new Error(`Failed to fetch ${this.endpoint}`);
+        workspace?.assertCurrent();
         const rawJson = await res.json();
         assertCurrent();
 
@@ -393,6 +397,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         }));
         assertCurrent();
 
+        workspace?.assertCurrent();
         if (this._filterFn) {
             data = data.filter(this._filterFn);
         }

@@ -14,6 +14,10 @@ Il recovery cifrato supporta lo schema corrente 19 e i predecessori canonici 3, 
 
 `lib/sqlite-schema-open.ts` distingue i veri artefatti SQLite e di manutenzione dai file estranei con prefisso `medical.db` alla prima apertura dell'archivio. Schema, transizioni, CAS, audit e ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest di `lib/sqlite-schema-open.ts`.
 
+## Raccordo wire-bytes PR 3. Validatore condizionale in sola lettura
+
+`lib/db.ts` espone il solo calcolo del validatore condizionale per le riletture Web. Transizioni, CAS, audit e ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest di `lib/db.ts`.
+
 ## Raccordo WUL-975. Lettura a flusso dei backup
 
 Il lettore portabile verifica formato, checksum e riferimenti prima di

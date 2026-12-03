@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { workspaceListResponse } from '@/lib/workspace-list-response';
 import { logServerError } from '@/lib/server-error-log';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -29,6 +31,7 @@ function parseRequiredDate(value: unknown): Date | null {
 }
 
 export async function GET(request: Request) {
+    const selected = (await cookies()).get('ambulatory_id')?.value || null;
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
 
@@ -46,24 +49,25 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const filters: SQL[] = [ofActivePatient(checkups.patientId)];
-        if (patientId) filters.push(eq(checkups.patientId, patientId));
-        if (!includeDeleted) filters.push(isNull(checkups.deletedAt));
-        const whereClause = and(...filters);
+        return workspaceListResponse(request, session, dbServer, selected, tx => {
+            const filters: SQL[] = [ofActivePatient(checkups.patientId)];
+            if (patientId) filters.push(eq(checkups.patientId, patientId));
+            if (!includeDeleted) filters.push(isNull(checkups.deletedAt));
+            const whereClause = and(...filters);
 
-        const sortColumn = CHECKUP_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof CHECKUP_SORT_COLUMNS];
-        const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+            const sortColumn = CHECKUP_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof CHECKUP_SORT_COLUMNS];
+            const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-        let query = dbServer.select().from(checkups).where(whereClause).orderBy(orderExpr).$dynamic();
-        if (typeof limit === 'number') query = query.limit(limit);
-        if (typeof offset === 'number') query = query.offset(offset);
+            let query = tx.select().from(checkups).where(whereClause).orderBy(orderExpr).$dynamic();
+            if (typeof limit === 'number') query = query.limit(limit);
+            if (typeof offset === 'number') query = query.offset(offset);
 
-        const data = await query;
-        const normalizedData = data.map((checkup) => ({
-            ...checkup,
-            status: normalizeCheckupStatus(checkup.status),
-        }));
-        return NextResponse.json(normalizedData);
+            const data = query.all();
+            return data.map((checkup) => ({
+                ...checkup,
+                status: normalizeCheckupStatus(checkup.status),
+            }));
+        });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;
