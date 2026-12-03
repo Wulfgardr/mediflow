@@ -102,7 +102,9 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
         await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere', exact: true }).click();
         const visit = page.getByRole('region', { name: /^Visita / });
-        await expect(visit.getByText('Pronta da applicare', { exact: true })).toBeVisible({ timeout: 30000 });
+        const applyVisit = visit.getByRole('button', { name: 'Applica la visita', exact: true });
+        await expect(visit.getByText('Decidi una per una le ipotesi del modello.', { exact: true })).toBeVisible({ timeout: 30000 });
+        await expect(applyVisit).toBeDisabled();
         const voce = (heading: string) => visit.locator('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
         await expect(voce('Nota')).toContainText('131 mm[Hg]');
         const therapy = voce('Terapia proposta'), checkup = voce('Controllo proposto'), diagnosis = voce('Diagnosi proposta');
@@ -137,6 +139,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await diagnosis.getByRole('button', { name: 'Scarta', exact: true }).click();
         await expect(decided.getByText('Scartata', { exact: true })).toHaveCount(1);
         expect(audited('agent.item.discarded')).toBe(1);
+        await expect(applyVisit).toBeEnabled();
         await page.screenshot({ path: info.outputPath('voci-decise.png'), fullPage: true });
 
         await voce('Nota').getByRole('button', { name: 'Tieni', exact: true }).click();

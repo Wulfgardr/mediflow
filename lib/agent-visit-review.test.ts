@@ -6,7 +6,7 @@ import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
 import { agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
-    CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, desktopProposalOrigin } from './agent-visit-review';
+    agentVisitItemsBlock, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
 import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
@@ -379,7 +379,13 @@ test('desktop chat proposals attested by the server are reviewed without a PDF a
     try {
         const signal = new AbortController().signal;
         const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
-        assert.deepEqual([review.blockers, review.proposalBlockers, [...review.itemBlockers]], [[], [], []]);
+        assert.deepEqual([review.blockers, review.proposalBlockers, [...review.itemBlockers]], [[], [MODEL_HYPOTHESIS_NEEDS_DECISION], []]);
+        assert.equal(agentVisitItemsBlock(review, {}, {}), MODEL_HYPOTHESIS_NEEDS_DECISION);
+        assert.equal(agentVisitAwaitsReview(review), false);
+        assert.equal(await prepareAgentApplication(review, signal), null);
+        const hypothesesDecided = { ...review, appliedItemIds: [f.ids.checkup!], discardedItemIds: [f.ids.diagnosis!] };
+        assert.equal(agentVisitAwaitsReview(hypothesesDecided), true);
+        assert.deepEqual((await prepareAgentApplication(hypothesesDecided, signal))?.items.map(item => item.kind), ['therapy']);
         const origins = Object.fromEntries(review.visit.items.map(item => [item.kind, desktopProposalOrigin(review, item)]));
         assert.deepEqual([origins.therapy?.basis, origins.therapy?.evidence, origins.checkup?.basis, origins.diagnosis?.basis],
             ['chart', ['ICD-11 5A11, presente · 2026-12-01'], 'model', 'model']);
