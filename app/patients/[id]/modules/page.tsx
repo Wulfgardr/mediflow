@@ -160,7 +160,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         },
         close() {
             setOpenSource(null);
-            requestAnimationFrame(() => writing ? composerFocus.current?.resume() : sourceTrigger.current?.focus());
+            if (!writing) requestAnimationFrame(() => sourceTrigger.current?.focus());
         },
     };
     const [smartImportProposalCapture, setSmartImportProposalCapture] = useState<PatientSmartImportProjectionCaptureInput | null>(null);
@@ -405,7 +405,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     if (!patient) {
         return (
             <Kree8WorkspaceShell title="Scheda paziente">
-                <ViewState state={patientError ? 'error' : 'loading'} title={patientError ? 'Impossibile leggere la scheda paziente.' : 'Caricamento scheda paziente…'} action={patientError ? { label: 'Riprova', onClick: refreshPatient } : undefined} />
+                {patientError ? <ViewState state="error" title="Impossibile leggere la scheda paziente." action={{ label: 'Riprova', onClick: refreshPatient }} />
+                    : patientLoading ? <ViewState state="loading" title="Caricamento scheda paziente…" />
+                        : <ViewState state="unavailable" title="Paziente non disponibile." />}
             </Kree8WorkspaceShell>
         );
     }
@@ -758,6 +760,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             {proposal && savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
             <div className={workspaceStyles.clinicalStack}>
                 <EntrySurface writing={writing} hasDraft={savedDraft} opening={surfaceOpening} onOpen={setSurfaceOpening} focusRef={composerFocus}
+                    sources={sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
                 <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">

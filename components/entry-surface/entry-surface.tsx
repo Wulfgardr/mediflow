@@ -2,6 +2,8 @@
 
 import { useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
+import type { SheetSourceSelection } from '@/components/patient-sheet-sources';
+import type { ClinicalEntry } from '@/lib/db';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
 import styles from './entry-surface.module.css';
@@ -47,8 +49,10 @@ function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string
     </section>;
 }
 
-export function EntrySurface({ writing, hasDraft, opening, onOpen, focusRef, chat }: {
+export function EntrySurface({ writing, hasDraft, opening, onOpen, focusRef, sources, entries, chat }: {
     writing: boolean;
+    sources?: SheetSourceSelection;
+    entries?: ClinicalEntry[];
     hasDraft: boolean;
     opening: EntrySurfaceOpening | null;
     onOpen: (opening: EntrySurfaceOpening) => void;
@@ -61,7 +65,7 @@ export function EntrySurface({ writing, hasDraft, opening, onOpen, focusRef, cha
     if (writing && loaded.status === 'idle') loadComposer();
     const Composer = writing && loaded.status === 'ready' ? loaded.component : null;
     return <div className={styles.surface} id="nuova-voce" data-testid="entry-surface">
-        {Composer ? <Composer key={generation} focusRef={focusRef} seed={seed} initialFinder={generation ? undefined : opening?.finder}
+        {Composer ? <Composer key={generation} focusRef={focusRef} seed={seed} initialFinder={generation ? undefined : opening?.finder} sheetSource={sources} sheetEntries={entries}
             chat={chat} onDiscarded={() => { setSeed(''); setGeneration(value => value + 1); }} />
             : <RestSurface seed={seed} onSeed={setSeed} onOpen={onOpen} opening={writing && loaded.status === 'failed' ? 'failed' : writing} hasDraft={hasDraft} />}
     </div>;

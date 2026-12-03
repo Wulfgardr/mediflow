@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
+import { openUnlockedDocument, bootstrapUnlockedSession, startEntry } from './utils';
 
 test.describe.configure({ retries: 0 });
 
@@ -215,9 +215,10 @@ test('editor Lume compone un solo lavoro focale in giorno e grafite, wide e narr
   for (const viewCase of VIEW_CASES) {
     await page.setViewportSize({ width: viewCase.width, height: viewCase.height });
     await setRegister(page, viewCase.register);
-    await openUnlockedDocument(page, `/patients/${patient.id}/entries/new`);
+    await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
     await expect(page.locator('html')).toHaveClass(viewCase.register === 'grafite' ? /dark/ : /light/);
-    await expect(page.getByRole('heading', { name: 'Nuova voce clinica', exact: true })).toBeVisible();
+    await startEntry(page);
+    await expect(page.getByRole('form', { name: 'Nuova voce clinica', exact: true })).toBeVisible();
     await assertEditorComposition(page, viewCase);
     if (viewCase.viewport === 'narrow') {
       await page.locator('[data-lume-editor-surface="toolbar"]').scrollIntoViewIfNeeded();
@@ -227,9 +228,9 @@ test('editor Lume compone un solo lavoro focale in giorno e grafite, wide e narr
       fullPage: true,
       animations: 'disabled',
     });
-    await page.getByRole('link', { name: 'Torna alla scheda paziente', exact: true }).click();
-    await page.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
+    await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
   }
 });
 

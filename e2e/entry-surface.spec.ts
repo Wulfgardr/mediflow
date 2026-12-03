@@ -188,3 +188,11 @@ test('a indice caricato i chip compaiono anche con la rete interrotta', async ({
     expect(requests.filter(request => request.url().includes('/api/clinical-entry/catalogs'))).toHaveLength(0);
     await page.unroute('**/*');
 });
+
+test('il vecchio indirizzo della nuova voce apre la superficie in cima alla scheda dello stesso paziente', async ({ page }) => {
+    const patientId = await createPatient(page, 'Prova indirizzo');
+    await openUnlockedDocument(page, `/patients/${patientId}/entries/new`, PIN);
+    await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules\\?voce=nuova$`, 'u'));
+    await expect(page.getByTestId('entry-surface').getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
+    await expect(page.getByTestId('lume-scheda-header')).toContainText('Prova indirizzo');
+});

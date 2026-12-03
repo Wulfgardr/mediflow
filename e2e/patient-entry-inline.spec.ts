@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openUnlockedDocument, bootstrapUnlockedSession, startEntry } from './utils';
+import { openUnlockedDocument, openPatientSection, bootstrapUnlockedSession, startEntry } from './utils';
 import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 
 for (const width of [1440, 390]) test(`le allergie strutturate restano nella testata durante la scrittura inline a ${width}`, async ({ page }) => {
@@ -18,8 +18,9 @@ for (const width of [1440, 390]) test(`le allergie strutturate restano nella tes
   const header = page.getByTestId('lume-scheda-header');
   const allergies = header.getByRole('list', { name: 'Allergie', exact: true });
   await expect(allergies.getByRole('listitem')).toHaveText('▲ Allergia: Amoxicillina sintetica');
-  await openUnlockedDocument(page, `/patients/${patient.id}/entries/new`);
-  await expect(page.getByTestId('progressive-entry-composer').getByRole('list', { name: 'Allergie', exact: true })).toContainText('Amoxicillina sintetica');
+  await openUnlockedDocument(page, `/patients/${patient.id}/modules?voce=nuova`);
+  await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
+  await expect(allergies).toContainText('Amoxicillina sintetica');
   await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
   await startEntry(page);
   const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
@@ -69,6 +70,7 @@ test('la voce nella scheda conserva la bozza dopo un rifiuto e registra sul pazi
   await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Esito della registrazione' })).toContainText('Registrata alle');
   await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+  await openPatientSection(page, 'diario');
   await expect(page.locator('#diario article')).toBeVisible();
   await expect(page.locator('#diario article')).toContainText('Resoconto sintetico scritto nella scheda.');
   const saved = await read();
@@ -96,7 +98,7 @@ test('la voce inline dichiara il diario non leggibile senza perdere la bozza', a
   await startEntry(page);
   const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
   await editor.fill('Bozza sintetica conservata durante il guasto del diario.');
-  const alert = page.getByRole('alert').filter({ hasText: 'Voci precedenti non disponibili.' });
+  const alert = page.locator('#diario').getByRole('alert').filter({ hasText: 'Impossibile leggere il diario.' });
   await expect(alert).toBeVisible();
   await expect(alert).toContainText('✕');
   await expect(alert).toHaveAttribute('data-view-state', 'error');
