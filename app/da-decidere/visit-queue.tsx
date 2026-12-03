@@ -1,7 +1,7 @@
 'use client';
 
 import { patientDisplayName } from '@/lib/patient-identity';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
@@ -12,12 +12,29 @@ import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agent
 import surface from '@/components/record-surface.module.css';
 import DocumentViewer from '@/components/document-viewer';
 import { Button } from '@/components/ui/button';
+import { InkState } from '@/components/ui/ink-state';
+import { useExpiry } from '@/lib/hooks/effects/use-expiry';
+import { acknowledgeClinicalWrite, clinicalInkMs } from '@/lib/ui/clinical-tactile';
+import { db } from '@/lib/db';
+import { captureClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import css from './da-decidere.module.css';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
 type Snapshot = ReturnType<typeof agentIncomingSnapshot>;
+type DecisionFeedback = DraftAgentItemDecision & {
+    review: AgentVisitReview; itemId: string; index: number; current: () => boolean;
+    phase: 'saving' | 'committed'; complete: boolean;
+};
+
+const committedLabels = { keep: 'In scheda', correct: 'Corretta in scheda', discard: 'Scartata' };
+
+function DecisionStatus({ feedback }: { feedback: DecisionFeedback }) {
+    return <span className={css.decisionStatus} data-decision={feedback.phase}>
+        {feedback.phase === 'saving' ? 'In salvataggio…' : <InkState state="dry">{committedLabels[feedback.decision]}</InkState>}
+    </span>;
+}
 
 const SOAP_LABELS: Record<string, string> = { S: 'Soggettivo', O: 'Obiettivo', A: 'Valutazione', P: 'Piano' };
 const DATE_FIELDS = new Set(['startDate', 'endDate', 'observedAt', 'date']);
@@ -44,8 +61,7 @@ function itemValues(item: VisitItem): Record<string, string> {
     return raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).map(([field, value]) => [field, String(value ?? '')])) : {};
 }
 
-function proposalHeadline(item: VisitItem, pdfLabels: ReadonlyMap<string, string> = new Map()): string {
-    const values = itemValues(item);
+function proposalHeadline(item: VisitItem, pdfLabels: ReadonlyMap<string, string> = new Map(), values = itemValues(item)): string {
     if (item.kind === 'therapy' && values.drugName) return values.dosage && values.dosage !== AGENT_DOSAGE_NOT_STATED ? `${values.drugName} · ${values.dosage}` : values.drugName;
     if (item.kind === 'service' && values.serviceName) return values.serviceName;
     if (item.kind === 'diagnosis' && values.description) return values.code ? `${values.code} · ${values.description}` : values.description;
@@ -89,10 +105,11 @@ function documentLabels(items: VisitItem[]): Map<string, string> {
     return labels;
 }
 
-function CorrectionForm({ item, busy, onCancel, onSave }: { item: VisitItem; busy: boolean; onCancel: () => void; onSave: (values: Record<string, string>) => void }) {
+function CorrectionForm({ item, values, busy, onChange, onCancel, onSave }: {
+    item: VisitItem; values: Record<string, string>; busy: boolean; onChange: (values: Record<string, string>) => void;
+    onCancel: () => void; onSave: (values: Record<string, string>) => void;
+}) {
     const fields = agentItemCorrectable(item.kind) ? AGENT_CORRECTABLE_FIELDS[item.kind] : [];
-    const values = itemValues(item);
-    const [dropsCodes, setDropsCodes] = useState(false);
     const read = (form: HTMLFormElement) => {
         const data = new FormData(form);
         return Object.fromEntries(fields.map(field => [field, String(data.get(field) ?? '')]));
@@ -101,19 +118,19 @@ function CorrectionForm({ item, busy, onCancel, onSave }: { item: VisitItem; bus
         event.preventDefault();
         onSave(read(event.currentTarget));
     };
-    return <form className={css.correction} onSubmit={submit} onChange={event => setDropsCodes(agentCorrectionDropsDrugCodes(item, read(event.currentTarget)))}
+    return <form className={css.correction} onSubmit={submit} onChange={event => onChange(read(event.currentTarget))}
         aria-label={'Correggi ' + agentReviewItemLabels[item.kind].toLowerCase()}>
         {fields.map(field => <label key={field} className={css.correctionField}>
             <span>{fieldLabels[field] ?? field}</span>
             {field === 'status' && item.kind === 'therapy'
-                ? <select name={field} defaultValue={values[field] ?? ''} className="mf-input" required>
+                ? <select name={field} defaultValue={values[field] ?? ''} disabled={busy} className="mf-input" required>
                     {values[field] ? null : <option value="" disabled>Scegli</option>}
                     {AGENT_THERAPY_STATUSES.map(status => <option key={status} value={status}>{fieldValues.status?.[status] ?? status}</option>)}
                 </select>
-                : <input name={field} type={DATE_FIELDS.has(field) ? 'date' : 'text'} className="mf-input"
+                : <input name={field} type={DATE_FIELDS.has(field) ? 'date' : 'text'} disabled={busy} className="mf-input"
                     defaultValue={DATE_FIELDS.has(field) ? (values[field] ?? '').slice(0, 10) : values[field] ?? ''} />}
         </label>)}
-        {dropsCodes ? <p className={css.correctionNote}>Senza codice AIC e ATC: valevano per il farmaco depositato.</p> : null}
+        {agentCorrectionDropsDrugCodes(item, values) ? <p className={css.correctionNote}>Senza codice AIC e ATC: valevano per il farmaco depositato.</p> : null}
         <div className={css.itemActions}>
             <Button variant="text" onClick={onCancel} disabled={busy}>Annulla</Button>
             <Button variant="secondary" type="submit" disabled={busy}>Tieni corretta</Button>
@@ -171,12 +188,17 @@ function NewPatientFields({ identity, onChange, disabled }: {
     </fieldset>;
 }
 
-export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applicationErrors, drafts }: Snapshot) {
+export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshing, applicationErrors, drafts }: Snapshot) {
     const confirm = useConfirm();
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
     const [openingPdf, setOpeningPdf] = useState(false);
     const [pdfError, setPdfError] = useState<string | null>(null);
-    const [correcting, setCorrecting] = useState<string | null>(null);
+    const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
+    const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
+    const [announcement, setAnnouncement] = useState('');
+    const liveStatus = useRef<HTMLSpanElement>(null);
+    useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
+    const busy = storeBusy || feedback !== null;
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
     const showPdf = async (visitId: string, revision: number, itemId: string) => {
         setOpeningPdf(true);
@@ -188,9 +210,28 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
     };
     const decide = async (review: AgentVisitReview, itemId: string, decision: AgentItemDecision, correction?: Record<string, string>) => {
         const { id, revision } = review.visit.cassette;
-        const decided = review.newPatient ? stageNewAgentVisitItem(id, revision, itemId, { decision, correction })
-            : await decideAgentVisitItem(review, itemId, decision, correction);
-        if (decided) setCorrecting(null);
+        if (review.newPatient) {
+            if (stageNewAgentVisitItem(id, revision, itemId, { decision, correction })) setCorrecting(null);
+            return;
+        }
+        const item = review.visit.items.find(value => value.id === itemId);
+        if (!item || busy) return;
+        const signal = db.getSessionReadSignal();
+        const authorized = captureClientAccountAuthority();
+        const saving: DecisionFeedback = { review, itemId, decision, current: () => !signal.aborted && authorized(),
+            index: visits.indexOf(review), phase: 'saving', complete: false };
+        setFeedback(saving);
+        setAnnouncement('In salvataggio…');
+        const decided = await decideAgentVisitItem(review, itemId, decision, correction, receipt => {
+            if (!liveStatus.current || !saving.current()) return;
+            setFeedback({ ...saving, correction, phase: 'committed', complete: receipt.visitState === 'applied' || receipt.visitState === 'decided' });
+            setCorrecting(null);
+            setAnnouncement(agentReviewItemLabels[item.kind] + '. ' + committedLabels[decision]);
+        });
+        if (!decided || !saving.current()) {
+            setFeedback(current => current === saving ? null : current);
+            setAnnouncement('');
+        }
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
@@ -205,12 +246,17 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
     };
     const [identities, setIdentities] = useState<Record<string, AgentPatientIdentity>>({});
     const listedIds = new Set([...visits.map(({ visit }) => visit.cassette.id), ...unreadableVisits.map(visit => visit.id)]);
+    const displayed = [...visits];
+    if (feedback?.complete && feedback.current() && !listedIds.has(feedback.review.visit.cassette.id)) {
+        displayed.splice(feedback.index, 0, feedback.review);
+    }
 
     return <>
+        <span className="sr-only" role="status" aria-atomic="true" ref={liveStatus}>{announcement}</span>
         {Array.from(applicationErrors, ([id, { message }]) => listedIds.has(id) ? null :
             <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
-        {!visits.length && !unreadableVisits.length && !busy && !refreshing && (
+        {!displayed.length && !unreadableVisits.length && !busy && !refreshing && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">
                 <div className={`${surface.island} ${css.empty}`}>
                     <div className={surface.islandHeader}>
@@ -230,9 +276,12 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                 <Button variant="text" disabled={busy || !canDiscardIncomingAgentVisit(cassette)} onClick={() => { void discardVisit(cassette); }}>Scarta la visita</Button>
             </section>;
         })}
-        {visits.map(review => {
+        {displayed.map(review => {
             const { visit } = review;
+            const target = feedback?.review.visit.cassette;
+            const active = target?.id === visit.cassette.id && target.revision === visit.cassette.revision ? feedback : null;
             const decidedIds = new Set([...review.appliedItemIds, ...review.discardedItemIds]);
+            if (active) decidedIds.delete(active.itemId);
             const pending = visit.items.filter(item => !decidedIds.has(item.id));
             const decided = visit.items.filter(item => decidedIds.has(item.id));
             const pdfItems = visit.items.filter(item => item.kind === 'pdf');
@@ -286,10 +335,10 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                 const status = chosenStatus[statusKey(item.id)];
                 return <>
                     {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
-                    <ItemGestures review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status} draft={decisions[item.id]}
-                        onCorrect={() => setCorrecting(item.id)}
+                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : <ItemGestures review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status} draft={decisions[item.id]}
+                        onCorrect={() => setCorrecting({ key: statusKey(item.id), values: itemValues(item) })}
                         onUndo={() => stageNewAgentVisitItem(visit.cassette.id, visit.cassette.revision, item.id, null)}
-                        onDecide={decision => { void decide(review, item.id, decision, decision === 'keep' && asksStatus && status ? { status } : undefined); }} />
+                        onDecide={decision => { void decide(review, item.id, decision, decision === 'keep' && asksStatus && status ? { status } : undefined); }} />}
                 </>;
             };
 
@@ -329,7 +378,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                 </button>
                             ))}
                         </div>
-                        {pendingPdfs.map(item => agentItemAwaitsDecision(review, item.id) ? <div key={item.id} className={css.pdfDecision}>
+                        {pendingPdfs.map(item => agentItemAwaitsDecision(review, item.id) || active?.itemId === item.id ? <div key={item.id} className={css.pdfDecision}>
                             <span>{headline(item)}</span>
                             {gestures(item)}
                         </div> : null)}
@@ -370,14 +419,20 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                 const sourcePdfId = source ? pdfByName.get(source.fileName) : undefined;
                                 const sourceLabel = source ? pdfLabel(source.fileName) : null;
                                 const origin = desktopProposalOrigin(review, item);
-                                const currentInRecord = review.currentSummary.get(item.id);
+                                const committed = active?.itemId === item.id && active.phase === 'committed';
+                                const currentInRecord = committed ? undefined : review.currentSummary.get(item.id);
                                 const itemBlockers = review.itemBlockers.get(item.id) ?? [];
-                                const decision = decisions[item.id];
+                                const decision = committed ? active : decisions[item.id];
+                                const edit = correcting?.key === statusKey(item.id) ? correcting : null;
                                 const shownValues = itemValues(item);
-                                if (decision?.correction) Object.assign(shownValues, decision.correction);
-                                if (decision?.correction && agentCorrectionDropsDrugCodes(item, decision.correction)) {
-                                    delete shownValues.aic;
-                                    delete shownValues.atc;
+                                const correction = decision?.correction;
+                                if (correction) {
+                                    if (correction.unitCode !== undefined && correction.unitCode !== shownValues.unitCode) shownValues.unit = correction.unitCode;
+                                    Object.assign(shownValues, correction);
+                                    if (agentCorrectionDropsDrugCodes(item, correction)) {
+                                        delete shownValues.aic;
+                                        delete shownValues.atc;
+                                    }
                                 }
                                 const asksStatus = !decision && (review.itemNeeds.get(item.id)?.includes('status') ?? false);
                                 const state = decision ? null
@@ -392,10 +447,10 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                     </div>
                                     <div className={css.proposalBody}>
                                         <div className={css.proposalFacts}>
-                                            <p className={css.headline}>{proposalHeadline(item)}</p>
+                                            <p className={css.headline}>{proposalHeadline(item, pdfLabels, shownValues)}</p>
                                             {currentInRecord !== undefined && <p className={css.current}>In scheda: {currentInRecord}</p>}
-                                            {correcting === item.id ? (
-                                                <CorrectionForm item={item} busy={busy} onCancel={() => setCorrecting(null)}
+                                            {edit ? (
+                                                <CorrectionForm item={item} values={edit.values} busy={busy} onChange={values => setCorrecting({ ...edit, values })} onCancel={() => setCorrecting(null)}
                                                     onSave={values => { void decide(review, item.id, 'correct', values); }} />
                                             ) : (
                                                 <dl className={css.fields}>
@@ -427,13 +482,16 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                             {typeof item.value.quote === 'string' && <blockquote className={css.quote}>{item.value.quote}</blockquote>}
                                         </aside>
                                     </div>
-                                    {!decisions[item.id] && itemBlockers.map(message => <p key={message} className={css.itemBlocker}>{message}</p>)}
-                                    {review.itemNeeds.get(item.id)?.includes('status') && correcting !== item.id && !decisions[item.id] ? <>
+                                    {!decision && itemBlockers.map(message => <p key={message} className={css.itemBlocker}>{message}</p>)}
+                                    {review.itemNeeds.get(item.id)?.includes('status') && !edit && !decision ? <>
                                         <p className={css.itemBlocker}>{AGENT_THERAPY_STATUS_NEEDED}</p>
                                         {agentItemAwaitsDecision(review, item.id) ? <StatusChoice item={item} chosen={chosenStatus[statusKey(item.id)]} busy={busy}
                                             onChoose={status => setChosenStatus(current => ({ ...current, [statusKey(item.id)]: status }))} /> : null}
                                     </> : null}
-                                    {correcting === item.id ? null : gestures(item)}
+                                    {edit ? <>
+                                        {itemError?.itemId === item.id && <p role="alert" className={css.itemAlert}>{itemError.message}</p>}
+                                        {active?.itemId === item.id && <DecisionStatus feedback={active} />}
+                                    </> : gestures(item)}
                                 </article>;
                             })}
                         </div>
@@ -495,6 +553,6 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                 </footer>
             </section>;
         })}
-        {pdf && <DocumentViewer file={'data:application/pdf;base64,' + pdf.base64} fileName={pdf.name} onClose={() => setPdf(null)} />}
+        {pdf && <div className={css.pdfPreview}><DocumentViewer file={'data:application/pdf;base64,' + pdf.base64} fileName={pdf.name} onClose={() => setPdf(null)} /></div>}
     </>;
 }

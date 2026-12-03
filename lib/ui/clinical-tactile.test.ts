@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { navigationIntent } from './clinical-tactile';
+
+test('navigation waits for sustained pointer or keyboard intent, cancels on exit and retires with its link', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let reads = 0;
+    const intent = navigationIntent(() => { reads++; });
+    intent.enter('pointer');
+    t.mock.timers.tick(80);
+    intent.leave('pointer');
+    t.mock.timers.tick(100);
+    assert.equal(reads, 0);
+    intent.enter('focus');
+    t.mock.timers.tick(50);
+    intent.enter('pointer');
+    intent.leave('focus');
+    t.mock.timers.tick(39);
+    assert.equal(reads, 0);
+    t.mock.timers.tick(1);
+    assert.equal(reads, 1);
+    intent.enter('focus');
+    t.mock.timers.tick(100);
+    assert.equal(reads, 1);
+    intent.leave('pointer');
+    intent.leave('focus');
+    intent.enter('focus');
+    intent.cancel();
+    t.mock.timers.tick(100);
+    assert.equal(reads, 1);
+});
