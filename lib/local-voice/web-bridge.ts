@@ -13,7 +13,7 @@ export type LocalVoicePageSnapshot = Pick<LocalVoiceSnapshot, 'id' | 'subject' |
 export type LocalVoiceReply = { status: number; body: unknown };
 
 type Client = ReturnType<typeof localVoiceClient>;
-type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; queue: Promise<unknown> };
+type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; queue: Promise<unknown>; retire: Set<() => void> };
 
 const SUBJECT = /^(paziente|prima-visita):[A-Za-z0-9-]{8,64}$/u;
 const SESSION = /^[a-f0-9]{32}$/u;
@@ -83,6 +83,9 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
         if (owners.get(id) === owner) owners.delete(id);
         for (const block of owner.blocks) block.fill(0);
         owner.blocks.clear();
+        const retire = [...owner.retire];
+        owner.retire.clear();
+        for (const callback of retire) callback();
     };
     const matching = (id: string, owner: Owner, snapshot: LocalVoiceSnapshot): LocalVoiceReply => owners.get(id) === owner
         && snapshot.id === id && snapshot.subject === owner.subject
@@ -132,7 +135,7 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                     void voice.discard(created.id).catch(() => undefined);
                 }, leaseMs);
                 lease.unref();
-                const owner: Owner = { deleting: false, caller, lease, subject, blocks: new Set(), next: 0, queue: Promise.resolve() };
+                const owner: Owner = { deleting: false, caller, lease, subject, blocks: new Set(), next: 0, queue: Promise.resolve(), retire: new Set() };
                 owners.set(created.id, owner);
                 return { voice, id: created.id, owner };
             });
@@ -208,6 +211,21 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                 if (reply.status !== 200) return reply;
                 if (!snapshot.review?.text.trim()) return { status: 409, body: { error: 'review-required' } };
                 return prepareVoiceModelText(snapshot.review.text, reviewedSha256);
+            } catch (error) { return failure(error); }
+        },
+
+        async reviewed(caller: VoiceVisit, id: string, subject: unknown, retire: () => void): Promise<LocalVoiceReply> {
+            const owner = owned(id, caller, subject);
+            if (!owner) return { status: 404, body: { error: 'session-not-found' } };
+            const voice = connect();
+            if (!voice) return { status: 503, body: { error: 'off' } };
+            try {
+                const snapshot = await voice.get(id);
+                const reply = matching(id, owner, snapshot);
+                if (reply.status !== 200) return reply;
+                if (snapshot.state !== 'review' || !snapshot.review || owners.get(id) !== owner) return { status: 409, body: { error: 'review-required' } };
+                owner.retire.add(retire);
+                return { status: 200, body: null };
             } catch (error) { return failure(error); }
         },
 

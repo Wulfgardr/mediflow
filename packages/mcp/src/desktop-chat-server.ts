@@ -24,7 +24,7 @@ export function createDesktopChatMcpServer(call: Call, authorized: boolean) {
     });
     if (!authorized) return server;
     server.registerTool('mediflow_richiedi', {
-        description: 'Richiedi una sezione. Per una visita raccolta o corretta in chat usa reviewed_visit con i fatti codificati. Segna telefonate, terzi e digressioni senza includerne il contenuto. Il medico seleziona i fatti del paziente nel Web. Mostragli il codice. ' + privacyBoundary,
+        description: 'Richiedi una sezione. Per una visita raccolta o corretta in chat usa reviewed_visit con i fatti codificati. Per la visita registrata e rivista nella scheda usa recorded_visit senza fatti. Segna telefonate, terzi e digressioni senza includerne il contenuto. Il medico seleziona i fatti del paziente nel Web. Mostragli il codice. ' + privacyBoundary,
         inputSchema: startArguments,
     }, async (args, ctx) => {
         try { return text(JSON.stringify(startReceipt.parse(await call({ tool: 'start', args }, ctx.mcpReq.signal)))); }

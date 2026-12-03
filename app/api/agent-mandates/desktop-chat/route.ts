@@ -13,7 +13,7 @@ import { alias } from '@/packages/aip/src/desktop-chat-channel';
 
 export const runtime = 'nodejs';
 const webCommand = z.discriminatedUnion('action', [
-    z.strictObject({ action: z.literal('inspect'), request: alias, tab: z.uuid() }),
+    z.strictObject({ action: z.literal('inspect'), request: alias, tab: z.uuid(), patient: z.string().min(1).max(256) }),
     z.strictObject({ action: z.literal('preview'), request: alias, tab: z.uuid(), source: webSource, expectedEpoch: z.int().nonnegative() }),
     z.strictObject({ action: z.literal('confirm'), request: alias, tab: z.uuid(), digest: z.string().regex(/^[a-f0-9]{64}$/u) }),
 ]);
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
         const cookie = (await cookies()).get('ambulatory_id')?.value ?? null;
         const access = await requireAgentSettingsSession(request, true);
         if (!access || access.generation !== currentArchiveGeneration()) return desktopDenied();
-        if (body.action === 'inspect') return Response.json(inspectDesktopRequest(body.request, access.session, access.generation),
+        if (body.action === 'inspect') return Response.json(inspectDesktopRequest(body.request, access.session, access.generation, body.patient),
             { headers: { 'Cache-Control': 'no-store' } });
         if (body.action === 'confirm') {
             const delivery = confirmDesktopRequest(body.request, access.session, body.tab, body.digest);
