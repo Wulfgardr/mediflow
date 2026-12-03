@@ -89,13 +89,12 @@ test('menu mobile, sezioni e composizione restano raggiungibili da tastiera', as
   const header = page.getByTestId('lume-scheda-header');
   const identity = header.getByRole('heading', { level: 1 });
   const name = await identity.innerText();
-  const add = header.getByRole('link', { name: 'Nuova voce', exact: true });
-  await add.focus();
-  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).focus();
   const workflow = page.getByTestId('lume-editor-workflow');
   const editor = workflow.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
-  await editor.focus();
+  await expect(editor).toBeFocused();
   await page.keyboard.type('Voce sintetica da rivedere.');
+  await expect(editor).toHaveText('Voce sintetica da rivedere.');
   await expect(editor).toBeFocused();
   await expect(identity).toHaveText(name);
   await assertNotClippedInViewport(identity, 'Identità in scrittura');

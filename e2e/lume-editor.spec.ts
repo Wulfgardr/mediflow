@@ -227,6 +227,9 @@ test('editor Lume compone un solo lavoro focale in giorno e grafite, wide e narr
       fullPage: true,
       animations: 'disabled',
     });
+    await page.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Svuotare la bozza?', exact: true }).getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
+    await expect(page.getByTestId('lume-entry-draft-state')).toHaveText('Bozza vuota');
     await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
   }
