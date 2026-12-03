@@ -11,19 +11,18 @@ import surface from '@/components/record-surface.module.css';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import { SettingsNavSidebar } from '@/components/settings/settings-nav-sidebar';
 import { SettingsSearchOverlay, useSettingsSearch } from '@/components/settings/settings-search';
-import { settingsReturnTarget } from '@/lib/settings-navigation';
+import { settingsPageHeading, settingsReturnTarget } from '@/lib/settings-navigation';
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
     const pathname = usePathname();
     const isSubroute = pathname?.startsWith('/settings/') && pathname !== '/settings/';
     const { isSearchOpen, openSearch, closeSearch } = useSettingsSearch();
     const returnTarget = settingsReturnTarget(pathname ?? '/settings');
+    const heading = settingsPageHeading(pathname ?? '/settings');
 
     return (
-        <Kree8WorkspaceShell
-            title="Impostazioni"
-        >
-            <div data-runtime-settings className={navigation.workspace}>
+        <Kree8WorkspaceShell title={heading.title} parent={heading.parent}>
+            <div data-runtime-settings className={`${navigation.workspace} ${styles.spacing}`}>
                 <aside className={navigation.indexPane}>
                     <SettingsNavSidebar onSearchRequest={openSearch} />
                 </aside>

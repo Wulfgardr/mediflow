@@ -1,15 +1,10 @@
-.page { display: grid; gap: 16px; min-width: 0; }
-.page p { margin-block: 0; overflow-wrap: anywhere; }
 
 .readLine { font: var(--type-meta); color: var(--lume-ink-muted); }
 .readLine :global(.mf-button-text) { min-height: 44px; }
 
-.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
-.answerCard {
-    display: grid; align-content: start; gap: 8px; min-width: 0; padding: 18px 20px;
-    border: 1px solid var(--lume-rule); border-radius: var(--lume-radius-card); background: var(--lume-surface-field);
-}
-.question { margin: 0; font: var(--type-meta); color: var(--lume-ink-muted); }
+.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--settings-space-island); min-width: 0; }
+.answerCard { align-content: start; }
+.answerCard p, .readLine { margin-block: 0; overflow-wrap: anywhere; }
 .answer { font: var(--type-threshold); color: var(--lume-ink); }
 .mark { display: inline-block; min-width: 1.1em; }
 .answer[data-answer='no'] .mark { color: var(--lume-signal-success); }
@@ -25,8 +20,6 @@
 .shape[data-shape='mac'] { background: var(--lume-ink-fresh); border-radius: 50%; }
 .shape[data-shape='external'] { border: 2px solid var(--lume-signal-warning); border-radius: 50%; }
 
-.plane { display: grid; gap: 8px; min-width: 0; padding-block: 16px; border-top: 1px solid var(--lume-rule-strong); }
-.planeTitle { margin: 0; font: var(--type-record-island); color: var(--lume-ink); }
 
 .table { width: 100%; border-collapse: collapse; font: var(--type-body); }
 .table thead th {
@@ -89,7 +82,6 @@
 .placeLink:hover strong { text-decoration: underline; }
 .placeLink:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 2px; border-radius: var(--lume-control-radius); }
 
-.technical { display: grid; gap: 10px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--lume-rule-strong); }
 .technicalBody { display: grid; gap: 10px; min-width: 0; }
 
 @media (max-width: 720px) {
@@ -104,3 +96,5 @@
     .table tr[data-pending='true'] > * { background: transparent; box-shadow: none; }
     .confirmBar > span { flex-basis: 100%; }
 }
+
+.anchored { scroll-margin-top: var(--settings-space-action); }

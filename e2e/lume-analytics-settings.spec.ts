@@ -231,27 +231,25 @@ async function verifySettings(page: Page, viewCase: ViewCase): Promise<void> {
   await gotoWithRegister(page, '/settings', viewCase.register);
 
   const settingsSections = page.locator('[data-settings-section]');
-  await expect(settingsSections).toHaveCount(2);
-  const primaryCounts = await settingsSections.evaluateAll((sections) => sections.map((section) => ({
-    section: section.getAttribute('data-settings-section'),
-    primary: section.querySelectorAll('[data-settings-primary="true"]').length,
-  })));
-  expect(primaryCounts).toEqual([
-    { section: 'system-status', primary: 1 },
-    { section: 'appearance-preview', primary: 0 },
-  ]);
+  await expect(settingsSections).toHaveCount(1);
+  await expect(settingsSections).toHaveAttribute('data-settings-section', 'appearance-preview');
+  await expect(page.locator('main .mf-button-primary:visible')).toHaveCount(0);
+  await expect(page.getByTestId('settings-network-mode-action')).toHaveCount(0);
 
+  await gotoWithRegister(page, '/settings/accesso', viewCase.register);
+  await expect(page.locator('[data-settings-section="devices"]')).toHaveCount(1);
   const networkValue = page.getByTestId('settings-network-mode-value');
   const networkAction = page.getByTestId('settings-network-mode-action');
   expect((await networkAction.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(viewCase.viewport === 'narrow' ? 44 : 40);
   await expect(networkAction).toBeEnabled();
-  await expect(networkValue).toHaveText('Modalità operativa Locale', { useInnerText: true });
+  await expect(networkValue).toHaveText('Collegamento spento: resta tutto su questo Mac.', { useInnerText: true });
   await networkAction.click();
-  await expect(networkValue).toHaveText('Modalità operativa Home-base', { useInnerText: true });
-  await expect(networkAction).toHaveText('Disattiva home-base');
+  await expect(networkValue).toHaveText('Collegamento attivo: iPhone e iPad abbinati possono collegarsi a questo Mac.', { useInnerText: true });
+  await expect(networkAction).toHaveText('Spegni il collegamento');
   await networkAction.click();
-  await expect(networkValue).toHaveText('Modalità operativa Locale', { useInnerText: true });
+  await expect(networkValue).toHaveText('Collegamento spento: resta tutto su questo Mac.', { useInnerText: true });
 
+  await gotoWithRegister(page, '/settings', viewCase.register);
   const resolveColor = (variable: string) => page.evaluate((name) => {
     const probe = document.createElement('span');
     probe.style.color = `var(${name})`;

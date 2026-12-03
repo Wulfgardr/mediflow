@@ -13,20 +13,8 @@ export const SETTINGS_SECONDARY_BUTTON_CLASS = 'mf-button-secondary';
    original description remains available on every non-proposal surface and
    inside the proposal disclosure when the short copy differs. */
 const PROPOSAL_INTRO_COPY: Record<string, string> = {
-    Profilo: 'Nome usato nei documenti.',
-    Aspetto: 'Tema, movimento e accessibilità.',
-    Ambulatori: 'Sedi e contesti di lavoro.',
-    Accesso: 'Passphrase, PIN e blocco della sessione.',
-    'Backup e ripristino': 'Pianificazione e ripristino dei backup locali.',
-    'Evidenze e conformità': 'Evidenze tecniche, non una certificazione.',
-    Repertori: 'Farmaci AIFA, esenzioni e WHO ICD-11.',
-    'Intelligence Fabric': 'Modelli, funzioni e stato dei collegamenti.',
-    'Modelli e hardware': 'Collega Ollama, scegli i modelli installati e salva.',
     'Funzioni cliniche': 'Scegli quali funzioni usare nella cartella.',
     'Governance e rollout': 'Confronto modelli e stato di rilascio.',
-    Diagnostica: 'Servizi, architettura e aggiornamenti.',
-    Sviluppo: 'Dati demo e app nativa.',
-    'Zona pericolo': 'Ripristino della configurazione. Richiede una nuova configurazione iniziale.',
 };
 
 export function SettingsSectionIntro({

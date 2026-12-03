@@ -32,6 +32,7 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
         if (path === '/api/settings/ai/chatgpt/status') return route.fulfill({ json: {
             state: value.chatgpt, notice: null, plan: null, loginExpiresAt: null, actions: [value.chatgpt === 'connected' ? 'logout' : 'connect'],
             inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
+        if (path === '/api/local-voice/model') return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/network-overview') return value.network === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
             : route.fulfill({ json: { session: { operatingMode: value.network } } });
@@ -76,7 +77,8 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const surface = page.getByTestId('settings-intelligence-section');
-        await expect(surface.getByRole('heading', { name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
+        await expect(surface.getByRole('heading', { level: 2, name: 'Esce qualche dato dal Mac?', exact: true })).toBeVisible();
         await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto dalla configurazione alle');
         const egress = page.getByTestId('intelligence-egress-answer');
         await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');
@@ -147,8 +149,8 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await expect(egress.getByRole('link', { name: 'Revoca' })).toHaveAttribute('href', '/settings/agenti');
         await expect(page.getByTestId('intelligence-who-answer')).toContainText('2 servizi esterni in uso');
         await expect(page.getByTestId('intelligence-row-document_synthesis')).toContainText('Solo se confermi l’invio');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Sì, il mandato lo autorizza');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 mandato attivo fino');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Sì, l’autorizzazione lo consente');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await capture(page, 'uscite');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
@@ -190,7 +192,7 @@ test('Intelligenza: un assistente con il mandato rinnovato è un’uscita; senza
         await expect(egress).toContainText('Sì, in un caso che hai autorizzato.');
         await expect(egress).toContainText('Un assistente collegato');
         await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 mandato attivo fino');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await expect(page.getByTestId('intelligence-who-answer')).toContainText('1 servizi esterni in uso');
         scenario.current = { ...ALL_LOCAL, mandates: 'registrations-failed' };
         await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();

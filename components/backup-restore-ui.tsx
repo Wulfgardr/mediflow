@@ -270,15 +270,13 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             <RecoveryBackupUI primary={recoveryPrimary && !pendingRestoreFile} />
             {children}
             <section className={composition.section}>
-                <h3 className={composition.sectionTitle}>
+                <h2 className={composition.sectionTitle}>
                     Esportazione portabile
-                </h3>
-                <p className="mb-4 mt-2 text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
+                </h2>
+                <p className="text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
                     Scarica un file <code>.mediflow</code> con le collezioni esportabili. Non è il backup completo di recupero: non contiene gli account e gli involucri delle chiavi. Il ripristino valida formato, versione e integrità prima di sovrascrivere i dati.
-                    <br />
-                    <span className="font-semibold text-[color:var(--lume-signal-warning)]">Nota:</span> il restore copre le collezioni esportabili via API locale; i dati non validi vengono rifiutati prima della scrittura.
                 </p>
-                <label className="mb-4 flex items-start gap-2 text-sm">
+                <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" checked={exportConfirmed} onChange={e => setExportConfirmed(e.target.checked)} />
                     <span>Il file portabile contiene categorie leggibili in chiaro: nomi, codici fiscali, date di nascita,
                         farmaci e dosaggi, valori di laboratorio e titoli dei controlli. Confermo che lo salverò in una
@@ -306,7 +304,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                     />
                 </label>
                 </div>
-                <p className="mt-4 text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
+                <p className="text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
                     <strong>Verificare</strong> controlla formato, integrità e chiave senza toccare i dati.{' '}
                     <strong>Provare un ripristino</strong> è un passo diverso: chiedi assistenza per usare una copia separata
                     dell’archivio e confrontare pazienti, diario e documenti dopo il recupero. Conserva l’originale e non usare l’archivio di lavoro per la prova.
@@ -314,10 +312,10 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             </section>
 
             <section className={composition.section}>
-                <h3 className={composition.sectionTitle}>
+                <h2 className={composition.sectionTitle}>
                     Ripristino del file portabile
-                </h3>
-                <div className="mf-alert mf-alert-warning mt-2 mb-4 p-4 flex gap-3 text-sm">
+                </h2>
+                <div className="mf-alert mf-alert-warning p-4 flex gap-3 text-sm">
                     <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                     <p>
                         Il ripristino <strong>sostituirà pazienti, voci, allegati e gli altri dati del formato portabile</strong> con quelli del file.

@@ -18,9 +18,8 @@ export default function SettingsAppearancePage() {
 
     return (
         <section className={styles.page} data-testid="settings-appearance-section">
-            <header className={styles.intro}><h2>Aspetto</h2><p>Tema, movimento e accessibilità per una lettura adatta al lavoro clinico.</p></header>
             {enabled && <fieldset className={styles.section} data-testid="settings-navigation-layout">
-                <legend className={styles.heading}>Navigazione</legend>
+                <legend><h2 className={styles.heading}>Navigazione</h2></legend>
                 {([
                     { value: 'stream', title: 'Barra superiore', detail: 'Diario come ingresso della cartella' },
                     { value: 'workbench', title: 'Barra laterale', detail: 'Riepilogo come ingresso della cartella' },
@@ -32,12 +31,12 @@ export default function SettingsAppearancePage() {
                 </label>)}
             </fieldset>}
             <div className={styles.section} data-testid="ui-accessibility-controls">
-                <h3 className={styles.heading}>Tema e movimento</h3>
+                <h2 className={styles.heading}>Tema e movimento</h2>
                 <div className={styles.row}>
                     <strong className={styles.strong}>Tema interfaccia</strong><SettingsThemeControl />
                 </div>
                 <button type="button" onClick={() => setReduceMotion(!reduceMotion)} aria-pressed={reduceMotion} className={`${styles.row} ${styles.preference}`}>
-                    <span><strong className={styles.strong}>Riduci movimento</strong><span className={styles.copy}>Riduce le transizioni durante il lavoro.</span></span>
+                    <span><strong className={styles.strong}>Riduci movimento</strong></span>
                     <span>{reduceMotion ? 'Attivo' : 'Disattivo'}</span>
                 </button>
                 <button type="button" onClick={togglePrivacyMode} aria-pressed={isPrivacyMode} data-testid="settings-privacy-mode-pointer" className={`${styles.row} ${styles.preference}`}>
@@ -45,7 +44,6 @@ export default function SettingsAppearancePage() {
                     <span>{isPrivacyMode ? 'Attiva' : 'Spenta'}</span>
                 </button>
             </div>
-            <p className={styles.copy} data-testid="ui-style-runtime-notice">Schede, strumenti e impostazioni usano lo stesso spazio operativo.</p>
         </section>
     );
 }

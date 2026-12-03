@@ -17,8 +17,8 @@ const mutationHeaders = () => ({
 const offerErrors: Record<string, string> = {
     PIN_DENIED: 'PIN non accettato.',
     LOCAL_ADMIN_REQUIRED: 'Sblocca MediFlow come amministratore su questo computer.',
-    NETWORK_MODE_DISABLED: 'Abilita home-base per collegare un dispositivo.',
-    PAIRING_ENDPOINT_UNAVAILABLE: 'Il collegamento sicuro in rete non è attivo. Controlla la diagnostica.',
+    NETWORK_MODE_DISABLED: 'Attiva il collegamento di iPhone e iPad per abbinare un dispositivo.',
+    PAIRING_ENDPOINT_UNAVAILABLE: 'Il collegamento sicuro in rete non è attivo. Controlla in Stato del sistema.',
     PAIRING_OFFERS_FULL: 'Attendi che scada uno dei codici già aperti, oppure usalo per collegare un dispositivo.',
 };
 
@@ -105,17 +105,17 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
     return (
         <div className="space-y-4">
             {networkEnabled && <div className="space-y-3">
-                {!confirmingOffer && !offer && <button type="button" className={styles.secondaryAction} disabled={pending}
+                {!confirmingOffer && !offer && <button type="button" className="mf-button-secondary" disabled={pending}
                     onClick={() => { setConfirmingOffer(true); setMessage(''); }}>Collega un dispositivo</button>}
-                {confirmingOffer && <form className="flex flex-wrap items-end gap-2" onSubmit={event => void createOffer(event)}>
+                {confirmingOffer && <form className="flex flex-wrap items-end gap-3" onSubmit={event => void createOffer(event)}>
                     <label className="grid gap-1">PIN di conferma
                         <input name="pin" type="password" value={pinEntry.pin} onChange={event => pinEntry.setPin(event.target.value)} required
-                            autoComplete="off" className="rounded-md border border-[var(--lume-rule)] px-3 py-2" />
+                            autoComplete="off" className={styles.settingInput} />
                     </label>
                     {pinEntry.error && <p role="alert">{pinEntry.error}</p>}
                     {pinEntry.legacyControl}
-                    <button type="submit" className={styles.primaryAction} disabled={pending || !pinEntry.valid}>Mostra QR</button>
-                    <button type="button" className={styles.secondaryAction} disabled={pending}
+                    <button type="submit" className="mf-button-primary" disabled={pending || !pinEntry.valid}>Mostra QR</button>
+                    <button type="button" className="mf-button-secondary" disabled={pending}
                         onClick={() => { setConfirmingOffer(false); pinEntry.setPin(''); setMessage(''); }}>Annulla</button>
                 </form>}
                 {offer && <div className="space-y-2">
@@ -128,8 +128,8 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                         <p className="lume-code">{new URL(offer.link).searchParams.get('fingerprint')?.match(/.{4}/gu)?.join(' ')}</p>
                     </details>
                     <div className="flex flex-wrap gap-2">
-                        <a className={styles.primaryAction} href={offer.link} referrerPolicy="no-referrer">Apri nell’app</a>
-                        <button type="button" className={styles.secondaryAction}
+                        <a className="mf-button-primary" href={offer.link} referrerPolicy="no-referrer">Apri nell’app</a>
+                        <button type="button" className="mf-button-secondary"
                             onClick={() => { setOffer(null); void refresh(); }}>Chiudi QR</button>
                     </div>
                 </div>}
@@ -137,7 +137,7 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="font-medium">Dispositivi collegati</h3>
-                    <button type="button" className={styles.secondaryAction} disabled={pending}
+                    <button type="button" className="mf-button-secondary" disabled={pending}
                         onClick={() => void refresh()}>Aggiorna elenco</button>
                 </div>
                 {clients.length === 0 ? <p>Nessun dispositivo collegato.</p> : <ul className="space-y-2">
@@ -147,11 +147,11 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                             {new Date(client.pairedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
                         </time>
                         {revokeId === client.clientId ? <>
-                            <button type="button" className={styles.secondaryAction} disabled={pending}
+                            <button type="button" className="mf-button-secondary" disabled={pending}
                                 onClick={() => void revoke(client.clientId)}>Conferma scollegamento</button>
-                            <button type="button" className={styles.secondaryAction} disabled={pending}
+                            <button type="button" className="mf-button-secondary" disabled={pending}
                                 onClick={() => setRevokeId(null)}>Annulla</button>
-                        </> : <button type="button" className={styles.secondaryAction} disabled={pending}
+                        </> : <button type="button" className="mf-button-secondary" disabled={pending}
                             aria-label={`Scollega ${client.deviceName}`}
                             onClick={() => { setMessage(''); setRevokeId(client.clientId); }}>Scollega</button>}
                     </li>)}
