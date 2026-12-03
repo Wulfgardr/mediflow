@@ -215,7 +215,7 @@ function IncaricoArea({
 
   const overflowActions: Array<{ href?: string; icon: ReactNode; label: string; run?: () => void }> = selected ? [
     { label: 'Quadro', icon: <FileSearch size={14} aria-hidden="true" />, run: () => onOpenArea('scheda') },
-    { label: 'Nuova voce', icon: <Plus size={14} aria-hidden="true" />, href: `${selected.href}/entries/new` },
+    { label: 'Nuova voce', icon: <Plus size={14} aria-hidden="true" />, href: `${selected.href}/modules?voce=nuova` },
     { label: 'Documenti', icon: <FileText size={14} aria-hidden="true" />, href: `${selected.modulesHref}#documenti` },
     ...(territorialHandoff ? [{ label: 'Prepara SISS', icon: <Workflow size={14} aria-hidden="true" />, run: () => onOpenArea('handoff') }] : []),
   ] : [];
@@ -343,7 +343,7 @@ function IncaricoArea({
       else if (event.key === 'n' || event.key === 'N') {
         event.preventDefault();
         const patient = visible[currentRowIndex(document.activeElement)];
-        router.push(patient ? `${patient.href}/entries/new` : '/patients/new');
+        router.push(patient ? `${patient.href}/modules?voce=nuova` : '/patients/new');
       } else if (event.key === 'j' || event.key === 'k') {
         event.preventDefault();
         navigateRows(event.key, document.activeElement);

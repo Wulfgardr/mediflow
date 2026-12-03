@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded, openConnectedAssistants } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded, openConnectedAssistants, startEntry } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
 import type { Page } from '@playwright/test';
 import { agentVisitPassphrase, agentVisitPin } from './agent-visit-utils';
@@ -57,7 +57,7 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
         await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Pazienti', exact: true }).click();
         await page.getByRole('option', { name: /SinteticaSchede/ }).press('Enter');
         await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules$`));
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+        await startEntry(page);
         await saveSharedNote(page, 'SYNTHETIC_SHARED_TAB_CLINICAL_NOTE');
         await second.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Pazienti', exact: true }).click();
         await second.getByRole('option', { name: /SinteticaSchede/ }).click();
@@ -95,7 +95,7 @@ for (const donor of ['fresh', 'restored', 'legacy'] as const) pinAccount('a rene
         return (await response.json()).id as string;
     });
     await openUnlockedDocument(page, `/patients/${patientId}/modules`, agentVisitPin);
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await startEntry(page);
     const note = 'SYNTHETIC_PIN_ROTATION_NOTE';
     await saveSharedNote(page, note);
     if (donor === 'legacy') await page.evaluate(() => {

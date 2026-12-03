@@ -1,4 +1,5 @@
 import { isClinicalRichTextBlank } from './clinical-rich-text';
+import { parseDraftItems, type SurfaceItem } from './entry-surface/draft-items';
 
 export type EntryLocalDraft = {
     editState: 'pristine' | 'dirty';
@@ -10,13 +11,15 @@ export type EntryLocalDraft = {
     dictatedDraft: string;
     sheetStep?: 'review';
     entryAttempt?: string;
+    items?: SurfaceItem[];
+    dismissed?: string[];
 };
 type Scope = { archive: string; user: string; patient: string };
 type Cipher = { sealLocalDraft(value: unknown): Promise<string>; openLocalDraft(value: string): Promise<unknown> };
 
 export function entryDraftToPersist(draft: EntryLocalDraft | null): EntryLocalDraft | null {
     if (!draft || draft.editState === 'pristine') return null;
-    if (draft.dateSource === 'default' && isClinicalRichTextBlank(draft.content)
+    if (draft.dateSource === 'default' && isClinicalRichTextBlank(draft.content) && !draft.items?.length
         && !draft.dictatedDraft.trim() && draft.type === 'visit' && draft.setting === 'ambulatory') return null;
     return { ...draft, entryDate: draft.dateSource === 'default' ? '' : draft.entryDate };
 }
@@ -58,6 +61,7 @@ export function createEntryLocalDraft(scope: Scope, storage: Pick<Storage, 'getI
                 || !['content', 'entryDate', 'dictatedDraft'].every(field => typeof envelope.draft[field as keyof EntryLocalDraft] === 'string')) {
                 throw new Error('Bozza non riconosciuta.');
             }
+            parseDraftItems(envelope.draft.items, envelope.draft.dismissed);
             const draft = envelope.draft;
             if (draft.editState === undefined && draft.dateSource === undefined) {
                 if (isClinicalRichTextBlank(draft.content) && !draft.dictatedDraft.trim()

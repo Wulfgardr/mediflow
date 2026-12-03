@@ -114,14 +114,14 @@ test('form aperto ha un solo principale e conserva bozza e soglia', async ({ pag
     await expect(page.locator('.mf-button-primary:visible, .ui-btn-primary:visible')).toHaveCount(1);
     await expect(creation(page)).toBeVisible();
     await expect(creation(page)).toBeDisabled();
-    await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveClass(/mf-button-secondary/);
+    await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
     await expect(section(page).locator('textarea[name="motivation"]')).toHaveValue('Bozza da conservare');
     await threshold.getByRole('button', { name: 'Torna alla scheda' }).click();
     await openPatientSection(page, 'documenti');
     await openPatientSection(page, 'terapie');
     await expect(section(page).locator('textarea[name="motivation"]')).toHaveValue('Bozza da conservare');
     await section(page).getByRole('button', { name: 'Annulla', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveClass(/mf-button-primary/);
+    await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
 });
 
 test('riga attiva espone solo Modifica e menu con distruttiva ultima', async ({ page }) => {

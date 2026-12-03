@@ -230,7 +230,7 @@ function LiveHandoffArea({
                   <UserSquare2 size={12} aria-hidden="true" />
                   Quadro paziente
                 </button>
-                <Link href={`${patient.href}/entries/new`} className={styles.quietAction}>
+                <Link href={`${patient.href}/modules?voce=nuova`} className={styles.quietAction}>
                   <Plus size={12} aria-hidden="true" />
                   Nota esito
                 </Link>

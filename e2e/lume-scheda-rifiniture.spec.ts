@@ -179,8 +179,9 @@ test('scheda paziente: schede aperte, testata, diario e sezioni restano nel sist
         await page.setViewportSize({ width: view.width, height: view.height });
         await toTop(page);
         const header = page.getByTestId('lume-scheda-header');
-        const commands = header.locator(':is(a, button):visible').filter({ hasText: /Prescrivi|Registra la visita|Nuova voce/u }).or(header.getByRole('button', { name: 'Azioni', exact: true }));
-        await expect(commands).toHaveCount(await header.getByRole('link', { name: 'Registra la visita', exact: true }).count() ? 4 : 3);
+        const commands = header.locator(':is(a, button):visible').filter({ hasText: /Prescrivi|Registra la visita/u }).or(header.getByRole('button', { name: 'Azioni', exact: true }));
+        await expect(commands).toHaveCount(await header.getByRole('link', { name: 'Registra la visita', exact: true }).count() ? 3 : 2);
+        await expect(header.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveCount(0);
         const toolbar = await header.getByRole('toolbar', { name: 'Comandi della scheda', exact: true }).evaluate(node => node.getBoundingClientRect().toJSON());
         const boxes = await commands.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
         const rows = [...new Set(boxes.map(box => Math.round(box.top)))].map(top => boxes.filter(box => Math.round(box.top) === top));

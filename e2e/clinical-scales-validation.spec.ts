@@ -236,6 +236,7 @@ for (const theme of ['light', 'dark']) test(`Tinetti POMA-28: all 20 questions a
     }
     await expect(page.locator('#timeline').getByText(/Tinetti POMA-28|mediflow\.poma28/)).toHaveCount(0);
     await capture(testInfo, result, 'tinetti-history-zero');
+    await expect(page.locator('#scale').getByRole('heading').first()).toBeFocused();
     const details = result.getByRole('button', { name: 'Dettagli della valutazione' });
     await tabTo(page, details);
     await page.keyboard.press('Enter');

@@ -175,6 +175,10 @@ export function createProstheticsCatalog(connection: Database.Database) {
                 return { receipt, replayed: false };
             }).immediate();
         },
+        entries(): { revision: string; entries: ProstheticsEntry[] } {
+            return connection.transaction(() => ({ revision: revision(connection),
+                entries: connection.prepare(`${SELECT_ENTRIES} ORDER BY code_system COLLATE BINARY, code COLLATE BINARY, scope COLLATE BINARY`).all() as ProstheticsEntry[] }))();
+        },
         search(query: string, sourceId = ''): { revision: string; entries: ProstheticsEntry[]; truncated: boolean } {
             if (typeof sourceId !== 'string' || sourceId.length > 1024) throw new ProstheticsCatalogError('INVALID_QUERY', 'Fonte non valida.');
             if (typeof query !== 'string' || query.length > 200 || /[\u0000-\u001f\u007f-\u009f]/u.test(query)) throw new ProstheticsCatalogError('INVALID_QUERY', 'Ricerca non valida: massimo 200 caratteri.');

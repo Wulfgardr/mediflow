@@ -83,7 +83,7 @@ for (const viewport of VIEWPORTS) {
         '/?area=turno',
         `/patients/${patientId}/modules`,
         '/patients/new',
-        `/patients/${patientId}/entries/new`,
+        `/patients/${patientId}/modules?voce=nuova`,
       ];
       const violations: string[] = [];
       for (const route of routes) {
