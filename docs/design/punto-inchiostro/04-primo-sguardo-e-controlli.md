@@ -384,6 +384,9 @@ esito riletto) e di D30 (la fonte si apre nel Contesto e non smonta la bozza).
    rimanda la stessa registrazione.
 7. Testo, elementi accettati e proposte scartate si conservano cifrati nel
    browser come la bozza di D30: un ricaricamento non perde nulla.
+8. «Svuota la bozza» chiede conferma. Confermato, toglie dal browser testo,
+   elementi e proposte scartate e riapre la superficie vuota; annullato, non
+   cambia nulla.
 
 Vietato un chip che registra da solo, una proposta del riconoscimento che
 entra in revisione senza un gesto, o una scrittura parziale dichiarata
