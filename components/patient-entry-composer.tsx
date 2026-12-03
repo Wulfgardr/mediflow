@@ -3,7 +3,7 @@
 import { restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
 import { formatCountLabel } from '@/lib/format-count';
-import { useCallback, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useDropzone } from 'react-dropzone';
@@ -76,7 +76,7 @@ function formatEntryDate(value: Date | string | number | null | undefined): stri
 /* WUL-421 */
 type VisitSessionUiState = VisitSessionState | 'processing' | 'processed';
 
-export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }: { embedded?: boolean; sheetSource?: SheetSourceSelection; focusRef?: Ref<ClinicalEditorFocus> }) {
+export function PatientEntryComposer({ embedded = false, sheetSource, focusRef, chat }: { embedded?: boolean; sheetSource?: SheetSourceSelection; focusRef?: Ref<ClinicalEditorFocus>; chat?: ReactNode }) {
     const params = useParams();
     const router = useRouter();
     const { showToast } = useToast();
@@ -359,7 +359,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
     const voiceVocabulary = useMemo(() => (activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => name && !isEncryptedFieldValue(name)), [activeTherapies.data]);
     const voiceRecorder = <LocalVoiceRecorderPanel key="voice" subject={`paziente:${id}`} vocabulary={voiceVocabulary} modes={['visit', 'dictation']}
-        title="Registrazione" takeLabel="Porta nella nota" onTake={(text) => {
+        title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text) => {
             appendReviewedText(text);
             requestAnimationFrame(() => editorFocus.current?.resume());
         }} />;

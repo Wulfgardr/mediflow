@@ -35,6 +35,7 @@
         "POST documents/dossier-extraction",
         "POST local-voice/[id]/audio",
         "POST local-voice/[id]/commands",
+        "POST local-voice/[id]/reviewed-visit",
         "DELETE local-voice/[id]",
         "POST local-voice",
         "POST ocr/extract",

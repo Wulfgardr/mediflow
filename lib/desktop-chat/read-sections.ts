@@ -16,7 +16,8 @@ type Segment = { kind: 'patient_fact'; factId: string; reporters: []; subjectId:
 type Operation = ReleaseRequest['operation'];
 
 export function readDesktopSection(db: Database.Database, selection: DesktopSelection, input: WebSource,
-    operation: Operation, catalog: CatalogContains, today: number, visit?: { sourceId: string; segments: VisitSegment[] }) {
+    operation: Operation, catalog: CatalogContains, today: number,
+    visit?: { sourceId: string; segments: VisitSegment[]; recording?: { ref: string; unrepresented: boolean } }) {
     const patient = db.prepare('SELECT version FROM patients WHERE id=? AND deleted_at IS NULL AND NOT is_archived').get(selection.patientId) as { version: number } | undefined;
     if (input.patientId !== selection.patientId || patient?.version !== input.patientVersion) throw new Error('source_unavailable');
     const pageSize = MAX_FACTS - 1;
@@ -30,7 +31,8 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
         segments.push({ kind: 'patient_fact', subjectId: input.patientId, factId: id, reporters: [],
             dayOffset: day - today, value: parsed.data });
     }
-    const sourceId = operation === 'document' ? input.documentId : operation === 'reviewed_visit' ? visit?.sourceId : operation;
+    const visitSource = operation === 'reviewed_visit' || operation === 'recorded_visit';
+    const sourceId = operation === 'document' ? input.documentId : visitSource ? visit?.sourceId : operation;
     if (!sourceId) throw new Error('source_unavailable');
     if (operation === 'document') {
         const doc = db.prepare('SELECT document_source_ref,document_revision,document_freshness_epoch FROM attachments WHERE patient_id=? AND id=?')
@@ -38,8 +40,8 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
         if (!doc || input.page !== 0) throw new Error('source_unavailable');
         versions.push(doc);
         partial = true;
-    } else if (operation === 'reviewed_visit') {
-        if (!visit || input.page !== 0 || !input.approved?.length) throw new Error('reviewed_source_unavailable');
+    } else if (visitSource) {
+        if (!visit || input.page !== 0 || !input.approved?.length || (operation === 'recorded_visit') !== Boolean(visit.recording)) throw new Error('reviewed_source_unavailable');
         const approved = new Set(input.approved);
         if (approved.size !== input.approved.length) throw new Error('reviewed_source_unavailable');
         for (const index of approved) {
@@ -47,7 +49,8 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
             if (item?.kind !== 'candidate' || !admitsFact(item.value, operation, catalog)) throw new Error('reviewed_source_unavailable');
             append('visit-' + index, today + item.dayOffset, item.value);
         }
-        partial = visit.segments.some((item, index) => item.kind === 'candidate' && !approved.has(index));
+        partial = visit.recording?.unrepresented === true || visit.segments.some((item, index) => item.kind === 'candidate' && !approved.has(index));
+        if (visit.recording) versions.push(visit.recording.ref);
     } else {
         const diagnoses = input.diagnoses ?? [];
         const queries = {

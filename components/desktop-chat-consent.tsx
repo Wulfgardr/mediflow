@@ -12,13 +12,14 @@ const view = z.strictObject({ json: z.string().max(65536), sha256: z.string().re
     recipient, operation: clinicalProjection.shape.operation, requestId: z.string() });
 type Preview = z.infer<typeof view>;
 const names: Record<ClinicalProjection['operation'], string> = { history: 'Storia clinica', diagnoses: 'Diagnosi',
-    measurements: 'Misure ed esami', therapies: 'Terapie', checkups: 'Controlli', document: 'Documento', reviewed_visit: 'Visita rivista' };
+    measurements: 'Misure ed esami', therapies: 'Terapie', checkups: 'Controlli', document: 'Documento', reviewed_visit: 'Visita rivista',
+    recorded_visit: 'Visita registrata' };
 
-export function DesktopChatConsent({ patient, documents }: { patient: Patient; documents: readonly { id: string; name: string }[] }) {
+export function DesktopChatConsent({ patient, documents, paged = true }: { patient: Patient; documents: readonly { id: string; name: string }[]; paged?: boolean }) {
     const [code, setCode] = useState('');
     const [page, setPage] = useState(1);
     const [doc, setDoc] = useState('');
-    const [candidates, setCandidates] = useState<VisitSegment[] | null>(null);
+    const [candidates, setCandidates] = useState<{ recorded: boolean; segments: VisitSegment[] } | null>(null);
     const [approved, setApproved] = useState<number[]>([]);
     const [preview, setPreview] = useState<Preview | null>(null);
     const [status, setStatus] = useState('');
@@ -45,12 +46,13 @@ export function DesktopChatConsent({ patient, documents }: { patient: Patient; d
         setPreview(null); setStatus('Preparazione in corso…');
         try {
             if (!candidates) {
-                const inspect = await post({ action: 'inspect' }, signal);
+                const inspect = await post({ action: 'inspect', patient: patient.id }, signal);
                 if (!inspect.ok) throw new Error();
                 const info = z.strictObject({ operation: clinicalProjection.shape.operation, segments: z.array(visitSegment).max(32) }).parse(await inspect.json());
-                if (info.operation === 'reviewed_visit') {
+                if (info.operation === 'reviewed_visit' || info.operation === 'recorded_visit') {
                     signal.throwIfAborted();
-                    setCandidates(info.segments); setStatus('Seleziona i fatti che hai verificato per questo paziente.'); return;
+                    setCandidates({ recorded: info.operation === 'recorded_visit', segments: info.segments });
+                    setStatus('Seleziona i fatti che hai verificato per questo paziente.'); return;
                 }
             }
             const epoch = await fetch('/api/patient-profile/selection-epoch', { signal, cache: 'no-store',
@@ -98,12 +100,12 @@ export function DesktopChatConsent({ patient, documents }: { patient: Patient; d
         {!preview && <>
         <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" maxLength={32}
             onChange={event => { live.current?.abort(); setPreview(null); setCandidates(null); setApproved([]); setStatus(''); setCode(event.target.value.trim()); }} /></label>
-        <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
-            onChange={event => { setPreview(null); live.current?.abort(); setPage(Number(event.target.value)); }} /></label>
+        {paged && <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
+            onChange={event => { setPreview(null); live.current?.abort(); setPage(Number(event.target.value)); }} /></label>}
         {documents.length > 0 && <label>Fonte per le richieste di documento<select className="mf-input" value={doc}
             onChange={event => { setPreview(null); live.current?.abort(); setDoc(event.target.value); }}>
             <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
-        {candidates && <fieldset><legend>Fatti raccolti in chat</legend>{candidates.map((item, index) => item.kind === 'candidate'
+        {candidates && <fieldset><legend>{candidates.recorded ? 'Fatti dal testo rivisto' : 'Fatti raccolti in chat'}</legend>{candidates.segments.map((item, index) => item.kind === 'candidate'
             ? <label key={index} className="block"><input type="checkbox" checked={approved.includes(index)}
                 onChange={event => setApproved(event.target.checked ? [...approved, index] : approved.filter(i => i !== index))} />
                 {' '}{describeFact(item.value)} · {describeDay(item.dayOffset)}</label>

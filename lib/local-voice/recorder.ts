@@ -14,7 +14,8 @@ export type RecorderView = Readonly<{
     snapshot: LocalVoicePageSnapshot | null;
     review: { text: string; suggestions: ReviewSuggestion[]; mode: LocalVoiceMode } | null;
     notice: RecorderNotice | null;
-    pending: 'start' | 'pause' | 'resume' | 'stop' | 'discard' | null;
+    pending: 'start' | 'pause' | 'resume' | 'stop' | 'discard' | 'share' | null;
+    shared: boolean;
 }>;
 
 type Reply = { status: number; body: Record<string, unknown> | null };
@@ -23,7 +24,7 @@ const POLL_MS = 500;
 const ACTIVE = new Set(['ready', 'preparing', 'recording', 'paused', 'finalizing']);
 const LISTENING = new Set(['preparing', 'recording']);
 const FAULTS = new Set<RecorderNotice>(['model-missing', 'model-invalid', 'permission-denied', 'audio-missing', 'audio-lost', 'engine-failed', 'unsupported']);
-const INITIAL: RecorderView = { phase: 'checking', availability: null, foreign: null, snapshot: null, review: null, notice: null, pending: null };
+const INITIAL: RecorderView = { phase: 'checking', availability: null, foreign: null, snapshot: null, review: null, notice: null, pending: null, shared: false };
 
 function noticeOf(reply: Reply): RecorderNotice {
     const code = typeof reply.body?.error === 'string' ? reply.body.error : '';
@@ -47,6 +48,7 @@ export class LocalVoiceRecorder {
     private disposed = false;
 
     private visit?: string;
+    private sharing: Promise<unknown> = Promise.resolve();
 
     constructor(readonly subject: string) {}
 
@@ -71,7 +73,7 @@ export class LocalVoiceRecorder {
 
     private set(change: Partial<RecorderView>) {
         if (this.disposed) return;
-        this.view = { ...this.view, ...change };
+        this.view = { ...this.view, ...change, ...change.review === null ? { shared: false } : {} };
         this.listeners.forEach((listener) => listener());
     }
 
@@ -292,22 +294,51 @@ export class LocalVoiceRecorder {
         await this.command('stop');
     }
 
+    private reviewedVisit(text: string | null): Promise<Reply> {
+        const path = this.path('/reviewed-visit');
+        const run = this.sharing.then(() => this.call('POST', path, { subject: this.subject, text }))
+            .catch((): Reply => ({ status: 0, body: { error: 'off' } }));
+        this.sharing = run;
+        return run;
+    }
+
+    private unshare() {
+        if (!this.session || (!this.view.shared && this.view.pending !== 'share')) return;
+        this.set({ shared: false });
+        void this.reviewedVisit(null);
+    }
+
+    async share(): Promise<void> {
+        const { review, snapshot } = this.view;
+        if (this.disposed || this.view.pending || !this.subject.startsWith('paziente:') || !review || !snapshot || snapshot.id !== this.session || !review.text.trim()) return;
+        const text = review.text;
+        this.set({ pending: 'share', shared: false });
+        const reply = await this.reviewedVisit(text);
+        if (this.view.pending !== 'share') return;
+        const current = this.view.review?.text === text;
+        this.set({ pending: null, shared: current && reply.status === 204, notice: current && reply.status !== 204 ? noticeOf(reply) : this.view.notice });
+    }
+
     edit(text: string) {
         const review = this.view.review;
         if (!review) return;
+        this.unshare();
         this.set({ review: { ...review, text, suggestions: rebaseSuggestions(review.text, text, review.suggestions) } });
     }
 
     swap() {
         const review = this.view.review;
         if (!review || review.mode !== 'visit') return;
+        this.unshare();
         this.set({ review: { ...review, ...swapSpeakers(review.text, review.suggestions) } });
     }
 
     suggest(index: number) {
         const review = this.view.review;
         const next = review && applySuggestion(review.text, review.suggestions, index);
-        if (review && next) this.set({ review: { ...review, ...next } });
+        if (!review || !next) return;
+        this.unshare();
+        this.set({ review: { ...review, ...next } });
     }
 
     /** The reviewed text, handed over once and only for this subject; the service forgets it first. */

@@ -10,7 +10,7 @@ export const recipient = z.discriminatedUnion('host', [
 ]);
 export type DesktopRecipient = z.infer<typeof recipient>;
 
-export const operation = z.enum(['history', 'diagnoses', 'therapies', 'measurements', 'checkups', 'document', 'reviewed_visit']);
+export const operation = z.enum(['history', 'diagnoses', 'therapies', 'measurements', 'checkups', 'document', 'reviewed_visit', 'recorded_visit']);
 export const proposalType = z.enum(['visit_note', 'therapy', 'checkup', 'diagnosis']);
 export const reporterRole = z.enum(['caregiver', 'clinician']);
 export const excludedSegment = z.enum(['tangent', 'third_party', 'interruption', 'phone_call', 'unrepresented']);

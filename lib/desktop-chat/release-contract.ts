@@ -21,7 +21,8 @@ const sectionKind = { diagnoses: 'diagnosis', therapies: 'therapy', measurements
 
 export type CatalogContains = (system: 'ATC' | 'ICD-11', code: string) => boolean;
 export function admitsFact(value: z.infer<typeof fact>, section: ReleaseRequest['operation'], contains: CatalogContains) {
-    if (section !== 'document' && section !== 'history' && section !== 'reviewed_visit' && value.kind !== sectionKind[section]) return false;
+    if (section !== 'document' && section !== 'history' && section !== 'reviewed_visit' && section !== 'recorded_visit'
+        && value.kind !== sectionKind[section]) return false;
     switch (value.kind) {
         case 'therapy': return (value.dose === null) === (value.unit === null) && contains('ATC', value.atc) === true;
         case 'diagnosis': return contains('ICD-11', value.icd11) === true;
