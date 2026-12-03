@@ -49,6 +49,11 @@ jobs:
         run: |
           npm run check:claims
           npm run check:claims -- --self-test
+      - name: Clinical interface terminology and negative fixtures
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run test:clinical-scent
+          npm run check:clinical-scent
       - name: Public usage dashboard consistency
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
