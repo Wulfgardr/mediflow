@@ -73,7 +73,7 @@
     max-width: 100%;
     align-items: center;
     border: 1px dashed var(--lume-ink-pencil);
-    border-radius: 8px;
+    border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink-pencil);
 }
@@ -144,7 +144,7 @@
     min-height: 32px;
     padding: 4px 10px;
     border: 1px solid var(--lume-rule-strong);
-    border-radius: 8px;
+    border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);
     font: var(--type-strong);
@@ -174,7 +174,7 @@
     min-height: 36px;
     padding: 6px 8px;
     border: 1px solid var(--lume-ink-muted);
-    border-radius: 8px;
+    border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);
     font: var(--type-body);
@@ -188,7 +188,7 @@
     gap: 2px;
     padding: 6px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--lume-radius-control);
     background: none;
     color: var(--lume-ink);
     font: var(--type-body);

@@ -20,6 +20,7 @@ import { clinicalRichTextToPlainText, isClinicalRichTextBlank, sanitizeClinicalR
 import { notifyDbChange, useLiveQueryState } from '@/lib/live-query';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/toast-provider';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { VisitMedicationCandidate, VisitSessionEvent, VisitSessionState } from '@/lib/visit-transcript-draft';
 /* WUL-676: one clinical form, with a prototype presentation. */
 import { useRuntimeTwinDesign, useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
@@ -85,9 +86,10 @@ const ENTRY_TITLES: Record<'visit' | 'remote' | 'note', string> = {
 };
 type CommitFailure = 'conflict' | 'rejected' | 'uncertain';
 
-export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode }) {
+export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void }) {
     const params = useParams();
     const { showToast } = useToast();
+    const confirm = useConfirm();
     const { proposal } = useRuntimeTwinDesign();
     const id = params.id as string;
 
@@ -220,6 +222,19 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat 
     /* WUL-676: keep the workspace guard active during pending saves. */
     const recoverable = inlineSheet && localDraft.saved && files.length === 0 && visitSessionEvents.length === 0;
     useRuntimeTwinPendingForm(!savedId && (isSubmitting || (hasUnsavedChanges && !recoverable)), localDraft.clear);
+    const discardDraft = async () => {
+        const answer = await confirm({ title: 'Svuotare la bozza?',
+            message: entryAttempt ? 'Registrazione precedente non confermata: controlla il diario prima di scrivere di nuovo la voce.' : 'Testo ed elementi non registrati andranno persi.',
+            confirmLabel: 'Svuota la bozza', cancelLabel: 'Continua la compilazione', tone: 'danger' });
+        if (!answer.confirmed) return;
+        try {
+            await localDraft.clear();
+        } catch {
+            showToast({ tone: 'error', title: 'Bozza non eliminata. La compilazione resta aperta.' });
+            return;
+        }
+        onDiscarded?.();
+    };
     const patientRead = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
     const patient = patientRead.data;
     /* WUL-420 */
@@ -1096,6 +1111,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat 
                                 finally { setIsSubmitting(false); setUploadProgress(''); }
                             }}>Rileggi nel diario</button> : null}
                     </> : null}
+                    {inlineSheet && onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                        onClick={() => void discardDraft()}>Svuota la bozza</button> : null}
                     {inlineSheet && reviewing ? <button type="button" className="mf-button-text" disabled={isSubmitting}
                         onClick={resumeEditor}>Torna alla bozza</button> : null}
                     <button
