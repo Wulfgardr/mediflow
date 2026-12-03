@@ -3,7 +3,7 @@
 .copy { composes: copy from "./settings-lume.module.css"; }
 .section { composes: island from "./settings-lume.module.css"; }
 .page .section > :first-child { min-width: 0; }
-.page .section legend.heading { padding: 0; }
+.page .section legend { padding: 0; }
 .section > .row { border-top: 1px solid var(--lume-record-island-rule); }
 .section :global([data-lume-control="theme"]):not(button) { justify-self: end; }
 .form { composes: stack from "./settings-lume.module.css"; }
