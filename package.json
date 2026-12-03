@@ -46,6 +46,8 @@
     "check:openapi:drift": "node scripts/check-openapi-drift.mjs",
     "check:formal-coverage": "node scripts/check-formal-coverage.mjs",
     "test:formal-coverage": "node --test scripts/check-formal-coverage.test.mjs",
+    "check:test-vacuity": "node scripts/check-test-vacuity.mjs",
+    "test:test-vacuity": "node --test scripts/check-test-vacuity.test.mjs",
     "check:schema-drift": "node scripts/check-schema-drift.mjs",
     "check:schema-writers": "node scripts/check-schema-writers.mjs",
     "check:ai-clinical-writes": "node scripts/check-ai-clinical-write-gate.mjs",

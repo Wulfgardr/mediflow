@@ -19,12 +19,19 @@ Consume == /\ request = "admitted" /\ request' = "finished"
            /\ effect' = IF CheckCurrent /\ ~Authorized THEN (IF phase = "confirmed" THEN "lateDenied" ELSE "denied")
                          ELSE IF phase = "confirmed" THEN "late" ELSE "applied"
            /\ UNCHANGED <<phase, session, mandate, kind>>
-Next == Admit \/ Start \/ Revoke \/ Fail \/ Confirm \/ Consume
-Spec == Init /\ [][Next]_vars
+RetireMandate == Revoke \/ Fail
+AwaitInput == /\ phase \in {"confirmed","unconfirmed"} /\ request # "admitted"
+              /\ UNCHANGED vars
+Next == Admit \/ Start \/ RetireMandate \/ Confirm \/ Consume \/ AwaitInput
+Spec == Init /\ [][Next]_vars /\ WF_vars(RetireMandate) /\ WF_vars(Confirm)
+LockReturnsReceipt == (phase = "retiring") ~> (phase \in {"confirmed","unconfirmed"})
+RetiredIsConfirmed == (phase = "retired") ~> (phase = "confirmed")
 RetiredBeforeConfirmation == phase = "confirmed" => ~session /\ ~mandate
 NoLateWrite == effect # "late"
 NoValidWrite == ~(phase = "confirmed" /\ effect = "applied")
 NoWebDenial == ~(phase = "confirmed" /\ kind = "web" /\ effect = "lateDenied")
 NoAgentDenial == ~(phase = "confirmed" /\ kind = "agent" /\ effect = "lateDenied")
 NoRevocationFailure == ~(phase = "unconfirmed" /\ ~session /\ mandate)
+NoPendingRetirement == ~(phase = "retiring" /\ request = "admitted")
+NoRetiredPendingReceipt == ~(phase = "retired" /\ request = "admitted")
 ====

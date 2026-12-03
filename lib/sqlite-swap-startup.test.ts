@@ -180,6 +180,15 @@ function assertRecovered(f: Fixture, result: ReturnType<typeof run>, phase: Phas
     assert.equal(retiredIntents(f).length, intent === 'present' ? 1 : 0);
 }
 
+test('a clean restart reopens the recovered archive with only retired intent evidence', t => {
+    const f = fixture(t);
+    interrupt(f, 'prepared');
+    assertRecovered(f, run(f, web), 'prepared', 'present');
+    const evidence = retiredIntents(f);
+    assertRecovered(f, run(f, web), 'prepared', 'present');
+    assert.deepEqual(retiredIntents(f), evidence);
+});
+
 for (const phase of phases) {
     for (const intent of ['present', 'absent'] as const) {
         for (const owner of owners) {

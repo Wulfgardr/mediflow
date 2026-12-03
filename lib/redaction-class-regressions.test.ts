@@ -28,13 +28,17 @@ for (const [defectClass, originalId] of Object.entries(originals)) test(`C-B cla
     }
 });
 
-test('C-B additional rules preserve every original and reserve clinical control without neural spans', () => {
-    for (const entry of [...original.cases, ...reserve.cases].filter(entry => entry.preserveText)) {
-        const session = createRedactionSession();
-        try { assert.equal(session.prepare({ text: entry.inputText, entities: [] }).redactedText, entry.inputText, entry.id); }
-        finally { session.close(); }
-    }
-});
+for (const [name, corpus] of [['original', original], ['reserve', reserve]] as const) {
+    test(`C-B additional rules preserve every ${name} clinical control without neural spans`, () => {
+        const controls = corpus.cases.filter(entry => entry.preserveText);
+        assert.ok(controls.length > 0, name + ' clinical controls');
+        for (const entry of controls) {
+            const session = createRedactionSession();
+            try { assert.equal(session.prepare({ text: entry.inputText, entities: [] }).redactedText, entry.inputText, entry.id); }
+            finally { session.close(); }
+        }
+    });
+}
 
 test('C-B place context redacts its clause and preserves the clinical clause after it', () => {
     const text = 'Vive a Valle di Prova; metformina 500 mg al giorno.';
