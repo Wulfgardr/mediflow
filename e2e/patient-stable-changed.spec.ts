@@ -258,6 +258,8 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     await expect(changeItems).toHaveCount(13);
     for (const label of ['Avviate', 'Sospesa', 'Concluse', 'Aggiornata', 'Fuori intervallo']) await expect(changes).toContainText(label);
     for (const item of await changeItems.all()) await expect(item.locator('summary')).toBeVisible();
+    expect((await geometry(changeItems.first())).bottomBeyondBottomPx).toBe(0);
+    await changeItems.last().scrollIntoViewIfNeeded();
     const visibleChanges = (await Promise.all((await changeItems.all()).map(geometry)))
         .filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
     expect(visibleChanges).toBe(13);
@@ -381,6 +383,8 @@ test('D gemella: un contatto nello stesso giorno si legge come voce, e una lettu
     await expect(changes).toContainText('08/02/2026');
     const twinChanges = changes.locator('[data-change-item]');
     await expect(twinChanges).toHaveCount(13);
+    expect((await geometry(twinChanges.first())).bottomBeyondBottomPx).toBe(0);
+    await twinChanges.last().scrollIntoViewIfNeeded();
     const twinGeometry = await Promise.all((await twinChanges.all()).map(geometry));
     const visibleChanges = twinGeometry.filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
     expect(visibleChanges).toBe(13);
