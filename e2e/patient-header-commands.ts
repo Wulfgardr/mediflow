@@ -3,8 +3,8 @@ import { expect, type Locator } from '@playwright/test';
 export const voiceServiceDeclared = () => process.env.E2E_LOCAL_VOICE_CONFIGURED === '1';
 
 export const headerCommandNames = (voice: boolean) => voice
-    ? ['Prescrivi', 'Registra la visita', 'Nuova voce', 'Azioni']
-    : ['Prescrivi', 'Nuova voce', 'Azioni'];
+    ? ['Prescrivi', 'Registra la visita', 'Azioni']
+    : ['Prescrivi', 'Azioni'];
 
 export const headerCommands = (header: Locator) => header.locator('a:visible,button:visible,summary:visible');
 

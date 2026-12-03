@@ -2,7 +2,7 @@ import { diaryEntrySealer } from './fixtures/sealed-diary-entry';
 import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
-import { unlockIfNeeded, openUnlockedDocument, bootstrapUnlockedSession, assertNoHorizontalOverflow, openPatientSection } from './utils';
+import { unlockIfNeeded, openUnlockedDocument, bootstrapUnlockedSession, assertNoHorizontalOverflow, openPatientSection, startEntry } from './utils';
 
 test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte', async ({ baseURL }) => {
     test.setTimeout(180_000);
@@ -112,7 +112,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await savedRow.getByRole('button', { name: /fonte-inventata-W16.txt/u }).click();
         await expect(page.getByTestId('document-preview-text')).toHaveText('Originale sintetico W16, da conservare con la voce.');
         await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+        await startEntry(page);
         await editor.fill('Bozza inventata da abbandonare senza scrivere W16.');
         await page.getByRole('form', { name: 'Nuova voce clinica', exact: true }).locator('input[type="file"]').setInputFiles({
             name: 'allegato-non-inviato-W16.txt', mimeType: 'text/plain', buffer: Buffer.from('Allegato sintetico da abbandonare.'),
@@ -126,7 +126,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await expect.poll(() => leave.evaluate(element => { const box = element.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return element === hit || element.contains(hit); })).toBe(true);
         await leave.click(); await expect(page).toHaveURL(new RegExp(`/patients/${fixture.patientId}/modules$`));
         expect(writes).toHaveLength(2); await zoom.setZoom(1);
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click(); await expect(editor).toHaveText('');
+        await startEntry(page); await expect(editor).toHaveText('');
         if (!baseline && !causal) {
             const draft = 'Resoconto sintetico nel modulo incorporato.';
             await editor.fill(draft);

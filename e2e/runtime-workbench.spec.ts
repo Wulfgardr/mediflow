@@ -1,6 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
-import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
+import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, unlockIfNeeded, startEntry } from './utils';
 import { switchPreset } from './fixtures/territorial-preset';
 import { ensureTwinPatient, twinPin, withTwinRuntime } from './fixtures/runtime-twin';
 const enabled = process.env.MEDIFLOW_TEST_RUNTIME_TWIN === '1';
@@ -98,7 +98,7 @@ test.describe('Qualifica Q-8', () => {
     }
 
     async function addNote(page: Page) {
-      await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+      await startEntry(page);
       await page.getByRole('combobox', { name: 'Tipo di voce' }).selectOption('note');
       await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(note);
       await page.getByRole('button', { name: 'Rivedi', exact: true }).click();

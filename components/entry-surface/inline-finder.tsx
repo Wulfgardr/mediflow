@@ -1,0 +1,174 @@
+'use client';
+
+import { useDeferredValue, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { v4 as uuidv4 } from 'uuid';
+import type { AifaDrug } from '@/lib/db';
+import { useLiveQueryState } from '@/lib/live-query';
+import { clinicalWords } from '@/lib/clinical-entry-index';
+import { ICD11_ITALIAN_LEXICON } from '@/lib/reference-data/icd11-italian-lexicon';
+import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
+import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { FINDER_TITLE, type FinderKind } from './finder-kinds';
+import styles from './entry-surface.module.css';
+
+export type FinderRequest = { kind: FinderKind; query: string; chip?: string; candidateIds?: string[] };
+
+const normalized = (value: string) => clinicalWords(value).map(token => token.word).join(' ');
+const matches = (query: string, ...fields: (string | undefined)[]) => {
+    const needle = normalized(query);
+    return !needle || fields.some(field => field && normalized(field).includes(needle));
+};
+const today = () => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+
+type Choice = { key: string; title: ReactNode; detail: string; pick: () => void };
+
+function Results({ choices, empty, label }: { choices: Choice[]; empty: string; label: string }) {
+    return choices.length ? <ul className={styles.results} aria-label={label}>
+        {choices.map(choice => <li key={choice.key}>
+            <button type="button" className={styles.result} onClick={choice.pick}>
+                <b>{choice.title}</b><span className="lume-code">{choice.detail}</span>
+            </button>
+        </li>)}
+    </ul> : <p className={styles.hint} role="status">{empty}</p>;
+}
+
+function SearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+    const id = useId();
+    return <label className={styles.field} htmlFor={id}>
+        <span>{label}</span>
+        <input id={id} type="search" autoFocus value={value} autoComplete="off" onChange={event => onChange(event.target.value)} />
+    </label>;
+}
+
+function DrugSearch({ query, onPick }: { query: string; onPick: (drug: AifaDrug) => void }) {
+    const deferred = useDeferredValue(query.trim());
+    const read = useLiveQueryState<AifaDrug[], AifaDrug[]>(async () => {
+        if (deferred.length < 2) return [];
+        const response = await fetch(`/api/drugs?q=${encodeURIComponent(deferred)}&limit=20`, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('Ricerca farmaci non riuscita.');
+        return response.json() as Promise<AifaDrug[]>;
+    }, [deferred], [], []);
+    if (read.error) return <p className={styles.hint} role="alert">Ricerca nel catalogo dei farmaci non riuscita.</p>;
+    if (read.loading && !(read.data ?? []).length) return <p className={styles.hint} role="status">Ricerca nel catalogo dei farmaci…</p>;
+    return <Results label="Confezioni nel catalogo" empty={deferred.length < 2 ? 'Scrivi almeno due lettere.' : `Nessuna confezione per «${deferred}».`}
+        choices={(read.data ?? []).map(drug => ({ key: drug.aic, title: drug.name, pick: () => onPick(drug),
+            detail: [drug.packaging, drug.atc ? `ATC ${drug.atc}` : undefined, `AIC ${drug.aic}`].filter(Boolean).join(' · ') }))} />;
+}
+
+export function InlineFinder({ request, catalog, onAccept, onClose }: {
+    request: FinderRequest;
+    catalog: ClinicalEntryCatalog | undefined;
+    onAccept: (item: SurfaceItem) => void;
+    onClose: () => void;
+}) {
+    const [query, setQuery] = useState(request.query);
+    const [drug, setDrug] = useState<AifaDrug | null>(null);
+    const [dosage, setDosage] = useState('');
+    const [exemption, setExemption] = useState<{ code: string; description: string; updatedAt: string | null } | null>(null);
+    const [startDate, setStartDate] = useState(today);
+    const [device, setDevice] = useState<{ id: string; code: string; description: string } | null>(null);
+    const [reason, setReason] = useState('');
+    const [error, setError] = useState('');
+    const titleId = useId();
+    const base = { id: uuidv4(), included: true, ...(request.chip ? { chip: request.chip } : {}) };
+    const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+        if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); onClose(); }
+    };
+
+    let body: ReactNode;
+    if (!catalog) body = <p className={styles.hint} role="status">Lettura dei cataloghi locali…</p>;
+    else if (request.kind === 'diagnosis') {
+        const snapshot = catalog.payload.diagnosisSnapshot;
+        const choices = snapshot ? ICD11_ITALIAN_LEXICON.flatMap(([code, , label, ...aliases]) => {
+            const row = catalog.diagnosis(code);
+            if (!row || !matches(query, code, label, ...aliases)) return [];
+            return [{ key: code, title: label, detail: `ICD-11 ${code} · WHO: ${row.title}`,
+                pick: () => onAccept({ ...base, kind: 'diagnosis', label, code, description: row.title, canonicalUri: row.uri, datasetSnapshotId: snapshot }) }];
+        }).slice(0, 12) : [];
+        body = <>
+            <SearchField label="Cerca per nome o codice" value={query} onChange={setQuery} />
+            <Results label="Diagnosi nel catalogo" choices={choices}
+                empty={snapshot ? `Nessuna diagnosi del lessico italiano per «${query}».` : 'Catalogo ICD-11 non disponibile.'} />
+        </>;
+    } else if (request.kind === 'exemption') {
+        if (exemption) body = <>
+            <p className={styles.chosen}><b>{exemption.description}</b> <span className="lume-code">{exemption.code}</span></p>
+            <label className={styles.field}><span>Data di inizio</span>
+                <input type="date" value={startDate} required onChange={event => setStartDate(event.target.value)} /></label>
+            <div className={styles.finderActions}>
+                <button type="button" className="mf-button-text" onClick={() => setExemption(null)}>Cambia scelta</button>
+                <button type="button" className="mf-button-secondary" onClick={() => {
+                    if (!/^\d{4}-\d{2}-\d{2}$/u.test(startDate)) { setError('Indica la data di inizio.'); return; }
+                    onAccept({ ...base, kind: 'exemption', label: exemption.description, code: exemption.code, description: exemption.description,
+                        catalogUpdatedAt: exemption.updatedAt, startDate });
+                }}>Aggiungi alla bozza</button>
+            </div>
+        </>;
+        else {
+            const choices = catalog.payload.exemptions.filter(row => matches(query, row.code, row.description)).slice(0, 12)
+                .map(row => ({ key: row.code, title: row.description, detail: row.code, pick: () => setExemption(row) }));
+            body = <>
+                <SearchField label="Cerca per codice o descrizione" value={query} onChange={setQuery} />
+                <Results label="Esenzioni nel catalogo" choices={choices}
+                    empty={catalog.payload.exemptions.length ? `Nessuna esenzione per «${query}».` : 'Catalogo delle esenzioni non importato.'} />
+            </>;
+        }
+    } else if (request.kind === 'prosthetic') {
+        if (device) body = <>
+            <p className={styles.chosen}><b>{device.description}</b> <span className="lume-code">{device.code}</span></p>
+            <label className={styles.field}><span>Motivazione clinica (obbligatoria)</span>
+                <textarea rows={2} value={reason} required aria-required="true" onChange={event => setReason(event.target.value)} /></label>
+            <p className={styles.hint}>Si registra come bozza di prescrizione.</p>
+            <div className={styles.finderActions}>
+                <button type="button" className="mf-button-text" onClick={() => setDevice(null)}>Cambia scelta</button>
+                <button type="button" className="mf-button-secondary" onClick={() => {
+                    if (!reason.trim()) { setError('Scrivi la motivazione clinica.'); return; }
+                    onAccept({ ...base, kind: 'prosthetic', label: device.description, code: device.code, catalogDescription: device.description,
+                        selection: { entryId: device.id, revision: catalog.payload.prostheticsRevision }, clinicalReason: reason.trim() });
+                }}>Aggiungi alla bozza</button>
+            </div>
+        </>;
+        else {
+            const allowed = request.candidateIds ? new Set(request.candidateIds) : null;
+            const choices = catalog.payload.prosthetics.filter(row => (allowed ? allowed.has(row.id) : true) && matches(allowed ? '' : query, row.code, row.description))
+                .slice(0, 20).map(row => ({ key: row.id, title: row.description, detail: `${row.codeSystem} ${row.code}`, pick: () => setDevice(row) }));
+            body = <>
+                {allowed ? null : <SearchField label="Cerca nel nomenclatore" value={query} onChange={setQuery} />}
+                <Results label="Voci del nomenclatore" choices={choices}
+                    empty={catalog.payload.prosthetics.length ? `Nessuna voce per «${query}».` : 'Nomenclatore dei presidi non importato.'} />
+            </>;
+        }
+    } else if (drug) {
+        const meta = catalog.payload.drugCatalog;
+        body = <>
+            <p className={styles.chosen}><b>{drug.name}</b> <span className="lume-code">{[drug.packaging, drug.atc ? `ATC ${drug.atc}` : undefined, `AIC ${drug.aic}`].filter(Boolean).join(' · ')}</span></p>
+            <label className={styles.field}><span>Posologia (obbligatoria)</span>
+                <input type="text" value={dosage} required aria-required="true" onChange={event => setDosage(event.target.value)} /></label>
+            <div className={styles.finderActions}>
+                <button type="button" className="mf-button-text" onClick={() => setDrug(null)}>Cambia scelta</button>
+                <button type="button" className="mf-button-secondary" onClick={() => {
+                    if (!meta) { setError('Catalogo dei farmaci non verificato: la terapia non può entrare nella bozza.'); return; }
+                    if (!dosage.trim()) { setError('Scrivi la posologia.'); return; }
+                    onAccept({ ...base, kind: 'therapy', label: drug.activePrinciple || drug.name, aic: drug.aic, drugName: drug.name,
+                        ...(drug.atc ? { atc: drug.atc } : {}), ...(drug.packaging ? { packaging: drug.packaging } : {}),
+                        catalogVersion: meta.version, catalogSha256: meta.sha256, dosage: dosage.trim() });
+                }}>Aggiungi alla bozza</button>
+            </div>
+        </>;
+    } else body = <>
+        <SearchField label="Cerca per nome, principio attivo o ATC" value={query} onChange={setQuery} />
+        <DrugSearch query={query} onPick={value => { setDrug(value); setError(''); }} />
+    </>;
+
+    return <section className={styles.finder} aria-labelledby={titleId} onKeyDown={onKeyDown} data-testid="entry-finder">
+        <header>
+            <h3 id={titleId}>{FINDER_TITLE[request.kind]}</h3>
+            <button type="button" className="mf-button-text" onClick={onClose}>Chiudi</button>
+        </header>
+        {body}
+        {error ? <p className={styles.error} role="alert">{error}</p> : null}
+    </section>;
+}

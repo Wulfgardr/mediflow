@@ -164,7 +164,7 @@ function DiarioArea({
                             Apri quadro
                           </button>
                           <PatientSheetMenu label="Azioni" trigger={props => <button {...props} className={diaryStyles.quietAction} aria-label="Azioni"><Ellipsis size={16} aria-hidden="true" /></button>}>
-                            <Link role="menuitem" href={`${entry.patientHref}/entries/new`} className={styles.ghostBtnSm}>
+                            <Link role="menuitem" href={`${entry.patientHref}/modules?voce=nuova`} className={styles.ghostBtnSm}>
                               <Plus size={12} aria-hidden="true" />
                               Nuova voce
                             </Link>

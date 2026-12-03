@@ -242,7 +242,7 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     await expect(sixth).toContainText('Riferisce crampi e debolezza.');
     const potassium = changes.getByText(/Potassio.*5,6/);
     const sourceButton = page.getByRole('button', { name: `Apri originale: ${sourceName}` });
-    const newEntry = page.getByRole('link', { name: 'Nuova voce', exact: true });
+    const newEntry = page.getByRole('textbox', { name: 'Scrivi la visita', exact: true });
     await expect(note).toBeVisible();
     await expect(changes).toContainText('Fuori intervallo');
     await expect(changes.getByText('Terapia corrente sintetica', { exact: true })).toBeVisible();
@@ -274,8 +274,8 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     await expect(changeItems.filter({ hasText: 'Farmaco 10' }).locator('details')).not.toHaveAttribute('open', '');
     await named.locator('summary').click();
     await newEntry.click();
-    await expect(page.getByRole('combobox', { name: 'Tipo di voce', exact: true })).toBeFocused();
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+    await expect(editor).toBeFocused();
     await editor.fill(draft);
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowRight');

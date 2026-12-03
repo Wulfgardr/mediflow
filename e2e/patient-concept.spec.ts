@@ -5,7 +5,7 @@ import { createConceptPatient } from './fixtures/concept-patient';
 import { availablePreview, MODEL_OPTION_ID, PATIENT_INSIGHT_CATALOG } from './fixtures/patient-insight-preview';
 import { parsePatientInsightPreviewRequest } from '../lib/ai-providers/fabric/patient-insight-preview-contract';
 import { openSyntheticPatient, unlockSyntheticSheet } from './fixtures/synthetic-sheet';
-import { assertNoHorizontalOverflow, openPatientSection, setAiLaneKillSwitch } from './utils';
+import { assertNoHorizontalOverflow, openPatientSection, setAiLaneKillSwitch, startEntry } from './utils';
 
 test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezioni', async ({ page, baseURL }) => {
     test.setTimeout(120_000);
@@ -34,7 +34,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     await openSyntheticPatient(page, taxCode, 'Sintetica Bianca', id);
     const record = page.getByTestId('lume-scheda-surface');
     await expect(record.getByText('Scompenso cardiaco').first()).toBeVisible();
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await startEntry(page);
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
     const draft = 'Bozza sintetica per il prossimo accesso della squadra ADI.';
     await editor.fill(draft);

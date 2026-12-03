@@ -34,21 +34,18 @@ async function openSyntheticToolbarPatient(page: Page) {
 for (const [width, height] of [[1320, 880], [402, 874]] as const) test(`comandi della scheda a ${width}: una fermata Tab, frecce dentro, azioni raggiungibili`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const id = await openSyntheticToolbarPatient(page);
+    await openSyntheticToolbarPatient(page);
     const header = page.getByTestId('lume-scheda-header');
     const toolbar = header.getByRole('toolbar', { name: 'Comandi della scheda', exact: true });
     const prescribe = toolbar.getByRole('button', { name: 'Prescrivi', exact: true });
-    const entry = toolbar.getByRole('link', { name: 'Nuova voce', exact: true });
     const actions = toolbar.getByRole('button', { name: 'Azioni', exact: true });
-    await expect(entry).toBeVisible();
+    await expect(toolbar.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveCount(0);
     expect(await toolbar.evaluate(root => [...root.querySelectorAll('a[href], button')].filter(item => !item.closest('[role="menu"]') && item.getClientRects().length > 0)
-        .map(item => (item as HTMLElement).tabIndex))).toEqual([0, -1, -1]);
+        .map(item => (item as HTMLElement).tabIndex))).toEqual([0, -1]);
 
     await header.getByRole('heading', { level: 1 }).focus();
     await page.keyboard.press('Tab');
     await expect(prescribe).toBeFocused();
-    await page.keyboard.press('ArrowRight');
-    await expect(entry).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(actions).toBeFocused();
     await page.keyboard.press('ArrowRight');
@@ -80,9 +77,5 @@ for (const [width, height] of [[1320, 880], [402, 874]] as const) test(`comandi 
     await page.keyboard.press('Escape');
     await expect(prescriptions).toHaveCount(0);
     await expect(prescribe).toBeFocused();
-
-    await page.keyboard.press('ArrowRight');
-    await expect(entry).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`/patients/${id}/modules\\?voce=nuova$`));
+    await expect(page.getByTestId('entry-surface-rest').getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toBeVisible();
 });
