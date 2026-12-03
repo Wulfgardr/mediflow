@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { sealPatientDocumentFile, openPatientDocumentFile } from './security/attachment-file-envelope';
 import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture';
+import { LEGACY_PIN_HEADER } from './security/pin-input';
 
 const data = mkdtempSync(join(tmpdir(), 'mediflow-web-patient-document-'));
 process.env.MEDIFLOW_DATA_DIR = data;
@@ -59,9 +60,9 @@ const scope = randomUUID();
 dbServer.insert(ambulatories).values({ id: scope, name: 'Ambulatorio inventato', isDefault: true }).run();
 cookies.cookies.set('ambulatory_id', scope);
 
-async function call(body: unknown) {
+async function call(body: unknown, headers: Record<string, string> = {}) {
     const response = await POST(new Request('http://127.0.0.1/api/patients/document-create', { method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-mediflow-archive-generation': generation }, body: JSON.stringify(body) }));
+        headers: { ...headers, 'content-type': 'application/json', 'x-mediflow-archive-generation': generation }, body: JSON.stringify(body) }));
     return { status: response.status, body: await response.json() as Record<string, unknown> };
 }
 const review = (lastName = `Inventata-${randomUUID()}`, duplicate: 'none' | 'create-separate' = 'none') => ({
@@ -317,6 +318,25 @@ const batchStage = (batchId: unknown, { row, source }: BatchRow) =>
 const batchExecute = (batchId: unknown, commandId: unknown) =>
     call({ operation: 'batch-execute', batchId, commandId });
 const creationEvents = () => dbServer.$client.prepare("SELECT event_id FROM audit_events WHERE event_type = 'patient.created' ORDER BY rowid").all();
+
+test('single and batch document creation accept a stored long PIN only after explicit confirmation', async () => {
+    const legacyPin = '0123456789abcdef'.repeat(4);
+    const active = operator('legacy-confirmation', legacyPin);
+    state.session = active;
+    const { view } = await staged();
+    assert.equal((await call({ operation: 'preview', commandId: view.commandId, viewId: view.viewId, review: review() })).status, 200);
+    const batch = await batchReview(await batchRow(1296));
+    const confirmed = { [LEGACY_PIN_HEADER]: 'confirmed' };
+    for (const body of [
+        { operation: 'execute', commandId: view.commandId, pin: legacyPin },
+        { operation: 'batch-confirm', ...batch, pin: legacyPin },
+    ]) {
+        assert.equal((await call(body)).status, 400);
+        assert.equal((await call({ ...body, pin: legacyPin + '0' }, confirmed)).status, 400);
+        assert.equal(dbServer.select().from(users).where(eq(users.id, active.userId)).get()?.failedLoginAttempts, 0);
+        assert.equal((await call(body, confirmed)).status, 200);
+    }
+});
 
 test('Dossier batch PIN authorizes exactly the reviewed rows, source bytes, archive, session and scope', async () => {
     const active = operator('batch-binding');

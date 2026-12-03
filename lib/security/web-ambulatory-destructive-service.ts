@@ -9,7 +9,7 @@ import { inspectAmbulatoryDestructivePlan, type AmbulatoryPlanBinding } from '..
 import { AMBULATORY_COMMAND_PROTOCOL, commandObject, commandOpaqueId, commandOperation, commandVersion } from '../ambulatory-destructive-command-contract';
 import { isCurrentServerSession } from './current-session-authority';
 import { verifyHostCredentials } from './host-credential-verification';
-import { isValidConfirmationPin } from './pin-input';
+import { isStoredConfirmationPin } from './pin-input';
 import type { WebSessionProjection } from './web-auth-lifecycle-owner-adapter';
 
 export const WEB_AMBULATORY_COMMAND_CAPACITY = 32;
@@ -78,7 +78,7 @@ export function createWebAmbulatoryDestructiveService(options: {
 
         async execute(request: Request, access: WebAmbulatoryAccess, input: unknown): Promise<Reply> {
             if (!commandObject(input, ['reference', 'pin']) || typeof input.reference !== 'string' || !/^[a-f0-9]{64}$/u.test(input.reference)
-                || typeof input.pin !== 'string' || !isValidConfirmationPin(input.pin)) return reply(400, 'AMBULATORY_COMMAND_INPUT_INVALID');
+                || !isStoredConfirmationPin(input.pin)) return reply(400, 'AMBULATORY_COMMAND_INPUT_INVALID');
             const reference = input.reference, { session, generation } = access;
             const entry = prepared.get(reference);
             if (!entry) return reply(409, 'AMBULATORY_COMMAND_UNKNOWN');

@@ -4,7 +4,7 @@ import { issueDevicePairingOffer } from '@/lib/network-pairing-offers-server';
 import { readNativeNetworkJson } from '@/lib/native-network-json-body';
 import { requireLocalWebAdminSession } from '@/lib/security/local-web-admin-session';
 import { verifyHostCredentials } from '@/lib/security/host-credential-verification';
-import { isValidConfirmationPin } from '@/lib/security/pin-input';
+import { acceptsConfirmationPin } from '@/lib/security/pin-input';
 
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -24,13 +24,12 @@ export async function POST(request: Request) {
     try {
         const access = await requireLocalWebAdminSession(request, true);
         if (!access) return reply({ code: 'LOCAL_ADMIN_REQUIRED' }, 403);
-        const payload = await readNativeNetworkJson(request, 128, {
+        const payload = await readNativeNetworkJson(request, 512, {
             signal: AbortSignal.any([request.signal, AbortSignal.timeout(2000)]),
             deadline: performance.now() + 2000, sensitive: true,
         }).catch(() => null);
         const pin = (payload as { pin?: unknown } | null)?.pin;
-        if (!payload || Object.keys(payload).join(',') !== 'pin' || typeof pin !== 'string'
-            || !isValidConfirmationPin(pin)) return reply({ code: 'PIN_INVALID' }, 400);
+        if (!payload || Object.keys(payload).join(',') !== 'pin' || !acceptsConfirmationPin(pin, request.headers, 'text')) return reply({ code: 'PIN_INVALID' }, 400);
 
         const verified = await verifyHostCredentials({ username: access.session.username, pin });
         if (verified.kind !== 'verified' || verified.account.id !== access.session.userId) {

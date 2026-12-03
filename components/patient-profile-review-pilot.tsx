@@ -9,7 +9,7 @@ import { isProfileReviewView, PROFILE_REVIEW_POLICY, type ProfileReviewInput,
     type ProfileReviewView } from '@/packages/patient-profile-contracts/src/review';
 import { isProfileNotesCommitReceipt, isProfileNotesCommitReference, isProfileNotesCommitView, PROFILE_NOTES_COMMIT_POLICY,
     type ProfileNotesCommitInput, type ProfileNotesCommitView, type ProfileNotesCommitReceipt } from '@/packages/patient-profile-contracts/src/notes-commit';
-import { confirmationPinError, isValidConfirmationPin, validateConfirmationPinSubmission } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 
 type Mode = 'review-only' | 'commit';
 type Prepared = ProfileReviewView | ProfileNotesCommitView;
@@ -57,10 +57,11 @@ export function PatientProfileNotesReview({ patientId, mode }: Readonly<{ patien
     const [client] = useState(() => createPatientProfileScopedBrowserAdapter());
     const endpoint = mode === 'commit' ? `/api/patients/${encodeURIComponent(patientId)}/notes-commit` : '/api/patient-profile/review';
     const [scoped, setScoped] = useState<ScopedValue>({ patientId, userId: user?.id, signal, mode, value: { kind: 'loading' } });
-    const [pin, setPin] = useState('');
+    const pinEntry = useConfirmationPin();
+    const { pin, setPin } = pinEntry;
     const [attempt, setAttempt] = useState(0);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
-    const pinError = confirmationPinError(pin) ?? pinSubmitError;
+    const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
     const generation = useRef(0);
     const pending = useRef<AbortController | null>(null);
     const activeReview = useRef<Prepared | null>(null);
@@ -166,7 +167,7 @@ export function PatientProfileNotesReview({ patientId, mode }: Readonly<{ patien
         } catch { if (token === generation.current) setValue({ kind: 'recover', expected }); }
     }
     async function confirm(view: Prepared) {
-        const pinProblem = validateConfirmationPinSubmission(pin);
+        const pinProblem = pinEntry.submissionError;
         if (pinProblem) { setPinSubmitError(pinProblem); return; }
         if (!current || value.kind !== 'review' || activeReview.current !== view || Date.now() >= view.expiresAt) return;
         activeReview.current = null;
@@ -237,9 +238,10 @@ export function PatientProfileNotesReview({ patientId, mode }: Readonly<{ patien
                 autoComplete="off" aria-invalid={Boolean(pinError)} value={pin} onChange={event => {
                     setPin(event.target.value); setPinSubmitError(null);
                 }} /></label>
+            {pinEntry.legacyControl}
             {pinError ? <p role="alert">{pinError}</p> : null}
             <div className="flex flex-wrap gap-3">
-                <Button disabled={!isValidConfirmationPin(pin)} onClick={() => void confirm(value.view)}>{mode === 'commit' ? 'Conferma e salva le note' : 'Conferma la prova senza salvare'}</Button>
+                <Button disabled={!pinEntry.valid} onClick={() => void confirm(value.view)}>{mode === 'commit' ? 'Conferma e salva le note' : 'Conferma la prova senza salvare'}</Button>
                 <Button variant="secondary" onClick={() => { retire(); setValue(unavailable); }}>Annulla la revisione</Button>
             </div>
         </> : null}

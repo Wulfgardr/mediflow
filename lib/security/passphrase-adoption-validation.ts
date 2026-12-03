@@ -1,10 +1,10 @@
+import { SECURITY_CONFIG } from './security';
 import { hasCanonicalBase64ByteLength } from './kdf-rewrap-validation';
 import { UNLOCK_KDF_VERSION } from './unlock-credential';
 
 const WRAPPED_MASTER_KEY_BYTES = 12 + 32 + 16;
 const SALT_BYTES = 16;
 const VERIFIER_BYTES = 32;
-const MAX_PIN_LENGTH = 64;
 
 /** What the browser sends to move an account from its PIN to a passphrase (ADR 0143). */
 export type PassphraseAdoptionPayload = {
@@ -45,7 +45,7 @@ function readPassphraseCredentials(body: Record<string, unknown>): PassphraseCre
 export function validatePassphraseAdoptionPayload(value: unknown): PassphraseAdoptionPayload | null {
     if (!value || typeof value !== 'object') return null;
     const body = value as Record<string, unknown>;
-    if (typeof body.currentPin !== 'string' || !body.currentPin || body.currentPin.length > MAX_PIN_LENGTH) return null;
+    if (typeof body.currentPin !== 'string' || !body.currentPin || body.currentPin.length > SECURITY_CONFIG.LEGACY_PIN_MAX_LENGTH) return null;
     const credentials = readPassphraseCredentials(body);
     return credentials && { currentPin: body.currentPin, ...credentials };
 }

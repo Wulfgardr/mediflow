@@ -110,10 +110,16 @@ test('the actual native route requires the paired session and archive and reject
     assert.deepEqual(await eligible.json(), { status: 'eligible' });
     assert.equal((await invoke({ operation: 'mediflow.chat.access-status.v1', pin, authenticated: true })).status, 400);
     assert.equal((await invoke({ operation: 'clinical.write', pin })).status, 400);
-    assert.equal((await invoke({ operation: 'mediflow.chat.access-status.v1', pin: ['Synthetic', 'passphrase'].join(' ') })).status, 400);
+    const oversizedPin = 'x'.repeat(65);
+    assert.equal((await invoke({ operation: 'mediflow.chat.access-status.v1', pin: oversizedPin })).status, 400);
+    const legacyPin = ['Synthetic', 'legacy', 'PIN'].join(' ');
+    assert.equal((await invoke({ operation: 'mediflow.chat.access-status.v1', pin: legacyPin })).status, 403);
     const confirmed = await invoke({ operation: 'mediflow.chat.access-status.v1', pin });
     assert.equal(confirmed.status, 200); assert.deepEqual(await confirmed.json(), { status: 'confirmed' });
     assert.equal(confirmed.headers.has('set-cookie'), false);
+    dbServer.update(users).set({ passwordHash: await bcrypt.hash(legacyPin, 4) }).where(eq(users.id, user.id)).run();
+    const legacy = await invoke({ operation: 'mediflow.chat.access-status.v1', pin: legacyPin });
+    assert.equal(legacy.status, 200); assert.deepEqual(await legacy.json(), { status: 'confirmed' });
     sessions.deleteSession(current.id);
     assert.equal((await invoke()).status, 403);
 });

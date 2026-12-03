@@ -173,7 +173,7 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
     assert.equal(sent[0].body.pin, '2468');
 });
 
-test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase in new PIN and submits alphanumeric new PIN', async () => {
+test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase in new PIN and submits a numeric new PIN', async () => {
     const pinInput = await import('../lib/security/pin-input.ts').catch(() => null);
     const calls: Array<{ currentPin: string; newPin: string }> = [];
     const mounted = mountContract('app/settings/accesso/page.tsx', 'default', {
@@ -197,10 +197,10 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
         },
     });
     let tree = mounted.render();
-    assert.equal(inputById(tree, 'new-pin').props.placeholder, '4-8 caratteri');
+    assert.equal(inputById(tree, 'new-pin').props.placeholder, 'da 4 a 8 cifre');
     assert.equal(inputById(tree, 'current-pin').props.inputMode, 'text');
-    assert.equal(inputById(tree, 'new-pin').props.inputMode, 'text');
-    assert.equal(inputById(tree, 'confirm-pin').props.inputMode, 'text');
+    assert.equal(inputById(tree, 'new-pin').props.inputMode, 'numeric');
+    assert.equal(inputById(tree, 'confirm-pin').props.inputMode, 'numeric');
 
     change(inputById(tree, 'current-pin'), DEMO_LONG_PIN);
     tree = mounted.render();
@@ -216,16 +216,16 @@ test('Accesso PIN change accepts existing alphanumeric PINs, blocks a passphrase
     await (disabledButton.props.onClick as () => Promise<void>)();
     assert.equal(calls.length, 0);
 
-    change(inputById(tree, 'new-pin'), ALPHANUMERIC_PIN);
+    change(inputById(tree, 'new-pin'), '01234567');
     tree = mounted.render();
-    change(inputById(tree, 'confirm-pin'), ALPHANUMERIC_PIN);
+    change(inputById(tree, 'confirm-pin'), '01234567');
     tree = mounted.render();
-    assert.equal(inputById(tree, 'new-pin').props.value, ALPHANUMERIC_PIN);
+    assert.equal(inputById(tree, 'new-pin').props.value, '01234567');
     assert.equal(text(tree).includes(EXPECTED_PASSPHRASE_MESSAGE), false);
     const enabledButton = find(tree, node => node.type === 'button' && text(node).includes('Aggiorna PIN'));
     assert.equal(enabledButton.props.disabled, false);
     await (enabledButton.props.onClick as () => Promise<void>)();
-    assert.deepEqual(calls, [{ currentPin: DEMO_LONG_PIN, newPin: ALPHANUMERIC_PIN }]);
+    assert.deepEqual(calls, [{ currentPin: DEMO_LONG_PIN, newPin: '01234567' }]);
 });
 
 test('PatientDocumentCreate confirmation PIN uses the shared length check without truncation', () => {
@@ -234,8 +234,8 @@ test('PatientDocumentCreate confirmation PIN uses the shared length check withou
     assert.ok(input.length > 0);
     assert.doesNotMatch(input, /maxLength/u);
     assert.match(input, /inputMode="text"/u);
-    assert.match(source, /const pinError = confirmationPinError\(pin\) \?\? pinSubmitError;/u);
-    assert.match(source, /const pinProblem = validateConfirmationPinSubmission\(pin\);\s*if \(pinProblem\) \{ setPinSubmitError\(pinProblem\); return; \}/u);
+    assert.match(source, /pinEntry\.error \?\? pinSubmitError;/u);
+    assert.match(source, /const pinProblem = pinEntry\.submissionError;\s*if \(pinProblem\) \{ setPinSubmitError\(pinProblem\); return; \}/u);
     assert.match(source, /role="alert"[^>]*>\{pinError\}/u);
 });
 
@@ -266,7 +266,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
                     draft: { notes: 'Nota sintetica', revision: 1, epoch: 1 },
                 },
             },
-            2: '',
+            2: { value: '', confirmed: false },
         },
         imports: {
             ...sharedPinImports(pinInput ?? undefined),

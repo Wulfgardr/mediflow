@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { useSecurity } from '@/components/security-provider';
 import { PassphraseAccessForm } from '@/components/recovery-kit';
 import { validatePinChangeInput } from '@/lib/security/pin-change';
-import { confirmationPinError } from '@/lib/security/pin-input';
+import { numericPinError, PIN_DIGIT_RANGE } from '@/lib/security/pin-input';
 import {
     SETTINGS_INPUT_CLASS,
     SETTINGS_LABEL_CLASS,
@@ -27,8 +27,8 @@ export default function SettingsAccessPage() {
     const [openForm, setOpenForm] = useState<'passphrase' | 'pin' | null>('passphrase');
     const [pinFeedback, setPinFeedback] = useState<null | { tone: 'success' | 'error'; message: string }>(null);
 
-    const newPinError = confirmationPinError(pinForm.newPin);
-    const confirmPinError = confirmationPinError(pinForm.confirmPin);
+    const newPinError = numericPinError(pinForm.newPin);
+    const confirmPinError = numericPinError(pinForm.confirmPin);
     const pinLengthError = newPinError ?? confirmPinError;
     const visiblePinFeedback = pinLengthError ? { tone: 'error' as const, message: pinLengthError } : pinFeedback;
 
@@ -102,14 +102,14 @@ export default function SettingsAccessPage() {
                     </div>
                     <div className={styles.fieldRow}>
                         <label htmlFor="new-pin" className={SETTINGS_LABEL_CLASS}>Nuovo PIN</label>
-                        <input id="new-pin" name="newPin" type="password" inputMode="text"
+                        <input id="new-pin" name="newPin" type="password" inputMode="numeric"
                             aria-invalid={Boolean(newPinError)}
                             value={pinForm.newPin} onChange={e => updatePinField('newPin', e.target.value)}
-                            placeholder="4-8 caratteri" autoComplete="new-password" spellCheck={false} className={SETTINGS_INPUT_CLASS} />
+                            placeholder={PIN_DIGIT_RANGE} autoComplete="new-password" spellCheck={false} className={SETTINGS_INPUT_CLASS} />
                     </div>
                     <div className={styles.fieldRow}>
                         <label htmlFor="confirm-pin" className={SETTINGS_LABEL_CLASS}>Conferma nuovo PIN</label>
-                        <input id="confirm-pin" name="confirmPin" type="password" inputMode="text"
+                        <input id="confirm-pin" name="confirmPin" type="password" inputMode="numeric"
                             aria-invalid={Boolean(confirmPinError)}
                             value={pinForm.confirmPin} onChange={e => updatePinField('confirmPin', e.target.value)}
                             placeholder="Ripeti il nuovo PIN" autoComplete="new-password" spellCheck={false} className={SETTINGS_INPUT_CLASS} />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 import Image from 'next/image';
 import type { NetworkPairedClientSummary } from '@/lib/api/v1/types';
 import type { DevicePairingList, DevicePairingOffer } from '@/lib/network-pairing-offer-contract';
@@ -37,16 +38,18 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
     const [pending, setPending] = useState(false);
     const [message, setMessage] = useState('');
 
+    const pinEntry = useConfirmationPin();
+
     async function createOffer(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const form = event.currentTarget;
-        const pin = new FormData(form).get('pin');
-        form.reset();
+        if (!pinEntry.valid || pending) return;
+        const { pin } = pinEntry;
+        pinEntry.setPin('');
         setPending(true);
         setMessage('');
         try {
             const response = await fetch(route, {
-                method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ pin }),
+                method: 'POST', headers: { ...mutationHeaders(), ...pinEntry.headers }, body: JSON.stringify({ pin }),
             });
             if (!response.ok) {
                 const failure = await response.json().catch(() => null) as { code?: string } | null;
@@ -106,12 +109,14 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                     onClick={() => { setConfirmingOffer(true); setMessage(''); }}>Collega un dispositivo</button>}
                 {confirmingOffer && <form className="flex flex-wrap items-end gap-2" onSubmit={event => void createOffer(event)}>
                     <label className="grid gap-1">PIN di conferma
-                        <input name="pin" type="password" minLength={4} maxLength={8} required
+                        <input name="pin" type="password" value={pinEntry.pin} onChange={event => pinEntry.setPin(event.target.value)} required
                             autoComplete="off" className="rounded-md border border-[var(--lume-rule)] px-3 py-2" />
                     </label>
-                    <button type="submit" className={styles.primaryAction} disabled={pending}>Mostra QR</button>
+                    {pinEntry.error && <p role="alert">{pinEntry.error}</p>}
+                    {pinEntry.legacyControl}
+                    <button type="submit" className={styles.primaryAction} disabled={pending || !pinEntry.valid}>Mostra QR</button>
                     <button type="button" className={styles.secondaryAction} disabled={pending}
-                        onClick={() => { setConfirmingOffer(false); setMessage(''); }}>Annulla</button>
+                        onClick={() => { setConfirmingOffer(false); pinEntry.setPin(''); setMessage(''); }}>Annulla</button>
                 </form>}
                 {offer && <div className="space-y-2">
                     <Image src={offer.image} alt="QR per collegare un dispositivo MediFlow"
