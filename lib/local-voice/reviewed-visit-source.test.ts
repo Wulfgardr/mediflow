@@ -15,6 +15,30 @@ test('the corrected dose of a known drug is the one that becomes a candidate', (
     assert.deepEqual(values('Medico: Ramipril cinque mg.'), [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
 });
 
+test('a dose is attached only to the drug it follows, never to a drug missing from the chart', () => {
+    const ramipril = [{ atc: 'C09AA05', names: ['Ramipril'] }];
+    const aspirin = reviewedVisitSource('Paziente: Prendo Ramipril 5 mg e aspirina 100 mg.', ramipril, catalog);
+    assert.deepEqual(aspirin.candidates.map(item => item.kind === 'candidate' && item.value),
+        [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
+    assert.equal(aspirin.unrepresented, true);
+    for (const text of ['Prendo aspirina 100 mg e Ramipril.', 'Prendo Ramipril e aspirina 100 mg.', 'Ramipril con aspirina 100 mg.']) {
+        const source = reviewedVisitSource(text, ramipril, catalog);
+        assert.doesNotMatch(JSON.stringify(source.candidates), /"dose":100/u, text);
+        assert.equal(source.unrepresented, true, text);
+    }
+    assert.deepEqual(values('Medico: Ramipril 5 mg, no 10 mg.', ramipril), [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 10, unit: 'mg' }]);
+    assert.equal(reviewedVisitSource('Medico: Ramipril 5 mg, no 10 mg.', ramipril, catalog).unrepresented, false);
+    assert.equal(reviewedVisitSource('Medico: Ramipril 5 mg e poi ramipril 10 mg.', ramipril, catalog).candidates.length, 0);
+});
+
+test('several chart rows of the same drug count as one drug', () => {
+    const history = [{ atc: 'C09AA05', names: ['Ramipril'] }, { atc: 'C09AA05', names: ['Ramipril', 'ramipril'] }];
+    const source = reviewedVisitSource('Paziente: Prendo Ramipril 5 mg.', history, catalog);
+    assert.deepEqual(source.candidates.map(item => item.kind === 'candidate' && item.value),
+        [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }]);
+    assert.equal(source.unrepresented, false);
+});
+
 test('measures keep the contract units and limits, and decimals do not split a sentence', () => {
     assert.deepEqual(values('Medico: Pressione 140 su 85. Frequenza 72. Saturazione 97. Temperatura 36.8 gradi. Peso 71,5 kg.'), [
         { kind: 'measurement', loinc: '8480-6', value: 140, unit: 'mm[Hg]' },

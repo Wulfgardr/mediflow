@@ -10,12 +10,16 @@ const NUMBER_WORDS: Record<string, number> = {
     dodici: 12, quindici: 15, venti: 20, venticinque: 25, trenta: 30, quaranta: 40, cinquanta: 50, cento: 100,
     duecento: 200, cinquecento: 500, mille: 1000,
 };
-const UNITS: Record<string, 'mg' | 'g' | 'ug' | 'mL' | '[iU]'> = {
+const UNIT_WORDS: Record<string, 'mg' | 'g' | 'ug' | 'mL' | '[iU]'> = {
     mg: 'mg', milligrammi: 'mg', milligrammo: 'mg', g: 'g', grammi: 'g', grammo: 'g', mcg: 'ug', ug: 'ug', 'µg': 'ug',
     microgrammi: 'ug', microgrammo: 'ug', ml: 'mL', millilitri: 'mL', millilitro: 'mL', ui: '[iU]', unità: '[iU]',
 };
+const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const UNITS = Object.fromEntries(Object.entries(UNIT_WORDS).map(([word, unit]) => [fold(word), unit]));
 const AMOUNT = String.raw`(\d{1,5}(?:[.,]\d{1,3})?|${Object.keys(NUMBER_WORDS).join('|')})`;
-const DOSE = new RegExp(String.raw`(?<![\p{L}\d])${AMOUNT}\s*(${Object.keys(UNITS).join('|')})(?![\p{L}\d])`, 'giu');
+const DOSE = new RegExp(String.raw`(?<![\p{L}\d])${AMOUNT}\s*(${Object.keys(UNITS).join('|')})(?![\p{L}\d])`, 'gu');
+const DOSE_AFTER_NAME = /^\s*,?\s*(?:(?:da|di|a|alla dose di|al dosaggio di)\s+)?$/u;
+const CORRECTION = /^\s*,?\s*(?:(?:anzi|no|cioe|pardon|scusa|scusi|correggo|volevo dire)\s*,?\s*)+$/u;
 const STOPPED = /(?<![\p{L}])(sospes|sospend|interromp|interrott|smess|smett)/iu;
 const MEASURES: { pattern: RegExp; facts: (values: number[]) => { loinc: '8480-6' | '8462-4' | '8867-4' | '59408-5' | '8310-5' | '29463-7'; value: number; unit: 'mm[Hg]' | '/min' | '%' | 'Cel' | 'kg' }[] }[] = [
     { pattern: /(?<![\p{L}])(?:pressione|PA)(?![\p{L}])[^\d]{0,24}?(\d{2,3})\s*(?:su|\/)\s*(\d{2,3})(?!\d)/giu,
@@ -30,7 +34,6 @@ const MEASURES: { pattern: RegExp; facts: (values: number[]) => { loinc: '8480-6
         facts: ([value]) => [{ loinc: '29463-7', value, unit: 'kg' }] },
 ];
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const amount = (value: string) => NUMBER_WORDS[value.toLowerCase()] ?? Number(value.replace(',', '.'));
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -41,17 +44,40 @@ function sentencesOf(text: string) {
         .map(sentence => sentence.trim()).filter(Boolean);
 }
 
+function namePattern(names: readonly string[]) {
+    const words = names.map(name => fold(name.trim())).filter(name => name.length >= 3).map(escape);
+    return words.length ? new RegExp(String.raw`(?<![\p{L}\d])(?:${words.join('|')})(?![\p{L}\d])`, 'gu') : null;
+}
+
+function dosedChain(folded: string, after: number, doses: RegExpMatchArray[]) {
+    let next = doses.findIndex(dose => dose.index! >= after);
+    if (next < 0 || !DOSE_AFTER_NAME.test(folded.slice(after, doses[next].index))) return [];
+    const chain = [next];
+    while (++next < doses.length) {
+        const previous = doses[next - 1];
+        if (!CORRECTION.test(folded.slice(previous.index! + previous[0].length, doses[next].index))) break;
+        chain.push(next);
+    }
+    return chain;
+}
+
 function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const folded = fold(sentence);
-    const named = drugs.filter(drug => drug.names.some(name => name.trim().length >= 3
-        && new RegExp(String.raw`(?<![\p{L}\d])${escape(fold(name.trim()))}(?![\p{L}\d])`, 'u').test(folded)));
-    if (named.length !== 1) return named.length ? null : [];
-    const doses = [...sentence.matchAll(DOSE)];
-    const last = doses.at(-1);
+    const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
+        .map(match => ({ atc: drug.atc, end: match.index! + match[0].length })));
+    const atcs = new Set(mentions.map(mention => mention.atc));
+    if (atcs.size !== 1) return atcs.size ? null : { facts: [], partial: false };
+    const doses = [...folded.matchAll(DOSE)];
+    const chains = mentions.map(mention => dosedChain(folded, mention.end, doses)).filter(chain => chain.length);
+    const finals = new Set(chains.map(chain => chain.at(-1)!));
+    if (finals.size > 1) return null;
+    const attached = new Set(chains.flat());
+    const last = finals.size ? doses[[...finals][0]] : null;
     const dose = last ? amount(last[1]) : null;
-    const unit = last ? UNITS[last[2].toLowerCase()] : null;
-    return [{ kind: 'therapy' as const, atc: named[0].atc, status: STOPPED.test(folded) ? 'stopped' as const : 'active' as const,
-        dose: dose !== null && Number.isFinite(dose) && dose > 0 ? dose : null, unit: dose !== null && dose > 0 ? unit : null }];
+    const valid = dose !== null && Number.isFinite(dose) && dose > 0;
+    return { partial: doses.some((_, index) => !attached.has(index)),
+        facts: [{ kind: 'therapy' as const, atc: [...atcs][0], status: STOPPED.test(folded) ? 'stopped' as const : 'active' as const,
+            dose: valid ? dose : null, unit: valid ? UNITS[last![2]] : null }] };
 }
 
 function measuresIn(sentence: string) {
@@ -66,11 +92,12 @@ export function reviewedVisitSource(text: string, drugs: readonly KnownDrug[], c
     let unrepresented = false;
     for (const sentence of sentencesOf(text)) {
         const therapies = therapiesIn(sentence, drugs);
-        const found = [...therapies ?? [], ...measuresIn(sentence)].flatMap(value => {
+        const found = [...therapies?.facts ?? [], ...measuresIn(sentence)].flatMap(value => {
             const parsed = fact.safeParse(value);
             return parsed.success && admitsFact(parsed.data, 'recorded_visit', contains) ? [parsed.data] : [];
         });
         if (therapies === null || !found.length) { unrepresented = true; continue; }
+        if (therapies.partial) unrepresented = true;
         for (const value of found) {
             if (candidates.length >= MAX_VOICE_CANDIDATES) { unrepresented = true; break; }
             candidates.push({ kind: 'candidate', dayOffset: 0, value });
