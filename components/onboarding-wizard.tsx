@@ -1,5 +1,6 @@
 'use client';
 
+import { isValidNumericPin, PIN_DIGIT_RANGE } from '@/lib/security/pin-input';
 import { useState } from 'react';
 import { identifierError } from '@/lib/patient-identity';
 import { checkPassphrase } from '@/lib/security/unlock-credential';
@@ -38,7 +39,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
     const canSubmit = checkPassphrase(formData.passphrase).ok
         && formData.passphrase.normalize('NFKC') === formData.confirmPassphrase.normalize('NFKC')
-        && formData.pin.length >= 4 && formData.pin.length <= 64 && formData.pin === formData.confirmPin;
+        && isValidNumericPin(formData.pin) && formData.pin === formData.confirmPin;
 
     const handleSubmit = async () => {
         if (!canSubmit || isSubmitting) return;
@@ -131,7 +132,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <div className={styles.stack}>
                     <header className={styles.heading}>
                         <h1>Proteggi l’accesso</h1>
-                        <p id="setup-pin-help">La passphrase apre l’archivio: usa da 15 a 128 caratteri. Il PIN separato, da 4 a 64 caratteri, serve solo per le conferme di revisione e di ruolo.</p>
+                        <p id="setup-pin-help">Per aprire l’archivio scegli una passphrase da 15 a 128 caratteri. Per confermare le operazioni scegli un PIN {PIN_DIGIT_RANGE}.</p>
                     </header>
                     <div className={styles.fields}>
                         <div className={styles.field}>
@@ -148,7 +149,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                             <label htmlFor="setup-pin">PIN di conferma</label>
                             <input
                                 type="password"
-                                inputMode="text"
+                                inputMode="numeric"
                                 id="setup-pin"
                                 value={formData.pin}
                                 onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
@@ -162,7 +163,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                             <label htmlFor="setup-confirm-pin">Conferma PIN</label>
                             <input
                                 type="password"
-                                inputMode="text"
+                                inputMode="numeric"
                                 id="setup-confirm-pin"
                                 value={formData.confirmPin}
                                 onChange={(e) => setFormData({ ...formData, confirmPin: e.target.value })}

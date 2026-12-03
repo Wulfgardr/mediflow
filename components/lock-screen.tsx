@@ -1,5 +1,6 @@
 'use client';
 
+import { SECURITY_CONFIG } from '@/lib/security/security';
 import React, { useEffect, useRef, useState } from 'react';
 import { useSecurity } from './security-provider';
 import { PassphraseAccessForm } from './recovery-kit';
@@ -19,7 +20,7 @@ export function LockScreen() {
     // One attempt at a time, whatever the controls look like when a second one arrives.
     const attempting = useRef(false);
     // Counted as the primitives count it, after normalization: what they accept can be submitted.
-    const longEnough = passphrase ? checkPassphrase(pin).ok : pin.length >= 4;
+    const longEnough = passphrase ? checkPassphrase(pin).ok : pin.length >= SECURITY_CONFIG.PIN_MIN_LENGTH;
     const [recovering, setRecovering] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);

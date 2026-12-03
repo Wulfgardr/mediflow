@@ -1,3 +1,4 @@
+import { isValidNumericPin, PIN_DIGITS_ONLY_MESSAGE } from '@/lib/security/pin-input';
 import { identifierError } from '../patient-identity';
 import { z } from 'zod';
 import { optionalTextSchema, requiredTextSchema } from './common';
@@ -5,7 +6,7 @@ import { validatePassphraseSetupCredentials } from '@/lib/security/passphrase-ad
 
 export const authSetupSchema = z.object({
     username: requiredTextSchema,
-    password: requiredTextSchema,
+    password: z.string().refine(isValidNumericPin, PIN_DIGITS_ONLY_MESSAGE),
     encryptedMasterKey: requiredTextSchema,
     salt: requiredTextSchema,
     displayName: optionalTextSchema,

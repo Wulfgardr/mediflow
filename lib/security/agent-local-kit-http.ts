@@ -1,3 +1,4 @@
+import { acceptsConfirmationPin } from '@/lib/security/pin-input';
 import 'server-only';
 import type { ServerSession } from './server-session';
 import { isTrustedWebMutationRequest } from './request-transport';
@@ -106,7 +107,7 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 if (!body || typeof body !== 'object') return denied(400, 'INVALID_INPUT');
                 const keys = Object.keys(body).sort().join(',');
                 if (keys !== 'mandate,pin' && keys !== 'kitPath,mandate,pin') return denied(400, 'INVALID_INPUT');
-                if (!validMandateInput(body.mandate) || typeof body.pin !== 'string' || !/^[0-9]{4,8}$/u.test(body.pin)) {
+                if (!validMandateInput(body.mandate) || !acceptsConfirmationPin(body.pin, request.headers, 'numeric')) {
                     return denied(400, 'INVALID_INPUT');
                 }
                 const newKitPath = body.kitPath;

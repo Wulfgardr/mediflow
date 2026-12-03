@@ -9,7 +9,7 @@ import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css
 import { notifyDbChange } from '@/lib/live-query';
 import { IntelligentHostCheckupBrowserAdapterError,
   createIntelligentHostCheckupBrowserAdapter } from '@/lib/security/intelligent-host-checkup-browser-adapter';
-import { confirmationPinError, isValidConfirmationPin } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 
 import popoverStyles from './intelligent-host-checkup-action.module.css';
 
@@ -43,7 +43,9 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
   const firstPendingCheckupId = pendingCheckups[0]?.id ?? '';
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState(firstPendingCheckupId);
-  const [pin, setPin] = useState(''), [checkupRef, setCheckupRef] = useState('');
+  const pinEntry = useConfirmationPin();
+  const { pin, setPin } = pinEntry;
+  const [checkupRef, setCheckupRef] = useState('');
   const [proposalRef, setProposalRef] = useState(''), [proposal, setProposal] = useState<Proposal | null>(null);
   const [selectedResource, setSelectedResource] = useState<SelectedResource | null>(null);
   const [committed, setCommitted] = useState(false);
@@ -92,8 +94,8 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
       window.removeEventListener('scroll', updatePopoverPosition, true);
     };
   }, [open]);
-  const pinError = confirmationPinError(pin);
-  const pinValid = isValidConfirmationPin(pin);
+  const pinError = pinEntry.error;
+  const pinValid = pinEntry.valid;
   const run = async (operation: (candidatePin: string) => Promise<void>, needsPin = false) => {
     if (busy || (needsPin && !pinValid)) return;
     const candidatePin = pin; if (needsPin) setPin(''); setBusy(true);
@@ -167,10 +169,11 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
           </ol>
           <p>Rivedi la proposta dell’assistente prima di confermare: la conferma con il PIN modifica lo stato del checkup. Non è un controllo del computer.</p>
           <p role="status" aria-live="polite" aria-atomic="true">{message}</p>
-          <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Abilitazione e revoca richiedono il PIN di almeno 4 caratteri.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
+          <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Inserisci il PIN per abilitare o revocare la gestione.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
           <label htmlFor={pinId} className="mf-field-label">Reinserisci il PIN per autorizzare</label>
           <input id={pinId} className="mf-input mf-input-sm w-full" type="password" inputMode="text"
             autoComplete="current-password" aria-invalid={Boolean(pinError)} aria-describedby={`${pinId}-reason`} value={pin} onChange={(event) => setPin(event.target.value)} />
+          {pinEntry.legacyControl}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={actionClass} aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={enroll}>Abilita gestione checkup</button>
             <button type="button" className="mf-button-destructive" aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={revokeRole}>Revoca definitivamente la gestione</button>

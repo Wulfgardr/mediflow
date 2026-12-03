@@ -1,3 +1,4 @@
+import { isStoredConfirmationPin } from '@/lib/security/pin-input';
 import { readNativeNetworkJson } from '@/lib/native-network-json-body';
 import { requirePairedNativeSession } from '@/lib/security/paired-native-session';
 import { CHAT_ACCESS_OPERATION, confirmNativeChatAccessPin, nativeChatAccessEligibility } from '@/lib/security/native-chat-access-confirmation';
@@ -28,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
             signal: AbortSignal.any([request.signal, AbortSignal.timeout(2000)]), deadline: performance.now() + 2000,
         }) as Record<string, unknown>;
         if (!body || Object.keys(body).sort().join(',') !== 'operation,pin' || body.operation !== CHAT_ACCESS_OPERATION
-            || typeof body.pin !== 'string' || !/^[0-9]{4,8}$/u.test(body.pin)) return reply('denied', 400);
+            || !isStoredConfirmationPin(body.pin)) return reply('denied', 400);
         const status = await confirmNativeChatAccessPin(session, body.pin);
         return reply(status, status === 'confirmed' ? 200 : status === 'locked' ? 423 : 403);
     } catch { return reply('denied'); }

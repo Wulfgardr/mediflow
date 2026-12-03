@@ -1,3 +1,4 @@
+import { isStoredConfirmationPin } from '@/lib/security/pin-input';
 import { erasePatientDocumentFileKey } from '@/lib/patient-document-file-verification';
 import { requireNetworkCapabilityContext } from '@/lib/network-write-context';
 import { readNativeNetworkJson } from '@/lib/native-network-json-body';
@@ -34,7 +35,7 @@ export async function POST(request: Request): Promise<Response> {
             return reply(await nativePatientDocumentService.preview(context, input.commandId, input.viewId, input.review as PatientDocumentCreateReview));
         }
         if (input.operation === 'execute' && keys === 'commandId,operation,pin'
-            && typeof input.pin === 'string' && /^[0-9]{4,8}$/u.test(input.pin)) {
+            && isStoredConfirmationPin(input.pin)) {
             return reply(await nativePatientDocumentService.execute(context, input.commandId, input.pin));
         }
         if (input.operation === 'receipt' && keys === 'commandId,operation') return reply(await nativePatientDocumentService.receipt(context, input.commandId));

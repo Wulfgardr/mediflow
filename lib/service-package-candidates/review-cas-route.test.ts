@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,7 +75,7 @@ test('WUL-923: revisione candidati richiede sessione web, precondizione CAS e ri
     const etag = check.headers.get('etag');
     assert.ok(etag);
     const username = ['synthetic', 'review', 'web'].join('-');
-    const password = createHash('sha256').update(`${username}-pin`).digest('hex').slice(0, 16);
+    const password = String(randomInt(10_000_000, 100_000_000));
     const setup = await setupRoute.POST(localRequest('http://127.0.0.1/api/auth/setup', {
         method: 'POST',
         headers: {

@@ -5,7 +5,7 @@ import { documentRequests } from './fixtures/trusted-web-request';
 import { parseWorkProfileState } from '../lib/work-profile';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
-const PIN = 'FirstUse086'; // Synthetic; exercise the existing text PIN, never a new PIN policy.
+const PIN = '01234567';
 const PASSPHRASE = 'Primo avvio sintetico sicuro';
 const endpoint = '/api/onboarding/work-profile';
 const panelSelector = '[data-testid="work-profile-onboarding"]';
@@ -157,18 +157,19 @@ async function setup(page: Page, info?: TestInfo) {
     await next.press('Enter');
     await expect(root.getByRole('heading', { name: 'Proteggi l’accesso', exact: true })).toBeVisible();
     await expect(root.getByLabel('Avanzamento della configurazione', { exact: true })).toHaveText('Passo 2 di 2');
-    await expect(root.locator('#setup-pin-help')).toContainText('da 4 a 64 caratteri');
+    await expect(root.locator('#setup-pin-help')).toContainText('da 4 a 8 cifre');
     const pin = root.getByLabel('PIN di conferma', { exact: true });
     const confirmation = root.getByLabel('Conferma PIN', { exact: true });
     const submit = root.getByRole('button', { name: 'Prepara il kit di recupero', exact: true });
     await expect(pin).toHaveAttribute('type', 'password');
-    await expect(pin).toHaveAttribute('inputmode', 'text');
+    await expect(pin).toHaveAttribute('inputmode', 'numeric');
     await expect(confirmation).toHaveAttribute('type', 'password');
     await root.getByLabel('Passphrase di accesso', { exact: true }).fill(PASSPHRASE);
     await root.getByLabel('Conferma passphrase', { exact: true }).fill(PASSPHRASE);
-    await pin.fill('abc');
-    await confirmation.fill('abc');
-    await expect(submit).toBeDisabled();
+    for (const invalid of ['abc', 'AbC!09', '012345678']) {
+        await pin.fill(invalid); await confirmation.fill(invalid);
+        await expect(submit).toBeDisabled();
+    }
     await pin.fill(PIN);
     await confirmation.fill('Mismatch086');
     await expect(root.getByText('I PIN non corrispondono.', { exact: true })).toBeVisible();

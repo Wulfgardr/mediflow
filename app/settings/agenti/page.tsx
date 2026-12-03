@@ -10,7 +10,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
 import { useAgentSettingsLoad } from '@/lib/hooks/effects/use-agent-settings-load';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
-import { isValidNumericPin, numericPinError, validateNumericPinSubmission } from '@/lib/security/pin-input';
+import { useConfirmationPin } from '@/components/use-confirmation-pin';
 import surface from '@/components/record-surface.module.css';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
 
@@ -47,9 +47,11 @@ export default function AgentSettingsPage() {
     const [selectedMandates, setSelectedMandates] = useState<Record<string, string>>({});
     const [registrations, setRegistrations] = useState<AgentRegistration[]>([]);
     const [renewing, setRenewing] = useState<string | null>(null);
-    const [approvalPin, setApprovalPin] = useState('');
+    const approvalPinEntry = useConfirmationPin('numeric');
+    const { pin: approvalPin, setPin: setApprovalPin } = approvalPinEntry;
     const [readAt, setReadAt] = useState(0);
-    const [pin, setPin] = useState('');
+    const pinEntry = useConfirmationPin('numeric');
+    const { pin, setPin } = pinEntry;
     const [hours, setHours] = useState('24');
     const [provider, setProvider] = useState<AgentMandateInput['provider']>('openai');
     const [egress, setEgress] = useState(false);
@@ -63,11 +65,12 @@ export default function AgentSettingsPage() {
     const [localKitContextCount, setLocalKitContextCount] = useState<number | null>(null);
     const [kitPathDraft, setKitPathDraft] = useState('');
     const [localKitConfirming, setLocalKitConfirming] = useState(false);
-    const [localKitPin, setLocalKitPin] = useState('');
+    const localKitPinEntry = useConfirmationPin('numeric');
+    const { pin: localKitPin, setPin: setLocalKitPin } = localKitPinEntry;
     const [localKitPinSubmitError, setLocalKitPinSubmitError] = useState<string | null>(null);
-    const pinError = numericPinError(pin) ?? pinSubmitError;
-    const approvalPinError = numericPinError(approvalPin) ?? approvalPinSubmitError;
-    const localKitPinError = numericPinError(localKitPin) ?? localKitPinSubmitError;
+    const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
+    const approvalPinError = approvalPinEntry.valid ? null : approvalPinEntry.error ?? approvalPinSubmitError;
+    const localKitPinError = localKitPinEntry.valid ? null : localKitPinEntry.error ?? localKitPinSubmitError;
     async function run(action: () => Promise<void>, clearPins = true) {
         setBusy(true); setError(null); setPinSubmitError(null); setApprovalPinSubmitError(null); setLocalKitPinSubmitError(null);
         try { await action(); } catch (failure) {
@@ -232,7 +235,7 @@ export default function AgentSettingsPage() {
             {showLocalKitConfirmation && (
                 <form className="space-y-4 border-t border-[var(--lume-record-island-rule)] pt-4" onSubmit={event => {
                     event.preventDefault();
-                    const problem = validateNumericPinSubmission(localKitPin);
+                    const problem = localKitPinEntry.submissionError;
                     if (problem) { setLocalKitPinSubmitError(problem); return; }
                     void run(async () => {
                         const keys = await generateMandateKeys();
@@ -250,7 +253,7 @@ export default function AgentSettingsPage() {
                         if (kitPathDraft.trim()) payload.kitPath = kitPathDraft.trim();
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { ...localKitPinEntry.headers, 'Content-Type': 'application/json' },
                             body: JSON.stringify(payload),
                         });
                         if (!response.ok) throw new Error(await readFailureMessage(response));
@@ -267,7 +270,7 @@ export default function AgentSettingsPage() {
                         <input
                             className={SETTINGS_INPUT_CLASS}
                             type="password"
-                            inputMode="numeric"
+                            inputMode="text"
                             autoComplete="off"
                             required
                             aria-invalid={Boolean(localKitPinError)}
@@ -276,9 +279,10 @@ export default function AgentSettingsPage() {
                             onChange={event => { setLocalKitPin(event.target.value); setLocalKitPinSubmitError(null); }}
                         />
                     </label>
+                    {localKitPinEntry.legacyControl}
                     {localKitPinError && <p id="local-kit-pin-error" role="alert">{localKitPinError}</p>}
                     <div className="flex flex-wrap gap-2">
-                        <button type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !isValidNumericPin(localKitPin)}>Consenti</button>
+                        <button type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>Consenti</button>
                         <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
                     </div>
                 </form>
@@ -342,11 +346,11 @@ export default function AgentSettingsPage() {
         </section>
         <form id="mandato-nuovo" aria-labelledby="mandato-nuovo-title" className={`${SETTINGS_CARD_CLASS} space-y-4`} onSubmit={event => {
             event.preventDefault();
-            const pinProblem = validateNumericPinSubmission(pin);
+            const pinProblem = pinEntry.submissionError;
             if (pinProblem) { setPinSubmitError(pinProblem); return; }
             void run(async () => {
                 const keys = await generateMandateKeys();
-                const response = await fetch('/api/agent-mandates', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                const response = await fetch('/api/agent-mandates', { method: 'POST', headers: { ...pinEntry.headers, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ pin, mandate: { id: crypto.randomUUID(), durationMs: Number(hours) * 3600000,
                         operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }) });
                 if (!response.ok) throw new Error('denied');
@@ -363,13 +367,14 @@ export default function AgentSettingsPage() {
                 <input type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[index]}
             </label>)}</fieldset>
             <p>Nota, trascrizione, PDF e proposte attendono la tua conferma in «Da decidere».</p>
-            <label className="block">PIN di conferma<input className={SETTINGS_INPUT_CLASS} type="password" inputMode="numeric" autoComplete="off" required aria-invalid={Boolean(pinError)} aria-describedby={pinError ? 'agent-mandate-pin-error' : undefined} value={pin} onChange={event => {
+            <label className="block">PIN di conferma<input className={SETTINGS_INPUT_CLASS} type="password" inputMode="text" autoComplete="off" required aria-invalid={Boolean(pinError)} aria-describedby={pinError ? 'agent-mandate-pin-error' : undefined} value={pin} onChange={event => {
                 setPin(event.target.value); setPinSubmitError(null);
             }} /></label>
+            {pinEntry.legacyControl}
             {pinError && <p id="agent-mandate-pin-error" role="alert">{pinError}</p>}
             <div className="flex justify-end">
                 <button className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
-                    disabled={busy || !operations.length || !isValidNumericPin(pin)}>Crea mandato</button>
+                    disabled={busy || !operations.length || !pinEntry.valid}>Crea mandato</button>
             </div>
         </form>
         {error && !(contextUnavailable && error === CONTEXT_UNAVAILABLE_MESSAGE) && <p role="alert">{error}</p>}
@@ -397,18 +402,19 @@ export default function AgentSettingsPage() {
                     {renewOnUnlock && <>
                         <p>Dal prossimo sblocco il client riceve un mandato di 24 ore con queste operazioni. Il blocco per inattività non lo ferma; «Blocca» lo revoca.</p>
                         <label className="block">PIN per {pairing.name}<input className={SETTINGS_INPUT_CLASS} type="password"
-                            inputMode="numeric" autoComplete="off" aria-invalid={Boolean(approvalPinError)} value={approvalPin} onChange={event => {
+                            inputMode="text" autoComplete="off" aria-invalid={Boolean(approvalPinError)} value={approvalPin} onChange={event => {
                                 setApprovalPin(event.target.value); setApprovalPinSubmitError(null);
                             }} /></label>
+                        {approvalPinEntry.legacyControl}
                         {approvalPinError && <p role="alert">{approvalPinError}</p>}
                     </>}
-                    <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !isValidNumericPin(approvalPin))} onClick={() => {
+                    <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
                         if (renewOnUnlock) {
-                            const approvalProblem = validateNumericPinSubmission(approvalPin);
+                            const approvalProblem = approvalPinEntry.submissionError;
                             if (approvalProblem) { setApprovalPinSubmitError(approvalProblem); return; }
                         }
                         void run(async () => {
-                            const response = await fetch('/api/agent-mandates/pairings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            const response = await fetch('/api/agent-mandates/pairings', { method: 'POST', headers: { ...approvalPinEntry.headers, 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ requestId: pairing.id, code: pairing.code, mandateRef: selected, ...(renewOnUnlock ? { renewOnUnlock, pin: approvalPin } : {}) }) });
                             if (!response.ok) throw new Error('denied'); await refresh();
                         });

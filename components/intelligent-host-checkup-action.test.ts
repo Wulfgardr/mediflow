@@ -40,6 +40,7 @@ const button = (tree: unknown, pattern: RegExp) => find(tree, node => node.type 
 const proposal = { proposalRef: 'hcsp_' + 'b'.repeat(64), targetStatus: 'completed', expectedRevision: 1,
     expiresAt: 1790000000000, resourceTitle: 'Checkup sintetico', resourceRevision: 1 };
 class AdapterError extends Error { constructor(readonly code: string) { super(code); } }
+const pinDraft = (value: string) => ({ value, confirmed: false });
 function fixture(states: Record<number, unknown> = {}, props: Record<string, unknown> = {}, fail?: string) {
     const calls: Array<{ method: string; args: unknown[] }> = [];
     const record = (method: string, result: unknown) => async (...args: unknown[]) => {
@@ -84,19 +85,19 @@ test('trigger, tooltip and main copy describe a checkup state change, not a mach
 
 test('PIN and busy states keep enrollment, definitive revocation and confirmation disabled', () => {
     for (const [pin, busy] of [['', false], ['123', false], ['1234', true]] as const) {
-        const tree = fixture({ 4: pin, 2: busy, 7: proposal }).render();
+        const tree = fixture({ 4: pinDraft(pin), 2: busy, 7: proposal }).render();
         for (const pattern of [/abilita gestione/i, /revoca definitivamente/i, /conferma modifica/i]) assert.equal(button(tree, pattern).props.disabled, true);
     }
-    const tree = fixture({ 4: '1234', 7: proposal }).render();
+    const tree = fixture({ 4: pinDraft('1234'), 7: proposal }).render();
     for (const pattern of [/abilita gestione/i, /revoca definitivamente/i, /conferma modifica/i]) assert.equal(button(tree, pattern).props.disabled, false);
     assert.equal(button(fixture({}, { ambulatoryId: null }).render(), /attiva e collega/i).props.disabled, true);
 });
 
 test('enroll and definitive revocation retain exact callbacks and clear the typed PIN', async () => {
-    const harness = fixture({ 4: '1234' });
+    const harness = fixture({ 4: pinDraft('1234') });
     await click(button(harness.render(), /abilita gestione/i));
-    assert.deepEqual(harness.calls, [{ method: 'enroll', args: ['1234'] }]); assert.equal(harness.values.get(4), '');
-    harness.values.set(4, '5678'); await click(button(harness.render(), /revoca definitivamente/i));
+    assert.deepEqual(harness.calls, [{ method: 'enroll', args: ['1234'] }]); assert.equal(find(harness.render(), node => node.type === 'input' && node.props.type === 'password').props.value, '');
+    harness.values.set(4, pinDraft('5678')); await click(button(harness.render(), /revoca definitivamente/i));
     assert.deepEqual(harness.calls.slice(1), [{ method: 'revokeRole', args: ['5678'] }, { method: 'reset', args: [] }]);
     assert.equal(harness.values.get(5), ''); assert.equal(harness.values.get(7), null);
     assert.match(text(harness.render()), /revocata definitivamente/);
@@ -124,22 +125,22 @@ test('read/confirm/replay preserve proposed target, PIN, callback arguments and 
     const harness = fixture({ 6: '  ' + proposal.proposalRef + '  ' });
     await click(button(harness.render(), /rileggi proposta/i));
     assert.deepEqual(harness.calls[0], { method: 'read', args: ['synthetic-patient', proposal.proposalRef] });
-    harness.values.set(4, '1234'); await click(button(harness.render(), /conferma modifica/i));
+    harness.values.set(4, pinDraft('1234')); await click(button(harness.render(), /conferma modifica/i));
     assert.deepEqual(harness.calls[1], { method: 'confirm', args: ['synthetic-patient', proposal, '1234'] });
     assert.deepEqual(harness.calls[2], { method: 'notifyDbChange', args: ['checkups'] });
-    assert.equal(harness.values.get(4), ''); assert.equal(harness.values.get(9), true);
+    assert.equal(find(harness.render(), node => node.type === 'input' && node.props.type === 'password').props.value, ''); assert.equal(harness.values.get(9), true);
     assert.match(text(harness.render()), /eseguito alla versione 2/i);
-    harness.values.set(4, '5678'); await click(button(harness.render(), /rileggi conferma/i));
+    harness.values.set(4, pinDraft('5678')); await click(button(harness.render(), /rileggi conferma/i));
     assert.equal(harness.calls[3].method, 'confirm', 'same adapter method; replay prevention remains adapter-owned');
     assert.match(text(harness.render()), /nessuna seconda scrittura/i);
 });
 
 for (const code of ['session_unavailable', 'role_unavailable', 'conflict', 'expired', 'host_unavailable']) {
     test(`checkup ${code}: preserves the error branch and presents a recovery action`, async () => {
-        const harness = fixture({ 4: '1234' }, {}, code); await click(button(harness.render(), /abilita gestione/i));
+        const harness = fixture({ 4: pinDraft('1234') }, {}, code); await click(button(harness.render(), /abilita gestione/i));
         const status = find(harness.render(), node => node.props.role === 'status');
         assert.equal(status.props['aria-live'], 'polite'); assert.equal(status.props['aria-atomic'], 'true');
         assert.match(text(status), /sblocca|verifica|richiedi/i); assert.doesNotMatch(text(status), /abilitata per questa sessione/i);
-        assert.equal(harness.values.get(2), false); assert.equal(harness.values.get(4), '');
+        assert.equal(harness.values.get(2), false); assert.equal(find(harness.render(), node => node.type === 'input' && node.props.type === 'password').props.value, '');
     });
 }

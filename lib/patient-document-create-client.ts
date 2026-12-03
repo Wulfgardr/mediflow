@@ -15,10 +15,11 @@ export type PatientDocumentResponse = Readonly<{ status: number; body: Record<st
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
-export async function requestPatientDocument(body: Record<string, unknown>, signal: AbortSignal): Promise<PatientDocumentResponse> {
+export async function requestPatientDocument(body: Record<string, unknown>, signal: AbortSignal,
+    pinHeaders?: Readonly<Record<string, string>>): Promise<PatientDocumentResponse> {
     signal.throwIfAborted();
     const response = await fetch('/api/patients/document-create', { method: 'POST', signal, credentials: 'same-origin', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'x-mediflow-archive-generation': clientArchiveGeneration() }, body: JSON.stringify(body) });
+        headers: { ...pinHeaders, 'Content-Type': 'application/json', 'x-mediflow-archive-generation': clientArchiveGeneration() }, body: JSON.stringify(body) });
     const parsed = await response.json().catch(() => null) as unknown;
     return { status: response.status, body: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null };
 }

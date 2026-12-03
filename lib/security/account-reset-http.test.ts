@@ -42,6 +42,8 @@ test('real Next HTTP reset survives SIGKILL at each durable boundary and refuses
     { timeout: 900000, skip: POSIX_PROCESS_GROUPS ? false : 'richiede i gruppi di processi POSIX' }, async t => {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-reset-http-'));
     const workspace = path.join(temporary, 'workspace'); fs.mkdirSync(workspace);
+    const pinPolicy = 'native/MediFlowMac/Sources/MediFlowAppleShared/Resources/confirmation-pin.json';
+    fs.cpSync(path.join(root, pinPolicy), path.join(workspace, pinPolicy));
     for (const entry of ['app', 'components', 'lib', 'packages', 'scripts', 'drizzle', 'public', 'instrumentation.ts',
         'package.json', 'package-lock.json', 'tsconfig.json', 'next-env.d.ts', 'postcss.config.mjs']) {
         if (fs.existsSync(path.join(root, entry))) fs.cpSync(path.join(root, entry), path.join(workspace, entry), { recursive: true });
