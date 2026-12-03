@@ -73,11 +73,7 @@ export default function SettingsAccessPage() {
 
     return (
         <section className={styles.page} data-testid="settings-access-section">
-            <header className={styles.intro}>
-                <h2>Accesso e dispositivi</h2>
-            </header>
-
-            <Disclosure title={passphrase ? 'Sblocco con passphrase' : 'Passa dal PIN alla passphrase'} headingLevel={3}
+            <Disclosure title={passphrase ? 'Sblocco con passphrase' : 'Passa dal PIN alla passphrase'} headingLevel={2}
                 className={styles.section} open={openForm === 'passphrase'}
                 onOpenChange={open => setOpenForm(open ? 'passphrase' : null)}>
                 <div className={styles.form} data-testid={passphrase ? 'settings-access-passphrase' : 'settings-access-adopt'}>
@@ -89,7 +85,7 @@ export default function SettingsAccessPage() {
                 </div>
             </Disclosure>
 
-            {!passphrase && <Disclosure title="Cambio PIN" headingLevel={3} className={styles.section}
+            {!passphrase && <Disclosure title="Cambio PIN" headingLevel={2} className={styles.section}
                 open={openForm === 'pin'} onOpenChange={open => setOpenForm(open ? 'pin' : null)}>
                 <div className={styles.form} aria-busy={isChangingPin}>
                     <div className={styles.fieldRow}>
@@ -124,7 +120,7 @@ export default function SettingsAccessPage() {
             </Disclosure>}
 
             <section className={styles.section} aria-labelledby="settings-current-session-title">
-                <h3 id="settings-current-session-title" className={styles.heading}>Sessione corrente</h3>
+                <h2 id="settings-current-session-title" className={styles.heading}>Sessione corrente</h2>
                 <div className={styles.row}>
                     <div>
                         <p className={styles.strong}>{user?.displayName || 'Admin'}</p>

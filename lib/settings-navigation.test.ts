@@ -11,6 +11,7 @@ import {
     isSettingsItemActive,
     isSettingsSectionOpen,
     searchSettingsNav,
+    settingsPageHeading,
     settingsReturnTarget,
     settingsRoutePath,
 } from './settings-navigation';
@@ -147,4 +148,14 @@ test('pages inside Avanzate return to the Avanzate index, the others to the over
     for (const pathname of ['/settings/avanzate', '/settings/profilo', '/settings/ai/chatgpt']) {
         assert.deepEqual(settingsReturnTarget(pathname), { href: '/settings', label: 'Torna alle impostazioni' });
     }
+});
+
+test('the page title is the index label and the path names only the parent page', () => {
+    assert.deepEqual(settingsPageHeading('/settings'), { title: 'Impostazioni' });
+    assert.deepEqual(settingsPageHeading('/settings/unknown'), { title: 'Impostazioni' });
+    for (const section of SETTINGS_SECTIONS) assert.deepEqual(settingsPageHeading(section.href), { title: section.label }, section.href);
+    for (const { item, parent } of SETTINGS_NAV_ENTRIES.filter(entry => entry.parent)) {
+        assert.deepEqual(settingsPageHeading(settingsRoutePath(item)), { title: item.label, parent: { href: parent!.href, label: parent!.label } }, item.href);
+    }
+    assert.equal(settingsPageHeading('/settings/ai/funzioni').title, 'Regolazioni delle funzioni');
 });

@@ -48,7 +48,7 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
             await sidebar.locator('a[href="/settings/avanzate"]:visible').click();
             await expect(page).toHaveURL(/\/settings\/avanzate$/u);
             const index = content.getByTestId('settings-advanced-section');
-            await expect(index.getByRole('heading', { name: 'Avanzate', exact: true })).toBeVisible();
+            await expect(page.getByRole('heading', { level: 1, name: 'Avanzate', exact: true })).toBeVisible();
             expect(await index.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual(advanced);
             await expect(index.getByRole('heading', { name: 'Azione irreversibile', exact: true })).toBeVisible();
             await capture('indice-avanzate', theme);
@@ -59,6 +59,8 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await expect(current).toHaveCount(1);
         await expect(current).toHaveAttribute('href', '/settings/ai/governance');
         await expect(current).toHaveText('Verifiche dei modelli');
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Verifiche dei modelli');
+        await expect(page.locator('main a[href="/settings/avanzate"]', { hasText: 'Avanzate' }).first()).toBeVisible();
         const back = content.getByRole('link', { name: 'Torna ad Avanzate', exact: true });
         if (width >= 1024) await expect(back).toBeHidden();
         else {
@@ -80,14 +82,16 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await expect(page).toHaveURL(/\/settings\/aspetto$/u);
         await expect(content.locator('a[href="/settings"]', { hasText: 'Torna alle impostazioni' })).toHaveCount(1);
         await sidebar.locator('a[href="/settings/ambulatories"]:visible').click();
-        const ambulatoryHeading = await content.getByRole('heading', { name: 'Sedi e ambulatori', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
+        await expect(page.getByRole('heading', { level: 1, name: 'Sedi e ambulatori', exact: true })).toBeVisible();
+        const ambulatoryHeading = await content.getByRole('heading', { level: 2, name: 'Sedi configurate', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         await sidebar.locator('a[href="/settings/intelligenza"]:visible').click();
         await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Intelligenza e riservatezza');
         if (width < 1024) {
             for (const child of ['/settings/ai/chatgpt', '/settings/agenti']) await expect(sidebar.locator(`a[href="${child}"]:visible`)).toHaveCount(1);
             await capture('sezioni-intelligenza', theme);
         }
-        const functionsHeading = await content.getByRole('heading', { name: 'Intelligenza e riservatezza', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
+        await expect(page.getByRole('heading', { level: 1, name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
+        const functionsHeading = await content.getByRole('heading', { level: 2, name: 'Funzioni', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         expect(functionsHeading).toEqual(ambulatoryHeading);
         await expect(content.getByText('Intelligenza locale', { exact: true })).toHaveCount(0);
 

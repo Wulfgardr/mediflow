@@ -271,3 +271,13 @@ export function settingsReturnTarget(pathname: string): { href: string; label: s
         ? { href: parent.href, label: 'Torna ad Avanzate' }
         : { href: SETTINGS_OVERVIEW.href, label: 'Torna alle impostazioni' };
 }
+
+export type SettingsPageHeading = { title: string; parent?: { href: string; label: string } };
+
+export function settingsPageHeading(pathname: string): SettingsPageHeading {
+    const entry = SETTINGS_NAV_ENTRIES.find(candidate => candidate.item !== SETTINGS_OVERVIEW && settingsRoutePath(candidate.item) === pathname);
+    if (!entry) return { title: 'Impostazioni' };
+    return entry.parent
+        ? { title: entry.item.label, parent: { href: entry.parent.href, label: entry.parent.label } }
+        : { title: entry.item.label };
+}

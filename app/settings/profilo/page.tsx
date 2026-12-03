@@ -66,11 +66,8 @@ export default function SettingsProfilePage() {
 
     return (
         <section className={styles.page} data-testid="settings-profile-section">
-            <header className={styles.intro}>
-                <h2>Profilo</h2>
-            </header>
             <section className={styles.section} aria-labelledby="settings-account-profile-title" aria-busy={state.busy}>
-                <h3 id="settings-account-profile-title" className={styles.heading}>Nome medico e ambulatorio</h3>
+                <h2 id="settings-account-profile-title" className={styles.heading}>Nome medico e ambulatorio</h2>
                 <div className={styles.form}>
                     <div className={styles.fieldRow}>
                         <label htmlFor="doctor-name" className={SETTINGS_LABEL_CLASS}>
@@ -137,11 +134,11 @@ export default function SettingsProfilePage() {
                     </div>
                 </div>
             </section>
-            <Disclosure title="Il tuo modo di lavorare" headingLevel={3} className={styles.section}
+            <Disclosure title="Il tuo modo di lavorare" headingLevel={2} className={styles.section}
                 open={workProfileOpen} onOpenChange={setWorkProfileOpen}>
                 <WorkProfileSettings showHeading={false} />
             </Disclosure>
-            <Disclosure title="Personalizzazione territoriale" headingLevel={3} className={styles.section}>
+            <Disclosure title="Personalizzazione territoriale" headingLevel={2} className={styles.section}>
                 <TerritorialPackSettings />
             </Disclosure>
         </section>

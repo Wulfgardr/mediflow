@@ -469,3 +469,61 @@
     border-top: 1px solid var(--lume-record-island-rule);
     border-radius: 0;
 }
+
+.spacing {
+    --settings-space-related: 8px;
+    --settings-space-field: 12px;
+    --settings-space-action: 20px;
+    --settings-space-island: 16px;
+}
+
+.page {
+    display: grid;
+    gap: var(--settings-space-island);
+    min-width: 0;
+    color: var(--lume-ink);
+    font: var(--type-body);
+}
+
+.island {
+    composes: settingSurface;
+    display: grid;
+    gap: var(--settings-space-field);
+    min-width: 0;
+}
+
+.islandTitle,
+:root .subroute :is(h2, .islandTitle),
+:root .subroute h2 :global(button[data-disclosure-control]) {
+    margin: 0;
+    color: var(--lume-ink);
+    font: var(--type-record-island);
+}
+
+.copy {
+    max-width: 70ch;
+    margin: 0;
+    color: var(--lume-ink-muted);
+    font: var(--type-meta);
+    overflow-wrap: anywhere;
+}
+
+.stack {
+    display: grid;
+    gap: var(--settings-space-field);
+    min-width: 0;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: calc(var(--settings-space-action) - var(--settings-space-field));
+}
+
+.actions > * {
+    max-width: 100%;
+    min-width: 0;
+}
