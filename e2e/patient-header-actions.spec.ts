@@ -76,7 +76,7 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
  const steps=page.getByRole('list',{name:'Passi per gestire il checkup'});
  await expect(steps.getByRole('listitem')).toHaveCount(3);
  await expect(page.getByRole('button',{name:'Revoca definitivamente la gestione',exact:true})).toHaveClass(/mf-button-destructive/);
- await expect(page.getByRole('button',{name:'Abilita gestione checkup',exact:true})).toHaveAccessibleDescription('Abilitazione e revoca richiedono il PIN di almeno 4 caratteri.');
+ await expect(page.getByRole('button',{name:'Abilita gestione checkup',exact:true})).toHaveAccessibleDescription('Inserisci il PIN per abilitare o revocare la gestione.');
  await expect(page.getByLabel('Reinserisci il PIN per autorizzare')).toBeVisible();
  await expect(page.getByRole('button',{name:'Abilita gestione checkup',exact:true})).toBeDisabled();
  await page.keyboard.press('Escape');
