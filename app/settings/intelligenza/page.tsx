@@ -24,6 +24,7 @@ import {
 } from '@/lib/intelligence-overview';
 import type { FunctionModelPreferences } from '@/lib/ai-providers/fabric/function-model-preferences';
 import { notifyDbChange } from '@/lib/live-query';
+import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
 import { useHashTarget } from '@/lib/hooks/use-hash-target';
 import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
 import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
@@ -145,6 +146,8 @@ export default function SettingsIntelligencePage() {
     usePreferencesRead(client, active, revision);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
     const voiceModel = useLocalVoiceModelInstall();
+    const dictationView = localVoiceModelView(voiceModel.state);
+    useHashArrival(DICTATION_ANCHOR, { ready: dictationView !== null });
     const reread = () => setRevision(value => value + 1);
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
@@ -214,7 +217,7 @@ export default function SettingsIntelligencePage() {
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>Applica</button>
             </div> : null}
 
-            {localVoiceModelView(voiceModel.state) ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
+            {dictationView ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
                 aria-labelledby="intelligence-dictation-title" data-settings-section="local-voice">
                 <h2 id="intelligence-dictation-title" className={lume.islandTitle}>Dettatura</h2>
                 <LocalVoiceModelInstallView {...voiceModel} />

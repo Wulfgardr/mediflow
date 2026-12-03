@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Lock, Shield } from 'lucide-react';
 import { Disclosure } from '@/components/disclosure';
 import { SettingsDevicesSection } from '@/components/settings/devices-section';
-import { useHashTarget } from '@/lib/hooks/use-hash-target';
+import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
 import styles from '@/components/settings/account-pages.module.css';
 import { cn } from '@/lib/utils';
 import { useSecurity } from '@/components/security-provider';
@@ -26,12 +26,7 @@ export default function SettingsAccessPage() {
     const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
     const [isChangingPin, setIsChangingPin] = useState(false);
     const [openForm, setOpenForm] = useState<'passphrase' | 'pin' | null>('passphrase');
-    const pinTargeted = useHashTarget(CHANGE_PIN_ANCHOR);
-    const [seenPinTarget, setSeenPinTarget] = useState(false);
-    if (pinTargeted !== seenPinTarget) {
-        setSeenPinTarget(pinTargeted);
-        if (pinTargeted) setOpenForm('pin');
-    }
+    useHashArrival(CHANGE_PIN_ANCHOR, { onArrive: () => setOpenForm('pin') });
     const [pinFeedback, setPinFeedback] = useState<null | { tone: 'success' | 'error'; message: string }>(null);
 
     const newPinError = numericPinError(pinForm.newPin);
