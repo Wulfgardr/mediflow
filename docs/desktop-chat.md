@@ -2,17 +2,65 @@
 
 Il server usa Node 24 su una postazione con MediFlow aperto. La ricerca del paziente resta nel Web locale. Claude Desktop e Codex in ChatGPT hanno ciascuno un proprio collegamento. Il medico sceglie quale conversazione riceve i dati.
 
-## Primo collegamento
+## Installare il pacchetto
 
-1. Nel terminale esegui il comando seguente dalla cartella del progetto. Sostituisci `PORTA` con quella del Web locale. Per Codex in ChatGPT usa `chatgpt_codex_local` al posto di `claude_desktop`.
+Il pacchetto contiene il server, la carta e un registro con le impronte SHA-256 dei propri file. Non contiene chiavi, credenziali o dati dei pazienti. Vale per una postazione: fissa il percorso di Node 24, la revisione di MediFlow e la directory dell’archivio.
+
+1. Costruisci MediFlow da una revisione registrata, senza modifiche in sospeso (`npm run build`). Poi crea il pacchetto in una cartella nuova, indicando la directory fisica dell’archivio:
 
    ```text
-   node scripts/desktop-chat-mcp-stdio.mjs collega claude_desktop http://127.0.0.1:PORTA
+   node scripts/package-desktop-chat.mjs crea /percorso/nuova-cartella /percorso/archivio
    ```
 
-2. In **Impostazioni → Agenti** prepara il mandato per il fornitore scelto. Abilita la chat corrispondente, l’apertura della visita, il deposito delle note, le proposte di terapie, diagnosi e controlli e la chiusura della visita. Autorizza il passaggio al fornitore. Aggiorna le richieste, confronta il codice con quello del terminale ed approva il collegamento.
-3. Nella configurazione MCP locale dell’app indica come comando il percorso assoluto di Node 24. Inserisci come argomenti distinti il percorso assoluto di `scripts/desktop-chat-mcp-stdio.mjs`, `stdio`, il nome dell’host, l’origine loopback ed il `requestId` restituito dal comando. La directory privata delle credenziali dipende dalla postazione. Puoi indicarne una con `MEDIFLOW_DESKTOP_CREDENTIALS`. Il collegamento vale per l’impronta dei file del trasporto presenti al pairing.
-4. Per usare anche **Apri in MediFlow**, configura `MEDIFLOW_DATA_DIR` con la directory fisica dell’archivio e `MEDIFLOW_PLUGIN_EXPECTED_REVISION` con la revisione del launcher installato. L’intento apre la vista tramite il launcher locale.
+   Il comando stampa versione, revisione, impronta e i percorsi di ciò che ha creato.
+2. **Claude Desktop.** Apri le impostazioni delle estensioni ed installa il file `mediflow-desktop-<versione>.mcpb`. Autorizza gli strumenti quando Claude lo chiede.
+3. **Codex in ChatGPT.** Aggiungi la cartella `codex` come marketplace locale ed installa `mediflow-desktop`:
+
+   ```text
+   codex plugin marketplace add /percorso/nuova-cartella/codex
+   codex plugin add mediflow-desktop@mediflow-desktop-local
+   ```
+
+4. Chiedi il collegamento per l’app che usi. Sostituisci `PORTA` con quella del Web locale. Per Codex in ChatGPT usa `chatgpt_codex_local` al posto di `claude_desktop`.
+
+   ```text
+   node /percorso/nuova-cartella/codex/plugins/mediflow-desktop/server/launch.mjs collega claude_desktop http://127.0.0.1:PORTA
+   ```
+
+5. In **Impostazioni → Agenti** prepara il mandato per il fornitore scelto. Abilita la chat corrispondente, l’apertura della visita, il deposito delle note, le proposte di terapie, diagnosi e controlli e la chiusura della visita. Autorizza il passaggio al fornitore. Aggiorna le richieste, confronta il codice con quello del terminale ed approva il collegamento.
+6. Apri una nuova conversazione. Prima del collegamento, e dopo una revoca, la chat vede soltanto **Apri in MediFlow**.
+
+Ogni app ha un solo collegamento. Un nuovo `collega` sostituisce il precedente. Le credenziali stanno in una directory privata della postazione, distinta per app e per impronta del pacchetto. Puoi indicarne un’altra con `MEDIFLOW_DESKTOP_CREDENTIALS`.
+
+Per controllare ciò che è installato confronta versione, revisione ed impronta con quelle stampate alla creazione:
+
+```text
+node scripts/package-desktop-chat.mjs verifica /percorso/dell-estensione-installata
+```
+
+Se un file del pacchetto è cambiato, il server non parte.
+
+## Aggiornare, revocare, rimuovere
+
+Per aggiornare crea un nuovo pacchetto da una nuova build ed installalo al posto del precedente. L’impronta cambia: il collegamento ed i consensi di prima non valgono più e va chiesto un nuovo collegamento. Il pacchetto installato non segue la cartella di sviluppo.
+
+Per revocare, in **Impostazioni → Agenti** revoca l’accesso dell’app. La chat torna alla sola navigazione. I dati già letti dalla conversazione restano presso il fornitore.
+
+Per rimuovere, disinstalla l’estensione o il plugin dall’app ed elimina le credenziali locali:
+
+```text
+node /percorso/nuova-cartella/codex/plugins/mediflow-desktop/server/launch.mjs scollega claude_desktop
+```
+
+## Dal checkout di sviluppo
+
+Per provare una modifica senza pacchetto, chiedi il collegamento con `node scripts/desktop-chat-mcp-stdio.mjs collega claude_desktop http://127.0.0.1:PORTA`. Nella configurazione MCP dell’app indica il percorso assoluto di Node 24 e, come argomenti distinti, quello di `scripts/desktop-chat-mcp-stdio.mjs`, `stdio` ed il nome dell’host. Il collegamento vale per l’impronta dei file del trasporto presenti in quel momento. Per **Apri in MediFlow** configura `MEDIFLOW_DATA_DIR` con la directory fisica dell’archivio e `MEDIFLOW_PLUGIN_EXPECTED_REVISION` con la revisione del launcher installato.
+
+## La carta nella conversazione
+
+Nelle app che mostrano le viste MCP, ogni risposta di MediFlow compare anche come carta. Dopo una richiesta la carta mostra il codice da incollare nella scheda. Dopo la lettura elenca i fatti autorizzati con codici, valori e giorni relativi. Per ogni fatto scegli la sezione della nota, oppure lo isoli come digressione, altra persona, interruzione o telefonata. **Aggiorna la bozza** salva la disposizione. **Deposita in Da decidere** chiude la visita: la scheda cambia soltanto quando decidi lì.
+
+La carta riceve gli stessi dati autorizzati che riceve la chat e non contatta la rete. Nomi di farmaci e diagnosi restano in MediFlow. Dopo cinque minuti senza gesti, a richiesta annullata, a vista chiusa o quando MediFlow rifiuta un’operazione, la carta toglie i fatti dallo schermo. Se revochi il rilascio nel Web, MediFlow rifiuta il deposito chiesto dalla carta.
 
 ## Richiedere i dati e depositare una visita
 

@@ -1,97 +1,22 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { installLoopbackIngress } from '../security/loopback-ingress.mjs';
 import { openAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
-import { readSqliteArchiveGeneration } from '../archive-generation';
 import { createAgentMandateStore } from '../agent-mandate-store';
-import { createAgentPairingStore } from '../agent-pairing-store';
-import { issueSyntheticWebSessionContext, retireSyntheticWebSession } from '../security/web-auth-lifecycle-owner-test-fixture';
-import { resolve } from '../security/web-auth-lifecycle-owner-adapter';
 import { readDesktopSection } from './read-sections';
 import { previewDesktopRequest, confirmDesktopRequest } from '../security/desktop-chat-owner-port';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
 import type { ClinicalProjection } from './release-contract';
+import { desktopChatFixture, stdioClient, SYNTHETIC_CLIENT } from './stdio.test-support.ts';
+import { CARD_META, CARD_MIME_TYPE, CARD_URI } from '../../plugins/mediflow-desktop/src/card-resource.mjs';
 
 const cli = fileURLToPath(new URL('../../scripts/desktop-chat-mcp-stdio.mjs', import.meta.url));
-function stdio(t: TestContext, args: string[], env: NodeJS.ProcessEnv) {
-    const child = spawn(process.execPath, [cli, 'stdio', ...args], { env, stdio: 'pipe' });
-    const output: string[] = [];
-    child.stderr.on('data', data => output.push(data.toString()));
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    let sequence = 0;
-    async function send(method: string, params: unknown) {
-        const id = ++sequence;
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-        const result = await lines.next();
-        assert.equal(result.done, false, output.join(''));
-        output.push(result.value!);
-        const frame = JSON.parse(result.value!);
-        assert.equal(frame.id, id);
-        return frame;
-    }
-    const exited = new Promise<void>(done => child.once('close', () => done()));
-    t.after(async () => { child.stdin.end(); await exited; });
-    const call = async (name: string, input: unknown) => (await send('tools/call', { name, arguments: input })).result;
-    return { send, call, output, close: async () => { child.stdin.end(); await exited; }, notify() { child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); } };
-}
+const stdio = (t: TestContext, args: string[], env: NodeJS.ProcessEnv) => stdioClient(t, process.execPath, [cli, 'stdio', ...args], env);
 
 test('stdio pairs both recipients on loopback and deposits only approved patient facts', { timeout: 60000 }, async t => {
-    const root = mkdtempSync(join(tmpdir(), 'desktop chat '));
-    process.env.MEDIFLOW_DATA_DIR = root;
-    process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
-    const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: join(root, 'host credentials') };
-    const { openDbServer, dbServer } = await import('../db-server.ts');
-    const database = openDbServer();
-    const generation = readSqliteArchiveGeneration(database);
-    const actor = 'synthetic-desktop-doctor', patientId = 'local-subject-sentinel', fiscalCode = 'RSSMRA80A01H501U';
-    database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
-        .run(actor, actor, 'admin', 'synthetic', 'synthetic', 'synthetic');
-    database.prepare('INSERT INTO patients(id,tax_code,first_name,last_name,address) VALUES (?,?,?,?,?)')
-        .run(patientId, fiscalCode, 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
-    for (const [id, value] of [['one', '125'], ['two', '130']]) {
-        database.prepare("INSERT INTO observations(id,patient_id,code_system,code,display,unit_system,unit_code,value,observed_at,notes) VALUES (?,?,'LOINC','8480-6','PrivateLabel','UCUM','mm[Hg]',?,unixepoch(),'PrivatePhoneCall')")
-            .run(id, patientId, value);
-    }
-    const web = issueSyntheticWebSessionContext({ id: actor, username: actor, role: 'admin' }, 'desktop-stdio');
-    const session = resolve(web.session.id, web.controlId);
-    assert(session.status === 'active');
-    const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const jwk = keys.publicKey.export({ format: 'jwk' });
-    const publicKey = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64');
-    const privateKey = keys.privateKey.export({ type: 'pkcs8', format: 'der' });
-    installLoopbackIngress();
-    const pairing = await import('../../app/api/agent/v1/pairings/route.ts');
-    const context = await import('../../app/api/agent/v1/context/route.ts');
-    const desktop = await import('../../app/api/agent/v1/desktop-chat/route.ts');
-    const api = createServer(async (req, res) => {
-        const controller = new AbortController();
-        res.on('close', () => controller.abort());
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const request = new Request('http://127.0.0.1' + req.url, { signal: controller.signal, headers: req.headers as Record<string, string>,
-            method: req.method, body: req.method === 'POST' ? Buffer.concat(chunks).toString() : undefined });
-        const response = req.url?.startsWith('/api/agent/v1/pairings') ? await pairing[req.method === 'POST' ? 'POST' : 'GET'](request)
-            : req.url === '/api/agent/v1/context' ? await context.GET(request) : await desktop.POST(request);
-        res.writeHead(response.status, Object.fromEntries(response.headers)); if (response.body) {
-            const reader = response.body.getReader();
-            for (let next = await reader.read(); !next.done; next = await reader.read()) res.write(next.value);
-        }
-        res.end();
-    });
-    await new Promise<void>(done => api.listen(0, '127.0.0.1', done));
-    const address = api.address(); assert(address && typeof address === 'object');
-    const origin = 'http://127.0.0.1:' + address.port;
-    t.after(() => { api.close(); retireSyntheticWebSession(web.session); dbServer.$client.close(); rmSync(root, { force: true, recursive: true }); });
-    const select = () => ({ patientId, archiveGeneration: generation, selectionEpoch: 1, visitId: null });
+    const { root, env, database, generation, actor, patientId, fiscalCode, session, privateKey, origin, approve, select } = await desktopChatFixture(t);
     const day = Math.floor(Date.now() / 86_400_000);
     const source = { patientId, patientVersion: 1, diagnoses: [{ code: 'BA00', day }], page: 0, documentId: null };
     const catalog = (_: string, value: string) => value === 'BA00' || value === 'A10BA02';
@@ -117,25 +42,29 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         assert(!JSON.stringify(doc).includes('PrivateTitle'));
     }
     const blocked = stdio(t, ['claude_desktop', origin, randomUUID()], env);
-    await blocked.send('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } });
+    await blocked.send('initialize', SYNTHETIC_CLIENT);
     blocked.notify();
     assert.deepEqual((await blocked.send('tools/list', {})).result.tools.map((v: { name: string }) => v.name), ['mediflow_apri']);
+    assert.equal((await blocked.send('resources/read', { uri: CARD_URI })).result, undefined);
     await blocked.close();
     let other: ReturnType<typeof stdio> | undefined;
-    for (const [host, provider, scope] of [['claude_desktop', 'anthropic', 'chat.claude'], ['chatgpt_codex_local', 'openai', 'chat.codex']] as const) {
+    for (const [host, provider] of [['claude_desktop', 'anthropic'], ['chatgpt_codex_local', 'openai']] as const) {
         const result = await promisify(execFile)(process.execPath, [cli, 'collega', host, origin], { env });
         const { requestId, code } = JSON.parse(result.stdout);
-        const mandate = createAgentMandateStore(database).create({ id: randomUUID(), durationMs: 120000, provider,
-            operations: [scope, 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS], allowsClinicalEgress: true, publicKey,
-            wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, actor, generation);
-        createAgentPairingStore(database).approve(requestId, code, mandate.id, actor, generation);
+        const mandate = approve(provider, requestId, code);
         const chat = stdio(t, [host, origin, requestId], env);
-        const init = await chat.send('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'synthetic', version: '1' } });
+        const init = await chat.send('initialize', SYNTHETIC_CLIENT);
         assert.match(init.result.instructions, /prima del filtro/);
         chat.notify();
         const list = await chat.send('tools/list', {});
         assert.deepEqual(list.result.tools.map((v: { name: string }) => v.name).sort(),
             ['mediflow_apri', 'mediflow_bozza_visita', 'mediflow_leggi', 'mediflow_proponi', 'mediflow_richiedi']);
+        assert.deepEqual(list.result.tools.map((v: { name: string; _meta?: { ui: { resourceUri: string } } }) => v._meta?.ui.resourceUri ?? v.name).sort(),
+            ['mediflow_apri', ...Array(4).fill(CARD_URI)]);
+        assert.deepEqual((await chat.send('resources/list', {})).result.resources.map((v: { uri: string; mimeType: string }) => [v.uri, v.mimeType]), [[CARD_URI, CARD_MIME_TYPE]]);
+        const [card] = (await chat.send('resources/read', { uri: CARD_URI })).result.contents;
+        assert.deepEqual([card.uri, card.mimeType, card._meta], [CARD_URI, CARD_MIME_TYPE, CARD_META]);
+        assert.match(card.text, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/u);
         const start = () => chat.call('mediflow_richiedi', { operation: 'measurements' }).then(r => JSON.parse(r.content[0].text).request as string);
         const request = await start();
         assert.match(request, /^[a-f0-9]{32}$/u);
@@ -149,7 +78,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         assert.throws(() => confirmDesktopRequest(request, session.projection, randomUUID(), preview.sha256));
         const delivery = confirmDesktopRequest(request, session.projection, tabKey, preview.sha256);
         const sibling = stdio(t, [host, origin, requestId], env);
-        await sibling.send('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'synthetic', version: '1' } });
+        await sibling.send('initialize', SYNTHETIC_CLIENT);
         sibling.notify();
         assert.equal((await sibling.call('mediflow_leggi', { request, delivery })).isError, true);
         const orphan = JSON.parse((await sibling.call('mediflow_richiedi', { operation: 'history' })).content[0].text).request;
