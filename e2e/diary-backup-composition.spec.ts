@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { bootstrapUnlockedSession, onboardingPassphrase, openPatientSection, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, onboardingPassphrase, openPatientSection, unlockIfNeeded, startEntry } from './utils';
 import { expect, test } from './fixtures/isolated-runtime';
 import { documentRequests } from './fixtures/trusted-web-request';
 
@@ -52,7 +52,7 @@ test('il backup ripristina insieme rettifiche, osservazione e prestazione dello 
         await page.reload();
         await unlockIfNeeded(page, pin);
         await openDiary();
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+        await startEntry(page);
         const texts = ['Prima nota sintetica della composizione.', 'Seconda nota sintetica della composizione.', 'Terza nota sintetica della composizione.'];
         await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(texts[0]);
         await page.getByRole('button', { name: 'Rivedi', exact: true }).click();

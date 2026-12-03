@@ -362,7 +362,6 @@
 @container record-sheet (width < 44rem) {
     :global([data-folder-section='quadro']) .overview :is(.middle, .side, .context) { display: contents; }
     .overviewIndex { order: -5; }
-    .composer { order: -4; }
     .contextRows > [data-source-open='true'] { order: -3; }
     .middle > .zoneTitle, .activity { order: -2; }
     .stable { order: -1; }

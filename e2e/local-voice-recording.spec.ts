@@ -200,7 +200,7 @@ test('servizio assente o modello mancante: la pagina lo dice e non offre di regi
     await bootstrapUnlockedSession(page, pin);
     const patientId = await syntheticPatient(page, 'Silenzio');
     await openUnlockedDocument(page, `/patients/${patientId}/modules`, pin);
-    await expect(page.getByRole('link', { name: 'Nuova voce' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Registra la visita' }).click();
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Il servizio della voce non è attivo su questo computer.');

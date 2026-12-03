@@ -2,7 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { openUnlockedDocument, assertNoHorizontalOverflow, bootstrapUnlockedSession } from './utils';
+import { openUnlockedDocument, assertNoHorizontalOverflow, bootstrapUnlockedSession, startEntry } from './utils';
 
 const cases = [
     { key: 'affollato', drug: 'Bisoprololo', admitted: '2,5 mg', discharged: '1,25 mg', textSize: 10,
@@ -100,7 +100,7 @@ for (const [fixture, width, height] of [
         await activeTherapy.scrollIntoViewIfNeeded();
         await capture('terapia');
 
-        await header.getByRole('link', { name: 'Nuova voce', exact: true }).press('Enter');
+        await startEntry(page);
         const workflow = page.getByTestId('lume-editor-workflow');
         const editor = workflow.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
         const before = `Nel referto, ${fixture.drug} alla dimissione: `;

@@ -1,0 +1,66 @@
+'use client';
+
+import { useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
+import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
+import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
+import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import styles from './entry-surface.module.css';
+
+type Composer = typeof import('@/components/patient-entry-composer').PatientEntryComposer;
+let composer: { status: 'idle' | 'loading' | 'failed' } | { status: 'ready'; component: Composer } = { status: 'idle' };
+const composerListeners = new Set<() => void>();
+
+function loadComposer() {
+    if (composer.status === 'loading' || composer.status === 'ready') return;
+    composer = { status: 'loading' };
+    import('@/components/patient-entry-composer').then(module => { composer = { status: 'ready', component: module.PatientEntryComposer }; },
+        () => { composer = { status: 'failed' }; }).finally(() => { for (const listener of composerListeners) listener(); });
+}
+
+function useComposer() {
+    return useSyncExternalStore(listener => { composerListeners.add(listener); return () => { composerListeners.delete(listener); }; },
+        () => composer, () => composer);
+}
+
+export type EntrySurfaceOpening = { finder?: FinderKind };
+
+function prepare() {
+    loadComposer();
+    loadClinicalEntryCatalog();
+}
+
+function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string; onSeed: (value: string) => void; onOpen: (opening: EntrySurfaceOpening) => void; opening: boolean | 'failed'; hasDraft: boolean }) {
+    return <section className={styles.rest} aria-label="Nuova voce clinica" data-testid="entry-surface-rest" onPointerEnter={prepare}>
+        <div className={styles.restHead}>
+            <h2>Nuova voce</h2>
+            <p role="status">{opening === 'failed' ? 'Bozza non disponibile: ricarica la pagina.' : opening ? 'Apertura della bozza…' : hasDraft ? 'Bozza conservata' : 'Nessuna bozza'}</p>
+        </div>
+        <textarea className={styles.restInput} rows={1} value={seed} aria-label="Scrivi la visita"
+            placeholder="Scrivi o detta la visita"
+            onFocus={() => { prepare(); onOpen({}); }}
+            onChange={event => onSeed(event.target.value)} />
+        <div className={styles.addRow} role="group" aria-labelledby="aggiungi-riposo">
+            <span id="aggiungi-riposo" className={styles.sub}>Aggiungi</span>
+            {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
+                onFocus={prepare} onClick={() => onOpen({ finder: kind })}>{label}</button>)}
+        </div>
+    </section>;
+}
+
+export function EntrySurface({ writing, hasDraft, opening, onOpen, focusRef, chat }: {
+    writing: boolean;
+    hasDraft: boolean;
+    opening: EntrySurfaceOpening | null;
+    onOpen: (opening: EntrySurfaceOpening) => void;
+    focusRef?: Ref<ClinicalEditorFocus>;
+    chat?: ReactNode;
+}) {
+    const [seed, setSeed] = useState('');
+    const loaded = useComposer();
+    if (writing && loaded.status === 'idle') loadComposer();
+    const Composer = writing && loaded.status === 'ready' ? loaded.component : null;
+    return <div className={styles.surface} id="nuova-voce" data-testid="entry-surface">
+        {Composer ? <Composer focusRef={focusRef} seed={seed} initialFinder={opening?.finder} chat={chat} />
+            : <RestSurface seed={seed} onSeed={setSeed} onOpen={onOpen} opening={writing && loaded.status === 'failed' ? 'failed' : writing} hasDraft={hasDraft} />}
+    </div>;
+}

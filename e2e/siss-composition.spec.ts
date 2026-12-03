@@ -90,7 +90,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
             await openPatientSection(page, 'quadro'); await openPatientSection(page, 'siss');
             await expect(form.getByRole('textbox', { name: 'Cosa va ricordato', exact: true })).toHaveValue('Nota locale da conservare');
         }
-        if (!baseline) await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).not.toHaveClass(/mf-button-primary/u);
+        if (!baseline) await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
         await capture('form', form.getByLabel('Perché ho aperto il portale', { exact: true }));
         const save = form.getByRole('button', { name: 'Salva voce', exact: true }); await capture('invio', save); await save.click();
         const row = baseline ? pane.locator('div.rounded-\\[18px\\]').filter({ has: page.getByText('Verifica sintetica W14c', { exact: true }) }) : pane.locator('[data-siss-handoff-id]').filter({ hasText: 'Anagrafe' });
@@ -109,7 +109,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         await closure.getByRole('textbox', { name: 'Cosa va ricordato', exact: true }).fill('Esito dichiarato soltanto locale');
         if (!baseline) {
             await expect(closure.getByRole('combobox', { name: 'Esito del passaggio aperto', exact: true })).toBeVisible();
-            await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).not.toHaveClass(/mf-button-primary/u);
+            await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
         }
         await capture('chiusura', closure.getByRole('button', { name: 'Chiudi passaggio', exact: true }));
         await closure.getByRole('button', { name: 'Chiudi passaggio', exact: true }).click();
@@ -123,7 +123,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         expect(readback).toHaveLength(2); expect(readback.some((item: { notes: string; outcome: string; version: number }) => item.notes.startsWith('ENC:') && item.outcome === 'completed' && item.version === 2)).toBe(true);
         expect(await page.evaluate(() => (window as Window & { __sissSyntheticOpened?: string[] }).__sissSyntheticOpened)).toEqual([SISS_URLS.MENU]);
         if (!baseline) {
-            await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveClass(/mf-button-primary/u);
+            await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
             await row.getByRole('button', { name: 'Azioni passaggio Anagrafe', exact: true }).click();
             await page.getByRole('menuitem', { name: 'Elimina passaggio SISS', exact: true }).click();
             await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();

@@ -177,9 +177,9 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await openStartingDocument(page, patientUrl);
       await measure('3', mode, ['Scheda aperta', 'Nuova voce', 'Resoconto: Visita sintetica. Pressione 135/80 mmHg.', 'Rivedi', 'Conferma e registra', 'Esito e rilettura'], async () => {
         const writesBeforeReview = writes.length;
-        await activate(page, page.getByRole('link', { name: 'Nuova voce', exact: true }), mode);
+        await activate(page, page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }), mode);
         await write(page, page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }), 'Visita sintetica. Pressione 135/80 mmHg.', mode);
-        const sources = page.getByRole('form', { name: 'Nuova voce clinica' }).getByRole('region', { name: 'Documenti recenti' });
+        const sources = page.getByRole('region', { name: 'Documenti recenti' });
         for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
           await expect(sources.getByRole('button', { name: `Apri originale: ${name}`, exact: true })).toBeVisible();
         await activate(page, page.getByRole('button', { name: 'Rivedi', exact: true }), mode);

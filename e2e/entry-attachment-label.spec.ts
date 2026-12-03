@@ -2,7 +2,7 @@ import { diaryEntrySealer } from './fixtures/sealed-diary-entry';
 import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
-import { bootstrapUnlockedSession, openPatientSection, assertNoHorizontalOverflow, openUnlockedDocument } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, assertNoHorizontalOverflow, openUnlockedDocument, startEntry } from './utils';
 
 test('Allegati del Diario: etichetta neutra senza dedurre generazione dalla sintesi', async ({ baseURL }) => {
     test.setTimeout(120_000);
@@ -87,7 +87,7 @@ test('Allegati del Diario: etichetta neutra senza dedurre generazione dalla sint
                 await row.locator(':scope > summary').press('Enter');
             }
         };
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).press('Enter');
+        await startEntry(page);
         const form = page.getByRole('form', { name: 'Nuova voce clinica', exact: true });
         const recent = form.getByRole('region', { name: 'Documenti recenti', exact: true });
         for (const source of sources) await expect(recent.getByRole('button', { name: `Apri originale: ${source.name}`, exact: true })).toBeVisible();

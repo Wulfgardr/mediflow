@@ -27,7 +27,7 @@ export interface PatientSynopticSheetProps {
     therapyChanges?: ReadonlyMap<string, string>;
     diary?: ReactNode;
     diaryTools?: { full: boolean; control: Ref<HTMLButtonElement>; show: () => void; resume: () => void };
-    composer?: ReactNode;
+    writing?: boolean;
     sources?: ReactNode;
     activity?: ReactNode;
     measures: QuadroRead<Observation>;
@@ -69,12 +69,12 @@ function DateCell({ date, prefix = '', missing = null }: { date?: Date | null; p
 
 const rangeArrow = { alto: '↑', basso: '↓' } as const;
 
-export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, therapies, therapyChanges, measures, checkups, diary, diaryTools, composer, sources, activity }: PatientSynopticSheetProps) {
+export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, therapies, therapyChanges, measures, checkups, diary, diaryTools, writing = false, sources, activity }: PatientSynopticSheetProps) {
     const measureRows = projectQuadroMeasures(measures.data ?? []);
     const overview = Boolean(diary);
     const secondary = `${register.secondaryColumn} ${reading.secondaryColumn}`;
     const stable = <>
-        <Section name="Problemi" id="riepilogo-problemi" icon={overview ? Heart : undefined} action={overview && !composer ? <a href="#clinica" className={reading.islandAction}>Clinica</a> : undefined} read={problems} count={formatCountLabel(problems.data?.length ?? 0, 'problema', 'problemi')} empty="Nessun problema registrato.">
+        <Section name="Problemi" id="riepilogo-problemi" icon={overview ? Heart : undefined} action={overview && !writing ? <a href="#clinica" className={reading.islandAction}>Clinica</a> : undefined} read={problems} count={formatCountLabel(problems.data?.length ?? 0, 'problema', 'problemi')} empty="Nessun problema registrato.">
             <table role="table" className={`${register.table} ${reading.problems}`} aria-label="Problemi">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Descrizione</th><th role="columnheader" scope="col">Codice</th><th role="columnheader" scope="col" className={secondary}>Registrata il</th></tr></thead>
                 <tbody role="rowgroup">{problems.data?.map((problem, index) => <tr role="row" key={`${problem.system}-${problem.code}-${index}`}>
@@ -84,7 +84,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 </tr>)}</tbody>
             </table>
         </Section>
-        <Section name="Terapie attive" id="riepilogo-terapie" icon={overview ? Pill : undefined} action={overview && !composer ? <a href="#terapie" className={reading.islandAction}>Terapie</a> : undefined} read={therapies} count={formatCountLabel(therapies.data?.length ?? 0, 'attiva', 'attive')} empty="Nessuna terapia attiva.">
+        <Section name="Terapie attive" id="riepilogo-terapie" icon={overview ? Pill : undefined} action={overview && !writing ? <a href="#terapie" className={reading.islandAction}>Terapie</a> : undefined} read={therapies} count={formatCountLabel(therapies.data?.length ?? 0, 'attiva', 'attive')} empty="Nessuna terapia attiva.">
             <table role="table" className={`${register.table} ${reading.therapies}`} aria-label="Terapie attive">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Nome e dose</th><th role="columnheader" scope="col">Posologia</th><th role="columnheader" scope="col" className={secondary}>ATC</th></tr></thead>
                 <tbody role="rowgroup">{therapies.data?.map(therapy => {
@@ -100,7 +100,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         </Section>
     </>;
     const context = <>
-        <Section name="Parametri recenti" shortName="Parametri" icon={overview ? Activity : undefined} action={overview && !composer ? <a href="#parametri" className={reading.islandAction}>Andamento</a> : undefined} read={{ ...measures, data: measures.data === undefined ? undefined : measureRows }} count={formatCountLabel(measureRows.length, 'parametro', 'parametri')} empty="Nessuna misura registrata.">
+        <Section name="Parametri recenti" shortName="Parametri" icon={overview ? Activity : undefined} action={overview && !writing ? <a href="#parametri" className={reading.islandAction}>Andamento</a> : undefined} read={{ ...measures, data: measures.data === undefined ? undefined : measureRows }} count={formatCountLabel(measureRows.length, 'parametro', 'parametri')} empty="Nessuna misura registrata.">
             <table role="table" className={`${register.table} ${reading.measures}`} aria-label="Parametri recenti">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Nome</th><th role="columnheader" scope="col" className={reading.value}>Valore</th><th role="columnheader" scope="col">Data</th><th role="columnheader" scope="col" className={secondary}>Variazione</th></tr></thead>
                 <tbody role="rowgroup">{measureRows.map(measure => {
@@ -126,7 +126,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         </Section>
     </>;
     const stableWithNotes = <>{stable}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
-    return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={composer ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
+    return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={writing ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
         {overview ? <div className={reading.overview}>
             <nav aria-label="Nel riepilogo" className={reading.overviewIndex}>
                 <a href="#riepilogo-cambiato">Cambiato</a>
@@ -144,10 +144,9 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                         {diaryTools.full ? 'Torna alla bozza' : 'Tutto il diario'}
                     </button>
                 </div> : null}
-                <SheetDiaryReadingContext.Provider value={!composer}>{diary}</SheetDiaryReadingContext.Provider>
+                <SheetDiaryReadingContext.Provider value={!writing}>{diary}</SheetDiaryReadingContext.Provider>
             </section>
             <div className={reading.side}>
-                {composer ? <div className={reading.composer}>{composer}</div> : null}
                 <section aria-labelledby="riepilogo-stabile" data-record-tray="stabile" className={reading.stable}>
                     <h2 id="riepilogo-stabile" className={reading.zoneTitle}>Stabile</h2>
                     {stableWithNotes}
@@ -155,7 +154,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <aside aria-labelledby="riepilogo-contesto" data-record-tray="contesto" className={reading.context}>
                     <h2 id="riepilogo-contesto" className={reading.zoneTitle}>Contesto</h2>
                     {clinicalSupport ? <div className={reading.support}>{clinicalSupport}</div> : null}
-                    <div className={reading.contextRows}>{context}{composer ? null : sources}</div>
+                    <div className={reading.contextRows}>{context}{sources}</div>
                 </aside>
             </div>
         </div> : <>{stableWithNotes}{context}</>}

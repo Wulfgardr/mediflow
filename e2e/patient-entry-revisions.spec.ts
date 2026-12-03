@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
-import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection } from './utils';
+import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, startEntry } from './utils';
 
 test('due rettifiche e rilettura selettiva nella scheda del paziente', async ({ page }, info) => {
     test.setTimeout(150_000);
@@ -22,7 +22,7 @@ test('due rettifiche e rilettura selettiva nella scheda del paziente', async ({ 
     await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
     await openPatientSection(page, 'diario');
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await startEntry(page);
     const original = 'Inizio della nota sintetica. ' + 'Riga clinica inventata per verificare la rilettura. '.repeat(90) + 'Fine prima versione.';
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(original);
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
