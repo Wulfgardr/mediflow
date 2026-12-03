@@ -76,7 +76,7 @@ test('formatPatientNamePart formats uniformly cased fields and preserves curated
         ['d’zalias', 'D’Zalias'], ['oʼzname', 'OʼZname'], ['ZCASE-ZSAMPLE', 'Zcase-Zsample'],
         ['XTRI‑XQUAD', 'Xtri‑Xquad'], ['XDEMA DE LOS CASOQBZ', 'Xdema De Los Casoqbz'],
         ['XALPHÀ', 'Xalphà'], ['xfreètxt', 'Xfreètxt'], ['E\u0301MOCK', 'E\u0301mock'],
-        ['ΔΕΙΓΜΑ', 'Δειγμα'], ['示例', '示例'],
+        ['ΔΕΙΓΜΑ', 'Δειγμα'], ['示例', '示例'], ['FHIR12345678', 'Fhir12345678'],
         ['ZcRecord', 'ZcRecord'], ['DeXset', 'DeXset'], ["d'Zalias", "d'Zalias"],
         ['de la Zbox', 'de la Zbox'], ['XQ ZcRecord', 'XQ ZcRecord'],
         ['  DE  XSET  ', '  De  Xset  '], ['', ''], ['   ', '   '],

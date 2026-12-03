@@ -106,7 +106,7 @@ for (const operation of ['Web restore', 'paired restore', 'assign', 'move'] as c
     test(`WEB-05: ${operation} rejects a conflict in a resulting secondary membership`, async () => {
         seed('candidate', source, [source, retained], { trash });
         seed('existing', retained, []);
-        await assertDuplicate(operation, operation === 'paired restore' ? /Apri MediFlow sul Web/ : /Synthetic existing/);
+        await assertDuplicate(operation, operation === 'paired restore' ? /Apri MediFlow sul Web/ : /Synthetic Existing/);
     });
 
     for (const control of ['free', 'disjoint', 'none'] as const) {
@@ -126,7 +126,7 @@ for (const operation of ['Web restore', 'paired restore', 'assign', 'move'] as c
 test('WEB-05: paired restore names a conflicting sheet visible in the paired scope', async () => {
     seed('candidate', source, [source], { trash: true });
     seed('existing', target, [source]);
-    await assertDuplicate('paired restore', /Synthetic existing/);
+    await assertDuplicate('paired restore', /Synthetic Existing/);
 });
 
 test('WEB-05: paired restore does not disclose the name of a conflicting sheet outside the paired scope', async () => {
@@ -136,21 +136,21 @@ test('WEB-05: paired restore does not disclose the name of a conflicting sheet o
     assert.equal(response.status, 409);
     const body = await response.text();
     assert.match(body, /Apri MediFlow sul Web/);
-    assert.doesNotMatch(body, /private-sheet/);
+    assert.doesNotMatch(body, /private-sheet/i);
 });
 
 for (const operation of ['assign', 'move'] as const) {
     test(`WEB-05: ${operation} rejects a conflict in the destination`, async () => {
         seed('candidate', source, [source]);
         seed('existing', target, []);
-        await assertDuplicate(operation, /Synthetic existing/);
+        await assertDuplicate(operation, /Synthetic Existing/);
     });
 
     test(`WEB-05: ${operation} rejects a whole batch whose members would share an identifier at the destination`, async () => {
         seed('unrelated', disjoint, [disjoint], { value: 'SYNTHETIC-UNRELATED' });
         seed('candidate', source, [source]);
         seed('existing', retained, [retained]);
-        await assertDuplicate(operation, /Synthetic (candidate|existing)/, ['unrelated', 'candidate', 'existing']);
+        await assertDuplicate(operation, /Synthetic (Candidate|Existing)/, ['unrelated', 'candidate', 'existing']);
     });
 }
 
