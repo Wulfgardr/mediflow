@@ -25,12 +25,13 @@
     ]
   },
   {
-    "file": "app/settings/page.tsx",
+    "file": "components/settings/devices-section.tsx",
     "removed": [
-      "Pairing e sessione non sono verificabili finché i dettagli del nodo non tornano disponibili."
+      "Pairing e sessione non sono verificabili finché i dettagli del nodo non tornano disponibili.",
+      "Abbinamento e sessione non sono verificabili finché i dettagli del nodo non tornano disponibili."
     ],
     "added": [
-      "Abbinamento e sessione non sono verificabili finché i dettagli del nodo non tornano disponibili."
+      "Abbinamenti e sessioni non sono ancora stati letti."
     ]
   },
   {

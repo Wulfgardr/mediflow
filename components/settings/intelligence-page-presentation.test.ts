@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { buildFabricStatusSnapshot } from '../../lib/ai-providers/fabric/status.ts';
 import type { FunctionModelPreferences } from '../../lib/ai-providers/fabric/function-model-preferences.ts';
 import * as overview from '../../lib/intelligence-overview.ts';
+import * as modelInstallView from '../../lib/local-voice/model-install-view.ts';
 import { formatMandateExpiry } from '../../lib/mandate-expiry.ts';
+import * as settingsNavigation from '../../lib/settings-navigation.ts';
 import { element, flatten, mountContract, type TestNode } from './settings-presentation.test-support.ts';
 
 const NOW = Date.UTC(2026, 11, 2, 9, 0, 0);
@@ -32,8 +34,8 @@ function mountPage(view: View) {
     };
     const stub = (name: string) => (props: Record<string, unknown>) => element('div', { ...props, 'data-stub': name });
     const harness = mountContract('app/settings/intelligenza/page.tsx', 'default', {
-        globals: { window: { location: { hash: '' }, addEventListener: () => {}, removeEventListener: () => {} } },
         imports: {
+            '@/components/local-voice-model-install': { LocalVoiceModelInstallView: stub('voice-model') },
             '@/components/security-provider': { useSecurity: () => ({ isAuthenticated: true, isLocked: false, authRecoveryState: 'ready' }) },
             '@/components/settings/fabric-capability-registry': { FabricCapabilityRegistry: stub('registry') },
             '@/components/settings/fabric-egress-section': { FabricEgressSection: stub('egress') },
@@ -50,9 +52,13 @@ function mountPage(view: View) {
                     fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: {} } },
                     mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' } }),
             },
+            '@/lib/hooks/effects/use-local-voice-model-install': { useLocalVoiceModelInstall: () => ({ state: null, busy: false, command: () => Promise.resolve() }) },
+            '@/lib/hooks/use-hash-target': { useHashTarget: () => false },
             '@/lib/intelligence-overview': overview,
             '@/lib/live-query': { notifyDbChange: () => {} },
+            '@/lib/local-voice/model-install-view': modelInstallView,
             '@/lib/mandate-expiry': { formatMandateExpiry },
+            '@/lib/settings-navigation': settingsNavigation,
         },
     });
     const switches = () => flatten(harness.render()).filter(node => node.props.role === 'switch');
