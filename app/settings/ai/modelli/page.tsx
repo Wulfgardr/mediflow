@@ -134,7 +134,7 @@ export default function SettingsAiModelsPage() {
                 <p className={styles.hint}>I risultati restano proposte da rivedere prima dell’uso. Salvare il modello non equivale ad ammettere il provider o a verificare una funzione clinica.</p>
                 <Disclosure title="Funzioni e verifiche">
                     <div className={styles.actions}>
-                        <Link href="/settings/ai/fabric">Verifica lo stato delle funzioni</Link>
+                        <Link href="/settings/intelligenza">Verifica lo stato delle funzioni</Link>
                         <Link href="/settings/ai/governance">Consulta le verifiche dei modelli</Link>
                     </div>
                 </Disclosure>

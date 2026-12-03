@@ -97,7 +97,7 @@ export const COMPLIANCE_EVIDENCE_INVENTORY = Object.freeze({
             evidence: [
                 'docs/capability-mapping/fabric-generative-runtime-crosswalk.v1.json',
                 'lib/ai-providers/fabric/status.ts',
-                'app/settings/ai/fabric/page.tsx',
+                'app/settings/intelligenza/page.tsx',
             ],
             limitation: 'Senza prova dell’operazione corrente, esecuzione, sede e uscita dei dati effettive restano non osservati.',
             owner: 'Responsabile tecnico e governance clinica',

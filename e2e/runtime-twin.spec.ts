@@ -58,7 +58,7 @@ test.describe('Copertura estesa del gemello', () => {
             await expect(page.locator('main').first()).toBeVisible();
             await expect(page.locator('h1').first()).toBeVisible();
             if (route === `/patients/${patient}`) await expect(page).toHaveURL(new RegExp(`/patients/${patient}/modules`));
-            if (route === '/settings/ai') await expect(page).toHaveURL(/\/settings\/ai\/fabric$/);
+            if (route === '/settings/ai') await expect(page).toHaveURL(/\/settings\/intelligenza$/);
             await page.waitForTimeout(350);
             await expect(page.getByText('This page could not be found.', { exact: true })).toHaveCount(0);
             await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toHaveCount(0);

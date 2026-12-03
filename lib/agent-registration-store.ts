@@ -6,11 +6,14 @@ import { MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from 
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import type { AgentPairingRequest, AgentPrincipal } from './agent-pairing-store';
 
+export type RegisteredAgentMandate = Readonly<Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
+
 export type AgentRegistration = {
     id: string;
     name: string;
     lastRenewalAt: number | null;
     revokedAt: number | null;
+    currentMandate: RegisteredAgentMandate | null;
 };
 
 export class PendingAgentVisitsChanged extends Error {}
@@ -82,10 +85,16 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                 .get(actorRef, archiveGeneration));
         },
         list(actorRef: string): AgentRegistration[] {
-            return database.prepare(`SELECT registration.id,pairing.name,registration.revoked_at AS revokedAt,current.created_at AS lastRenewalAt
+            const rows = database.prepare(`SELECT registration.id,pairing.name,registration.revoked_at AS revokedAt,current.created_at AS lastRenewalAt,
+                registration.current_mandate_ref AS currentRef
                 ${registrations} LEFT JOIN agent_mandates AS current ON current.id=registration.current_mandate_ref
                 WHERE template.actor_ref=? AND template.archive_generation=? ORDER BY pairing.name, registration.id`)
-                .all(actorRef, generation()) as AgentRegistration[];
+                .all(actorRef, generation()) as Array<Omit<AgentRegistration, 'currentMandate'> & { currentRef: string | null }>;
+            return rows.map(({ currentRef, ...row }) => {
+                const current = currentRef === null ? null : mandates.read(currentRef);
+                return { ...row, currentMandate: current && { provider: current.provider, allowsClinicalEgress: current.allowsClinicalEgress,
+                    expiresAt: current.expiresAt, revokedAt: current.revokedAt } };
+            });
         },
         revoke(id: string, actorRef: string, expectedGeneration: string, expectedPendingVisits?: number): void {
             database.transaction(() => {

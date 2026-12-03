@@ -228,7 +228,7 @@ for (const state of Object.keys(FUNCTION_STATE_LABELS) as FunctionState[]) {
             assert.equal(find(card, node => node.props['data-state'] === state).props['data-state'], state);
             assert.ok(text(card).includes(FUNCTION_STATE_LABELS[state])); assert.ok(text(card).includes(`synthetic-reason-${id}`));
             const link = find(card, node => node.type === 'a');
-            assert.equal(link.props.href, state === 'off' ? '/settings/ai/funzioni' : FUNCTION_META[id].href);
+            assert.equal(link.props.href, state === 'off' ? '/settings/intelligenza#chi-fa-cosa' : FUNCTION_META[id].href);
             assert.match(text(card), /non prova il funzionamento/);
         }
     });

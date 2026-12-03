@@ -14,7 +14,7 @@ import {
     settingsReturnTarget,
     settingsRoutePath,
 } from './settings-navigation';
-import { LEGACY_SETTINGS_SEARCH_TERMS } from './settings-navigation.test-support.ts';
+import { LEGACY_SETTINGS_MOVES, LEGACY_SETTINGS_SEARCH_TERMS } from './settings-navigation.test-support.ts';
 
 const items = SETTINGS_NAV_ENTRIES.map(entry => entry.item);
 const advanced = SETTINGS_SECTIONS.find(section => section.id === SETTINGS_ADVANCED_ID);
@@ -25,7 +25,7 @@ test('the first view has six everyday sections and Avanzate last', () => {
         'Profilo', 'Sedi e ambulatori', 'Accesso e dispositivi', 'Backup', 'Aspetto', 'Intelligenza e riservatezza', 'Avanzate',
     ]);
     assert.deepEqual(SETTINGS_SECTIONS.map(section => section.href), [
-        '/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/ai/funzioni', '/settings/avanzate',
+        '/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/avanzate',
     ]);
 });
 
@@ -58,19 +58,20 @@ test('every navigation href resolves to a settings route page', () => {
 
 test('no existing address disappears: every route of the previous navigation is still listed', () => {
     const routes = new Set(items.map(settingsRoutePath));
-    for (const route of Object.keys(LEGACY_SETTINGS_SEARCH_TERMS)) assert.ok(routes.has(route), route);
+    for (const route of Object.keys(LEGACY_SETTINGS_SEARCH_TERMS)) assert.ok(routes.has(LEGACY_SETTINGS_MOVES[route] ?? route), route);
     assert.equal(Object.keys(LEGACY_SETTINGS_SEARCH_TERMS).length, 18);
 });
 
 test('every previous label and keyword is still a search term of the same page and finds it', () => {
     const normalized = (value: string) => value.toLowerCase();
     for (const [route, terms] of Object.entries(LEGACY_SETTINGS_SEARCH_TERMS)) {
-        const owners = items.filter(item => settingsRoutePath(item) === route);
+        const owner = LEGACY_SETTINGS_MOVES[route] ?? route;
+        const owners = items.filter(item => settingsRoutePath(item) === owner);
         for (const term of terms) {
             assert.ok(owners.some(item => normalized(item.label) === normalized(term) || item.keywords.includes(normalized(term))),
                 `«${term}» is still listed on ${route}`);
-            assert.ok(searchSettingsNav(term, 20).some(match => settingsRoutePath(match.item) === route),
-                `«${term}» finds ${route}`);
+            assert.ok(searchSettingsNav(term, 20).some(match => settingsRoutePath(match.item) === owner),
+                `«${term}» finds ${owner}`);
         }
     }
 });
@@ -78,7 +79,7 @@ test('every previous label and keyword is still a search term of the same page a
 test('everyday words from the proposal find the right page first', () => {
     const expectations: Array<[string, string]> = [
         ['tema scuro', 'aspetto'], ['cambiare pin', 'accesso'], ['sede predefinita', 'ambulatori'],
-        ['copia dell’archivio', 'backup'], ['spegnere l’intelligenza', 'ai-funzioni'], ['esce dal mac', 'ai-fabric'],
+        ['copia dell’archivio', 'backup'], ['spegnere l’intelligenza', 'intelligenza'], ['esce dal mac', 'intelligenza'],
         ['iphone', 'panoramica'], ['ollama', 'ai-modelli'], ['come il sistema', 'aspetto'],
     ];
     for (const [query, id] of expectations) assert.equal(searchSettingsNav(query)[0]?.item.id, id, query);
@@ -86,7 +87,7 @@ test('everyday words from the proposal find the right page first', () => {
 
 test('technical words removed from titles still lead to their page', () => {
     const expectations: Array<[string, string]> = [
-        ['fabric', '/settings/ai/fabric'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
+        ['fabric', '/settings/intelligenza'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
         ['zona pericolo', '/settings/zona-pericolo'], ['home-base', '/settings'], ['agenti', '/settings/agenti'],
         ['mandato', '/settings/agenti'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
         ['compliance', '/settings/compliance'],
@@ -113,7 +114,7 @@ test('searching "pin", "backup", "tema" and "conformita" surfaces the expected p
 });
 
 test('fuzzy subsequence matching still finds kill switches', () => {
-    assert.ok(searchSettingsNav('kll swtch').some(match => match.item.id === 'ai-funzioni'));
+    assert.ok(searchSettingsNav('kll swtch').some(match => match.item.id === 'intelligenza'));
 });
 
 test('empty query lists the overview and the first view before nested pages, nonsense yields nothing', () => {
