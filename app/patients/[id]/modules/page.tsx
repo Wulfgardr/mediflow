@@ -142,7 +142,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const showFullDiary = () => {
         setFullDiary(true);
         requestAnimationFrame(() => {
-            diaryControl.current?.scrollIntoView({ block: 'nearest' });
+            diaryControl.current?.scrollIntoView({ block: 'start' });
             diaryControl.current?.focus({ preventScroll: true });
         });
     };
