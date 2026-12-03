@@ -7,6 +7,7 @@ export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:launcher-helpers', workflow: '.github/workflows/cross-platform.yml', job: 'headless-contracts' },
   { script: 'test:release-usage', workflow: '.github/workflows/release-usage.yml', job: 'release-usage' },
   { script: 'test:formal-coverage', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
+  { script: 'test:test-vacuity', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:usage-dashboard', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:database-import-boundary', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:new-comments', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },

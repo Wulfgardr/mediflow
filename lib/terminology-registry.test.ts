@@ -35,6 +35,7 @@ test('shared fixture pins the live ATC/LOINC/UCUM registry and static items', ()
     assert.deepEqual(registry, parityFixture.registry);
 
     const staticItems = parityFixture.items.filter((item) => item.system !== 'ATC');
+    assert.ok(staticItems.length > 0, 'static terminology examples');
     for (const expected of staticItems) {
         const wireItem = JSON.parse(JSON.stringify(resolveStaticTerminology(expected.system, expected.code)));
         assert.deepEqual(wireItem, expected);
