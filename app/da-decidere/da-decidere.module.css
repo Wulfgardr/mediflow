@@ -292,3 +292,26 @@
 @media (max-width: 700px) {
   .newPatient label:first-of-type { flex-basis: 100%; }
 }
+
+.decisionStatus {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-block-size: var(--lume-control-height);
+  color: var(--lume-ink);
+  font: var(--type-record-label);
+}
+
+.decisionStatus[data-decision='committed'] :global(.lume-point) { animation: dryInk 150ms ease-out; }
+@keyframes dryInk { from { opacity: 0.65; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .decisionStatus[data-decision='committed'] :global(.lume-point) { animation: none; }
+}
+
+.pdfPreview [role='dialog'] > :last-child > [role='status'] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  background: linear-gradient(var(--lume-record-island-rule) 0 0) center 40% / min(60%, 26rem) 2px no-repeat,
+    linear-gradient(var(--lume-record-island-rule) 0 0) center 45% / min(48%, 21rem) 2px no-repeat;
+}

@@ -14,7 +14,7 @@ import {PrivacyProvider} from './components/privacy-provider';
 import {Kree8WorkspaceShell} from './components/kree8/kree8-workspace-shell';
 createRoot(document.getElementById('root')).render(<PrivacyProvider><Kree8WorkspaceShell variant="clinical" eyebrow="Scheda" title="Paziente sintetico" subtitle="" backHref="/" backLabel="Pazienti" navItems={[{href:'#terapie',label:'Terapie'}]}><section id="terapie"><h3>Terapie farmacologiche</h3><DrugAutocomplete onSelect={drug=>window.selected=drug} autoFocus /></section></Kree8WorkspaceShell></PrivacyProvider>);`, resolveDir: process.cwd(), loader: 'tsx' },
         bundle: true, write: false, outfile: 'fixture/bundle.js', platform: 'browser', format: 'iife',
-        plugins: [{ name: 'pathname', setup(b) { b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'pathname', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: "export const usePathname=()=>'/patients/synthetic/modules';" })); } }],
+        plugins: [{ name: 'pathname', setup(b) { b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'pathname', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: "export const usePathname=()=>'/patients/synthetic/modules';export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});" })); } }],
         jsx: 'automatic', loader: { '.css': 'empty' },
         define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
     });

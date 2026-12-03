@@ -137,6 +137,45 @@ const visitApplied = (visitId: string) => database.prepare("SELECT * FROM audit_
 const added = (after: unknown[][], before: unknown[][]) => after.slice(0, clinicalTables).map((rows, index) => rows.length - before[index]!.length);
 const itemEvents = (visitId: string) => (database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").pluck().get(visitId));
 
+test('la singola voce dà conferma dopo il commit con audit e conserva la proposta su rollback o ricevuta incompleta', async t => {
+    const { decideAgentVisitItem: save } = await import('./agent-incoming');
+    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+    const f = await depositCassette('local', false, [{ kind: 'transcription', value: { text: 'Dettato sintetico' } }]);
+    const itemId = f.ids[0];
+    await refreshAgentIncoming();
+    const current = () => agentIncomingSnapshot().visits.find(review => review.visit.cassette.id === f.visitId)!;
+    const entries = () => database.prepare('SELECT count(*) FROM entries WHERE id=?').pluck().get(itemId);
+    const original = globalThis.fetch;
+    let mode: 'rollback' | 'invalid' | 'commit' = 'rollback';
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input !== inbox + '/items') return original(input, init);
+        if (mode === 'invalid') return Response.json({ visitId: f.visitId, itemId, decision: 'keep', status: 'decided' });
+        const body = JSON.parse(String(init?.body));
+        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, body)); }
+        catch { return Response.json({}, { status: 409 }); }
+    });
+    database.exec("CREATE TEMP TRIGGER fail_decision_audit BEFORE INSERT ON audit_events WHEN NEW.event_type='agent.item.applied' BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
+    try {
+        assert.equal(await save(current(), itemId, 'keep', undefined, () => assert.fail('rollback acknowledged')), false);
+    } finally { database.exec('DROP TRIGGER fail_decision_audit'); }
+    assert.equal(entries(), 0);
+    assert.equal(itemEvents(f.visitId), 0);
+    assert.ok(current().visit.items.some(item => item.id === itemId));
+    mode = 'invalid';
+    assert.equal(await save(current(), itemId, 'keep', undefined, () => assert.fail('invalid receipt acknowledged')), false);
+    assert.match(agentIncomingSnapshot().applicationErrors.get(f.visitId)!.message, /Ricevuta/);
+    mode = 'commit';
+    let confirmed = 0;
+    assert.equal(await save(current(), itemId, 'keep', undefined, receipt => {
+        assert.equal(database.inTransaction, false);
+        assert.equal(entries(), 1);
+        assert.equal(itemEvents(f.visitId), 1);
+        assert.equal(receipt.itemId, itemId);
+        confirmed++;
+    }), true);
+    assert.equal(confirmed, 1);
+});
+
 test('J5a: «Applica la visita» applies a cloud cassette without egress whole, PDFs included, without publishing their bytes', async () => {
     posts.length = 0;
     const f = await cloudCassette(), before = snapshot();

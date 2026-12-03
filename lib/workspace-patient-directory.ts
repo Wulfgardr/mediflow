@@ -1,6 +1,6 @@
 'use client';
 
-import { clientAmbulatoryCookie } from './workspace-list-client';
+import { clientAmbulatoryCookie, hasWorkspaceListValidator } from './workspace-list-client';
 import { db } from './db';
 import { subscribeDbChange } from './live-query';
 import { captureClientAccountAuthority } from './security/client-auth-api';
@@ -26,6 +26,10 @@ function retireDirectory() {
 
 subscribeDbChange(retireDirectory, scope);
 if (typeof window !== 'undefined') window.addEventListener('pagehide', retireDirectory);
+
+export async function prefetchWorkspacePatientDirectory(signal: AbortSignal) {
+  if (hasWorkspaceListValidator('/api/patients', signal)) await readWorkspacePatientDirectory(signal);
+}
 
 export async function readWorkspacePatientDirectory(signal: AbortSignal) {
   const session = db.getSessionReadSignal();

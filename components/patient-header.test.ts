@@ -20,7 +20,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);`;
 
 test('patient header shows only explicit identity, preserves allergy text and yields to every registered form', {timeout:30000},async t=>{
  assert.ok(process.env.MEDIFLOW_DATA_DIR?.trim());
- const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outfile:'fixture/bundle.js',platform:'browser',format:'iife',jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"'},plugins:[{name:'pathname',setup(b){b.onResolve({filter:/^next\/navigation$/},()=>({path:'pathname',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:"export const usePathname=()=>'/patients/synthetic/modules';"}));}}]});
+ const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outfile:'fixture/bundle.js',platform:'browser',format:'iife',jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"'},plugins:[{name:'pathname',setup(b){b.onResolve({filter:/^next\/navigation$/},()=>({path:'pathname',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:"export const usePathname=()=>'/patients/synthetic/modules';export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});"}));}}]});
  const browser=await chromium.launch(secureLaunch({headless:true}));t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:320,height:720}});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async route=>{
