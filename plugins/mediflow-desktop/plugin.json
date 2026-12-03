@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mediflow-desktop",
+  "version": "0.1.0",
+  "description": "Leggi i fatti autorizzati nella scheda MediFlow e deposita le proposte di visita in Da decidere. Nomi e codice fiscale restano in MediFlow.",
+  "author": {
+    "name": "MediFlow"
+  },
+  "repository": "https://github.com/Wulfgardr/mediflow",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MediFlow",
+        "shortDescription": "Fatti autorizzati e proposte di visita",
+        "developerName": "MediFlow",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "Apri la ricerca di MediFlow."
+        ]
+      }
+    }
+  }
+}

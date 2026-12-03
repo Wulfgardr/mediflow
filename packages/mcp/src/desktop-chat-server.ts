@@ -9,8 +9,9 @@ export const privacyBoundary = 'Nomi e codice fiscale si cercano nel Web di Medi
 export const unavailable = 'Operazione non disponibile. Verifica la richiesta nella scheda MediFlow.';
 export type DesktopCall = DesktopCommand | { tool: 'catalog' } | { tool: 'navigate'; args: z.infer<typeof localUiArgumentsSchema> };
 type Call = (command: DesktopCall, signal: AbortSignal) => Promise<unknown>;
+export type DesktopCard = { uri: string; mimeType: string; html: string; meta: Record<string, unknown> };
 
-export function createDesktopChatMcpServer(call: Call, authorized: boolean) {
+export function createDesktopChatMcpServer(call: Call, authorized: boolean, card?: DesktopCard) {
     const server = new McpServer({ name: 'mediflow-desktop-chat', version: '1.0.0' }, { instructions: privacyBoundary });
     const failure = () => ({ isError: true, content: [{ type: 'text' as const, text: unavailable }] });
     const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
@@ -24,16 +25,19 @@ export function createDesktopChatMcpServer(call: Call, authorized: boolean) {
         } catch { return failure(); }
     });
     if (!authorized) return server;
+    const view = card ? { _meta: { ui: { resourceUri: card.uri } } } : {};
+    if (card) server.registerResource('mediflow-desktop-card', card.uri, { title: 'MediFlow', mimeType: card.mimeType, _meta: card.meta },
+        () => ({ contents: [{ uri: card.uri, mimeType: card.mimeType, text: card.html, _meta: card.meta }] }));
     server.registerTool('mediflow_richiedi', {
         description: 'Richiedi una sezione. Per una visita raccolta o corretta in chat usa reviewed_visit con i fatti codificati. Per la visita registrata e rivista nella scheda usa recorded_visit senza fatti. Segna telefonate, terzi e digressioni senza includerne il contenuto. Il medico seleziona i fatti del paziente nel Web. Mostragli il codice. ' + privacyBoundary,
-        inputSchema: startArguments,
+        inputSchema: startArguments, ...view,
     }, async (args, ctx) => {
         try { return text(JSON.stringify(startReceipt.parse(await call({ tool: 'start', args }, ctx.mcpReq.signal)))); }
         catch { return failure(); }
     });
     server.registerTool('mediflow_leggi', {
         description: 'Ritira i dati con il codice di consegna che il medico ha portato dal Web in questa chat. Ogni codice vale per una sola lettura. Conserva ordine e riferimenti per la bozza.',
-        inputSchema: readArguments,
+        inputSchema: readArguments, ...view,
     }, async (args, ctx) => {
         try {
             const value = await call({ tool: 'read', args }, ctx.mcpReq.signal);
@@ -44,11 +48,11 @@ export function createDesktopChatMcpServer(call: Call, authorized: boolean) {
     });
     server.registerTool('mediflow_bozza_visita', {
         description: 'Rifinisci o deposita la visita. Inizia dalla revisione 0 e restituisci tutti i riferimenti in ordine. Isola telefonate, interruzioni e fatti di terzi. Usa finish per inviare la proposta a Da decidere.',
-        inputSchema: draftArguments,
+        inputSchema: draftArguments, ...view,
     }, async (args, ctx) => {
         try { return text(JSON.stringify(draftReceipt.parse(await call({ tool: 'draft', args }, ctx.mcpReq.signal)))); }
         catch { return failure(); }
     });
-    registerDesktopProposalTools(server, call, failure, text);
+    registerDesktopProposalTools(server, call, failure, text, view);
     return server;
 }
