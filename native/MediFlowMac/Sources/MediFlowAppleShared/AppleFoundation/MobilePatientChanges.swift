@@ -121,8 +121,6 @@ struct MobilePatientChanges: View {
             .mobileChartIsland(changed: true)
         }
         .foregroundStyle(palette.ink)
-        .padding(10)
-        .mobileChartTray()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("patient-v2-changes")
     }

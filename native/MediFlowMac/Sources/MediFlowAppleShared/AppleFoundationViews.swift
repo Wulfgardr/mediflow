@@ -181,6 +181,7 @@ public struct AppleFoundationMobileRootView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var mobileSpread: MobilePatientSpread?
+    @State private var keyboardIsVisible = false
     #endif
     @State private var section: ClinicalWorkspaceSection
     @State private var showsProjectSurfaces = false
@@ -188,6 +189,8 @@ public struct AppleFoundationMobileRootView: View {
     @State private var patientSearch = PairedPatientsWorkspaceView.SearchPresentation()
     @State private var patientDestinationID: String?
     @State private var patientPreviewID: String?
+    @State private var showsAdjacentDiary = false
+    @State private var showsMeasuresFirst = false
     // URL intents and project paths belong to this window, never to defaults.
     @State private var projectNavigationPath: [ClinicalWorkspaceSection] = []
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
@@ -256,14 +259,20 @@ public struct AppleFoundationMobileRootView: View {
                     }
                 }
             } else {
-                VStack(spacing: 0) {
-                    mobileTabWorkspace
-                    if let mobileSpread { spreadTabBar(mobileSpread) }
-                }
+                mobileTabWorkspace
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if let mobileSpread, !keyboardIsVisible { spreadTabBar(mobileSpread) }
+                    }
             }
             #endif
         }
         #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardIsVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardIsVisible = false
+        }
         .onGeometryChange(for: MobilePatientSpread?.self) { geometry in
             MobilePatientSpread.read(from: geometry)
         } action: {
@@ -285,6 +294,8 @@ public struct AppleFoundationMobileRootView: View {
             if selected == nil {
                 patientDestinationID = nil
                 patientPreviewID = nil
+                showsAdjacentDiary = false
+                showsMeasuresFirst = false
             }
         }
         .sheet(isPresented: $showsProjectSurfaces) { projectSurfaceSheet }
@@ -316,7 +327,10 @@ public struct AppleFoundationMobileRootView: View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("MediFlow").inkVoice(21).padding(16)
+                    Text("MediFlow").inkVoice(21)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(16)
                     ForEach(ClinicalWorkspaceSection.clinicalSections) { item in
                         sidebarButton(item)
                             .padding(.horizontal, 12)
@@ -386,8 +400,7 @@ public struct AppleFoundationMobileRootView: View {
         } trailing: {
             spreadTabs([.diary, .settings])
         }
-        .mobileChartGlass()
-        .padding(.bottom, 4)
+        .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Schede")
         .accessibilityIdentifier("mobile-spread-tabs")
@@ -413,7 +426,9 @@ public struct AppleFoundationMobileRootView: View {
                 .accessibilityIdentifier("mobile-spread-tab-\(item.rawValue)")
             }
         }
-        .padding(.vertical, 4)
+        .padding(3)
+        .mobileChartGlass()
+        .padding(.horizontal, 12)
     }
     #endif
 
@@ -523,7 +538,8 @@ public struct AppleFoundationMobileRootView: View {
         switch section {
         case .patients:
             PairedPatientsWorkspaceView(model: workspaceModel, capabilities: capabilitiesStore, search: $patientSearch,
-                patientDestinationID: $patientDestinationID, patientPreviewID: $patientPreviewID, onShowProject: {
+                patientDestinationID: $patientDestinationID, patientPreviewID: $patientPreviewID,
+                showsAdjacentDiary: $showsAdjacentDiary, showsMeasuresFirst: $showsMeasuresFirst, onShowProject: {
                 navigationRouter.cancel()
                 projectNavigationPath = []
                 showsProjectSurfaces = true

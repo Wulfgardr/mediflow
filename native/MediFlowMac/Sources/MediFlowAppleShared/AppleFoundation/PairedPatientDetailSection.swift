@@ -16,6 +16,7 @@ struct PairedPatientDetailSection: View {
     var summaryReturn: PatientChartSummaryReturn? = nil
     var allergies: [String] = []
     var showsVisitChanges = false
+    var onShowAdjacentDiary: (() -> Void)?
     #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var minimumNotesHeight: CGFloat = 24
     @Environment(\.patientChartScrollMemory) private var scrollMemory
@@ -461,7 +462,7 @@ struct PairedPatientDetailSection: View {
                 #if os(iOS)
                 .font(.body)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 4)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
                 #endif
@@ -477,6 +478,11 @@ struct PairedPatientDetailSection: View {
     /// Full-length labels inside the menu, where there is room for them.
     private var patientActionsOverflowMenu: some View {
         Menu {
+            if let onShowAdjacentDiary {
+                Button("Affianca diario", systemImage: "rectangle.split.2x1", action: onShowAdjacentDiary)
+                    .accessibilityIdentifier("patient-spread-show-diary")
+                Divider()
+            }
             if detail.isArchived == true {
                 Button {
                     patientLifecycleSheet = .unarchive
@@ -1045,15 +1051,7 @@ struct PairedPatientDetailSection: View {
 private extension PairedPatientDetailSection {
     var mobilePatientChart: some View {
         VStack(alignment: .leading, spacing: 0) {
-            mobilePatientHeader
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 16)
-            if showsVisitChanges, model.selectedPatientEntriesRead {
-                MobilePatientChanges(patientID: detail.id, entries: model.entries,
-                    observations: model.observations, therapies: model.therapies, expandsFirstReading: false)
-                    .padding(.bottom, 16)
-            }
-            PatientClinicalOverview(model: model, detail: detail)
+            PatientClinicalOverview(model: model, detail: detail, showsVisitChanges: showsVisitChanges)
                 .padding(.bottom, 20)
             PatientChartGroup("Riepilogo della cartella") {
                 mobileChartCounts
@@ -1126,64 +1124,20 @@ private extension PairedPatientDetailSection {
             }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                primaryEditAction
-                patientActionsOverflowMenu
-            }
-            .patientBarItem()
-        }
-    }
-
-    var mobilePatientHeader: some View {
-        let exemptions = PatientStructuredFields.exemptions(detail.exemptions)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("\(detail.lastName) \(detail.firstName)")
-                .mobileChartRole(.patient)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("patient-detail-name")
-            Text(PairedPatientsWorkspaceSupport.patientMetadata(
-                birthDate: detail.birthDate, taxCode: detail.taxCode, identifierType: detail.identifierType,
-                birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
-                .mobileChartRole(.value)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("patient-detail-metadata")
-            VStack(alignment: .leading, spacing: 0) {
-                if model.isPatientFieldLocked(.exemptions) {
-                    Label("Esenzioni protette", systemImage: "lock.fill")
-                        .accessibilityIdentifier("patient-exemptions-locked")
-                } else if exemptions.isUnreadable {
-                    unreadableField("Esenzioni")
-                } else if let codes = exemptions.values, !codes.isEmpty {
-                    Text("Esenzioni \(codes.joined(separator: ", "))")
-                } else {
-                    Text("Nessuna esenzione registrata.")
-                        .accessibilityIdentifier("patient-exemptions-empty")
+            if onShowAdjacentDiary != nil {
+                ToolbarItem(placement: .topBarLeading) { patientActionsOverflowMenu }
+                    .patientBarItem()
+                ToolbarItem(placement: .topBarTrailing) { primaryEditAction }
+                    .patientBarItem()
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    primaryEditAction
+                    patientActionsOverflowMenu
                 }
-            }
-            .mobileChartRole(.value)
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("patient-detail-exemptions")
-            MobileChartV2PatientFlags(
-                allergies: allergies,
-                allergiesUnavailable: model.isPatientFieldLocked(.allergies)
-                    || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
-                isADI: detail.isAdi == true
-            )
-            if detail.isArchived == true {
-                Text("Archiviato").mobileChartRole(.label).foregroundStyle(.secondary)
-            }
-        }
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: PatientChartHeaderHiddenKey.self,
-                    value: geometry.frame(in: .named("patient-chart-scroll")).maxY <= 0)
+                .patientBarItem()
             }
         }
     }
-
 
     var ambulatoryName: String? {
         guard let id = cleanedPatientWorkspaceValue(detail.ambulatoryId) else { return nil }
@@ -1288,6 +1242,85 @@ private extension PairedPatientDetailSection {
             await Task.yield()
             guard !Task.isCancelled else { return }
             focusedSummaryCategory = summaryReturn.category
+        }
+    }
+}
+struct MobilePatientChartHeader: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+    let detail: HomeBasePatientDetail
+    var showsFlags = true
+
+    var body: some View {
+        let exemptions = PatientStructuredFields.exemptions(detail.exemptions)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(detail.lastName) \(detail.firstName)")
+                .mobileChartRole(.patient)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("patient-detail-name")
+            Text(PairedPatientsWorkspaceSupport.patientMetadata(
+                birthDate: detail.birthDate, taxCode: "",
+                birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
+                .mobileChartRole(.value)
+                .foregroundStyle(PlatformColors.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("patient-detail-metadata")
+            if detail.identifierType != "none", let code = cleanedPatientWorkspaceValue(detail.taxCode) {
+                let label = PairedPatientsWorkspaceSupport.identifierLabel(code, type: detail.identifierType)
+                Button {
+                    UIPasteboard.general.setObjects([code as NSString], localOnly: true, expirationDate: Date(timeIntervalSinceNow: 120))
+                    UIAccessibility.post(notification: .announcement, argument: "Identificativo copiato")
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("\(label)  \(code)").font(.system(.footnote, design: .monospaced))
+                        Image(systemName: "doc.on.doc").font(.footnote)
+                    }
+                    .foregroundStyle(PlatformColors.secondaryInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copia \(PairedPatientsWorkspaceSupport.identifierTitle(code, type: detail.identifierType))")
+                .accessibilityValue(code)
+                .accessibilityIdentifier("patient-copy-identifier")
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if model.isPatientFieldLocked(.exemptions) {
+                    Label("Esenzioni protette", systemImage: "lock.fill")
+                        .accessibilityIdentifier("patient-exemptions-locked")
+                } else if exemptions.isUnreadable {
+                    Text("Esenzioni non leggibili.")
+                } else if let codes = exemptions.values, !codes.isEmpty {
+                    Text("Esenzioni \(codes.joined(separator: ", "))")
+                } else {
+                    Text("Nessuna esenzione registrata.")
+                        .accessibilityIdentifier("patient-exemptions-empty")
+                }
+            }
+            .mobileChartRole(.value)
+            .foregroundStyle(PlatformColors.secondaryInk)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("patient-detail-exemptions")
+            if showsFlags {
+                MobileChartV2PatientFlags(
+                    allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.substance) ?? [],
+                    allergiesUnavailable: model.isPatientFieldLocked(.allergies)
+                        || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
+                    isADI: detail.isAdi == true
+                )
+            }
+            if detail.isArchived == true {
+                Text("Archiviato").mobileChartRole(.label).foregroundStyle(PlatformColors.secondaryInk)
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: PatientChartHeaderHiddenKey.self,
+                    value: geometry.frame(in: .named("patient-chart-scroll")).maxY <= 0)
+            }
         }
     }
 }
