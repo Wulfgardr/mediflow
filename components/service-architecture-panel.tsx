@@ -170,7 +170,7 @@ export default function ServiceArchitecturePanel() {
             </ul>
             <footer className={styles.footer}>
                 <p>Per le funzioni intelligenti, verifica modello, interruttori e stato in Intelligence Fabric.</p>
-                <Link href="/settings/ai/fabric" className={SETTINGS_SECONDARY_BUTTON_CLASS}>
+                <Link href="/settings/intelligenza" className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                     Intelligence Fabric <ArrowUpRight aria-hidden="true" />
                 </Link>
             </footer>

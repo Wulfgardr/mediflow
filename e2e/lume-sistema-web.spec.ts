@@ -180,7 +180,7 @@ const settingsTest = isolatedTest.extend({ existingPin: process.env.E2E_PIN || '
 const SETTINGS_PAGES = [
   '/settings', '/settings/profilo', '/settings/accesso', '/settings/aspetto', '/settings/ambulatories',
   '/settings/agenti', '/settings/backup', '/settings/conservazione', '/settings/compliance', '/settings/repertori',
-  '/settings/ai', '/settings/ai/funzioni', '/settings/ai/modelli', '/settings/ai/fabric', '/settings/ai/governance',
+  '/settings/intelligenza', '/settings/ai/funzioni', '/settings/ai/modelli', '/settings/ai/governance',
   '/settings/ai/chatgpt', '/settings/diagnostica', '/settings/zona-pericolo', '/settings/sviluppo',
 ];
 

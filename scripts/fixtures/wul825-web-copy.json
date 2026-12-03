@@ -13,9 +13,7 @@
     "removed": [
       "Ollama segue la configurazione e l’ammissione locali. Le preferenze mostrano soltanto le opzioni del catalogo host; salvarle non prova che una funzione sia pronta."
     ],
-    "added": [
-      "Ollama segue la configurazione e l’ammissione locali. Le preferenze mostrano soltanto le opzioni del catalogo home-base; salvarle non prova che una funzione sia pronta."
-    ]
+    "added": []
   },
   {
     "file": "app/settings/ai/funzioni/page.tsx",

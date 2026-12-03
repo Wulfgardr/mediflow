@@ -5,6 +5,7 @@ import { buildFabricStatusSnapshot } from '../lib/ai-providers/fabric/status';
 import { FABRIC_VENUES } from '../lib/ai-providers/fabric/contract';
 import { parseFabricSnapshotPair } from '../lib/fabric-settings-view';
 import { buildFunctionStatus } from '../lib/function-status';
+import { readFunctionModelPreferences } from '../lib/ai-providers/fabric/function-model-preferences';
 import { bootstrapUnlockedSession, assertNoHorizontalOverflow } from './utils';
 import { installFunctionsEgressGuard } from './fixtures/settings-functions';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
@@ -25,6 +26,11 @@ const readiness = { lanes: ['patient_insight', 'smart_import', 'redaction', 'cli
 const parliament = { updatedAt: '2026-10-27T00:00:00.000Z', jsonPath: '/synthetic/parliament.json',
     markdownPath: '/synthetic/parliament.md', report: { parliament: { readiness: 'hold', baselineModel: 'synthetic-model',
         rationale: 'Report sintetico in attesa di verifica.', protectedModels: [], recommendedPruneModels: [] } } };
+const preferences = readFunctionModelPreferences({ settings: {}, ollamaLifecycle: { status: 'denied', reason: 'missing' } }, 'v2');
+const ROUTES = {
+    fabric: { path: '/settings/intelligenza', surface: 'settings-intelligence-section' },
+    governance: { path: '/settings/ai/governance', surface: 'settings-ai-governance-section' },
+} as const;
 type Scenario = 'pending' | 'status-error' | 'observation-error' | 'unauthorized' | 'forbidden' | 'ready' | 'missing' | 'error';
 
 async function capture(page: Page, target: Locator, name: string, frames: unknown[]) {
@@ -77,7 +83,8 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
     const gate = new Promise<void>(resolve => { release = resolve; });
     page.on('pageerror', error => errors.push(error.message));
     const mocked = new Set(['/api/ai/fabric/status', '/api/ai/fabric/observability', '/api/system/function-status',
-        '/api/system/ai-parliament', '/api/system/ai-rollout-readiness', '/api/settings/ai/chatgpt/status']);
+        '/api/system/ai-parliament', '/api/system/ai-rollout-readiness', '/api/settings/ai/chatgpt/status',
+        '/api/settings/ai/functions', '/api/agent-mandates', '/api/system/network-overview']);
     await page.route('**/api/**', async request => {
         const req = request.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
         if (url.origin !== new URL(baseURL).origin || !mocked.has(path) || method !== 'GET') return request.fallback();
@@ -85,6 +92,9 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
         if (path === '/api/settings/ai/chatgpt/status') return request.fulfill({ json: { state: 'disconnected', notice: null,
             plan: null, loginExpiresAt: null, actions: ['connect'], inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
         if (path === '/api/system/function-status') return request.fulfill({ json: functions });
+        if (path === '/api/settings/ai/functions') return request.fulfill({ json: preferences });
+        if (path === '/api/agent-mandates') return request.fulfill({ json: [] });
+        if (path === '/api/system/network-overview') return request.fulfill({ json: { session: { operatingMode: 'local-only' } } });
         if (path === '/api/system/ai-rollout-readiness') return request.fulfill({ json: readiness });
         if (path === '/api/system/ai-parliament') {
             if (scenario === 'pending') await gate;
@@ -101,13 +111,13 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
     });
     try {
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-        await page.goto(settingsClosure && route === 'fabric' ? '/settings/ai' : `/settings/ai/${route}`);
-        await expect(page).toHaveURL(new URL(`/settings/ai/${route}`, baseURL).href);
-        const surface = page.getByTestId(`settings-ai-${route}-section`);
+        await page.goto(settingsClosure && route === 'fabric' ? '/settings/ai' : ROUTES[route].path);
+        await expect(page).toHaveURL(new URL(ROUTES[route].path, baseURL).href);
+        const surface = page.getByTestId(ROUTES[route].surface);
         await expect(surface).toBeVisible();
         let target: Locator;
         if (route === 'fabric') {
-            const technical = surface.locator('summary').filter({ hasText: 'Dettagli tecnici: provider, connessioni e registro' });
+            const technical = surface.locator('summary').filter({ hasText: 'Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro' });
             await expect(technical.locator('..')).not.toHaveAttribute('open');
             await expect(surface.getByTestId('function-status-panel')).toContainText('Configurazione letta il');
             const marker = scenario === 'pending' ? surface.getByTestId('fabric-loading-state') : surface.getByTestId('fabric-error-state');
@@ -196,7 +206,7 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
             if (process.env.SETTINGS_CLOSURE_BEFORE === '1') {
                 const overflow = await surface.evaluate(element => element.scrollWidth - element.clientWidth);
                 expect.soft(overflow, `${route}-${scenario}-${theme}-${size}: sconfinamento`).toBeLessThanOrEqual(1);
-            } else await assertNoHorizontalOverflow(page, [{ label: route, selector: `[data-testid="settings-ai-${route}-section"]` }]);
+            } else await assertNoHorizontalOverflow(page, [{ label: route, selector: `[data-testid="${ROUTES[route].surface}"]` }]);
         }
         if (captureOpenDiagnostic) {
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);

@@ -185,21 +185,21 @@ test('200% CSS text size proxy retains labels, counters and full context (not br
 
 for (const width of [390, 1023, 1024, 1280]) {
     test(`settings subroute navigation and child state at ${width}px`, async t => {
-        const page = await pageFor(t, '/settings/ai/fabric', { width, height: 900 });
+        const page = await pageFor(t, '/settings/intelligenza', { width, height: 900 });
         const expect = harness.expect;
         const back = page.getByRole('link', { name: 'Torna alle impostazioni', exact: true });
         const sidebar = page.getByTestId('settings-nav-sidebar');
         const current = sidebar.locator('[aria-current="page"]:visible');
         await expect(current).toHaveCount(1);
         await expect(current).toBeVisible();
-        await expect(current).toHaveAttribute('href', '/settings/ai/fabric');
+        await expect(current).toHaveAttribute('href', '/settings/intelligenza');
         if (width < 1024) {
             await expect(back).toBeVisible();
             await expect(back).toHaveAttribute('href', '/settings');
-            await expect(page.getByTestId('settings-nav-mobile-ai-fabric')).toBeVisible();
+            await expect(page.getByTestId('settings-nav-mobile-ai-chatgpt')).toBeVisible();
         } else {
             await expect(back).toHaveCount(0);
-            await expect(page.getByTestId('settings-nav-ai-fabric')).toBeVisible();
+            await expect(page.getByTestId('settings-nav-ai-chatgpt')).toBeVisible();
         }
         await page.getByRole('textbox', { name: 'Campo locale fixture' }).fill('Bozza locale');
         await sidebar.getByRole('button', { name: /Cerca impostazione/ }).click();

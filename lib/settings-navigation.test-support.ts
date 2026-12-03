@@ -18,3 +18,8 @@ export const LEGACY_SETTINGS_SEARCH_TERMS: Record<string, string[]> = {
     '/settings/sviluppo': ['Sviluppo', 'dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo'],
     '/settings/zona-pericolo': ['Zona Pericolo', 'reset onboarding', 'reset configurazione', 'zona pericolo', 'azioni irreversibili'],
 };
+
+export const LEGACY_SETTINGS_MOVES: Readonly<Record<string, string>> = {
+    '/settings/ai/fabric': '/settings/intelligenza',
+    '/settings/ai/funzioni': '/settings/intelligenza',
+};

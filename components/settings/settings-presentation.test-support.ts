@@ -64,6 +64,7 @@ export function mountContract(file: string, name: string, options: {
         useEffect(callback: () => unknown) { effects.push(callback); },
         useId() { return `synthetic-id-${idCursor++}`; },
         useMemo(callback: () => unknown) { return callback(); },
+        useSyncExternalStore(_subscribe: unknown, getSnapshot: () => unknown) { return getSnapshot(); },
         useRef(initial: unknown) { const index = refCursor++; if (!refs.has(index)) refs.set(index, { current: initial }); return refs.get(index); },
     };
     const filename = resolve(file), testModule = { exports: {} as Record<string, unknown> };

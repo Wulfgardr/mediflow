@@ -9,6 +9,7 @@ import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type Age
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
 import { useAgentSettingsLoad } from '@/lib/hooks/effects/use-agent-settings-load';
+import { formatMandateExpiry } from '@/lib/mandate-expiry';
 import { isValidNumericPin, numericPinError, validateNumericPinSubmission } from '@/lib/security/pin-input';
 import surface from '@/components/record-surface.module.css';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
@@ -24,23 +25,6 @@ const LOCAL_KIT_ERROR_MESSAGES: Record<string, string> = {
     LOCAL_KIT_CLEANUP_PENDING: 'Completa la pulizia del kit e riprova.',
     LOCAL_KIT_CONTEXT_UNAVAILABLE: CONTEXT_UNAVAILABLE_MESSAGE,
 };
-
-function formatMandateExpiry(expiresAt: number, now: number): string {
-    const target = new Date(expiresAt);
-    const reference = new Date(now || Date.now());
-    const time = target.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-    const sameDay = target.getFullYear() === reference.getFullYear()
-        && target.getMonth() === reference.getMonth()
-        && target.getDate() === reference.getDate();
-    if (sameDay) return `fino alle ${time}`;
-    const tomorrow = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate() + 1);
-    const isTomorrow = target.getFullYear() === tomorrow.getFullYear()
-        && target.getMonth() === tomorrow.getMonth()
-        && target.getDate() === tomorrow.getDate();
-    if (isTomorrow) return `fino a domani alle ${time}`;
-    const day = target.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
-    return `fino al ${day} alle ${time}`;
-}
 
 async function readFailureMessage(response: Response): Promise<string> {
     try {

@@ -3,15 +3,15 @@ import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
 
 test('Fabric settings renders the read-only venue and capability registry', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-  await openUnlockedDocument(page, '/settings/ai/fabric');
-  await expect(page).toHaveURL(/\/settings\/ai\/fabric$/);
+  await openUnlockedDocument(page, '/settings/intelligenza');
+  await expect(page).toHaveURL(/\/settings\/intelligenza$/);
 
-  const surface = page.getByTestId('settings-ai-fabric-section');
+  const surface = page.getByTestId('intelligence-technical-details');
   await expect(surface).toBeVisible();
   const functions = page.getByTestId('function-status-panel');
   await expect(functions).toContainText('Configurazione letta il');
   await expect(functions.getByTestId('function-state-document_ocr')).toContainText('Apple Vision');
-  await page.getByText('Dettagli tecnici: provider, connessioni e registro', { exact: true }).click();
+  await page.getByText('Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro', { exact: true }).click();
   await expect(page.getByTestId('fabric-loading-state')).toHaveCount(0);
   await expect(page.getByTestId('fabric-error-state')).toHaveCount(0);
 
@@ -79,11 +79,11 @@ test('Fabric settings renders the read-only venue and capability registry', asyn
   });
 });
 
-test('/settings/ai porta alla pagina Fabric', async ({ page }) => {
+test('/settings/ai porta alla pagina Intelligenza e riservatezza', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await openUnlockedDocument(page, '/settings/ai');
-  await expect(page).toHaveURL(/\/settings\/ai\/fabric$/);
-  await expect(page.getByTestId('settings-ai-fabric-section')).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\/intelligenza$/);
+  await expect(page.getByTestId('settings-intelligence-section')).toBeVisible();
 });
 
 test('Models settings scopes Ollama roles and no longer mentions ATHENA', async ({ page }) => {

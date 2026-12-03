@@ -5,7 +5,6 @@
     "app/patients/[id]/scales/[scaleId]/page.tsx": 3,
     "app/patients/[id]/scales/page.tsx": 2,
     "app/scales/page.tsx": 3,
-    "app/settings/ai/fabric/page.tsx": 1,
     "app/settings/ambulatories/page.tsx": 1,
     "app/settings/page.tsx": 2,
     "app/settings/profilo/page.tsx": 2,

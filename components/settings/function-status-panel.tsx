@@ -17,7 +17,7 @@ const FUNCTION_GROUPS: readonly { id: string; title: string; functions: readonly
 function FunctionCard({ row }: { row: FunctionStatusRow }) {
     const meta = FUNCTION_META[row.id];
     const action = row.state === 'off' && row.id !== 'icd11'
-        ? { href: '/settings/ai/funzioni', action: 'Scegli le funzioni attive' } : meta;
+        ? { href: '/settings/intelligenza#chi-fa-cosa', action: 'Scegli le funzioni attive' } : meta;
     return (
         <li data-testid={`function-state-${row.id}`} className={styles.card}>
             <div className={styles.cardHeader}>

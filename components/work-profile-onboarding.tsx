@@ -219,7 +219,7 @@ export function WorkProfileOnboarding({ controller }: { controller: WorkProfileC
             {busy && <p className={styles.hint} role="status">Lettura o salvataggio del profilo…</p>}
             {state && <ProfileEditor key={`${state.revision}:${controller.snapshotVersion}`} controller={controller} />}
             <nav className={styles.links} aria-label="Configurazione facoltativa">
-                <Link className={styles.textAction} href="/settings/ai/fabric">Configurazione IA facoltativa</Link>
+                <Link className={styles.textAction} href="/settings/intelligenza">Configurazione IA facoltativa</Link>
                 <Link className={styles.textAction} href="/settings/diagnostica">Diagnostica della postazione</Link>
             </nav>
         </section>
@@ -237,7 +237,7 @@ export function WorkProfileSettings({ showHeading = true }: { showHeading?: bool
         {state && <ProfileEditor key={`${state.revision}:${controller.snapshotVersion}`} controller={controller} />}
         <nav className={styles.links} aria-label="Percorsi sempre disponibili">
             <Link className={styles.textAction} href="/?area=incarico">Apri la cartella manualmente</Link>
-            <Link className={styles.textAction} href="/settings/ai/fabric">Configurazione IA facoltativa</Link>
+            <Link className={styles.textAction} href="/settings/intelligenza">Configurazione IA facoltativa</Link>
             <Link className={styles.textAction} href="/settings/diagnostica">Diagnostica della postazione</Link>
         </nav>
     </section>;
