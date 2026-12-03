@@ -88,11 +88,23 @@ const REVIEW_CATALOG_STATE: Kree8CatalogClientState = {
   indexedCount: 0,
 };
 
+function isCatalogCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 async function fetchCatalogCount(path: string): Promise<number> {
   const response = await fetch(path, { cache: 'no-store' });
   if (!response.ok) throw new Error(`Catalog count failed: ${response.status}`);
-  const payload = await response.json() as { count?: unknown };
-  return Number(payload.count || 0);
+  const { count } = await response.json() as { count?: unknown };
+  if (!isCatalogCount(count)) throw new Error('Invalid catalog count');
+  return count;
+}
+
+async function fetchProstheticsCounts() {
+  const response = await fetch('/api/prosthetics/catalog/status', { cache: 'no-store' });
+  if (!response.ok) return null;
+  const { count, sourceCount } = await response.json() as { count?: unknown; sourceCount?: unknown };
+  return isCatalogCount(count) && isCatalogCount(sourceCount) ? { count, sourceCount } : null;
 }
 
 function catalogFreshnessFromCount(count: number): Kree8CatalogFreshness {
@@ -106,44 +118,48 @@ function buildLiveCatalogState(
   icdCatalog: WhoCatalogStatus | null,
   prosthetics: { count: number; sourceCount: number } | null,
 ): CatalogState {
+  const optionalService = icdReadiness && !('catalogState' in icdReadiness) ? icdReadiness : null;
+  const whoAvailable = (icdCatalog?.enabled && icdCatalog.state === 'ready') || optionalService?.status === 'available';
+  const whoCount = icdCatalog?.state === 'absent' ? 0 : icdCatalog?.state === 'ready' ? icdCatalog.manifest?.categories : null;
+  const localCatalog = icdCatalog ? { ready: 'Catalogo locale presente', absent: 'Catalogo locale assente', unverified: 'Catalogo locale non verificato' }[icdCatalog.state] : 'Catalogo locale non verificato';
   const rows: CatalogRow[] = [
     {
       id: 'aic',
-      name: 'AIFA · AIC farmaci',
+      name: 'Farmaci AIFA',
       sub: drugCount > 0
-        ? 'Prontuario farmaci indicizzato nel database locale.'
-        : 'Nessun farmaco indicizzato: importa confezioni.csv dalle impostazioni.',
+        ? 'Il prontuario serve per cercare un farmaco quando aggiungi una terapia.'
+        : 'Per caricare il prontuario, scegli «Farmaci AIFA» nelle impostazioni dei repertori.',
       freshness: catalogFreshnessFromCount(drugCount),
       age: formatCatalogCount(drugCount, 'farmaco', 'farmaci'),
       href: '/settings/repertori',
-      actionLabel: drugCount > 0 ? 'Impostazioni' : 'Importa',
+      actionLabel: 'Apri le impostazioni dei repertori',
     },
     {
       id: 'exemptions',
       name: 'Codifiche esenzioni',
       sub: exemptionCount > 0
-        ? 'Catalogo esenzioni disponibile per ricerca anagrafica.'
-        : 'Nessuna esenzione indicizzata: importa TXT/CSV dalle impostazioni.',
+        ? 'Puoi cercare questi codici nell’anagrafica del paziente.'
+        : 'Per caricare i codici, scegli «Esenzioni» nelle impostazioni dei repertori.',
       freshness: catalogFreshnessFromCount(exemptionCount),
       age: formatCatalogCount(exemptionCount, 'codice', 'codici'),
       href: '/settings/repertori',
-      actionLabel: exemptionCount > 0 ? 'Impostazioni' : 'Importa',
+      actionLabel: 'Apri le impostazioni dei repertori',
     },
     {
       id: 'prosthetics', name: 'Protesica e ausili',
       sub: prosthetics ? 'Fonti personali e originali locali. Validità da verificare sulla fonte.' : 'Stato della protesica non leggibile. Riprova la lettura.',
       freshness: prosthetics ? catalogFreshnessFromCount(prosthetics.count) : 'unreadable',
       age: prosthetics ? `${formatCatalogCount(prosthetics.sourceCount, 'fonte', 'fonti')} · ${formatCatalogCount(prosthetics.count, 'voce', 'voci')}` : 'non verificato',
-      href: '/settings/repertori', actionLabel: prosthetics ? prosthetics.count ? 'Gestisci fonti' : 'Importa' : 'Gestisci repertori',
+      href: '/settings/repertori', actionLabel: prosthetics?.count ? 'Gestisci fonti' : 'Apri le impostazioni dei repertori',
     },
     {
       id: 'icd',
       name: 'ICD-11 WHO',
       sub: icdCatalog
-        ? `Catalogo WHO incorporato: ${{ ready: 'pronto', absent: 'assente', unverified: 'non verificato' }[icdCatalog.state]}${!icdCatalog.enabled ? ', disattivato dal gestore' : ''}. Inglese. WHO, CC BY-ND 3.0 IGO.${icdReadiness && !('catalogState' in icdReadiness) ? ` Servizio locale opzionale: ${icdReadinessMessage(icdReadiness.status)}` : ''}`
+        ? `Versione MMS 2026-01. WHO, CC BY-ND 3.0 IGO.${optionalService ? ` Servizio locale opzionale: ${icdReadinessMessage(optionalService.status)}` : ''}`
         : 'Stato del catalogo WHO non verificabile.',
-      freshness: !icdCatalog ? 'unreadable' : icdCatalog.state === 'ready' || icdReadiness?.status === 'available' ? 'fresh' : icdCatalog.state === 'unverified' ? 'stale' : 'off',
-      age: `MMS 2026-01 · Inglese · ${icdCatalog ? { ready: 'Pronto', absent: 'Assente', unverified: 'Non verificato' }[icdCatalog.state] : 'Non verificato'}`,
+      freshness: !icdCatalog ? 'unreadable' : whoAvailable ? 'fresh' : icdCatalog.state === 'unverified' ? 'stale' : 'off',
+      age: `Inglese · ${localCatalog}${icdCatalog && !icdCatalog.enabled && icdCatalog.state === 'ready' ? ', disattivato dal gestore' : ''}`,
       href: '/settings/repertori#who-setup',
       actionLabel: 'Gestisci catalogo',
     },
@@ -152,9 +168,8 @@ function buildLiveCatalogState(
   return {
     status: 'ready',
     rows,
-    indexedCount: prosthetics && icdCatalog && icdCatalog.state !== 'unverified'
-      ? drugCount + exemptionCount + prosthetics.count
-        + (icdCatalog.state === 'ready' ? icdCatalog.manifest?.categories ?? 0 : 0)
+    indexedCount: prosthetics && isCatalogCount(whoCount)
+      ? drugCount + exemptionCount + prosthetics.count + whoCount
       : null,
   };
 }
@@ -169,7 +184,7 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
         fetchCatalogCount('/api/exemptions?count=1'),
         getICDReadiness().catch(() => null),
         getICDCatalogStatus().catch(() => null),
-        fetch('/api/prosthetics/catalog/status', { cache: 'no-store' }).then(async response => { if (!response.ok) throw new Error('Catalog unavailable'); return await response.json() as { count: number; sourceCount: number }; }).catch(() => null),
+        fetchProstheticsCounts().catch(() => null),
       ]);
       return buildLiveCatalogState(drugCount, exemptionCount, icdReadiness, icdCatalog, prosthetics);
     },
@@ -186,7 +201,7 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
   const selectedCatalog = catalogs.find((catalog) => catalog.id === selectedCatalogId) ?? catalogs[0];
   const availableCatalogs = catalogs.filter((catalog) => catalog.freshness === 'fresh' || catalog.freshness === 'ok').length;
   const needsImport = catalogs.some((catalog) => catalog.freshness === 'broken');
-  const freshnessTitle = needsImport ? 'Import repertori incompleto' : 'Repertori disponibili';
+  const freshnessTitle = needsImport ? 'Cataloghi da completare' : 'Stato dei cataloghi';
   return (
     <div className={`${surface.page} ${repertoriStyles.page}`} data-record-page>
       <PageHeader
@@ -227,7 +242,6 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
               <h3>{selectedCatalog.name}</h3>
             </div>
             <p>{selectedCatalog.sub}</p>
-            <span className={repertoriStyles.detailMeta}>Contenuto locale: {selectedCatalog.age}</span>
             {selectedCatalog.href && <Link href={selectedCatalog.href} className={styles.ghostBtnSm}>{selectedCatalog.actionLabel ?? 'Apri'}<ArrowUpRight size={14} aria-hidden="true" /></Link>}
           </section>}
         </div>

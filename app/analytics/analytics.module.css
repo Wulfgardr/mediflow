@@ -37,7 +37,7 @@
 }
 .factRow + .factRow { border-top: 1px solid var(--lume-record-island-rule); }
 .factRow dt { font: var(--type-record-data); }
-.factRow dd { margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); text-align: right; }
+.factRow dd { min-width: 0; margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); text-align: right; overflow-wrap: anywhere; }
 
 .chart { display: grid; gap: 10px; }
 .chartDatum {

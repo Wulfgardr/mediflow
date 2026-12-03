@@ -242,6 +242,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:release-usage': ['scripts/check-release-usage.test.mjs'],
     'npm:test:formal-coverage': ['scripts/check-formal-coverage.test.mjs'],
     'npm:test:test-vacuity': ['scripts/check-test-vacuity.test.mjs'],
+    'npm:test:clinical-scent': ['scripts/check-clinical-scent.test.mjs'],
     'npm:test:usage-dashboard': ['scripts/build-usage-dashboard.test.mjs', 'scripts/assisted-development-disclosure.test.mjs', 'scripts/collect-development-usage.test.mjs'],
     'npm:test:database-import-boundary': ['scripts/check-database-import-boundary.test.mjs'],
     'npm:test:fabric-generative-runtime-crosswalk': ['scripts/check-fabric-generative-runtime-crosswalk.test.mjs'],

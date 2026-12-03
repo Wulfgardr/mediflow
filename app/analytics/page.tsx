@@ -6,6 +6,7 @@ import { Activity, AlertTriangle, BarChart3, Filter, ListChecks, ShieldCheck, Us
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
+import { Disclosure } from '@/components/disclosure';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { RangeInput } from '@/components/range-input';
 import { db } from '@/lib/db';
@@ -300,7 +301,7 @@ export default function AnalyticsPage() {
                         <div className={styles.auditHeading}>
                             <div className={styles.auditContext}>
                                 <SectionHeading icon={ShieldCheck} title="Attività della postazione" />
-                                <p className={styles.mutedNote}>Lo storico importato è escluso dai conteggi degli eventi locali.</p>
+                                <p className={styles.mutedNote}>Gli eventi importati e quelli di origine non attestata sono contati a parte.</p>
                             </div>
                             <label className={styles.compactField}>
                                 <span>{proposal ? 'Periodo' : 'Finestra audit'}</span>
@@ -313,7 +314,7 @@ export default function AnalyticsPage() {
                         </div>
 
                         {auditLoading ? (
-                            <p className={styles.emptyState} role="status">Sto leggendo il tracciato locale.</p>
+                            <p className={styles.emptyState} role="status">Lettura delle attività in corso…</p>
                         ) : auditError ? (
                             <p className={styles.warningState} role="status">
                                 <AlertTriangle aria-hidden="true" />
@@ -327,36 +328,37 @@ export default function AnalyticsPage() {
                                         <dd className="lume-registro" data-lume-register-value="true">{auditSummary.totalEvents}</dd>
                                     </div>
                                     <div className={styles.factRow}>
-                                        <dt>Completati, errori, negati</dt>
+                                        <dt>Esiti</dt>
                                         <dd className="lume-registro" data-lume-register-value="true">
-                                            {auditSummary.outcomes.success} / {auditSummary.outcomes.failure} / {auditSummary.outcomes.denied}
-                                        </dd>
-                                    </div>
-                                    <div className={styles.factRow}>
-                                        <dt>Eventi importati, esaminati separatamente</dt>
-                                        <dd>{auditSummary.importedEvents}{auditSummary.importedIsTruncated ? ' o più' : ''}</dd>
-                                    </div>
-                                    <div className={styles.factRow}>
-                                        <dt>Origine non attestata, esaminati separatamente</dt>
-                                        <dd>{auditSummary.unattestedEvents}{auditSummary.unattestedIsTruncated ? ' o più' : ''}</dd>
-                                    </div>
-                                    <div className={styles.factRow}>
-                                        <dt>Attori distinti</dt>
-                                        <dd className="lume-registro" data-lume-register-value="true">{auditSummary.distinctActors}</dd>
-                                    </div>
-                                    <div className={styles.factRow}>
-                                        <dt>Evento più frequente</dt>
-                                        <dd>
-                                            <span className="lume-registro" data-lume-register-value="true">
-                                                {auditSummary.topEventTypes[0]?.eventType ?? 'Nessun evento'}
-                                            </span>
-                                            {auditSummary.topEventTypes[0] ? `, ${formatCountLabel(auditSummary.topEventTypes[0].count, 'occorrenza', 'occorrenze')}` : ''}
+                                            {formatCountLabel(auditSummary.outcomes.success, 'completato', 'completati')} · {formatCountLabel(auditSummary.outcomes.failure, 'errore', 'errori')} · {formatCountLabel(auditSummary.outcomes.denied, 'negato', 'negati')}
                                         </dd>
                                     </div>
                                 </dl>
                                 {auditSummary.isTruncated ? (
                                     <p className={styles.mutedNote}>Riepilogo calcolato sui primi 200 eventi locali nel filtro.</p>
                                 ) : null}
+                                <Disclosure title="Provenienza, autori e tipo di evento">
+                                    <dl className={styles.factList}>
+                                        <div className={styles.factRow}>
+                                            <dt>Eventi importati</dt>
+                                            <dd>{auditSummary.importedEvents}{auditSummary.importedIsTruncated ? ' o più' : ''}</dd>
+                                        </div>
+                                        <div className={styles.factRow}>
+                                            <dt>Eventi di origine non attestata</dt>
+                                            <dd>{auditSummary.unattestedEvents}{auditSummary.unattestedIsTruncated ? ' o più' : ''}</dd>
+                                        </div>
+                                        <div className={styles.factRow}>
+                                            <dt>Autori distinti degli eventi locali</dt>
+                                            <dd className="lume-registro">{auditSummary.distinctActors}</dd>
+                                        </div>
+                                        <div className={styles.factRow}>
+                                            <dt>Tipo di evento locale più frequente</dt>
+                                            <dd>{auditSummary.topEventTypes[0]
+                                                ? <><code className="lume-code">{auditSummary.topEventTypes[0].eventType}</code>, {formatCountLabel(auditSummary.topEventTypes[0].count, 'occorrenza', 'occorrenze')}</>
+                                                : 'Nessun evento'}</dd>
+                                        </div>
+                                    </dl>
+                                </Disclosure>
                             </div>
                         ) : (
                             <p className={styles.emptyState}>Nessun riepilogo audit disponibile.</p>
