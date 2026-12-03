@@ -5,8 +5,9 @@ import { getEventListeners } from 'node:events';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
-import { agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
-import type { AgentMandateInput } from './agent-mandate-contract';
+import { agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
+    CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, desktopProposalOrigin } from './agent-visit-review';
+import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
 import { readPatientDiaryMetadata } from './patient-diary-metadata';
@@ -343,4 +344,88 @@ test('disconnect permits item review while an unverified deposit remains blocked
         const revoked = await inspectAgentVisit({ ...f.row, reviewBlock: 'deposit_unverified' }, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA));
         assert.equal(agentItemDiscardAdmitted(revoked), false);
     } finally { f.close(); }
+});
+
+const desktopOrigin = (evidence: string[] = []) => ({ channel: 'desktop_chat', basis: evidence.length ? 'chart' : 'model', sourceId: 'history', sourceRevision: 'synthetic-revision', evidence });
+const desktopProposals = {
+    therapy: { values: { drugName: 'Metformina', atc: 'A10BA02', dosage: '500 mg', status: 'active', startDate: '2026-12-03' }, origin: desktopOrigin(['ICD-11 5A11, presente · 2026-12-01']) },
+    checkup: { values: { title: 'Controllo', date: '2027-01-02' }, origin: desktopOrigin() },
+    diagnosis: { values: { description: 'Diabete mellito di tipo 2', code: '5A11', system: 'ICD-11', date: '2026-12-03' }, origin: desktopOrigin() },
+};
+async function desktopFixture(proposals: Partial<Record<keyof typeof desktopProposals, unknown>> = desktopProposals) {
+    const f = await agentCassetteFixture([...AGENT_OPERATIONS, 'visita.proponi.controllo'], 'anthropic', true);
+    db.setKey(f.masterKey);
+    const visitId = randomUUID();
+    const seal = (id: string, kind: AgentItemKind, value: unknown) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(value));
+        return { byteLength: bytes.length, envelope: sealAgentItemNode(f.mandate.publicKey, { mandateRef: f.mandate.id, visitId, itemId: id, kind }, bytes) };
+    };
+    let receipt = f.run(() => f.store.open(f.principal, visitId, seal(visitId, 'anchor', { fiscalCode: cfA, desktopPatientId: 'synthetic-' + cfA }).envelope));
+    const ids: Partial<Record<keyof typeof desktopProposals, string>> = {};
+    for (const [kind, value] of Object.entries(proposals) as [keyof typeof desktopProposals, unknown][]) {
+        const id = ids[kind] = randomUUID();
+        receipt = f.run(() => f.store.add(f.principal, visitId, receipt.revision, { id, kind, documentHash: null, ...seal(id, kind, value) }));
+    }
+    f.run(() => f.store.close(f.principal, visitId, receipt.revision));
+    return { ids, row: { ...f.rows()[0], appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
+}
+
+test('desktop chat proposals attested by the server are reviewed without a PDF and keep chart evidence apart from a model suggestion', async () => {
+    const f = await desktopFixture();
+    const queries = [mock.method(db.therapies, 'query', () => ({ toArray: async () => [] })),
+        mock.method(db.checkups, 'query', () => ({ toArray: async () => [{ title: 'Controllo già fissato', date: new Date('2027-01-02'), status: 'pending' }] })),
+        mock.method(db.patients, 'get', async () => patient(cfA))];
+    const seal = mock.method(db, 'sealLocalDraft', async () => 'ENC:AAAA:BBBB');
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
+        assert.deepEqual([review.blockers, review.proposalBlockers, [...review.itemBlockers]], [[], [], []]);
+        const origins = Object.fromEntries(review.visit.items.map(item => [item.kind, desktopProposalOrigin(review, item)]));
+        assert.deepEqual([origins.therapy?.basis, origins.therapy?.evidence, origins.checkup?.basis, origins.diagnosis?.basis],
+            ['chart', ['ICD-11 5A11, presente · 2026-12-01'], 'model', 'model']);
+        assert.equal(review.currentSummary.get(f.ids.checkup!), 'Controllo già fissato');
+        const kept = await prepareAgentItemDecision(review, f.ids.checkup!, 'keep', signal);
+        assert.deepEqual(kept && 'item' in kept && kept.item, { id: f.ids.checkup, kind: 'checkup', values: { title: 'Controllo', date: '2027-01-02', notes: 'ENC:AAAA:BBBB' } });
+        assert.deepEqual(seal.mock.calls.at(-1)?.arguments, ['Proposta della chat desktop: ipotesi del modello, senza riscontro in scheda.']);
+        const corrected = await prepareAgentItemDecision(review, f.ids.checkup!, 'correct', signal, { title: 'Controllo glicemico', date: '2027-02-01', notes: 'ignored' });
+        assert.deepEqual(corrected && 'item' in corrected && corrected.item.values, { title: 'Controllo glicemico', date: '2027-02-01', notes: 'ENC:AAAA:BBBB' });
+        const therapy = await prepareAgentItemDecision(review, f.ids.therapy!, 'correct', signal, { dosage: '500 mg due volte al giorno' });
+        assert.equal(therapy && 'item' in therapy && therapy.item.kind === 'therapy' && therapy.item.values.dosage, '500 mg due volte al giorno');
+        assert.equal((await prepareAgentItemDecision(review, f.ids.diagnosis!, 'keep', signal))?.decision, 'keep');
+        assert.equal(await prepareAgentItemDecision(review, f.ids.checkup!, 'correct', signal, { title: 'Controllo', date: 'domani' }).catch(error => error.message), CHECKUP_SOURCE_UNVERIFIED);
+    } finally { for (const query of [...queries, seal]) query.mock.restore(); f.close(); }
+});
+
+test('the same sealed content without the server attestation is not trusted as a desktop chat proposal', async () => {
+    const f = await desktopFixture();
+    const queries = [mock.method(db.therapies, 'query', () => ({ toArray: async () => [] })), mock.method(db.checkups, 'query', () => ({ toArray: async () => [] })),
+        mock.method(db.patients, 'get', async () => patient(cfA))];
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal);
+        assert.deepEqual(review.blockers, ['Manca una nota, una trascrizione o un PDF.']);
+        assert.deepEqual(review.itemBlockers.get(f.ids.checkup!), [CHECKUP_SOURCE_UNVERIFIED]);
+        assert.match(review.itemBlockers.get(f.ids.therapy!)!.join(' '), /non si trova nel PDF/u);
+        assert.equal(review.visit.items.some(item => desktopProposalOrigin(review, item)), false);
+        for (const id of Object.values(f.ids)) assert.equal(await prepareAgentItemDecision(review, id, 'keep', signal), null);
+    } finally { for (const query of queries) query.mock.restore(); f.close(); }
+});
+
+test('an attested desktop proposal outside the typed contract can only be discarded', async () => {
+    const f = await desktopFixture({
+        therapy: { ...desktopProposals.therapy, values: { ...desktopProposals.therapy.values, dosage: '500 mg', note: 'testo libero' } },
+        checkup: { ...desktopProposals.checkup, origin: { ...desktopOrigin(), basis: 'chart' } },
+        diagnosis: { values: desktopProposals.diagnosis.values, quote: 'diabete mellito di tipo 2', source: { sha256: 'a'.repeat(64) } },
+    });
+    const queries = [mock.method(db.therapies, 'query', () => ({ toArray: async () => [] })), mock.method(db.checkups, 'query', () => ({ toArray: async () => [] })),
+        mock.method(db.patients, 'get', async () => patient(cfA))];
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
+        for (const id of Object.values(f.ids)) {
+            assert.deepEqual(review.itemBlockers.get(id), [DESKTOP_PROPOSAL_UNREADABLE]);
+            assert.equal(await prepareAgentItemDecision(review, id, 'keep', signal), null);
+            assert.equal((await prepareAgentItemDecision(review, id, 'discard', signal))?.decision, 'discard');
+        }
+    } finally { for (const query of queries) query.mock.restore(); f.close(); }
 });

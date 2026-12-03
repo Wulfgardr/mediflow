@@ -2,10 +2,10 @@
   "files": {
     "docs/formal/cassette-deposit-revision/CassetteDepositRevision.tla": "fecfd1265fbd86a6c430213e7725a04f09871ed95ac0e63a5dda34b06cc77bcc",
     "docs/formal/cassette-deposit-revision/MC.cfg": "08a264e4540bc11c2628c83224a45649e683730bbba232e7d22e995157834862",
-    "lib/agent-cassette-contract.ts": "c69e207eb24c93d19c02b3de3431db5896baf3e3f11d1a77de5d165a28f6f798",
+    "lib/agent-cassette-contract.ts": "3ac82732cb2bd73ee0ee3eb5b99dc6f65ec2af2c2745869ac8f930b63bc27f28",
     "lib/agent-cassette-store.test.ts": "57f1f8c85e7fd39444e8c898b4a1b7d3a7ffdf01e7e2411313f58ca20745059c",
-    "lib/agent-cassette-store.ts": "6ab48c81b89ede99f45621ce923a9895c9e42db8e054cb5a8cc4d6653fa87d17",
+    "lib/agent-cassette-store.ts": "d6aa82ed61755f0e4600a1b49b7dc8519967ca628dc21a42dcea22a4a107554d",
     "lib/test-fixtures/agent-cassette.ts": "4a5618acf87d1a24e7c07ae2b51b1bea4156ee21bc02e86025808e4eda185455"
   },
-  "filesSha256": "92bbbd460afbbfae0617fb6b06d5501ace28c1933a63f6e9cb6d11947ca5adae"
+  "filesSha256": "c46890b803315dd9e6b2fbd5a0a3c9b28e3ced6abb6c20347a3de2079e18719d"
 }

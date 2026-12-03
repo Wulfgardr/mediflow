@@ -1,5 +1,5 @@
 export const AGENT_CIPHER_SUITE = 'P256-HKDF-SHA256-A256GCM' as const;
-export const AGENT_ITEM_KINDS = ['anchor', 'note', 'transcription', 'pdf', 'therapy', 'service', 'diagnosis', 'exemption', 'observation'] as const;
+export const AGENT_ITEM_KINDS = ['anchor', 'note', 'transcription', 'pdf', 'therapy', 'service', 'diagnosis', 'exemption', 'observation', 'checkup'] as const;
 export type AgentItemKind = typeof AGENT_ITEM_KINDS[number];
 export type AgentCipherContext = { mandateRef: string; visitId: string; itemId: string; kind: AgentItemKind };
 export type AgentEnvelope = { version: 1; suite: typeof AGENT_CIPHER_SUITE; ephemeralPublicKey: string; salt: string; iv: string; ciphertext: string };

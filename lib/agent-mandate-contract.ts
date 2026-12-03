@@ -3,7 +3,7 @@ export const AGENT_OPERATIONS = [
     'visita.proponi.terapia', 'visita.proponi.prestazione', 'visita.proponi.diagnosi',
     'visita.proponi.esenzione', 'visita.proponi.osservazione', 'visita.chiudi',
 ] as const;
-export const MANDATE_OPERATIONS = [...AGENT_OPERATIONS, 'chat.claude', 'chat.codex'] as const;
+export const MANDATE_OPERATIONS = [...AGENT_OPERATIONS, 'chat.claude', 'chat.codex', 'visita.proponi.controllo'] as const;
 export type AgentOperation = typeof MANDATE_OPERATIONS[number];
 export const clinicalContentAllowed = (provider: AgentMandateInput['provider'], allowsClinicalEgress: boolean | number) =>
     provider === 'local' || allowsClinicalEgress === true || allowsClinicalEgress === 1;

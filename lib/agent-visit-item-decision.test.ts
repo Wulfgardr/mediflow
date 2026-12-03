@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_OPERATIONS } from './agent-mandate-contract';
+import { AGENT_OPERATIONS, type AgentOperation } from './agent-mandate-contract';
 import { agentBase64 } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
@@ -42,14 +42,14 @@ const flagsOf = (eventType: string, subjectRef: string) => (database.prepare('SE
     .all(eventType, subjectRef) as Array<{ redacted_metadata: string }>).map(row => JSON.parse(row.redacted_metadata).flags as string[]);
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit() {
+async function visit(proposed: AgentApplicationInput['items'] = [], operations: AgentOperation[] = [...AGENT_OPERATIONS]) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const mandates = createAgentMandateStore(database), pairings = createAgentPairingStore(database), store = createAgentCassetteStore(database);
     const generation = archiveGenerationForSession(fixture.session)!;
-    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider: 'local', allowsClinicalEgress: false,
+    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations, provider: 'local', allowsClinicalEgress: false,
         publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, fixture.session.userId, generation);
-    const pairing = pairings.request('Synthetic decision agent', [...AGENT_OPERATIONS]);
+    const pairing = pairings.request('Synthetic decision agent', operations);
     pairings.approve(pairing.request.id, pairing.request.code, mandate.id, fixture.session.userId, generation);
     const token = pairings.poll(pairing.request.id, pairing.claim).credential!.token;
     const principal = database.transaction(() => pairings.principal(token)!).immediate();
@@ -66,6 +66,7 @@ async function visit() {
         { id: randomUUID(), kind: 'pdf', values: { name: await field('referto-sintetico.pdf'), data: file.data, size: 45 } },
         { id: randomUUID(), kind: 'therapy', values: { drugName: 'Colecalciferolo', dosage: '25.000 UI ogni 15 giorni', startDate: '2026-11-17', status: 'active', motivation: source } },
         { id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: '2160-0', display: 'Creatinina', unitSystem: 'UCUM', unitCode: 'mg/dL', value: '1.1', observedAt: '2026-11-17', notes: source } },
+        ...proposed,
     ];
     for (const item of items) receipt = database.transaction(() => store.add(principal, id, receipt.revision, {
         id: item.id, kind: item.kind, envelope: seal(item.id, item.kind), byteLength: new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_DECISION' })).length,
@@ -242,4 +243,68 @@ test('after a proposal is kept, the whole visit applies only the remaining propo
     assert.deepEqual(database.prepare('SELECT count(*) AS n FROM therapies WHERE id=?').get(f.byKind('therapy').id), { n: 1 });
     assert.deepEqual(flagsOf('agent.visit.applied', f.id), [['review', 'cassette_complete']]);
     assert.ok(!queued(f.id));
+});
+
+const checkupRows = () => database.prepare('SELECT id,patient_id,title,date,status,source,notes,version FROM checkups ORDER BY id').all() as Array<Record<string, unknown>>;
+async function checkupVisit() {
+    const item = { id: randomUUID(), kind: 'checkup' as const, values: { title: 'Controllo', date: '2027-03-01', notes: await field('Proposta della chat desktop: ipotesi del modello.') } };
+    return { item, f: await visit([item], [...AGENT_OPERATIONS, 'visita.proponi.controllo']) };
+}
+
+test('Tieni on a proposed checkup creates one pending checkup through the checkup authority and leaves an existing checkup as it was', async () => {
+    const existing = randomUUID();
+    database.prepare("INSERT INTO checkups(id,patient_id,date,title,status,source,version) VALUES (?,?,unixepoch('2027-01-10'),'Controllo sintetico','pending','manual',1)").run(existing, fixture.patientId);
+    const { item, f } = await checkupVisit();
+    const before = clinicalSnapshot(), rowsBefore = checkupRows(), versionBefore = version();
+    const keep = f.keep('checkup');
+    const receipt = decideAgentVisitItem(request, fixture.session, keep);
+    assert.equal(receipt.patientVersion, versionBefore + 1);
+    assert.deepEqual(checkupRows().filter(row => row.id !== item.id), rowsBefore);
+    assert.deepEqual(checkupRows().filter(row => row.id === item.id), [{ id: item.id, patient_id: fixture.patientId, title: 'Controllo',
+        date: Date.parse('2027-03-01') / 1000, status: 'pending', source: 'ai_suggestion', notes: item.values.notes, version: 1 }]);
+    assert.deepEqual(clinicalSnapshot().map((rows, index) => rows.length - before[index]!.length), [0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(database.prepare(`SELECT actor_ref,proposer_ref,mandate_ref,source_surface,request_id FROM audit_events
+        WHERE event_type='checkup.created' AND subject_ref=?`).all(item.id), [{ actor_ref: fixture.session.userId, proposer_ref: database.prepare(
+        'SELECT agent_ref FROM agent_cassettes WHERE id=?').pluck().get(f.id), mandate_ref: f.mandate.id, source_surface: 'agent', request_id: f.id }]);
+    assert.deepEqual(flagsOf('agent.item.applied', item.id), [['item', 'kept']]);
+    const afterFirst = [fullSnapshot(), checkupRows()];
+    assert.equal(decideAgentVisitItem(request, fixture.session, keep).eventId, receipt.eventId);
+    for (const refused of [f.discard('checkup'), { ...keep, decision: 'correct' as const }, { ...keep, expectedVersion: version() }]) {
+        assert.throws(() => decideAgentVisitItem(request, fixture.session, refused), /AGENT_APPLICATION_DENIED/);
+    }
+    assert.deepEqual([fullSnapshot(), checkupRows()], afterFirst);
+    assert.ok(queued(f.id));
+});
+
+test('Correggi writes the physician title and date of the checkup; Scarta writes no checkup', async () => {
+    const corrected = await checkupVisit();
+    decideAgentVisitItem(request, fixture.session, corrected.f.keep('checkup', fixture.patientId, 'correct', { title: 'Controllo pressorio', date: '2027-04-15' }));
+    assert.deepEqual(database.prepare('SELECT title,date,status FROM checkups WHERE id=?').all(corrected.item.id),
+        [{ title: 'Controllo pressorio', date: Date.parse('2027-04-15') / 1000, status: 'pending' }]);
+    assert.deepEqual(agentCorrectedItemIds(corrected.f.id), [corrected.item.id]);
+    const discarded = await checkupVisit(), rows = checkupRows(), clinicalBefore = clinicalSnapshot();
+    const receipt = decideAgentVisitItem(request, fixture.session, discarded.f.discard('checkup'));
+    assert.equal(receipt.patientVersion, null);
+    assert.deepEqual([checkupRows(), clinicalSnapshot()], [rows, clinicalBefore]);
+    assert.deepEqual(agentDiscardedItemIds(discarded.f.id), [discarded.item.id]);
+});
+
+test('a checkup decision that cannot complete leaves no row, no audit and no version change', async () => {
+    const { item, f } = await checkupVisit();
+    const keep = f.keep('checkup');
+    const before = [fullSnapshot(), checkupRows()];
+    const refused: unknown[] = [
+        { ...keep, expectedVersion: version() + 1 }, { ...keep, patientId: 'missing-synthetic-patient' },
+        { ...keep, item: { ...keep.item, values: { ...item.values, notes: 'testo in chiaro' } } },
+        { ...keep, item: { ...keep.item, values: { ...item.values, title: ' ' } } },
+        { ...keep, item: { ...keep.item, values: { ...item.values, status: 'done' } } },
+        { ...keep, item: { ...keep.item, kind: 'therapy' } },
+    ];
+    for (const input of refused) assert.throws(() => decideAgentVisitItem(request, fixture.session, input), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual([fullSnapshot(), checkupRows()], before);
+    database.prepare("INSERT INTO checkups(id,patient_id,date,title,status,source,version) VALUES (?,?,unixepoch('2027-01-11'),'Controllo occupato','pending','manual',1)").run(item.id, otherPatientId);
+    const occupied = [fullSnapshot(), checkupRows()];
+    assert.throws(() => decideAgentVisitItem(request, fixture.session, keep), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual([fullSnapshot(), checkupRows()], occupied);
+    assert.deepEqual(agentAppliedItemIds(f.id), []);
 });
