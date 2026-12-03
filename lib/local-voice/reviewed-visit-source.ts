@@ -21,6 +21,9 @@ const DOSE = new RegExp(String.raw`(?<![\p{L}\d])${AMOUNT}\s*(${Object.keys(UNIT
 const DOSE_AFTER_NAME = /^\s*,?\s*(?:(?:da|di|a|alla dose di|al dosaggio di)\s+)?$/u;
 const CORRECTION = /^\s*,?\s*(?:(?:anzi|no|cioe|pardon|scusa|scusi|correggo|volevo dire)\s*,?\s*)+$/u;
 const STOPPED = /(?<![\p{L}])(sospes|sospend|interromp|interrott|smess|smett)/iu;
+const CLAUSE_BREAK = /[,:]|\s(?:e|ed|ma|mentre|pero|invece|poi)\s/gu;
+const CONTINUED = /(?<![\p{L}])(continu|prosegu|mantien|manten|conferm|prend|assum|rest|riman)/u;
+const COLLECTIVE = /(?<![\p{L}])(?:li|le|entramb[ei]|tutt[ie]|ambedue|sospes[ie]|interrott[ie]|smess[ie])(?![\p{L}])/u;
 const MEASURES: { pattern: RegExp; facts: (values: number[]) => { loinc: '8480-6' | '8462-4' | '8867-4' | '59408-5' | '8310-5' | '29463-7'; value: number; unit: 'mm[Hg]' | '/min' | '%' | 'Cel' | 'kg' }[] }[] = [
     { pattern: /(?<![\p{L}])(?:pressione|PA)(?![\p{L}])[^\d]{0,24}?(\d{2,3})\s*(?:su|\/)\s*(\d{2,3})(?!\d)/giu,
         facts: ([systolic, diastolic]) => [{ loinc: '8480-6', value: systolic, unit: 'mm[Hg]' }, { loinc: '8462-4', value: diastolic, unit: 'mm[Hg]' }] },
@@ -61,6 +64,24 @@ function dosedChain(folded: string, after: number, doses: RegExpMatchArray[]) {
     return chain;
 }
 
+function clausesOf(folded: string) {
+    const starts = [0, ...[...folded.matchAll(CLAUSE_BREAK)].map(match => match.index! + match[0].length)];
+    return starts.map((start, index) => ({ start, text: folded.slice(start, starts[index + 1] ?? folded.length) }));
+}
+
+function stoppingOf(folded: string, mentionEnds: number[], dosed: boolean) {
+    const clauses = clausesOf(folded);
+    const clauseAt = (offset: number) => clauses.findLastIndex(clause => clause.start <= offset);
+    const own = new Set(mentionEnds.map(end => clauseAt(end - 1)));
+    const stops = clauses.flatMap((clause, index) => STOPPED.test(clause.text) ? [index] : []);
+    if (!stops.length) return { status: 'active' as const, foreign: false };
+    if (stops.some(index => own.has(index))) return { status: 'stopped' as const, foreign: stops.some(index => !own.has(index)) };
+    const continued = [...own].some(index => CONTINUED.test(clauses[index].text));
+    const first = Math.min(...own);
+    const shared = stops.some(index => index < first ? !continued : !(continued || dosed) || COLLECTIVE.test(clauses[index].text));
+    return { status: shared ? null : 'active' as const, foreign: true };
+}
+
 function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const folded = fold(sentence);
     const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
@@ -75,8 +96,9 @@ function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
     const last = finals.size ? doses[[...finals][0]] : null;
     const dose = last ? amount(last[1]) : null;
     const valid = dose !== null && Number.isFinite(dose) && dose > 0;
-    return { partial: doses.some((_, index) => !attached.has(index)),
-        facts: [{ kind: 'therapy' as const, atc: [...atcs][0], status: STOPPED.test(folded) ? 'stopped' as const : 'active' as const,
+    const { status, foreign } = stoppingOf(folded, mentions.map(mention => mention.end), finals.size > 0);
+    return { partial: foreign || doses.some((_, index) => !attached.has(index)),
+        facts: status === null ? [] : [{ kind: 'therapy' as const, atc: [...atcs][0], status,
             dose: valid ? dose : null, unit: valid ? UNITS[last![2]] : null }] };
 }
 
