@@ -245,12 +245,12 @@ async function verifySettings(page: Page, viewCase: ViewCase): Promise<void> {
   const networkAction = page.getByTestId('settings-network-mode-action');
   expect((await networkAction.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(viewCase.viewport === 'narrow' ? 44 : 40);
   await expect(networkAction).toBeEnabled();
-  await expect(networkValue).toHaveText('Modalità operativa Locale', { useInnerText: true });
+  await expect(networkValue).toHaveText('Collegamento spento: resta tutto su questo Mac.', { useInnerText: true });
   await networkAction.click();
-  await expect(networkValue).toHaveText('Modalità operativa Home-base', { useInnerText: true });
-  await expect(networkAction).toHaveText('Disattiva home-base');
+  await expect(networkValue).toHaveText('Collegamento attivo: iPhone e iPad abbinati possono collegarsi a questo Mac.', { useInnerText: true });
+  await expect(networkAction).toHaveText('Spegni il collegamento');
   await networkAction.click();
-  await expect(networkValue).toHaveText('Modalità operativa Locale', { useInnerText: true });
+  await expect(networkValue).toHaveText('Collegamento spento: resta tutto su questo Mac.', { useInnerText: true });
 
   const resolveColor = (variable: string) => page.evaluate((name) => {
     const probe = document.createElement('span');

@@ -136,7 +136,7 @@ test('ambulatory clear rolls back audit failure, preserves live patients and rel
         expect(read()).toEqual(before);
         await expect(page.getByTestId('settings-ambulatories-section').getByRole('alert')).toContainText('Errore durante lo svuotamento');
         await expect(row.getByRole('button', { name: 'Azioni', exact: true })).toBeDisabled();
-        await page.getByRole('button', { name: 'Riprova', exact: true }).click();
+        await page.getByRole('button', { name: 'Rileggi', exact: true }).click();
         await expect(row.getByRole('button', { name: 'Azioni', exact: true })).toBeEnabled();
         sql.exec('DROP TRIGGER synthetic_ambulatory_ui_audit');
         let failedReads = 0;
@@ -147,11 +147,11 @@ test('ambulatory clear rolls back audit failure, preserves live patients and rel
             } else await route.continue();
         });
         expect(await clear()).toBe(200);
-        await expect(page.getByTestId('settings-ambulatories-section').getByRole('alert')).toContainText('Impossibile leggere gli ambulatori.');
+        await expect(page.getByTestId('settings-ambulatories-section').getByRole('alert')).toContainText('Elenco delle sedi non letto.');
         expect(failedReads).toBe(1);
         await expect(row.getByRole('button', { name: 'Azioni', exact: true })).toBeDisabled();
         await page.unroute('**/api/ambulatories');
-        await page.getByRole('button', { name: 'Riprova', exact: true }).click();
+        await page.getByRole('button', { name: 'Rileggi', exact: true }).click();
         await expect(row.getByRole('button', { name: 'Azioni', exact: true })).toBeEnabled();
         expect(await clear(true)).toBe(200);
         await expect(row.getByRole('button', { name: 'Azioni', exact: true })).toBeEnabled();
@@ -280,7 +280,7 @@ test('a sede is deleted only after its plan and the PIN, and a sede with patient
         await expect(page.getByTestId('settings-ambulatories-section').getByRole('alert')).toContainText('La sede ha ancora pazienti: spostali prima di eliminarla.');
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await page.screenshot({ path: testInfo.outputPath('delete-blocked.png') });
-        await page.getByRole('button', { name: 'Riprova', exact: true }).click();
+        await page.getByRole('button', { name: 'Rileggi', exact: true }).click();
 
         const auditBefore = (sql.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE event_type='ambulatory.deleted' AND subject_ref=?").get(ids[0]) as { count: number }).count;
         await openAction(`Sede vuota ${stamp}`);

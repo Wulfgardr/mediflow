@@ -17,8 +17,8 @@ const mutationHeaders = () => ({
 const offerErrors: Record<string, string> = {
     PIN_DENIED: 'PIN non accettato.',
     LOCAL_ADMIN_REQUIRED: 'Sblocca MediFlow come amministratore su questo computer.',
-    NETWORK_MODE_DISABLED: 'Abilita home-base per collegare un dispositivo.',
-    PAIRING_ENDPOINT_UNAVAILABLE: 'Il collegamento sicuro in rete non è attivo. Controlla la diagnostica.',
+    NETWORK_MODE_DISABLED: 'Attiva il collegamento di iPhone e iPad per abbinare un dispositivo.',
+    PAIRING_ENDPOINT_UNAVAILABLE: 'Il collegamento sicuro in rete non è attivo. Controlla in Stato del sistema.',
     PAIRING_OFFERS_FULL: 'Attendi che scada uno dei codici già aperti, oppure usalo per collegare un dispositivo.',
 };
 

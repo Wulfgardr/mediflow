@@ -31,7 +31,7 @@ const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
 const SETTING_PLACES = [
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Collegamento a Ollama e scelta dei modelli' },
     { href: '/settings/ai/chatgpt', title: 'ChatGPT (servizio esterno)', description: 'Collegamento dell’account e prova con dati dimostrativi' },
-    { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Mandati a tempo per gli assistenti esterni' },
+    { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
     { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
 ] as const;
 
@@ -106,7 +106,7 @@ function StatusCell({ row, control }: { row: OverviewRow; control: SwitchControl
         <SettingsSectionLink href="/settings/ai/funzioni" className="mf-button-text">Regola</SettingsSectionLink></span>;
     if (status.kind === 'mandates') return <span className={styles.statusCell}>
         {status.active > 0 && status.latestExpiry !== null
-            ? <span>{status.active === 1 ? '1 mandato attivo' : `${status.active} mandati attivi`} {formatMandateExpiry(status.latestExpiry, control.now)}</span> : null}
+            ? <span>{status.active === 1 ? '1 autorizzazione attiva' : `${status.active} autorizzazioni attive`} {formatMandateExpiry(status.latestExpiry, control.now)}</span> : null}
         <SettingsSectionLink href="/settings/agenti" className="mf-button-text">Gestisci</SettingsSectionLink></span>;
     const pending = control.pending.get(status.functionId);
     const shown = pending ?? status.enabled;

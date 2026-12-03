@@ -142,7 +142,7 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
         const sending = activeMandates(mandates, readings.now).filter(mandate => mandate.allowsClinicalEgress);
         if (sending.length) paths.push({
             id: 'agents', label: sending.length === 1 ? 'Un assistente collegato' : `${sending.length} assistenti collegati`,
-            when: 'Il mandato attivo autorizza l’invio di documenti e trascrizioni.',
+            when: 'L’autorizzazione attiva consente l’invio di documenti e trascrizioni.',
             href: '/settings/agenti', action: 'Revoca', expiresAt: latestExpiry(sending),
         });
     }
@@ -180,14 +180,14 @@ function synthesisLeavesMac(fabric: FabricStatusSnapshot | null, chatgpt: Readin
 }
 
 function agentsRow(readings: IntelligenceReadings): OverviewRow {
-    const base = { id: 'agents', title: 'Assistenti collegati', executor: 'external', who: 'Servizio esterno', whoDetail: 'con mandato a tempo' } as const;
+    const base = { id: 'agents', title: 'Assistenti collegati', executor: 'external', who: 'Servizio esterno', whoDetail: 'con autorizzazione a tempo' } as const;
     const mandates = read(readings.mandates);
     if (!mandates) return { ...base, leaves: UNREAD, status: { kind: 'unread' } };
     const active = activeMandates(mandates, readings.now);
     const status: RowStatus = { kind: 'mandates', active: active.length, latestExpiry: latestExpiry(active) };
-    if (!active.length) return { ...base, leaves: { kind: 'no', label: 'No, nessun mandato attivo' }, status };
-    if (active.some(mandate => mandate.allowsClinicalEgress)) return { ...base, leaves: { kind: 'conditional', label: 'Sì, il mandato lo autorizza' }, status };
-    return { ...base, leaves: { kind: 'no', label: 'No, il mandato non autorizza invii' }, status };
+    if (!active.length) return { ...base, leaves: { kind: 'no', label: 'No, nessuna autorizzazione attiva' }, status };
+    if (active.some(mandate => mandate.allowsClinicalEgress)) return { ...base, leaves: { kind: 'conditional', label: 'Sì, l’autorizzazione lo consente' }, status };
+    return { ...base, leaves: { kind: 'no', label: 'No, l’autorizzazione non consente invii' }, status };
 }
 
 export function deriveIntelligenceOverview(readings: IntelligenceReadings): IntelligenceOverview {

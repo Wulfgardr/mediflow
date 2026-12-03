@@ -74,8 +74,7 @@ export default function SettingsAccessPage() {
     return (
         <section className={styles.page} data-testid="settings-access-section">
             <header className={styles.intro}>
-                <h2>Accesso</h2>
-                <p>Passphrase, PIN e blocco della sessione.</p>
+                <h2>Accesso e dispositivi</h2>
             </header>
 
             <Disclosure title={passphrase ? 'Sblocco con passphrase' : 'Passa dal PIN alla passphrase'} headingLevel={3}
@@ -93,7 +92,6 @@ export default function SettingsAccessPage() {
             {!passphrase && <Disclosure title="Cambio PIN" headingLevel={3} className={styles.section}
                 open={openForm === 'pin'} onOpenChange={open => setOpenForm(open ? 'pin' : null)}>
                 <div className={styles.form} aria-busy={isChangingPin}>
-                    <p className={styles.copy}>Cambia il PIN mantenendo accessibili i dati clinici.</p>
                     <div className={styles.fieldRow}>
                         <label htmlFor="current-pin" className={SETTINGS_LABEL_CLASS}>PIN attuale</label>
                         <input id="current-pin" name="currentPin" type="password" inputMode="text"
@@ -131,7 +129,7 @@ export default function SettingsAccessPage() {
                     <div>
                         <p className={styles.strong}>{user?.displayName || 'Admin'}</p>
                         <p className={styles.copy}>{user?.ambulatoryName || 'Ambulatorio non impostato'}</p>
-                        <p className={styles.copy}>Una sola sessione attiva su questa postazione. Il blocco richiede {passphrase ? 'la passphrase' : 'il PIN'} al prossimo accesso.</p>
+                        <p className={styles.copy}>Dopo il blocco serve {passphrase ? 'la passphrase' : 'il PIN'} per rientrare.</p>
                     </div>
                     <button type="button" onClick={() => lock()} className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                         <Lock className="h-4 w-4" />{passphrase ? 'Blocca sessione adesso' : 'Blocca tutte le schede'}

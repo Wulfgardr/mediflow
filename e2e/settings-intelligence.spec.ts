@@ -147,8 +147,8 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await expect(egress.getByRole('link', { name: 'Revoca' })).toHaveAttribute('href', '/settings/agenti');
         await expect(page.getByTestId('intelligence-who-answer')).toContainText('2 servizi esterni in uso');
         await expect(page.getByTestId('intelligence-row-document_synthesis')).toContainText('Solo se confermi l’invio');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Sì, il mandato lo autorizza');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 mandato attivo fino');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Sì, l’autorizzazione lo consente');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await capture(page, 'uscite');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
@@ -190,7 +190,7 @@ test('Intelligenza: un assistente con il mandato rinnovato è un’uscita; senza
         await expect(egress).toContainText('Sì, in un caso che hai autorizzato.');
         await expect(egress).toContainText('Un assistente collegato');
         await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 mandato attivo fino');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await expect(page.getByTestId('intelligence-who-answer')).toContainText('1 servizi esterni in uso');
         scenario.current = { ...ALL_LOCAL, mandates: 'registrations-failed' };
         await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();

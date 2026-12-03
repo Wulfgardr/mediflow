@@ -11,7 +11,6 @@ export default function SettingsAdvancedPage() {
         <section className={styles.page} data-testid="settings-advanced-section" aria-labelledby="settings-advanced-title">
             <header className={styles.intro}>
                 <h2 id="settings-advanced-title">Avanzate</h2>
-                <p>Regolazioni che servono di rado. Si trovano anche con la ricerca.</p>
             </header>
             <nav className={styles.section} aria-label="Voci avanzate">
                 <SettingsIndexList items={routineItems} />

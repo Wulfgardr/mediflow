@@ -186,7 +186,6 @@ test('web smoke: unlock/setup + patients filters + settings navigation', async (
   await expect(page).toHaveURL(/\/settings\/aspetto$/);
   await expect(page.getByTestId('settings-nav-sidebar')).toBeVisible();
   await expect(page.getByTestId('settings-appearance-section')).toBeVisible();
-  await expect(page.getByTestId('ui-style-runtime-notice')).toBeVisible();
   await expect(page.getByTestId('ui-accessibility-controls')).toBeVisible();
 
   const returnToPatients = page.getByRole('navigation', { name: 'Navigazione principale', exact: true })

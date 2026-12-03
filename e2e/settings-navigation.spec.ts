@@ -80,7 +80,7 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await expect(page).toHaveURL(/\/settings\/aspetto$/u);
         await expect(content.locator('a[href="/settings"]', { hasText: 'Torna alle impostazioni' })).toHaveCount(1);
         await sidebar.locator('a[href="/settings/ambulatories"]:visible').click();
-        const ambulatoryHeading = await content.getByRole('heading', { name: 'Ambulatori', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
+        const ambulatoryHeading = await content.getByRole('heading', { name: 'Sedi e ambulatori', exact: true }).evaluate(element => ({ font: getComputedStyle(element).font, caps: getComputedStyle(element).fontVariantCaps }));
         await sidebar.locator('a[href="/settings/intelligenza"]:visible').click();
         await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Intelligenza e riservatezza');
         if (width < 1024) {
