@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -73,7 +74,7 @@ export default function ScalesPage() {
     return (
         <div className={styles.screen}><Kree8WorkspaceShell
             title="Scale cliniche"
-            patientLabel={patient ? `${patient.lastName} ${patient.firstName}` : undefined}
+            patientLabel={patient ? patientDisplayName(patient) : undefined}
             navItems={[]}
         >
             {/* WUL-678: each instrument is one complete, keyboard-accessible target. */}

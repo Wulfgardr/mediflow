@@ -3,6 +3,7 @@
 
 import { db } from '@/lib/db';
 import { writeFailureMessage } from '@/lib/write-failure-message';
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useRouter, useParams } from 'next/navigation';
 import { Trash2, Archive, Download, ShieldAlert, RotateCcw } from 'lucide-react';
 import PatientEditForm, { type PatientEditLoadedRecord } from '@/components/patient-edit-form';
@@ -196,7 +197,7 @@ export default function EditPatientPage() {
         <Kree8WorkspaceShell
             title="Modifica dati"
             patientDetails={patientAllergiesForHeader(patient.allergies)}
-            patientLabel={`${patient.lastName} ${patient.firstName}`}
+            patientLabel={patientDisplayName(patient)}
             navItems={workspaceNavItems}
         >
             <div className="mx-auto grid w-full max-w-5xl min-w-0 gap-4 pb-8">
@@ -301,7 +302,7 @@ export default function EditPatientPage() {
                     isOpen={isActionModalOpen}
                     onClose={() => setIsActionModalOpen(false)}
                     onConfirm={handleAction}
-                    patientName={`${patient.firstName} ${patient.lastName}`}
+                    patientName={patientDisplayName(patient, 'given-first')}
                     actionType={actionType}
                 />
             </div>

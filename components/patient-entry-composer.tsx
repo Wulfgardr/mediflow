@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
 import { formatCountLabel } from '@/lib/format-count';
@@ -1024,7 +1025,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
                 {reviewing ? <section className={composerStyles.review} aria-label="Riepilogo della voce">
                     <h2 tabIndex={-1} ref={focusReviewHeading}>Che cosa verrà registrato</h2>
                     <dl>
-                        <dt>Paziente</dt><dd><PrivacyBlur>{patient ? `${patient.lastName} ${patient.firstName}` : 'Paziente non disponibile'}</PrivacyBlur></dd>
+                        <dt>Paziente</dt><dd><PrivacyBlur>{patient ? patientDisplayName(patient) : 'Paziente non disponibile'}</PrivacyBlur></dd>
                         <dt>Tipo e luogo</dt><dd>{types.find(item => item.id === type)?.label} · {setting === 'home' ? 'Domicilio' : 'Ambulatorio'}</dd>
                         <dt>Data e ora</dt><dd>{formatEntryDate(entryDate)} · {entryDate.slice(11, 16)}</dd>
                         {files.length > 0 ? <><dt>Allegati</dt><dd><PrivacyBlur>{files.map(file => file.name).join(', ')}</PrivacyBlur></dd></> : null}
@@ -1070,7 +1071,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
                     </details>
                 ) : null}
                 <div className={proposal ? composerStyles.actions : "flex justify-end border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] pt-4"}>
-                    {proposal && !inlineSheet ? <div className={composerStyles.saveSummary} role="status"><InkState state="fresh">{isSubmitting ? 'Registrazione in corso' : 'Bozza non registrata'}</InkState><p>{patient ? <PrivacyBlur>{`${patient.lastName} ${patient.firstName}`}</PrivacyBlur> : patientRead.loading ? 'Caricamento paziente…' : 'Paziente non disponibile.'} · 1 voce di diario{files.length ? ` · ${files.length} allegati` : ''}</p></div> : null}
+                    {proposal && !inlineSheet ? <div className={composerStyles.saveSummary} role="status"><InkState state="fresh">{isSubmitting ? 'Registrazione in corso' : 'Bozza non registrata'}</InkState><p>{patient ? <PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur> : patientRead.loading ? 'Caricamento paziente…' : 'Paziente non disponibile.'} · 1 voce di diario{files.length ? ` · ${files.length} allegati` : ''}</p></div> : null}
                     {writeFailed && inlineSheet ? <>
                         <p role="alert">Registrazione non confermata. La bozza è ancora aperta.</p>
                         {entryAttempt ? <button type="button" className="mf-button-text" disabled={isSubmitting}
@@ -1158,7 +1159,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
                     </Link>
                     <div className={composerStyles.titleRow}>
                         <h1>Nuova voce clinica</h1>
-                        <p>{patient ? <PrivacyBlur>{`${patient.lastName} ${patient.firstName}`}</PrivacyBlur> : patientRead.loading ? 'Caricamento paziente…' : 'Paziente non disponibile.'}</p>
+                        <p>{patient ? <PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur> : patientRead.loading ? 'Caricamento paziente…' : 'Paziente non disponibile.'}</p>
                     </div>
                     {patient ? <PatientHeaderAllergies details={patientAllergiesForHeader(patient.allergies)} /> : null}
                 </header>
@@ -1195,7 +1196,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
         <Kree8WorkspaceShell
             title="Nuova voce clinica"
             patientDetails={patient ? patientAllergiesForHeader(patient.allergies) : undefined}
-            patientLabel={patient ? `${patient.lastName} ${patient.firstName}` : undefined}
+            patientLabel={patient ? patientDisplayName(patient) : undefined}
             navItems={workspaceNavItems}
         >
             <div className={workspaceStyles.workspaceGrid} style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
@@ -1210,7 +1211,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
                     <div className="min-w-0">
                         <p className="section-kicker">Contesto paziente</p>
                         <h2 id="entry-context-title" className="mt-1 break-words text-lg font-semibold text-[color:var(--lume-ink)]">
-                            Sessione ancorata a {patient ? `${patient.lastName} ${patient.firstName}` : 'un paziente in caricamento'}
+                            Sessione ancorata a {patient ? patientDisplayName(patient) : 'un paziente in caricamento'}
                         </h2>
                         <p className="mt-2 max-w-[72ch] text-sm leading-6 text-[color:var(--lume-ink-muted)]">
                             Il contesto resta nello stesso flusso della voce. Bozza dettata, allegati e salvataggio richiedono sempre revisione esplicita.
@@ -1220,7 +1221,7 @@ export function PatientEntryComposer({ embedded = false, sheetSource, focusRef }
                         <section className="border-t border-[color:color-mix(in_srgb,var(--lume-ink)_10%,transparent)] pt-4">
                             <p className="section-kicker">Caso</p>
                             <p className="mt-2 break-words text-sm font-semibold text-[color:var(--lume-ink)]">
-                                {patient ? `${patient.lastName} ${patient.firstName}` : 'Caricamento...'}
+                                {patient ? patientDisplayName(patient) : 'Caricamento...'}
                             </p>
                             <p className="lume-registro mt-2 text-xs text-[color:var(--lume-ink-muted)]">
                                 {formatCountLabel(visitEntryCount, 'visita', 'visite')} · {formatCountLabel(sourceCount, 'fonte', 'fonti')}

@@ -19,6 +19,7 @@
  *   d'identità, che resta sui codici letti da MediFlow.
  */
 
+import { patientDisplayName } from '../../patient-identity';
 import { clinicalFactContext, clinicalSentence, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { catalogObservationCode } from './dossier-sections';
@@ -191,7 +192,7 @@ export function preparedPatientKey(patient: PreparedPatient | null, text: string
 
 export function preparedPatientLabel(patient: PreparedPatient | null): string {
     if (!patient) return '';
-    return [[patient.lastName, patient.firstName].filter(Boolean).join(' '), patient.taxCode, patient.birthDate].filter(Boolean).join(' · ');
+    return [patientDisplayName(patient), patient.taxCode, patient.birthDate].filter(Boolean).join(' · ');
 }
 
 

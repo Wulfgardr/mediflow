@@ -129,8 +129,8 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     FakeJsPDF.pageHeight = 140;
 
     const patient = {
-        firstName: 'Xinput',
-        lastName: 'Zsample',
+        firstName: 'XINPUT',
+        lastName: 'zsample',
         taxCode: 'CF_TEST_00000056',
         address: 'Via Demo 1',
         phone: '3000000001',
@@ -237,6 +237,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
 
     const doc = await renderReport(patient, diaryEntries, lastScales, therapies, observations);
 
+    assert.ok(doc.texts.includes('Zsample Xinput'));
     assert.match(doc.savedFilename ?? '', /^Report_Zsample_Xinput_\d{4}-\d{2}-\d{2}\.pdf$/);
     assert.ok(doc.pageCount > 1, 'expected report pagination to add at least one page');
     assert.ok(doc.texts.includes('Diagnosi ICD'));

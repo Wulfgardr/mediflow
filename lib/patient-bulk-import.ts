@@ -1,4 +1,4 @@
-import { birthError, identifierError, inferIdentifierType, normalizeIdentifierValue, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
+import { formatPatientNamePart, birthError, identifierError, inferIdentifierType, normalizeIdentifierValue, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
 /* bounded, dependency-free CSV validation. No I/O or writes. */
 export const PATIENT_CSV_HEADERS = [
     'nome', 'cognome', 'codice_fiscale', 'data_nascita', 'indirizzo', 'telefono',
@@ -181,7 +181,8 @@ function validateRecord(record: RawRecord, index: number, expectedColumns: numbe
         row: index + 1, line: record.line, cells: record.cells, issues,
         duplicateInFile: false, duplicateExisting: false,
         ...(issues.length === 0 ? { values: {
-            firstName, lastName, taxCode, ...(rawType ? { identifierType } : {}), birthDatePrecision, birthYear,
+            firstName: formatPatientNamePart(firstName), lastName: formatPatientNamePart(lastName),
+            taxCode, ...(rawType ? { identifierType } : {}), birthDatePrecision, birthYear,
             ...(birthDate ? { birthDate } : {}),
             ...(address ? { address } : {}),
             ...(phone ? { phone } : {}),

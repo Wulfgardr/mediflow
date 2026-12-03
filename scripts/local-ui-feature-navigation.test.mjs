@@ -81,6 +81,9 @@ async function productionFixture(t, respond, seedProvider, { startFromPlugin = f
     const data = path.join(root, 'data'), home = path.join(root, 'home'), bin = path.join(root, 'bin');
     for (const directory of [data, home, bin]) fs.mkdirSync(directory, { mode: 0o700 });
     const opener = path.join(bin, process.platform === 'darwin' ? 'open' : 'xdg-open');
+    const openerLog = `${opener}.urls`;
+    fs.writeFileSync(openerLog, '');
+    const openedUrls = () => fs.readFileSync(openerLog, 'utf8').split('\n').slice(0, -1);
     fs.writeFileSync(opener, '#!/bin/sh\nprintf "%s\\n" "$1" >> "$0.urls"\n', { mode: 0o700 });
     fs.writeFileSync(path.join(bin, 'ollama'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
 
@@ -190,9 +193,11 @@ async function productionFixture(t, respond, seedProvider, { startFromPlugin = f
     const confirmation = page.getByRole('button', { name: 'Apri sulla cartella aperta', exact: true });
     const pair = async () => {
         const { client, plugin } = await connectClient();
+        const previousCount = openedUrls().length;
         const pairing = client.navigate({ intent: 'search' });
         await expect(page.getByText('Consenti a Codex/Claude di aprire schermate qui?', { exact: true })).toBeVisible();
-        const pairingUrl = fs.readFileSync(`${opener}.urls`, 'utf8').trim().split('\n').at(-1);
+        await expect.poll(() => openedUrls().length).toBeGreaterThan(previousCount);
+        const pairingUrl = openedUrls().at(-1);
         assert.match(pairingUrl, /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/[a-f0-9-]{36}$/u);
         const codePage = await fetch(pairingUrl).then(response => response.text());
         const code = codePage.match(/<code[^>]*>([a-f0-9]{24})<\/code>/u)?.[1];

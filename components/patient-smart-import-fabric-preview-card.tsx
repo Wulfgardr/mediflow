@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import { InkState } from '@/components/ui/ink-state';
 import type { PatientSmartImportProjectionCaptureInput } from '@/lib/domain/documents/patient-smart-import-projection-capture';
@@ -63,7 +64,7 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
             {phase === 'loading' && <p className="mt-2">Caricamento contesto…</p>}
             {phase === 'confirm' && proposal && (
                 <div className="mt-2 space-y-2">
-                    <p><PrivacyBlur>Paziente: {proposal.patientName}</PrivacyBlur></p>
+                    <p><PrivacyBlur>Paziente: {patientDisplayName(proposal, 'given-first')}</PrivacyBlur></p>
                     <ChoiceField label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''}
                             onChange={event => { setAmbulatory(proposal.ambulatories.find(row => row.ambulatoryId === event.target.value) ?? null); setConfirmed(false); }}>
                             <option value="">Scegli l’ambulatorio</option>

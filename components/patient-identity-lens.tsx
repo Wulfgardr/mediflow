@@ -1,6 +1,6 @@
 'use client';
 
-import { taxCodeBirthDetails } from '@/lib/patient-identity';
+import { patientDisplayName, taxCodeBirthDetails } from '@/lib/patient-identity';
 
 import { ViewState } from '@/components/ui/view-state';
 import { formatCountLabel } from '@/lib/format-count';
@@ -63,7 +63,7 @@ export function PatientIdentityLens({
             <div className={disclosure.identity}>
                 {domain === 'anagrafica' ? <section aria-label="Dati anagrafici">
                     <dl className={disclosure.facts}>
-                        <div><dt>Nome e cognome</dt><dd><PrivacyBlur>{`${patient.firstName} ${patient.lastName}`.trim() || 'Da completare'}</PrivacyBlur></dd></div>
+                        <div><dt>Nome e cognome</dt><dd><PrivacyBlur>{patientDisplayName(patient, 'given-first') || 'Da completare'}</PrivacyBlur></dd></div>
                         <div><dt>Codice fiscale</dt><dd><PrivacyBlur intensity="sm">{patient.taxCode || 'Non registrato'}</PrivacyBlur></dd></div>
                         {birth && <div><dt>Sesso nel codice fiscale</dt><dd>{birth.sex}</dd></div>}
                         <div><dt>Data di nascita</dt><dd>{birthDateLabel} · {ageLabel}</dd></div>
@@ -108,7 +108,7 @@ export function PatientIdentityLens({
                             Identity Lens
                         </p>
                         <h1 className="type-person text-[color:var(--lume-ink)]">
-                            <PrivacyBlur>{patient.lastName} {patient.firstName}</PrivacyBlur>
+                            <PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur>
                         </h1>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[color:var(--lume-ink-muted)]">
                             <span className="lume-registro text-xs tracking-tight">

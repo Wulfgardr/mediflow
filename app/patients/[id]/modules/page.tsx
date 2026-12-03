@@ -1,7 +1,7 @@
 'use client';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { useEntryDraftMarker, useEntryDraftWords } from '@/hooks/use-entry-local-draft';
-import { patientAgeLabel } from '@/lib/patient-identity';
+import { patientDisplayName, patientAgeLabel } from '@/lib/patient-identity';
 
 import { Disclosure } from '@/components/disclosure';
 import { formatCountLabel } from '@/lib/format-count';
@@ -645,7 +645,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             if (!prepared) return;
             await navigator.share({
                 files: [prepared.file],
-                title: `FHIR ${patient.lastName} ${patient.firstName}`,
+                title: `FHIR ${patientDisplayName(patient)}`,
             });
         } catch (error) {
             if (error instanceof FhirExportPrecheckError) {
@@ -714,7 +714,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             variant="clinical"
             writing={writing}
             eyebrow="Scheda clinica"
-            title={`${patient.lastName} ${patient.firstName}`.trim() || patient.taxCode}
+            title={patientDisplayName(patient) || patient.taxCode}
             parent={{ href: '/?area=incarico', label: 'Pazienti' }}
             patientAtoms={[
                 patient.taxCode ? `Codice ${patient.taxCode}` : 'Codice non disponibile',
@@ -743,7 +743,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 {writing ? <Link href={`/patients/${id}/modules`} className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
-                    patientLabel={`${patient.firstName} ${patient.lastName}`}
+                    patientLabel={patientDisplayName(patient, 'given-first')}
                     editHref={`/patients/${id}/edit`}
                     canShareFhirFile={canShareFhirFile}
                     onExportFhir={() => setIsExportModalOpen(true)}
@@ -823,7 +823,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
 
                 </FolderTray>
 
-                <PluginLocalUiNavigation key={id} patientId={id} patientVersion={patient.version} patientLabel={`${patient.firstName} ${patient.lastName}`} />
+                <PluginLocalUiNavigation key={id} patientId={id} patientVersion={patient.version} patientLabel={patientDisplayName(patient, 'given-first')} />
                 <FolderTray kind="diario">
                 <PatientSynopticSheet
                     clinicalSupport={<PatientProposalsSummary hasInsightProposal={hasInsightProposal} patientId={patient.id} preview={currentInsightPreview}
@@ -1052,7 +1052,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 isOpen
                 onClose={() => setIsExportModalOpen(false)}
                 onConfirm={async () => handleExportConfirm()}
-                patientName={`${patient.firstName} ${patient.lastName}`}
+                patientName={patientDisplayName(patient, 'given-first')}
                 actionType="export"
             /> : null}
         </Kree8WorkspaceShell>

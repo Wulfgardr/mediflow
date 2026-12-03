@@ -1,5 +1,6 @@
 'use client';
 
+import { patientDisplayName } from '@/lib/patient-identity';
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import PrivacyBlur from '@/components/privacy-blur';
@@ -22,7 +23,7 @@ type Outcome = { row: Row; result: DossierBatchOutcome };
 const emptySnapshot = () => '';
 
 function label(row: Row) {
-    return [row.identity.firstName, row.identity.lastName].filter(Boolean).join(' ') || row.sourceName;
+    return patientDisplayName(row.identity, 'given-first') || row.sourceName;
 }
 
 function resolveRow(proposal: DossierBatchProposal, edit: Edit | undefined): Row {

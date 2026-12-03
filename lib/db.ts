@@ -1,7 +1,7 @@
 import { captureWorkspaceList } from './workspace-list-client';
 import { countIcd11WithoutReferences, type Icd11ReferenceCountSource } from './icd11-reference-count';
 import type { EntryRevisionPage } from './entry-revision-view';
-import { PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
+import { patientDisplayName, PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity';
 import {
     DIARY_REVISION_PREFIX, LEGACY_REVISION_MESSAGE, LEGACY_REVISION_REQUIRED,
     openLegacyDiaryRevision, prepareLegacyRevisionProtection, type LegacyRevisionProtection,
@@ -1231,7 +1231,7 @@ class MedicalApiClient {
             return value;
         };
         const [firstName, lastName] = await Promise.all([name(recipient.firstName), name(recipient.lastName)]);
-        signal.throwIfAborted(); return `${lastName} ${firstName}`;
+        signal.throwIfAborted(); return patientDisplayName({ firstName, lastName });
     }
 
     setKey(key: CryptoKey | null) {
