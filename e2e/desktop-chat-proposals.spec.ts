@@ -117,7 +117,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
                 document.documentElement.classList.toggle('dark', value === 'grafite');
                 document.documentElement.classList.toggle('light', value === 'giorno');
             }, theme);
-            await visit.screenshot({ path: info.outputPath('quattro-voci-' + theme + '.png') });
+            await page.screenshot({ path: info.outputPath('quattro-voci-' + theme + '.png'), fullPage: true });
         }
         expect(chart()).toEqual(before);
 
@@ -137,7 +137,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await diagnosis.getByRole('button', { name: 'Scarta', exact: true }).click();
         await expect(decided.getByText('Scartata', { exact: true })).toHaveCount(1);
         expect(audited('agent.item.discarded')).toBe(1);
-        await visit.screenshot({ path: info.outputPath('voci-decise.png') });
+        await page.screenshot({ path: info.outputPath('voci-decise.png'), fullPage: true });
 
         await voce('Nota').getByRole('button', { name: 'Tieni', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Nessuna visita in attesa', exact: true })).toBeVisible({ timeout: 30000 });

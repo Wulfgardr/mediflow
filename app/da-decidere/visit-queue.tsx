@@ -419,7 +419,7 @@ export function VisitQueue({ visits, unreadableVisits, busy, refreshing, applica
                                                     </button>
                                                 ) : <span className={css.sourceName}>{sourceLabel}</span>
                                             ) : null}
-                                            {origin?.basis === 'model' && <span className={surface.pillWarning}>Ipotesi del modello</span>}
+                                            {origin?.basis === 'model' && <div><span className={surface.pillWarning}>Ipotesi del modello</span></div>}
                                             {origin?.basis === 'chart' && <>
                                                 <span className={css.sourceName}>Dai fatti in scheda</span>
                                                 <ul className={css.quote}>{origin.evidence.map(line => <li key={line}>{line}</li>)}</ul>
