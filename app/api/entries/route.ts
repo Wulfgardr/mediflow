@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { workspaceListResponse } from '@/lib/workspace-list-response';
 import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
@@ -20,6 +22,7 @@ const ENTRY_SORT_COLUMNS = definePlaintextSortColumns('entries', {
 });
 
 export async function GET(request: Request) {
+    const selected = (await cookies()).get('ambulatory_id')?.value || null;
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
 
@@ -37,20 +40,21 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const filters: SQL[] = [ofActivePatient(entries.patientId)];
-        if (patientId) filters.push(eq(entries.patientId, patientId));
-        if (!includeDeleted) filters.push(isNull(entries.deletedAt));
-        const whereClause = and(...filters);
+        return workspaceListResponse(request, session, dbServer, selected, tx => {
+            const filters: SQL[] = [ofActivePatient(entries.patientId)];
+            if (patientId) filters.push(eq(entries.patientId, patientId));
+            if (!includeDeleted) filters.push(isNull(entries.deletedAt));
+            const whereClause = and(...filters);
 
-        const sortColumn = ENTRY_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof ENTRY_SORT_COLUMNS];
-        const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+            const sortColumn = ENTRY_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof ENTRY_SORT_COLUMNS];
+            const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-        let query = dbServer.select().from(entries).where(whereClause).orderBy(orderExpr).$dynamic();
-        if (typeof limit === 'number') query = query.limit(limit);
-        if (typeof offset === 'number') query = query.offset(offset);
+            let query = tx.select().from(entries).where(whereClause).orderBy(orderExpr).$dynamic();
+            if (typeof limit === 'number') query = query.limit(limit);
+            if (typeof offset === 'number') query = query.offset(offset);
 
-        const data = await query;
-        return NextResponse.json(data);
+            return query.all();
+        });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;

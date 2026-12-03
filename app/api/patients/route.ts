@@ -1,3 +1,4 @@
+import { workspaceListResponse } from '@/lib/workspace-list-response';
 import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { logServerError } from '@/lib/server-error-log';
 import { hasPatientIdentifierConflict, PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE } from '@/lib/patient-identifier-conflict';
@@ -35,6 +36,7 @@ import {
 } from '@/lib/security/audit';
 
 export async function GET(request: Request) {
+    const selected = (await cookies()).get('ambulatory_id')?.value || null;
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
 
@@ -49,48 +51,27 @@ export async function GET(request: Request) {
     const { limit, offset, orderBy, orderDir } = parsed.params;
 
     try {
-        const cookieStore = await cookies();
-        let ambulatoryId = cookieStore.get('ambulatory_id')?.value;
+        return workspaceListResponse(request, session, dbServer, selected, (tx, ambulatoryId) => {
+            if (!ambulatoryId) return [];
+            const sortColumn = PATIENT_SORT_COLUMNS[(orderBy ?? 'updatedAt') as keyof typeof PATIENT_SORT_COLUMNS];
+            const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-        // Fallback: Use default ambulatory if no cookie
-        if (!ambulatoryId) {
-            const defaultAmb = await dbServer.select().from(ambulatories).where(eq(ambulatories.isDefault, true)).limit(1);
-            if (defaultAmb.length > 0) {
-                ambulatoryId = defaultAmb[0].id;
-            }
-        }
+            let query = tx.select({
+                patient: patients
+            })
+                .from(patients)
+                .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
+                .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients()))
+                .orderBy(orderExpr)
+                .$dynamic();
+            if (typeof limit === 'number') query = query.limit(limit);
+            if (typeof offset === 'number') query = query.offset(offset);
 
-        if (!ambulatoryId) {
-            // If still no ambulatory, return empty or all? Safety: return empty or handled by UI
-            return NextResponse.json([]);
-        }
-
-        const sortColumn = PATIENT_SORT_COLUMNS[(orderBy ?? 'updatedAt') as keyof typeof PATIENT_SORT_COLUMNS];
-        const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
-
-        // MANY-TO-MANY JOIN
-        // Select patients where there is a link in patientsToAmbulatories for this ambulatoryId
-        let query = dbServer.select({
-            patient: patients
-        })
-            .from(patients)
-            .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
-            .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients()))
-            .orderBy(orderExpr)
-            .$dynamic();
-        if (typeof limit === 'number') query = query.limit(limit);
-        if (typeof offset === 'number') query = query.offset(offset);
-
-        const rows = await query;
-
-        // Flatten result
-        const result = rows.map(r => r.patient);
-
-        return NextResponse.json(result);
+            return query.all().map(row => row.patient);
+        });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         logServerError('API GET /patients', error);
         return NextResponse.json({ error: "Failed to fetch patients" }, { status: 500 });
     }
