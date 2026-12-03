@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fc from 'fast-check';
 import { SETTINGS_SECTIONS, searchSettingsNav, settingsRoutePath } from './settings-navigation.ts';
-import { LEGACY_SETTINGS_MOVES, LEGACY_SETTINGS_SEARCH_TERMS } from './settings-navigation.test-support.ts';
+import { LEGACY_SETTINGS_SEARCH_TERMS, legacySettingsOwner } from './settings-navigation.test-support.ts';
 
 const DEFAULT_SEED = 2026112991;
 const seed = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
@@ -10,7 +10,7 @@ const seed = process.env.MEDIFLOW_PROPERTY_SEED === 'random'
     : Number(process.env.MEDIFLOW_PROPERTY_SEED ?? DEFAULT_SEED);
 const numRuns = Number(process.env.MEDIFLOW_PROPERTY_NUM_RUNS ?? 100);
 
-const legacyTerms = Object.entries(LEGACY_SETTINGS_SEARCH_TERMS).flatMap(([route, terms]) => terms.map(term => ({ route: LEGACY_SETTINGS_MOVES[route] ?? route, term })));
+const legacyTerms = Object.entries(LEGACY_SETTINGS_SEARCH_TERMS).flatMap(([route, terms]) => terms.map(term => ({ route: legacySettingsOwner(route, term), term })));
 
 test('property: quick-jump finds the WHO catalogue across acronyms, case and spacing', () => {
     fc.assert(fc.property(

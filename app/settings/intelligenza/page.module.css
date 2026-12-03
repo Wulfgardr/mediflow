@@ -96,3 +96,5 @@
     .table tr[data-pending='true'] > * { background: transparent; box-shadow: none; }
     .confirmBar > span { flex-basis: 100%; }
 }
+
+.anchored { scroll-margin-top: var(--settings-space-action); }

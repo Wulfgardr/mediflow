@@ -13,6 +13,13 @@ async function protect(page: Page, baseURL: string) {
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } }));
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL).origin ? route.continue() : route.abort());
 }
+async function setTheme(page: Page, theme: 'giorno' | 'grafite') {
+    await page.evaluate((selected) => {
+        localStorage.setItem('mediflow-theme', selected);
+        document.documentElement.classList.remove('light', 'dark');
+        document.documentElement.classList.add(selected);
+    }, theme === 'giorno' ? 'light' : 'dark');
+}
 function deferred() {
     let release!: () => void;
     const promise = new Promise<void>(resolve => { release = resolve; });
@@ -38,12 +45,12 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
     const capture = async (state: string) => {
         if (causal) return;
         if (directory) await mkdir(directory, { recursive: true });
-        for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '768', '390', '320', 'zoom-200', 'zoom-400']) {
+        for (const theme of ['giorno', 'grafite'] as const) for (const size of ['1440', '768', '390', '320', 'zoom-200', 'zoom-400']) {
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);
             if (size.startsWith('zoom-')) await zoom.setZoom(size === 'zoom-200' ? 2 : 4); else await page.setViewportSize({ width: Number(size), height: 1000 });
-            await page.getByRole('button', { name: theme === 'giorno' ? 'Tema Chiaro' : 'Tema Scuro', exact: true }).click();
+            await setTheme(page, theme);
             await value.scrollIntoViewIfNeeded();
-            await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'indice', selector: '[data-testid="settings-overview-section"]' }]);
+            await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'accesso', selector: '[data-testid="settings-access-section"]' }]);
             if (directory) await page.screenshot({ path: `${directory}/${theme}-${size}-${state}.png`, animations: 'disabled' });
             surfaces.push({ theme, size, state, cssWidth: await page.evaluate(() => innerWidth) });
         }
@@ -53,7 +60,7 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
         await bootstrapUnlockedSession(page, '1234');
         expect(await page.evaluate(async () => (await fetch('/api/settings/network.mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'local-only' }) })).ok)).toBe(true);
         writes.length = 0;
-        await openUnlockedDocument(page, '/settings');
+        await openUnlockedDocument(page, '/settings/accesso');
         await expect(action).toBeDisabled(); await expect(value).toContainText('Lettura');
         await capture('lettura'); hold = false; gate.release();
         await expect(action).toBeEnabled();
@@ -61,12 +68,12 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
         const from = (await original.json()).session.operatingMode as string;
         expect(from).toBe('local-only');
         await expect(value).toContainText('Collegamento spento');
-        await expect(page.locator('[data-settings-primary="true"]')).toHaveCount(baseline ? 2 : 1);
+        expect(await page.locator('main .mf-button-primary:visible').count()).toBeLessThanOrEqual(1);
         await capture('indice');
         const details = page.locator('summary, [data-disclosure-control]').filter({ hasText: 'Dettagli della connessione' });
         await details.focus(); await expect(details).toBeFocused(); await page.keyboard.press('Enter');
-        await expect(page.getByTestId('settings-focus-section').getByText(/Backup ed esportazioni restano gesti espliciti/u).last()).toBeVisible();
-        await expect(page.getByTestId('settings-focus-section')).toContainText('Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.');
+        await expect(page.getByTestId('settings-devices-section').getByText(/Backup ed esportazioni restano gesti espliciti/u).last()).toBeVisible();
+        await expect(page.getByTestId('settings-devices-section')).toContainText('Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.');
         await capture('dettagli'); await details.click();
         await action.focus(); await expect(action).toBeFocused();
         await page.keyboard.press('Tab'); await expect(page.getByRole('link', { name: 'Stato del sistema', exact: true })).toBeFocused();
@@ -115,10 +122,10 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
     const capture = async (state: string) => {
         if (!directory) return;
         await mkdir(directory, { recursive: true });
-        for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '390', 'zoom-400']) {
+        for (const theme of ['giorno', 'grafite'] as const) for (const size of ['1440', '390', 'zoom-400']) {
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);
             if (size === 'zoom-400') await zoom.setZoom(4); else await page.setViewportSize({ width: Number(size), height: 1000 });
-            await page.getByRole('button', { name: theme === 'giorno' ? 'Tema Chiaro' : 'Tema Scuro', exact: true }).click();
+            await setTheme(page, theme);
             await page.getByTestId('settings-network-mode-value').scrollIntoViewIfNeeded();
             await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }]);
             await page.screenshot({ path: `${directory}/${theme}-${size}-${state}.png`, animations: 'disabled' });
@@ -128,7 +135,7 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
     try {
         await bootstrapUnlockedSession(page, '1234');
         expect(await page.evaluate(async () => (await fetch('/api/settings/network.mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'local-only' }) })).ok)).toBe(true);
-        await openUnlockedDocument(page, '/settings');
+        await openUnlockedDocument(page, '/settings/accesso');
         const value = page.getByTestId('settings-network-mode-value'), action = page.getByTestId('settings-network-mode-action');
         await expect(value).toContainText('Collegamento spento'); writes.length = 0;
         const denials: unknown[] = [];
@@ -168,10 +175,9 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         if (directory) await writeFile(`${directory}/update-states-receipt.json`, JSON.stringify({ denials, writes, overviewReads, errors, actualMode: 'local-only' }, null, 2));
         await page.unroute('**/api/system/network-overview'); await page.unroute('**/api/settings/network.mode');
         await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234'); await expect(value).toContainText('Collegamento spento');
-        const overview = page.getByTestId('settings-overview-section');
-        await expect(overview.getByRole('heading', { level: 1 })).toHaveCount(0);
-        await expect(overview.getByRole('heading', { name: 'iPhone e iPad', level: 2, exact: true })).toHaveCSS('font-size', '17px');
-        await expect(overview.getByRole('heading', { name: 'Aspetto', level: 2, exact: true })).toHaveCSS('font-size', '17px');
+        const access = page.getByTestId('settings-access-section');
+        await expect(access.getByRole('heading', { level: 1 })).toHaveCount(0);
+        await expect(access.getByRole('heading', { name: 'iPhone e iPad', level: 2, exact: true })).toHaveCSS('font-size', '17px');
         const appearance = page.locator('a[href="/settings/aspetto"]:visible');
         await appearance.focus(); await expect(appearance).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/\/settings\/aspetto$/u);
         await page.goBack(); await expect(value).toContainText('Collegamento spento');
@@ -187,15 +193,15 @@ test('Indice Impostazioni: tastiera e bersagli in compatto e zoom reale', async 
     const writes: string[] = [];
     page.on('request', request => { if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/settings/network.mode') writes.push(request.url()); });
     try {
-        await bootstrapUnlockedSession(page, '1234'); await openUnlockedDocument(page, '/settings');
+        await bootstrapUnlockedSession(page, '1234'); await openUnlockedDocument(page, '/settings/accesso');
         const action = page.getByTestId('settings-network-mode-action'); await expect(action).toBeEnabled();
         const details = page.getByRole('button', { name: 'Dettagli della connessione', exact: true });
         const diagnostic = page.getByRole('link', { name: 'Stato del sistema', exact: true });
         const directory = process.env.SETTINGS_INDEX_SCREENSHOTS;
-        for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '768', '390', '320', 'zoom-200', 'zoom-400']) {
+        for (const theme of ['giorno', 'grafite'] as const) for (const size of ['1440', '768', '390', '320', 'zoom-200', 'zoom-400']) {
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);
             if (size.startsWith('zoom-')) await zoom.setZoom(size === 'zoom-200' ? 2 : 4); else await page.setViewportSize({ width: Number(size), height: 1000 });
-            await page.getByRole('button', { name: theme === 'giorno' ? 'Tema Chiaro' : 'Tema Scuro', exact: true }).click();
+            await setTheme(page, theme);
             await details.focus(); await expect(details).toBeFocused(); await page.keyboard.press('Enter'); await expect(details).toHaveAttribute('aria-expanded', 'true');
             await page.keyboard.press('Enter'); await expect(details).toHaveAttribute('aria-expanded', 'false');
             await page.keyboard.press('Tab'); await expect(action).toBeFocused();

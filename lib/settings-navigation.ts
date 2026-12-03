@@ -1,3 +1,9 @@
+export type SettingsNavAnchor = {
+    id: string;
+    label: string;
+    keywords: string[];
+};
+
 export type SettingsNavItem = {
     id: string;
     href: string;
@@ -7,7 +13,13 @@ export type SettingsNavItem = {
     keywords: string[];
     /** Marks surfaces that need the isolated warning treatment. */
     tone?: 'default' | 'danger';
+    /** Blocks inside the page that the quick-jump search opens directly. */
+    anchors?: SettingsNavAnchor[];
 };
+
+export const CHANGE_PIN_ANCHOR = 'cambio-pin';
+export const DEVICES_ANCHOR = 'iphone-ipad';
+export const DICTATION_ANCHOR = 'dettatura';
 
 export type SettingsNavSection = SettingsNavItem & {
     children?: SettingsNavItem[];
@@ -17,8 +29,8 @@ export const SETTINGS_OVERVIEW: SettingsNavItem = {
     id: 'panoramica',
     href: '/settings',
     label: 'Panoramica',
-    description: 'Stato della postazione, iPhone e iPad, tema rapido',
-    keywords: ['panoramica', 'postazione', 'stato locale', 'home-base', 'home base', 'rete locale', 'iphone', 'ipad', 'dispositivi', 'collega un dispositivo', 'qr', 'voce locale', 'dettatura'],
+    description: 'Tema rapido e indice delle impostazioni',
+    keywords: ['panoramica', 'postazione', 'stato locale'],
 };
 
 export const SETTINGS_ADVANCED_ID = 'avanzate';
@@ -42,8 +54,12 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
         id: 'accesso',
         href: '/settings/accesso',
         label: 'Accesso e dispositivi',
-        description: 'PIN, passphrase e blocco della sessione',
-        keywords: ['accesso', 'pin', 'cambio pin', 'cambiare pin', 'passphrase', 'kit di recupero', 'blocca', 'sblocco', 'sessione', 'sicurezza accesso'],
+        description: 'PIN, passphrase, blocco, iPhone e iPad collegati',
+        keywords: ['accesso', 'pin', 'cambio pin', 'cambiare pin', 'passphrase', 'kit di recupero', 'blocca', 'sblocco', 'sessione', 'sicurezza accesso', 'dispositivi'],
+        anchors: [
+            { id: CHANGE_PIN_ANCHOR, label: 'Cambio PIN', keywords: ['pin', 'cambio pin', 'cambiare pin', 'nuovo pin'] },
+            { id: DEVICES_ANCHOR, label: 'iPhone e iPad', keywords: ['iphone', 'ipad', 'home-base', 'home base', 'rete locale', 'collegamento', 'collega un dispositivo', 'abbinare un dispositivo', 'dispositivi abbinati', 'qr'] },
+        ],
     },
     {
         id: 'backup',
@@ -66,6 +82,9 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
         description: 'Chi fa cosa, quali funzioni usare e se qualche dato esce dal Mac',
         keywords: ['intelligenza', 'intelligenza artificiale', 'ai', 'ia', 'funzioni cliniche', 'spegnere l’intelligenza', 'spegnere l\'intelligenza', 'spegnere una funzione', 'kill switch', 'interruttore', 'patient insight', 'quadro paziente', 'document synthesis', 'sintesi dei documenti', 'smart import', 'importazione assistita', 'treatment reasoning', 'budget insight', 'ocr',
             'riservatezza', 'chi fa cosa', 'esce dal mac', 'uscita dati', 'egress', 'fabric', 'intelligence fabric', 'capability', 'capacità ai', 'venue', 'dove gira', 'connettori', 'connessioni', 'provenienza', 'daemon locale', 'home base', 'registro capability', 'provider', 'dettagli tecnici'],
+        anchors: [
+            { id: DICTATION_ANCHOR, label: 'Dettatura', keywords: ['dettatura', 'voce locale', 'modello vocale', 'modello della voce', 'registrazione della visita'] },
+        ],
         children: [
             {
                 id: 'ai-chatgpt',
@@ -178,6 +197,7 @@ export function settingsSearchTrail(entry: SettingsNavEntry): string {
 }
 
 export type SettingsSearchMatch = SettingsNavEntry & {
+    href: string;
     trail: string;
     /** The label or keyword that matched the query. */
     matchedLabel: string;
@@ -188,7 +208,7 @@ function normalize(value: string): string {
     return value
         .toLowerCase()
         .normalize('NFD')
-        .replace(/[̀-ͯ]/g, '');
+        .replace(/[\u0300-\u036f]/g, '');
 }
 
 function fuzzyScore(query: string, candidate: string): number {
@@ -219,6 +239,17 @@ function fuzzyScore(query: string, candidate: string): number {
     return Math.max(1, Math.round(40 * density) - Math.min(firstIndex, 20));
 }
 
+type ScoredTerm = { score: number; matchedLabel: string };
+
+function bestTerm(query: string, label: string, keywords: readonly string[], labelMatch: string): ScoredTerm {
+    let best: ScoredTerm = { score: fuzzyScore(query, label) * 1.2, matchedLabel: labelMatch };
+    for (const keyword of keywords) {
+        const score = fuzzyScore(query, keyword);
+        if (score > best.score) best = { score, matchedLabel: keyword };
+    }
+    return best;
+}
+
 export function searchSettingsNav(query: string, limit = 8): SettingsSearchMatch[] {
     const trimmed = query.trim();
     const matches: SettingsSearchMatch[] = [];
@@ -227,27 +258,19 @@ export function searchSettingsNav(query: string, limit = 8): SettingsSearchMatch
         const { item } = entry;
         const trail = settingsSearchTrail(entry);
         if (!trimmed) {
-            matches.push({ ...entry, trail, matchedLabel: item.description, score: 0 });
+            matches.push({ ...entry, href: item.href, trail, matchedLabel: item.description, score: 0 });
             continue;
         }
 
-        let best = 0;
-        let matchedLabel = item.description;
-        const labelScore = fuzzyScore(trimmed, item.label) * 1.2;
-        if (labelScore > best) {
-            best = labelScore;
-            matchedLabel = item.description;
-        }
-        for (const keyword of item.keywords) {
-            const keywordScore = fuzzyScore(trimmed, keyword);
-            if (keywordScore > best) {
-                best = keywordScore;
-                matchedLabel = keyword;
+        const page = bestTerm(trimmed, item.label, item.keywords, item.description);
+        let best: SettingsSearchMatch = { ...entry, href: item.href, trail, ...page };
+        for (const anchor of item.anchors ?? []) {
+            const found = bestTerm(trimmed, anchor.label, anchor.keywords, anchor.label);
+            if (found.score > 0 && found.score >= best.score) {
+                best = { ...entry, href: `${settingsRoutePath(item)}#${anchor.id}`, trail: `${trail} › ${anchor.label}`, ...found };
             }
         }
-        if (best > 0) {
-            matches.push({ ...entry, trail, matchedLabel, score: best });
-        }
+        if (best.score > 0) matches.push(best);
     }
 
     if (trimmed) {

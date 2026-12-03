@@ -207,6 +207,16 @@ async function settingsGeometry(page: Page) {
   });
 }
 
+async function expandSettingsDisclosures(page: Page) {
+  await page.evaluate(() => {
+    for (const details of document.querySelectorAll<HTMLDetailsElement>('[data-runtime-settings] details:not([open])')) details.open = true;
+  });
+  const closed = page.locator('[data-runtime-settings] [data-disclosure-control][aria-expanded="false"]:visible');
+  for (let opened = 0; opened < 20 && await closed.count() > 0; opened++) {
+    await closed.first().click();
+  }
+}
+
 for (const viewport of VIEWPORTS) {
   settingsTest(`impostazioni sul canone della vista paziente, ${viewport.name}`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -215,18 +225,23 @@ for (const viewport of VIEWPORTS) {
     const patientId = await createPatient(page);
     const canon = await settle(page, `/patients/${patientId}/modules`);
     const problems: string[] = [];
+    const fieldHeights: Array<{ route: string; heights: number[]; fields: number }> = [];
     for (const route of SETTINGS_PAGES) {
       const view = await settle(page, route);
       const settings = await settingsGeometry(page);
+      await expandSettingsDisclosures(page);
+      const expanded = await settingsGeometry(page);
       if (!view.title || Math.abs(view.title.y - canon.title!.y) > 1 || Math.abs(view.title.x - canon.title!.x) > 1) {
         problems.push(`${route}: titolo a ${JSON.stringify(view.title)}, la vista paziente a ${JSON.stringify(canon.title)}`);
       }
       if (!view.crumbVisible) problems.push(`${route}: il percorso in alto è coperto`);
       if (view.primaries.length > 1) problems.push(`${route}: ${view.primaries.length} principali (${view.primaries.join(', ')})`);
-      for (const field of settings.fields) if (field.height !== 40) problems.push(`${route}: campo «${field.name}» alto ${field.height}`);
+      for (const field of [...settings.fields, ...expanded.fields]) if (field.height !== 40) problems.push(`${route}: campo «${field.name}» alto ${field.height}`);
       if (settings.search !== null && settings.search !== 40) problems.push(`${route}: ricerca dell'indice alta ${settings.search}`);
-      for (const wrong of settings.order) problems.push(`${route}: ${wrong}`);
+      for (const wrong of new Set([...settings.order, ...expanded.order])) problems.push(`${route}: ${wrong}`);
+      fieldHeights.push({ route, heights: [...new Set([...settings.fields, ...expanded.fields].map(field => field.height))], fields: new Set([...settings.fields, ...expanded.fields].map(field => field.name)).size });
     }
+    await test.info().attach('altezze-dei-campi', { body: JSON.stringify(fieldHeights, null, 2), contentType: 'application/json' });
     expect(problems).toEqual([]);
   });
 }

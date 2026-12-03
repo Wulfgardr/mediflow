@@ -58,7 +58,9 @@ export function SettingsSearchOverlay({
 
     const navigateTo = useCallback((href: string) => {
         onClose();
-        router.push(href);
+        const target = new URL(href, window.location.href);
+        if (target.hash && target.pathname === window.location.pathname) window.location.hash = target.hash;
+        else router.push(href);
     }, [onClose, router]);
 
     const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -71,7 +73,7 @@ export function SettingsSearchOverlay({
         } else if (event.key === 'Enter') {
             event.preventDefault();
             const match = matches[activeIndex];
-            if (match) navigateTo(match.item.href);
+            if (match) navigateTo(match.href);
         }
     };
 
@@ -176,7 +178,7 @@ export function SettingsSearchOverlay({
                                 role="option"
                                 aria-selected={index === activeIndex}
                                 onMouseDown={(event) => event.preventDefault()}
-                                onClick={() => navigateTo(match.item.href)}
+                                onClick={() => navigateTo(match.href)}
                                 onMouseEnter={() => setActiveIndex(index)}
                                 data-testid={`settings-search-result-${match.item.id}`}
                                 className={cn(

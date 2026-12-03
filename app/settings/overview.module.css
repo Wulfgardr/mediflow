@@ -1,29 +1,29 @@
-.overview { display: grid; gap: 12px; min-width: 0; }
-.row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 16px 24px;
-    padding-top: 14px;
-    border-top: 1px solid var(--lume-record-island-rule);
-}
-.row > * { min-width: 0; }
-.row > :first-child { display: grid; align-content: start; gap: 6px; }
-.status { margin: 0; font: var(--type-body); color: var(--lume-ink-muted); }
-.status strong { color: var(--lume-ink); font: var(--type-strong); }
-.notice { color: var(--lume-ink-muted); font: var(--type-meta); }
-.actions { display: grid; justify-self: end; gap: 12px; }
-.actions > :is(button, a) { white-space: normal; }
+.overview { gap: var(--settings-space-island); }
 .appearance {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-items: start;
-    gap: 8px 16px;
+    gap: var(--settings-space-field) var(--settings-space-action);
 }
-.appearance > :last-child { justify-self: end; }
-.index { display: none; }
+.appearance > :nth-child(2) { justify-self: end; }
+.notice {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--settings-space-related) var(--settings-space-field);
+    margin: 0;
+    padding-top: var(--settings-space-field);
+    border-top: 1px solid var(--lume-record-island-rule);
+    color: var(--lume-ink-muted);
+    font: var(--type-meta);
+}
+.notice strong { color: var(--lume-ink); font: var(--type-strong); }
+.noticeMark { color: var(--lume-signal-warning); font: var(--type-strong); }
+.index { display: grid; gap: var(--settings-space-island); min-width: 0; }
 
 @media (max-width: 640px) {
-    .row, .appearance { grid-template-columns: minmax(0, 1fr); }
-    .appearance > :last-child { justify-self: end; }
+    .appearance { grid-template-columns: minmax(0, 1fr); }
+    .appearance > :nth-child(2) { justify-self: start; }
+    .notice { grid-template-columns: auto minmax(0, 1fr); }
+    .notice > :last-child { grid-column: 2; justify-self: start; }
 }
