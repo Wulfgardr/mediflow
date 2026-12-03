@@ -55,6 +55,11 @@ const deviceNames = [
     ['materasso antidecubito', 'materassi antidecubito'], ['cuscino antidecubito', 'cuscini antidecubito'],
 ] as const;
 
+export function genericDeviceNames(description: string) {
+    const words = clinicalWords(description).map(token => token.word).join(' ');
+    return deviceNames.find(forms => forms.some(form => words === form || words.startsWith(form + ' ')));
+}
+
 export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEntryIndex {
     const root = node();
     function add(term: IndexedTerm, names: readonly string[]) {
@@ -96,8 +101,7 @@ export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEn
     }
 
     for (const row of catalogs.prosthetics) {
-        const description = clinicalWords(row.description).map(token => token.word).join(' ');
-        const generic = deviceNames.find(forms => forms.some(form => description === form || description.startsWith(form + ' ')));
+        const generic = genericDeviceNames(row.description);
         add({ category: 'prosthetic', code: row.code, codeSystem: row.codeSystem, catalogId: row.id, label: row.description },
             [row.description, ...(generic ?? [])]);
     }
