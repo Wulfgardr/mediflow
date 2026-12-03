@@ -41,12 +41,13 @@ type IsolatedRuntime = Readonly<{ url: string; dataDirectory: string;
   cancelNavigation(): void;
 }>;
 
-export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRuntimeServices: boolean; pluginLocalUiRuntime: boolean; existingPin: string | undefined; launcherBuildIdentity: boolean }>({
+export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRuntimeServices: boolean; pluginLocalUiRuntime: boolean; existingPin: string | undefined; launcherBuildIdentity: boolean; sessionTtlMs: number | undefined }>({
   pluginLocalUiRuntime: [false, { option: true }],
   launcherBuildIdentity: [true, { option: true }],
   initialRuntimeServices: [false, { option: true }],
   existingPin: [undefined, { option: true }],
-  isolatedRuntime: async ({ initialRuntimeServices, pluginLocalUiRuntime, existingPin, launcherBuildIdentity }, provide, testInfo) => {
+  sessionTtlMs: [undefined, { option: true }],
+  isolatedRuntime: async ({ initialRuntimeServices, pluginLocalUiRuntime, existingPin, launcherBuildIdentity, sessionTtlMs }, provide, testInfo) => {
     const bundle = path.resolve(process.env.E2E_ISOLATED_STANDALONE_DIR
       || path.join(repositoryRoot, process.env.MEDIFLOW_NEXT_DIST_DIR || '.next', 'standalone'));
     const serverPath = path.join(bundle, 'server.js');
@@ -88,6 +89,7 @@ export const test = base.extend<{ isolatedRuntime: IsolatedRuntime; initialRunti
     };
     environment.MEDIFLOW_LOCAL_UI_INSTANCE = randomUUID();
     environment.MEDIFLOW_PLUGIN_LOCAL_UI = pluginLocalUiRuntime ? '1' : '0';
+    if (sessionTtlMs !== undefined) environment.MEDIFLOW_SESSION_TTL_MS = String(sessionTtlMs);
     for (const key of [
       'PATH', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'TZ',
       ...(launcherBuildIdentity ? ['MEDIFLOW_APP_REVISION', 'MEDIFLOW_APP_BRANCH', 'MEDIFLOW_APP_WORKTREE_HASH',
