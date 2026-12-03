@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { bootstrapUnlockedSession } from './utils';
+import { bootstrapUnlockedSession, openUnlockedDocument, startEntry } from './utils';
 
 for (const storageFailure of [false, true]) {
-    test(`explicit draft discard removes the browser copy before leaving, storage failure=${storageFailure}`, async ({ page }) => {
+    test(`Svuota la bozza toglie testo ed elementi dal browser solo dopo la conferma, storage failure=${storageFailure}`, async ({ page }) => {
+        test.setTimeout(90_000);
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         const patient = await page.evaluate(async () => {
             const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -10,17 +11,27 @@ for (const storageFailure of [false, true]) {
             if (response.status !== 201) throw new Error(`Synthetic patient: ${response.status}`);
             return response.json();
         });
-        const path = `/patients/${patient.id}/entries/new`;
-        await page.goto(path);
-        const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
-        await editor.fill('Bozza sintetica da scartare esplicitamente');
+        await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
+        const editor = await startEntry(page);
+        await editor.fill('Bozza sintetica da scartare esplicitamente. BPCO');
+        await page.getByTestId('entry-chip').getByRole('button', { name: /^Proposta: Broncopneumopatia cronica ostruttiva/u }).click();
+        const items = page.getByTestId('entry-draft-item');
+        await expect(items).toHaveCount(1);
         const draftKeys = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('mediflow:entry-draft:')));
         await expect.poll(draftKeys).toHaveLength(1);
-        const back = page.getByRole('link', { name: 'Torna alla scheda paziente', exact: true });
-        await back.click();
-        await page.getByRole('button', { name: 'Continua la compilazione', exact: true }).click();
+
+        const discard = page.getByRole('button', { name: 'Svuota la bozza', exact: true });
+        const dialog = page.getByRole('dialog', { name: 'Svuotare la bozza?', exact: true });
+        await discard.click();
+        await dialog.getByRole('button', { name: 'Continua la compilazione', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
         await expect(editor).toContainText('Bozza sintetica');
+        await expect(items).toHaveCount(1);
         await expect.poll(draftKeys).toHaveLength(1);
+        await page.reload();
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('Bozza sintetica');
+        await expect(items).toHaveCount(1);
+
         if (storageFailure) await page.evaluate(() => {
             const remove = Storage.prototype.removeItem;
             Storage.prototype.removeItem = function (key: string) {
@@ -29,23 +40,27 @@ for (const storageFailure of [false, true]) {
             };
             (window as unknown as { restoreDraftStorage: () => void }).restoreDraftStorage = () => { Storage.prototype.removeItem = remove; };
         });
-        await back.click();
-        await page.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
+        await discard.click();
+        await dialog.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
         if (storageFailure) {
             await expect(page.getByText('Bozza non eliminata. La compilazione resta aperta.', { exact: true })).toBeVisible();
-            await expect(page).toHaveURL(new RegExp(`${path}$`));
-            await expect(editor).toContainText('Bozza sintetica');
+            await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('Bozza sintetica');
+            await expect(items).toHaveCount(1);
             await expect.poll(draftKeys).toHaveLength(1);
             await page.evaluate(() => (window as unknown as { restoreDraftStorage: () => void }).restoreDraftStorage());
-            await back.click();
-            await page.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
+            await page.reload();
+            await expect(items).toHaveCount(1);
+            await discard.click();
+            await dialog.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
         }
-        await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
         await expect.poll(draftKeys).toHaveLength(0);
-        await page.goto(path);
-        await expect(editor).toHaveText('');
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText('');
+        await expect(items).toHaveCount(0);
+        await expect(discard).toHaveCount(0);
         await page.reload();
-        await expect(editor).toHaveText('');
+        await expect(page.getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toHaveValue('');
+        await expect(page.getByTestId('entry-surface-rest')).toContainText('Nessuna bozza');
+        await expect.poll(draftKeys).toHaveLength(0);
         expect(await page.evaluate(async id => (await fetch(`/api/entries?patientId=${id}`)).json(), patient.id)).toEqual([]);
     });
 }

@@ -231,13 +231,13 @@ test('diagnosis-only edit guards navigation and retains the draft after cancella
   }
 });
 
-test('entry survives disclosure, cross-tab layout change and cancelled navigation before encrypted save', async () => {
+test('entry survives disclosure, cross-tab layout change and navigation away once the draft is kept encrypted', async () => {
   test.setTimeout(90_000);
-  await openUnlockedDocument(page, `/patients/${patients[0].id}/entries/new`, pin);
+  await openUnlockedDocument(page, `${modules()}?voce=nuova`, pin);
   const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
   const draft = `Nota sintetica integrazione UI ${randomUUID()}.`;
   await editor.fill(draft);
-  for (const label of ['Bozza locale e sessione', 'Consulta cartella']) {
+  for (const label of ['Bozza locale e sessione']) {
     await page.locator('summary').filter({ hasText: label }).click();
     await expect(editor).toContainText(draft);
   }
@@ -253,16 +253,20 @@ test('entry survives disclosure, cross-tab layout change and cancelled navigatio
     await expect(sibling.getByRole('radio', { name: 'Barra laterale', exact: true })).toBeChecked();
     await noComparison(sibling);
   } finally { await sibling.close(); }
+  await expect(page.getByTestId('local-draft-status')).toContainText('conservati cifrati');
   await nav().getByRole('link', { name: 'Pazienti', exact: true }).click();
-  const leave = page.getByRole('dialog', { name: 'Lasciare la compilazione?' });
-  await expect(leave).toBeVisible();
-  await leave.getByRole('button', { name: 'Continua la compilazione' }).click();
+  await expect(page).toHaveURL(/[?&]area=incarico/);
+  await expect(page.getByRole('dialog', { name: 'Lasciare la compilazione?' })).toHaveCount(0);
+  await openUnlockedDocument(page, modules(), pin);
   await expect(editor).toContainText(draft);
   const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/entries' && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Registra nel diario', exact: true }).click();
+  await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+  await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
   const response = await created;
   expect(response.status()).toBe(201);
   const saved = await response.json() as { id: string };
+  await expect(page.getByRole('region', { name: 'Esito della registrazione', exact: true })).toContainText('Registrata alle');
+  await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${modules()}$`));
   const rows = await page.evaluate(async patientId => (await fetch(`/api/entries?patientId=${patientId}`)).json(), patients[0].id) as { id: string; content: string }[];
   expect(rows.find(row => row.id === saved.id)?.content).toMatch(/^ENC:/);
@@ -289,7 +293,7 @@ test('both layouts reload and reflow at desktop, phone, narrow and short viewpor
       await assertNoHorizontalOverflow(page, [{ label: 'document', selector: 'document' }, { label: 'workspace', selector: '[data-twin-workspace]' }]);
       await page.screenshot({ path: test.info().outputPath(`${value}-${width}.png`) });
     }
-    await openUnlockedDocument(page, `/patients/${patients[0].id}/entries/new`, pin);
+    await openUnlockedDocument(page, `${modules()}?voce=nuova`, pin);
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
     await assertNoHorizontalOverflow(page, [{ label: 'document', selector: 'document' }]);
     await page.screenshot({ path: test.info().outputPath(`entry-${width}.png`) });

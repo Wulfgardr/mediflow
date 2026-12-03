@@ -14,6 +14,8 @@ verifica dello stato successivo.
 
 ## Decisioni richiamate
 
+- L’[ADR 0210](0210-snapshot-locale-cifrato-mobile-e-riconciliazione.md), **accettato** il 03/12/2026 per il filone post-0.9.1, definisce la copia locale dei pazienti su iPhone e la scelta del medico quando una bozza incontra una modifica sul Mac.
+
 - L'[ADR 0207](0207-solo-web-con-app-mobile.md), **accettato** da Leonardo il 29/11/2026 (Refs WUL-987), esegue l'ADR 0200: il prodotto è il Web avviato dal launcher con l'app per iPhone e iPad; escono il client Rust/GPUI e l'app per Mac. Restano aperti la pulizia della libreria condivisa senza il Mac e il ruolo del launcher come «faro» per il collegamento del mobile.
 - L'[ADR 0208](0208-modello-della-voce-da-launcher-e-web.md), **accettato** da Leonardo il 29/11/2026 (Refs WUL-997), porta l'installazione del modello della voce nel launcher e nel Web: comando `mediflow-voice install-model` fuori dal servizio, con profilo Seatbelt suo e proxy degli host del catalogo; il servizio resta senza rete e senza scritture.
 - L'[ADR 0205](0205-documenti-dal-fascicolo.md), **accettato** da Leonardo il 26/11/2026 con tre limiti dichiarati (Refs WUL-949), porta nell'import Dossier la cartella `FSE_<codice fiscale>` scaricata dall'estensione separata di Chrome, nel modulo Lombardia, con confronto del codice fiscale prima della lettura, categoria e data dal nome, documenti già importati saltati e nessun contatto con il portale SISS.

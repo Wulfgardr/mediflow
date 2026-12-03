@@ -124,7 +124,10 @@ test('sezioni vuote: ricetta unica, creazione presso il titolo e Nuova voce stab
                 await expect(control).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
             }
             await alignedHeader(pane);
-            await expect(page.getByRole('link', { name: 'Nuova voce', exact: true })).toHaveClass(/mf-button-primary/u);
+            const start = page.getByRole('region', { name: 'Nuova voce clinica', exact: true });
+            await expect(start.getByRole('heading', { name: 'Nuova voce', exact: true })).toBeVisible();
+            await expect(start.getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toBeVisible();
+            await expect(page.getByTestId('lume-scheda-header').getByRole('link', { name: 'Nuova voce', exact: true })).toHaveCount(0);
             if (section === 'diario') await expect(pane.locator(':scope > [data-section-header]').getByRole('button', { name: 'Mostra voci eliminate', exact: true })).toBeVisible();
             if (section === 'scale') await expect(pane.locator('header').filter({ has: page.getByRole('heading', { name: 'Valutazioni registrate', exact: true }) }).getByRole('button', { name: 'Mostra cestino / audit', exact: true })).toBeVisible();
             await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: section, selector: `#${section}` }]);

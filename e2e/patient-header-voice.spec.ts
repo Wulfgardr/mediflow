@@ -45,10 +45,11 @@ test.describe('servizio della voce configurato', () => {
     for (const layout of LAYOUTS) {
         test.describe(layout.name, () => {
             test.use({ viewport: layout.viewport, deviceScaleFactor: layout.deviceScaleFactor });
-            test(`la testata della scheda ha quattro comandi, leggibili e separati (${layout.name})`, async ({ page }, info) => {
+            test(`la testata della scheda ha tre comandi, leggibili e separati (${layout.name})`, async ({ page }, info) => {
                 const header = await openHeader(page);
                 await expectHeaderCommands(header, true);
-                await expect(header.locator('.mf-button-primary:visible')).toHaveText(['Nuova voce']);
+                await expect(header.locator('.mf-button-primary:visible')).toHaveCount(0);
+                await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
                 await expectHeaderCommandsLaidOut(header);
                 await capture(info, page, `testata-quattro-comandi-${layout.name}.png`);
             });
@@ -64,7 +65,7 @@ test.describe('servizio della voce assente', () => {
     for (const layout of LAYOUTS) {
         test.describe(layout.name, () => {
             test.use({ viewport: layout.viewport, deviceScaleFactor: layout.deviceScaleFactor });
-            test(`la testata della scheda ha tre comandi, senza «Registra la visita» (${layout.name})`, async ({ page }, info) => {
+            test(`la testata della scheda ha due comandi, senza «Registra la visita» (${layout.name})`, async ({ page }, info) => {
                 const header = await openHeader(page);
                 await expectHeaderCommands(header, false);
                 await expectHeaderCommandsLaidOut(header);

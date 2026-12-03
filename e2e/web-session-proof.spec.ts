@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { test as standalone } from './fixtures/isolated-runtime';
 import { documentRequests } from './fixtures/trusted-web-request';
-import { bootstrapUnlockedSession, onboardingPassphrase, openPatientSection, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, onboardingPassphrase, openPatientSection, unlockIfNeeded, startEntry } from './utils';
 
 standalone.use({ trace: 'off', video: 'off', screenshot: 'off' });
 
 async function recordNote(page: Page, note: string): Promise<string> {
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await startEntry(page);
 
     await page.getByRole('combobox', { name: 'Tipo di voce' }).selectOption('note');
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(note);

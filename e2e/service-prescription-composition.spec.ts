@@ -40,7 +40,7 @@ test('Prestazioni: composizione, bozza, dettagli e conferma nei due temi e allo 
         await openUnlockedDocument(page, `/patients/${patientId}/modules`); await openPatientSection(page, 'prestazioni');
         const pane = page.locator('#prestazioni');
         const create = pane.getByRole('button', { name: 'Nuova prestazione', exact: true });
-        const headerCreate = page.getByRole('link', { name: 'Nuova voce', exact: true });
+        const headerPrimary = page.getByTestId('lume-scheda-header').locator('.mf-button-primary');
         await expect(pane.getByText(/^Nessuna prestazione prescritta registrata\./u)).toBeVisible();
         await expect(pane.getByRole('heading', { name: /^Prestazioni prescritte/u })).toHaveCount(1);
         if (!baseline) {
@@ -86,7 +86,7 @@ test('Prestazioni: composizione, bozza, dettagli e conferma nei due temi e allo 
         await pane.getByPlaceholder('Motivazione e quesito alla base della richiesta').fill('Quesito sintetico da conservare. Nessun dato reale.');
         await pane.getByLabel('Struttura / erogatore', { exact: true }).fill('Struttura sintetica');
         await pane.getByLabel('Riferimento ricetta / impegnativa').fill('W14A-SYNTHETIC');
-        await expect(headerCreate).not.toHaveClass(/mf-button-primary/u);
+        await expect(headerPrimary).toHaveCount(0);
         await captures('form', name);
         const save = pane.getByRole('button', { name: 'Salva prestazione', exact: true });
         await captures('invio', save, true);
@@ -97,7 +97,7 @@ test('Prestazioni: composizione, bozza, dettagli e conferma nei due temi e allo 
         await expect(name).toHaveValue(NAME);
         await save.click();
         const row = pane.getByRole('row').filter({ has: page.getByText(NAME, { exact: true }) });
-        await expect(row).toBeVisible(); await expect(headerCreate).toHaveClass(/mf-button-primary/u);
+        await expect(row).toBeVisible(); await expect(headerPrimary).toHaveCount(0);
         if (!baseline) await expect(pane).toContainText('1 prestazione');
         await captures('riga', row);
         const details = row.getByRole('button', { name: 'Dettagli, referti e documenti', exact: true });

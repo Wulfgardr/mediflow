@@ -18,6 +18,7 @@
   "auth/native/chat-access-confirmation": "sessione, account e abbinamento dei dispositivi",
   "auth/profile": "sessione, account e abbinamento dei dispositivi",
   "auth/reset": "sessione, account e abbinamento dei dispositivi",
+  "clinical-entry/catalogs": "cataloghi di diagnosi, farmaci, esenzioni, ausili e scale per riconoscere la bozza, senza scheda",
   "clinical-agenda/candidates": "candidati dall'agenda esterna dello studio, non dalle schede",
   "context": "sessione, account e abbinamento dei dispositivi",
   "conversations": "chat dell'assistente, non legate a una scheda nello schema",

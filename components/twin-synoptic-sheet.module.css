@@ -187,7 +187,7 @@
 .chipNeutral, .chipNeutralStatic { background: var(--lume-record-island); color: var(--lume-ink); }
 .chipNeutral:hover { text-decoration: underline; }
 .diaryTools { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-.diaryTools button { padding: 3px 0; text-align: start; font: var(--type-meta); color: var(--lume-accent); font-weight: 600; }
+.diaryTools button { padding: 3px 0; text-align: start; font: var(--type-meta); color: var(--lume-accent); font-weight: 600; scroll-margin-block-start: var(--record-column-reserve, 212px); }
 .diaryTools button:hover { text-decoration: underline; }
 @media (pointer: coarse) { .changeItems .changeDetails summary, .diaryTools button, .moreFacts > button, .sameDay .sourceLink { min-height: 44px; } }
 .support > :global([data-testid='patient-proposals-summary']) { flex-wrap: wrap; gap: 6px; }
@@ -362,7 +362,6 @@
 @container record-sheet (width < 44rem) {
     :global([data-folder-section='quadro']) .overview :is(.middle, .side, .context) { display: contents; }
     .overviewIndex { order: -5; }
-    .composer { order: -4; }
     .contextRows > [data-source-open='true'] { order: -3; }
     .middle > .zoneTitle, .activity { order: -2; }
     .stable { order: -1; }

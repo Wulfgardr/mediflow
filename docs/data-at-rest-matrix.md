@@ -7,7 +7,7 @@ read_when:
 
 # Matrice dei dati a riposo
 
-**Versione 17.** C06 / [WUL-721](https://linear.app/wulfgardr/issue/WUL-721),
+**Versione 18.** C06 / [WUL-721](https://linear.app/wulfgardr/issue/WUL-721),
 criterio 1. Il 20 novembre 2026 è stato aggiunto lo storico delle rettifiche del diario. La versione precedente documenta il controllo del server sui campi del diario Web.
 La revisione dell’8 novembre segue la rimozione delle tabelle di review durevole e scrittura SOAP headless (schema 11).
 A novembre sono entrate le allergie cifrate (7 novembre, ADR 0182) e le finestre con i blocchi della conservazione (3 novembre, ADR 0178).
@@ -355,6 +355,9 @@ dati nel restore. Conservare i backup come gli altri dati sensibili.
 | Home dell'account ChatGPT | `mediflow-chatgpt-account-*` nella directory temporanea del sistema. | Configurazione isolata dell'integrazione facoltativa. | Directory `0700`, file `0600`. | `lib/chatgpt-account/account-host.ts` |
 | Log | Output del processo; `<directory dati>/logs` per il backup pianificato su macOS; `.pm2/logs` per il runner MLX. | Ciò che il codice scrive, entro le regole di SECURITY.md. | Nessuna prova automatica che non contengano dati clinici. | `lib/backup-scheduler.ts`, `ecosystem.config.js`, [SECURITY.md](../SECURITY.md) |
 | Chiavi dei provider remoti | Variabili d'ambiente `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`. | Il prodotto le legge e non le scrive. | Fuori dal prodotto. | `lib/ai-providers/v2/provider-secret-broker.ts` |
+| Collegamento della chat desktop | `MediFlow Agents/<host>/<impronta>/` nella cartella dei dati applicativi dell'utente, oppure `MEDIFLOW_DESKTOP_CREDENTIALS`. | `link.json` con riferimento dell'agente e origine loopback, stato della richiesta di collegamento, token del mandato. Nessun dato clinico. | Directory `0700`, file `0600`, fuori dalle cartelle sincronizzate. Un solo collegamento per host: quello nuovo elimina il precedente e le directory di altre impronte. `scollega` elimina la directory dell'host. | `scripts/desktop-chat-host.mjs`, `packages/agent-client/src/credentials.ts` |
+| Pacchetto della chat desktop | Cartella scelta alla creazione e copie installate da Claude Desktop e Codex. | Trasporto MCP, carta, manifest, registro delle impronte SHA-256 e `runtime.json` con percorso di Node, checkout, directory dati e revisione. Nessuna chiave, credenziale o dato clinico. Il pacchetto non scrive nella propria cartella. | Nessuna cifratura. Il trasporto ricalcola le impronte ad ogni avvio e non parte se un file è cambiato. | `scripts/package-desktop-chat.mjs`, `plugins/mediflow-desktop/src/package-ledger.mjs` |
+| Archivio del plugin Ambulatorio | `~/.mediflow-ambulatorio`, oppure `MEDIFLOW_AMBULATORIO_HOME`. | Configurazione, credenziali dell'agente, dettati, PDF selezionati e versioni del Dossier di ogni visita, in chiaro. | Directory `0700`, file `0600`. Nessuna scadenza automatica: la cancellazione dopo il deposito è in [WUL-947](https://linear.app/wulfgardr/issue/WUL-947). | `plugins/mediflow-ambulatorio/visit.py`, `packages/agent-client/src/ambulatorio.ts` |
 | Stato della manutenzione | `medical.db.maintenance-admission/` accanto al database. | Lease e intent; nessun dato clinico. | Non serve | [ADR 0142](./adr/0142-sqlite-maintenance-admission.md) |
 
 ## Che cosa copre oggi
@@ -430,3 +433,4 @@ cambia una classificazione.
 | 15 | Escono le sette tabelle di review durevole e scrittura SOAP headless, mai scritte dal prodotto: lo schema 11 le elimina, la copia originale dell'aggiornamento le conserva. |
 | 16 | Il server verifica la cifratura dei campi clinici nelle scritture del diario Web. |
 | 17 | Aggiunto lo storico delle rettifiche. Titolo e testo precedenti sono cifrati. Data, operatore, versione sostituita e collegamenti alla nota e all’audit sono leggibili senza la chiave. |
+| 18 | Aggiunti il collegamento ed il pacchetto della chat desktop e l'archivio del plugin Ambulatorio, che mancava. |

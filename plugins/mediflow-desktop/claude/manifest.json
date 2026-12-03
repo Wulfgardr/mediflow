@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.3",
+  "name": "mediflow-desktop",
+  "display_name": "MediFlow",
+  "version": "0.1.0",
+  "description": "Leggi i fatti autorizzati nella scheda MediFlow e deposita le proposte di visita in Da decidere. Nomi e codice fiscale restano in MediFlow.",
+  "author": {
+    "name": "MediFlow"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Wulfgardr/mediflow"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/launch.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/launch.mjs",
+        "stdio",
+        "claude_desktop"
+      ],
+      "env": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "mediflow_apri",
+      "description": "Apre la ricerca o una vista nel Web locale di MediFlow."
+    },
+    {
+      "name": "mediflow_richiedi",
+      "description": "Chiede una sezione della scheda. Il medico la autorizza in MediFlow."
+    },
+    {
+      "name": "mediflow_leggi",
+      "description": "Ritira una sola volta i fatti autorizzati dal medico."
+    },
+    {
+      "name": "mediflow_bozza_visita",
+      "description": "Rifinisce la bozza di visita o la deposita in Da decidere."
+    },
+    {
+      "name": "mediflow_proponi",
+      "description": "Deposita in Da decidere la nota con proposte di terapia, controllo e diagnosi."
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=24.0.0 <25.0.0"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it" data-theme="giorno"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MediFlow</title><style>
+:root {
+  color-scheme: light;
+  --lume-surface-field: #ffffff;
+  --lume-surface-draft: #f3f6fd;
+  --lume-ink-primary: #14161a;
+  --lume-ink-secondary: #555e6b;
+  --lume-ink-fresh: #2346b0;
+  --lume-ink-threshold: #ffffff;
+  --lume-rule-default: #dfe2e7;
+  --lume-rule-strong: #c9ced6;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 100%;
+}
+[data-theme="grafite"] {
+  color-scheme: dark;
+  --lume-surface-field: #1a1d22;
+  --lume-surface-draft: #1d2333;
+  --lume-ink-primary: #e9ecef;
+  --lume-ink-secondary: #a3acb8;
+  --lume-ink-fresh: #9db4ff;
+  --lume-ink-threshold: #14161a;
+  --lume-rule-default: #2a2e35;
+  --lume-rule-strong: #3b414b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--lume-surface-field); color: var(--lume-ink-primary); font-size: 0.875rem; line-height: 1.5; }
+main { padding: 16px 20px 20px; max-width: 44rem; }
+.brand { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); color: var(--lume-ink-secondary); font-size: 0.75rem; font-weight: 600; }
+h1 { margin: 0; font-family: ui-serif, Georgia, serif; font-size: 1.375rem; font-weight: 400; line-height: 1.2; }
+h1:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--lume-ink-fresh); outline-offset: 2px; }
+p { margin: 8px 0; }
+#status, .meta { color: var(--lume-ink-secondary); font-size: 0.8125rem; }
+#status:empty { display: none; }
+ul { margin: 12px 0; padding: 0; list-style: none; border-top: 1px solid var(--lume-rule-default); }
+li { padding: 10px 0; border-bottom: 1px solid var(--lume-rule-default); }
+label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+li .meta { margin: 4px 0 0; }
+select, button { min-height: 2.25rem; padding: 0 12px; border: 1px solid var(--lume-rule-strong); border-radius: 6px; background: var(--lume-surface-field); color: inherit; font: inherit; }
+button { font-weight: 600; cursor: pointer; }
+button.primary { border-color: var(--lume-ink-fresh); background: var(--lume-ink-fresh); color: var(--lume-ink-threshold); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.code { display: block; width: 100%; margin: 12px 0; padding: 12px; border: 1px solid var(--lume-rule-default); border-radius: 6px; background: var(--lume-surface-draft); color: inherit; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9375rem; }
+@media (prefers-reduced-motion: no-preference) { button, select { transition: border-color 120ms; } }
+</style></head>
+<body><main aria-labelledby="title"><p class="brand">MediFlow</p><h1 id="title" tabindex="-1">In attesa di MediFlow</h1><p id="status" role="status"></p><div id="content"></div></main><script type="module">__MEDIFLOW_CARD_SCRIPT__</script></body></html>

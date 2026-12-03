@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture.ts';
 import { syntheticWebClientRequest } from './security/loopback-ingress-test-fixture.ts';
@@ -177,6 +177,21 @@ test('codice ICD assente, conflitto di versione, cestino e ambulatorio diverso n
     assert.deepEqual(snapshot(patientId), trashed);
 });
 
+test('paziente condiviso: dall’ambulatorio secondario la visita si registra con l’ambulatorio attivo, non con quello principale', async t => {
+    const secondary = 'synthetic-secondary-office';
+    db.insert(ambulatories).values({ id: secondary, name: 'Sede sintetica secondaria' }).onConflictDoNothing().run();
+    const visit = await draft(), { patientId } = visit;
+    db.insert(patientsToAmbulatories).values({ patientId, ambulatoryId: secondary }).run();
+    http.cookies.set('ambulatory_id', secondary);
+    t.after(login);
+    const primary = await send(patientId, await prepare(visit));
+    assert.equal(primary.status, 404);
+    assert.equal((await primary.json()).code, 'PATIENT_NOT_FOUND');
+    const active = await send(patientId, await prepare({ ...visit, ambulatoryId: secondary }));
+    assert.equal(active.status, 200);
+    assert.equal(db.select().from(entries).where(eq(entries.patientId, patientId)).all().length, 1);
+});
+
 test('la rotta richiede sessione Web, origine, generazione corrente e campi sigillati', async () => {
     const visit = await draft(), input = await prepare(visit);
     const before = snapshot(visit.patientId);
@@ -230,4 +245,31 @@ test('il contratto rifiuta risultati calcolati dal chiamante, campi estranei e i
     for (const items of [[{ ...valid, score: 2 }], [valid, valid], [{ ...valid, id: input.entryAttempt }]]) {
         assert.equal(visitCommitSchema.safeParse({ ...input, items }).success, false);
     }
+});
+
+test('gli allegati della voce entrano nella stessa transazione solo se appartengono al paziente', async () => {
+    const { attachments } = await import('./schema.ts');
+    const visit = await draft(), other = await draft();
+    const attach = (patientId: string) => {
+        const id = randomUUID();
+        db.insert(attachments).values({ id, patientId, name: 'ENC:x', type: 'application/pdf', size: 1, path: 'ENC:y',
+            documentSourceRef: createHash('sha256').update(id).digest('hex'), documentRevision: 1, documentFreshnessEpoch: 1 }).run();
+        return id;
+    };
+    const own = attach(visit.patientId), foreign = attach(other.patientId);
+    const rejected = await prepare({ ...visit, attachmentIds: [own, foreign] });
+    const before = snapshot(visit.patientId);
+    const refused = await send(visit.patientId, rejected);
+    assert.equal(refused.status, 422);
+    assert.equal((await refused.json()).code, 'VISIT_ATTACHMENT_UNKNOWN');
+    assert.deepEqual(snapshot(visit.patientId), before);
+    const command = await prepare({ ...visit, attachmentIds: [own] });
+    assert.equal(visitCommitSchema.safeParse({ ...command, attachmentIds: undefined }).success, false);
+    assert.equal(visitCommitSchema.safeParse({ ...command, attachmentIds: [own, own] }).success, false);
+    const response = await send(visit.patientId, command);
+    assert.equal(response.status, 200);
+    const note = db.select().from(entries).where(eq(entries.id, visit.entryAttempt)).get()!;
+    assert.deepEqual(await open(note.attachments!), [own]);
+    assert.equal((await send(visit.patientId, command)).status, 200);
+    assert.equal(db.select().from(entries).where(eq(entries.patientId, visit.patientId)).all().length, 1);
 });

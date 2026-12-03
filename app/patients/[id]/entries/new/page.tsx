@@ -1,6 +1,6 @@
-import styles from '@/components/patient-entry-composer.module.css';
-import { PatientEntryComposer } from '@/components/patient-entry-composer';
+import { redirect } from 'next/navigation';
 
-export default function NewEntryPage() {
-    return <div className={styles.entryRoute} data-record-page><PatientEntryComposer /></div>;
+export default async function NewEntryPage({ params }: { params: Promise<{ id: string }> }) {
+    const { id } = await params;
+    redirect(`/patients/${encodeURIComponent(id)}/modules?voce=nuova`);
 }

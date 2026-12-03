@@ -145,12 +145,12 @@ async function assertQuadroContract(page: Page, quadro: Locator, patient: LivePa
     expect(contextBox.x).toBeGreaterThanOrEqual(diaryBox.x + diaryBox.width);
   }
 
-  const primary = page.getByTestId('lume-scheda-header').getByRole('link', { name: 'Nuova voce', exact: true });
-  await expect(primary).toHaveCount(1);
-  await expect(primary).toHaveAttribute('href', `/patients/${patient.id}/modules?voce=nuova`);
-  await expect(primary).toHaveCSS('background-color', await resolveColor(primary, '--lume-accent'));
-  await assertNotClippedInViewport(primary, 'azione primaria quadro');
-  await assertKeyboardFocusProgresses(page, primary, 'azione primaria quadro');
+  await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
+  const surface = page.getByTestId('entry-surface-rest');
+  await assertNotClippedInViewport(surface.getByRole('textbox', { name: 'Scrivi la visita', exact: true }), 'superficie di inserimento');
+  const addDiagnosis = surface.getByRole('button', { name: 'Aggiungi una diagnosi', exact: true });
+  await assertNotClippedInViewport(addDiagnosis, 'aggiungi dalla superficie');
+  await assertKeyboardFocusProgresses(page, addDiagnosis, 'aggiungi dalla superficie');
   for (const link of await quadro.getByRole('link').all()) await assertNotClippedInViewport(link, await link.innerText());
 }
 
