@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useId } from 'react';
+import { useCallback, useId, type ReactNode } from 'react';
 import { Mic, Pause, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -51,8 +51,8 @@ function Indicator({ view }: { view: RecorderView }) {
 export type LocalVoiceTake = (text: string) => void | Promise<void>;
 
 /** Recording surface for one subject: start, live text, attributed review, hand-off of the reviewed text. */
-export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, takeLabel, onTake }: {
-    subject: string; vocabulary: readonly string[]; modes: readonly LocalVoiceMode[]; title: string; takeLabel: string; onTake: LocalVoiceTake;
+export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, takeLabel, onTake, chat }: {
+    subject: string; vocabulary: readonly string[]; modes: readonly LocalVoiceMode[]; title: string; takeLabel: string; onTake: LocalVoiceTake; chat?: ReactNode;
 }) {
     const ids = useId();
     const confirm = useConfirm();
@@ -136,8 +136,12 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
             <div className={styles.actions}>
                 {review.mode === 'visit' ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
                 <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
+                {chat && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>Prepara per la chat</Button> : null}
                 <Button variant="secondary" disabled={busy || !review.text.trim()} onClick={() => void take()} data-testid="local-voice-take">{takeLabel}</Button>
             </div>
+            {chat && view.shared ? <section className={styles.chat} aria-labelledby={`${ids}-chat`}>
+                <h3 id={`${ids}-chat`}>Collega questa chat</h3>{chat}
+            </section> : null}
         </div> : null}
     </section>;
 }
