@@ -6,6 +6,7 @@ import type { SheetSourceSelection } from '@/components/patient-sheet-sources';
 import type { ClinicalEntry } from '@/lib/db';
 import { loadClinicalEntryCatalog, loadClinicalEntryDiagnoses } from '@/lib/entry-surface/catalog-index-store';
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
 
 type Composer = typeof import('@/components/patient-entry-composer').PatientEntryComposer;
@@ -42,11 +43,11 @@ function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string
             placeholder="Scrivi o detta la visita"
             onFocus={() => { activate({}); onOpen({}); }}
             onChange={event => onSeed(event.target.value)} />
-        <div className={styles.addRow} role="group" aria-labelledby="aggiungi-riposo">
-            <span id="aggiungi-riposo" className={styles.sub}>Aggiungi</span>
+        <RecordToolbar className={styles.addRow} label="Aggiungi">
+            <span className={styles.sub}>Aggiungi</span>
             {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
                 onFocus={loadComposer} onClick={() => { activate({ finder: kind }); onOpen({ finder: kind }); }}>{label}</button>)}
-        </div>
+        </RecordToolbar>
     </section>;
 }
 

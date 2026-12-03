@@ -8,6 +8,7 @@ import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsActi
 import { InlineFinder, type FinderRequest } from './inline-finder';
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
+import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
 
 function localDay() {
@@ -85,8 +86,8 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
             <Link href={`/patients/${patientId}/scales/${encodeURIComponent(scaleChip.candidates[0].code)}`} className="mf-button-text">
                 Compila {scaleChip.label} nel registro delle scale</Link>
         </p> : null}
-        <div className={styles.addRow} role="group" aria-labelledby="aggiungi-titolo">
-            <h3 id="aggiungi-titolo" className={styles.sub}>Aggiungi</h3>
+        <RecordToolbar className={styles.addRow} label="Aggiungi">
+            <h3 className={styles.sub}>Aggiungi</h3>
             {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton}
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
@@ -94,7 +95,7 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                     if (kind === 'diagnosis') loadClinicalEntryDiagnoses();
                     setFinder({ kind, query: '' });
                 }}>{label}</button>)}
-        </div>
+        </RecordToolbar>
         {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
             onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }} /> : null}
         <section className={styles.items} aria-labelledby="nella-bozza-titolo">

@@ -165,10 +165,7 @@ export function Kree8WorkspaceShell({
             || active.isContentEditable
           )) return;
           if (active !== initiatingFocus && active !== document.body) return;
-          // a routed record has already placed its heading as the
-          // destination. Keep that one-time transfer while still revealing the
-          // requested section; later in-page hash navigation keeps its target focus.
-          if (patientFocusPathRef.current === pathname && active === patientTitleRef.current) {
+          if (target.id === 'quadro' && patientFocusPathRef.current === pathname && active === patientTitleRef.current) {
             target.scrollIntoView({ block: 'nearest' });
             return;
           }
