@@ -175,9 +175,9 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         if (directory) await writeFile(`${directory}/update-states-receipt.json`, JSON.stringify({ denials, writes, overviewReads, errors, actualMode: 'local-only' }, null, 2));
         await page.unroute('**/api/system/network-overview'); await page.unroute('**/api/settings/network.mode');
         await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234'); await expect(value).toContainText('Collegamento spento');
-        const access = page.getByTestId('settings-access-section');
-        await expect(access.getByRole('heading', { level: 1 })).toHaveCount(0);
-        await expect(access.getByRole('heading', { name: 'iPhone e iPad', level: 2, exact: true })).toHaveCSS('font-size', '17px');
+        const devices = page.getByTestId('settings-devices-section');
+        await expect(devices.getByRole('heading', { level: 1 })).toHaveCount(0);
+        await expect(devices.getByRole('heading', { name: 'iPhone e iPad', level: 2, exact: true })).toHaveCSS('font-size', '17px');
         const appearance = page.locator('a[href="/settings/aspetto"]:visible');
         await appearance.focus(); await expect(appearance).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/\/settings\/aspetto$/u);
         await page.goBack(); await expect(value).toContainText('Collegamento spento');
