@@ -9,7 +9,8 @@ import { FabricProviderSection } from '@/components/settings/fabric-provider-sec
 import { FabricVenueSection } from '@/components/settings/fabric-venue-section';
 import { FunctionStatusPanel } from '@/components/settings/function-status-panel';
 import { SettingsSectionLink } from '@/components/settings/settings-section-link';
-import { SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS, SettingsSectionIntro } from '@/components/settings/settings-ui';
+import { SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
+import lume from '@/components/settings/settings-lume.module.css';
 import { createPreferencesClient } from '@/lib/function-models/browser';
 import { useIntelligenceReadings, usePreferencesRead } from '@/lib/hooks/effects/use-intelligence-readings';
 import {
@@ -177,8 +178,7 @@ export default function SettingsIntelligencePage() {
     };
 
     return (
-        <section className={styles.page} data-testid="settings-intelligence-section">
-            <SettingsSectionIntro title="Intelligenza e riservatezza" description="Chi fa cosa e se qualche dato esce dal Mac." />
+        <section className={lume.page} data-testid="settings-intelligence-section">
             <p className={styles.readLine} data-testid="intelligence-read-line">
                 {ready ? <>Letto dalla configurazione alle <time dateTime={new Date(ready.readAt).toISOString()}>{formatTime(ready.readAt)}</time>. Dice cosa è permesso; non prova che una funzione sia pronta.</>
                     : <span role="status">Lettura della configurazione…</span>}{' '}
@@ -186,19 +186,19 @@ export default function SettingsIntelligencePage() {
             </p>
 
             <div className={styles.answers}>
-                <section className={styles.answerCard} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
-                    <h3 id="intelligence-egress-question" className={styles.question}>Esce qualche dato dal Mac?</h3>
+                <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
+                    <h2 id="intelligence-egress-question" className={lume.islandTitle}>Esce qualche dato dal Mac?</h2>
                     {overview ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
                     <p className={styles.note}>Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.</p>
                 </section>
-                <section className={styles.answerCard} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
-                    <h3 id="intelligence-who-question" className={styles.question}>Chi fa cosa?</h3>
+                <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
+                    <h2 id="intelligence-who-question" className={lume.islandTitle}>Chi fa cosa?</h2>
                     {overview ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
                 </section>
             </div>
 
-            <section className={styles.plane} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
-                <h3 id="intelligence-table-title" className={styles.planeTitle}>Chi fa cosa</h3>
+            <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
+                <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
                 {overview ? <WhoDoesWhatTable rows={overview.rows} control={control} /> : null}
                 {!active ? <p>Sblocca MediFlow per accendere o spegnere le funzioni.</p> : null}
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
@@ -217,8 +217,8 @@ export default function SettingsIntelligencePage() {
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>Applica</button>
             </div> : null}
 
-            <section className={styles.plane} aria-labelledby="intelligence-places-title">
-                <h3 id="intelligence-places-title" className={styles.planeTitle}>Dove si regola</h3>
+            <section className={lume.island} aria-labelledby="intelligence-places-title">
+                <h2 id="intelligence-places-title" className={lume.islandTitle}>Dove si regola</h2>
                 <ul className={styles.places}>
                     {SETTING_PLACES.map(place => <li key={place.href}>
                         <SettingsSectionLink href={place.href} className={styles.placeLink}>
@@ -229,7 +229,7 @@ export default function SettingsIntelligencePage() {
                 </ul>
             </section>
 
-            <section className={styles.technical} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
+            <section className={lume.island} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
                 {readings.kind === 'loading' ? <FabricLoadingState /> : null}
                 {ready?.fabric.kind === 'unread' ? <FabricErrorState unauthorized={ready.fabric.unauthorized} /> : null}
                 <details id={TECHNICAL_DETAILS_ID} className={styles.disclosure} open={detailsTargeted || undefined}>

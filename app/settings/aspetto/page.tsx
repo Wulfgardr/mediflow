@@ -18,7 +18,6 @@ export default function SettingsAppearancePage() {
 
     return (
         <section className={styles.page} data-testid="settings-appearance-section">
-            <header className={styles.intro}><h2>Aspetto</h2></header>
             {enabled && <fieldset className={styles.section} data-testid="settings-navigation-layout">
                 <legend className={styles.heading}>Navigazione</legend>
                 {([
@@ -32,7 +31,7 @@ export default function SettingsAppearancePage() {
                 </label>)}
             </fieldset>}
             <div className={styles.section} data-testid="ui-accessibility-controls">
-                <h3 className={styles.heading}>Tema e movimento</h3>
+                <h2 className={styles.heading}>Tema e movimento</h2>
                 <div className={styles.row}>
                     <strong className={styles.strong}>Tema interfaccia</strong><SettingsThemeControl />
                 </div>

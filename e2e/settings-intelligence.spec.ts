@@ -76,7 +76,8 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const surface = page.getByTestId('settings-intelligence-section');
-        await expect(surface.getByRole('heading', { name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
+        await expect(surface.getByRole('heading', { level: 2, name: 'Esce qualche dato dal Mac?', exact: true })).toBeVisible();
         await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto dalla configurazione alle');
         const egress = page.getByTestId('intelligence-egress-answer');
         await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');

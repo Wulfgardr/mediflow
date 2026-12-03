@@ -8,15 +8,12 @@ const irreversibleItems = advancedItems.filter(item => item.tone === 'danger');
 
 export default function SettingsAdvancedPage() {
     return (
-        <section className={styles.page} data-testid="settings-advanced-section" aria-labelledby="settings-advanced-title">
-            <header className={styles.intro}>
-                <h2 id="settings-advanced-title">Avanzate</h2>
-            </header>
+        <section className={styles.page} data-testid="settings-advanced-section">
             <nav className={styles.section} aria-label="Voci avanzate">
                 <SettingsIndexList items={routineItems} />
             </nav>
             <section className={styles.section} aria-labelledby="settings-advanced-irreversible">
-                <h3 id="settings-advanced-irreversible" className={styles.heading}>Azione irreversibile</h3>
+                <h2 id="settings-advanced-irreversible" className={styles.heading}>Azione irreversibile</h2>
                 <SettingsIndexList items={irreversibleItems} />
             </section>
         </section>
