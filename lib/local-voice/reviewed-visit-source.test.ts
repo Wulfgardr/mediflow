@@ -31,6 +31,28 @@ test('a dose is attached only to the drug it follows, never to a drug missing fr
     assert.equal(reviewedVisitSource('Medico: Ramipril 5 mg e poi ramipril 10 mg.', ramipril, catalog).candidates.length, 0);
 });
 
+test('a suspension said about another drug never stops the drug of a different clause', () => {
+    const ramipril = [{ atc: 'C09AA05', names: ['Ramipril'] }];
+    const active = { kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' };
+    for (const text of ['Ramipril 5 mg e sospendiamo l\'aspirina.', 'Sospendiamo l\'aspirina e continuiamo Ramipril 5 mg.',
+        'Ramipril 5 mg, mentre l\'aspirina la sospendiamo.', 'Ramipril 5 mg ma interrompiamo l\'aspirina.']) {
+        const source = reviewedVisitSource(text, ramipril, catalog);
+        assert.deepEqual(source.candidates.map(item => item.kind === 'candidate' && item.value), [active], text);
+        assert.equal(source.unrepresented, true, text);
+    }
+    for (const text of ['Sospendiamo l\'aspirina e il Ramipril.', 'Sospendiamo l\'aspirina e il Ramipril 5 mg.',
+        'Ramipril e aspirina li sospendiamo.', 'Ramipril 5 mg e aspirina sospesi.']) {
+        const source = reviewedVisitSource(text, ramipril, catalog);
+        assert.doesNotMatch(JSON.stringify(source.candidates), /"status"/u, text);
+        assert.equal(source.unrepresented, true, text);
+    }
+    for (const text of ['Sospendiamo Ramipril.', 'Ramipril 5 mg sospeso.', 'Ha sospeso il Ramipril.']) {
+        const source = reviewedVisitSource(text, ramipril, catalog);
+        assert.deepEqual(source.candidates.map(item => item.kind === 'candidate' && item.value && 'status' in item.value && item.value.status), ['stopped'], text);
+        assert.equal(source.unrepresented, false, text);
+    }
+});
+
 test('several chart rows of the same drug count as one drug', () => {
     const history = [{ atc: 'C09AA05', names: ['Ramipril'] }, { atc: 'C09AA05', names: ['Ramipril', 'ramipril'] }];
     const source = reviewedVisitSource('Paziente: Prendo Ramipril 5 mg.', history, catalog);
