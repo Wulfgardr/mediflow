@@ -12,6 +12,21 @@ export type ReflowProxyViewport = (typeof REFLOW_PROXY_VIEWPORTS)[number];
 
 type OverflowTarget = { label: string; selector: string };
 
+export async function startEntry(page: Page): Promise<Locator> {
+  await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+  await expect(editor).toBeFocused();
+  return editor;
+}
+
+export async function registerEntry(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+  await page.getByRole('button', { name: /^Conferma e registra/u }).click();
+  await expect(page.getByRole('region', { name: 'Esito della registrazione', exact: true })).toContainText('Registrata alle');
+  await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+  await expect(page.getByTestId('entry-surface-rest')).toBeVisible();
+}
+
 export async function openPatientSection(page: Page, id: string): Promise<void> {
   const navigation = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
   const link = navigation.locator(`a[href="#${id}"]`);

@@ -177,15 +177,22 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await openStartingDocument(page, patientUrl);
       await measure('3', mode, ['Scheda aperta', 'Nuova voce', 'Resoconto: Visita sintetica. Pressione 135/80 mmHg.', 'Rivedi', 'Conferma e registra', 'Esito e rilettura'], async () => {
         const writesBeforeReview = writes.length;
-        await activate(page, page.getByRole('link', { name: 'Nuova voce', exact: true }), mode);
-        await write(page, page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }), 'Visita sintetica. Pressione 135/80 mmHg.', mode);
-        const sources = page.getByRole('form', { name: 'Nuova voce clinica' }).getByRole('region', { name: 'Documenti recenti' });
+        const start = page.getByRole('textbox', { name: 'Scrivi la visita', exact: true });
+        const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+        if (mode === 'puntatore') await start.click();
+        else await reach(page, start.or(editor));
+        await expect(editor).toBeFocused();
+        await write(page, editor, 'Visita sintetica. Pressione 135/80 mmHg.', mode);
+        const sources = page.getByRole('region', { name: 'Documenti recenti' });
         for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
           await expect(sources.getByRole('button', { name: `Apri originale: ${name}`, exact: true })).toBeVisible();
-        await activate(page, page.getByRole('button', { name: 'Rivedi', exact: true }), mode);
+        const primary = page.getByRole('form', { name: 'Nuova voce clinica' }).locator('button[data-lume-primary="true"]:visible');
+        await expect(primary).toHaveAccessibleName('Rivedi');
+        await activate(page, primary, mode);
         await expect(page.getByRole('region', { name: 'Riepilogo della voce', exact: true })).toContainText('Visita sintetica. Pressione 135/80 mmHg.');
         expect(writes).toHaveLength(writesBeforeReview);
-        await activate(page, page.getByRole('button', { name: 'Conferma e registra', exact: true }), mode);
+        await expect(primary).toHaveAccessibleName('Conferma e registra');
+        await activate(page, primary, mode);
         const receipt = page.getByRole('region', { name: 'Esito della registrazione' });
         await expect(receipt).toContainText('Registrata alle');
         await expect(receipt).toContainText('Visita sintetica. Pressione 135/80 mmHg.');
@@ -263,10 +270,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
     for (const actual of measurements) {
       const ceiling = baseline.measurements.find(item => item.id === actual.id && item.modo === actual.modo);
       if (!ceiling) throw new Error(`${actual.id}/${actual.modo}: base obbligatoria`);
-      const revised = actual.id === '3' && actual.modo === 'puntatore'
-        ? { ...ceiling, gesti: ceiling.gesti + 1, clic: ceiling.clic + 1 }
-        : ceiling;
-      assertGestureRatchet(actual, revised, `${actual.id}/${actual.modo}`);
+      assertGestureRatchet(actual, ceiling, `${actual.id}/${actual.modo}`);
     }
   }
 });
@@ -290,7 +294,7 @@ test('Nuova scheda da ricerca vuota mantiene il focus sulle nuove navigazioni e 
     await expect(page.getByRole('option').filter({ hasText: lastName })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Tab');
     await page.keyboard.press('n');
-    await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/entries/new$`, 'u'));
+    await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules\\?voce=nuova$`, 'u'));
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico' })).toBeVisible();
   }
 });

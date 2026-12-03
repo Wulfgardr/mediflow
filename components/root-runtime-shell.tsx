@@ -14,6 +14,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { UIAccessibilityProvider } from '@/components/ui-accessibility-provider';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { ToastProvider } from '@/components/ui/toast-provider';
+import { useAnchorEntryTraversal } from '@/lib/hooks/effects/use-anchor-entry-traversal';
 
 const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8', '/mockups/scheda']);
 
@@ -32,6 +33,7 @@ export function RootRuntimeShell({
   fingerprint: string;
 }) {
   const pathname = usePathname();
+  useAnchorEntryTraversal(pathname);
 
   /* WUL-UIUX: i mockup non autenticati renderizzano nudi. */
   if (MOCKUP_ROUTE_ALLOWLIST.has(pathname)) {

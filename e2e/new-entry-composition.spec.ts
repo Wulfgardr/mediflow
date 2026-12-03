@@ -2,7 +2,7 @@ import { diaryEntrySealer } from './fixtures/sealed-diary-entry';
 import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
-import { unlockIfNeeded, openUnlockedDocument, bootstrapUnlockedSession, assertNoHorizontalOverflow, openPatientSection } from './utils';
+import { unlockIfNeeded, openUnlockedDocument, bootstrapUnlockedSession, assertNoHorizontalOverflow, openPatientSection, startEntry } from './utils';
 
 test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte', async ({ baseURL }) => {
     test.setTimeout(180_000);
@@ -35,11 +35,12 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
             return { patientId: patient.id as string, oldEntryId: old.id as string };
         }, await diaryEntrySealer(page));
         writes.length = 0;
-        await openUnlockedDocument(page, `/patients/${fixture.patientId}/entries/new`);
-        const composer = page.getByTestId('progressive-entry-composer'), form = page.locator('form[aria-label="Nuova voce clinica"]');
-        const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+        await openUnlockedDocument(page, `/patients/${fixture.patientId}/modules`);
+        const form = page.locator('form[aria-label="Nuova voce clinica"]');
+        const editor = await startEntry(page);
         await expect(form).toBeVisible(); await expect(editor).toHaveCount(1);
-        await expect(composer.locator(':scope > header')).toContainText('Sintetica Voce');
+        await expect(page.getByTestId('lume-scheda-header')).toContainText('Sintetica Voce');
+        const quadro = page.getByRole('region', { name: 'Riepilogo clinico', exact: true });
         const capture = async (state: string, anchor: Locator) => {
             if (causal) return;
             if (directory) await mkdir(directory, { recursive: true });
@@ -48,21 +49,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
                 if (size.startsWith('zoom-')) await zoom.setZoom(size === 'zoom-200' ? 2 : 4); else await page.setViewportSize({ width: Number(size), height: 1000 });
                 await page.evaluate(theme => { document.documentElement.classList.toggle('dark', theme === 'grafite'); document.documentElement.classList.toggle('light', theme === 'giorno'); }, theme);
                 await anchor.evaluate(element => element.scrollIntoView({ block: 'center' }));
-                await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'composer', selector: '[data-testid="progressive-entry-composer"]' }]);
-                if (state === 'bozza' && !baseline) {
-                    const consult = page.getByRole('button', { name: 'Consulta il Quadro', exact: true });
-                    if (await consult.isVisible()) {
-                        await consult.click(); await expect(form).toHaveCount(1); await expect(form).toBeHidden();
-                        await expect(page.getByRole('heading', { name: 'Quadro', exact: true })).toBeFocused();
-                        if (directory) await page.screenshot({ path: `${directory}/${theme}-${size}-quadro.png`, animations: 'disabled' });
-                        const resume = page.getByRole('button', { name: 'Riprendi la bozza', exact: true }); await resume.focus(); await page.keyboard.press('Enter');
-                        await expect(editor).toBeFocused(); await expect(editor).toContainText('Resoconto originale sintetico W16.');
-                        await expect(page.getByRole('textbox', { name: 'Bozza o trascrizione', exact: true })).toHaveValue('Testo dettato manualmente W16.');
-                        await expect(page.getByRole('checkbox', { name: 'Ho rivisto questa proposta prima di usarla nel resoconto.', exact: true })).toBeChecked();
-                        await expect(form).toContainText('fonte-inventata-W16.txt');
-                        await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2026-10-21T09:30');
-                    }
-                }
+                await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'superficie', selector: '[data-testid="entry-surface"]' }]);
                 if (state === 'uscita') {
                     const cancel = page.getByRole('button', { name: 'Continua la compilazione', exact: true }); await cancel.focus(); await expect(cancel).toBeFocused();
                     await expect.poll(() => cancel.evaluate(element => { const box = element.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return element === hit || element.contains(hit); })).toBe(true);
@@ -73,11 +60,11 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
             await page.setViewportSize({ width: 1440, height: 1000 }); await zoom.setZoom(1);
         };
         await capture('apertura', editor);
-        if (!baseline || causal) { await expect(composer.getByRole('region', { name: 'Riepilogo clinico', exact: true })).toBeVisible(); await expect(composer).toContainText('Problema inventato W16'); if (!causal) await expect(page.getByRole('button', { name: 'Consulta il Quadro', exact: true })).toBeHidden(); }
+        if (!baseline || causal) { await expect(quadro).toBeVisible(); await expect(quadro).toContainText('Problema inventato W16'); }
         await editor.fill('Resoconto originale sintetico W16.');
         await page.getByRole('combobox', { name: 'Luogo della voce clinica', exact: true }).selectOption('home');
         await page.getByLabel('Data e ora della voce clinica').fill('2026-10-21T09:30');
-        await page.locator('input[type="file"]').setInputFiles({ name: 'fonte-inventata-W16.txt', mimeType: 'text/plain', buffer: Buffer.from('Originale sintetico W16, da conservare con la voce.') });
+        await form.locator('input[type="file"]').setInputFiles({ name: 'fonte-inventata-W16.txt', mimeType: 'text/plain', buffer: Buffer.from('Originale sintetico W16, da conservare con la voce.') });
         const session = page.locator('details#sessione-visita'); await session.locator(':scope > summary').click();
         const transcript = page.getByRole('textbox', { name: 'Bozza o trascrizione', exact: true }); await transcript.fill('Testo dettato manualmente W16.');
         const reviewed = page.getByRole('checkbox', { name: 'Ho rivisto questa proposta prima di usarla nel resoconto.', exact: true });
@@ -85,20 +72,20 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await capture('bozza', editor);
         if (!baseline) {
             await page.setViewportSize({ width: 390, height: 1000 });
-            await page.getByRole('button', { name: 'Consulta il Quadro', exact: true }).click();
-            await expect(form).toHaveCount(1); await expect(form).toBeHidden();
-            await expect(page.getByRole('heading', { name: 'Quadro', exact: true })).toBeFocused();
-            const resume = page.getByRole('button', { name: 'Riprendi la bozza', exact: true }); await resume.focus(); await page.keyboard.press('Enter'); await expect(editor).toBeFocused();
+            await quadro.getByText('Problema inventato W16').scrollIntoViewIfNeeded(); await expect(quadro).toContainText('Problema inventato W16');
+            await editor.click(); await expect(editor).toBeFocused();
             await expect(editor).toContainText('Resoconto originale sintetico W16.'); await expect(transcript).toHaveValue('Testo dettato manualmente W16.'); await expect(reviewed).toBeChecked();
             await expect(form).toContainText('fonte-inventata-W16.txt');
                         await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2026-10-21T09:30'); await expect(page.getByRole('combobox', { name: 'Luogo della voce clinica', exact: true })).toHaveValue('home');
             await page.setViewportSize({ width: 1440, height: 1000 });
         }
-        await composer.getByRole('link', { name: 'Torna alla scheda paziente', exact: true }).click();
+        await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
         const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('Le modifiche non salvate andranno perse.'); await capture('uscita', dialog);
         await page.getByRole('button', { name: 'Continua la compilazione', exact: true }).click(); await expect(editor).toContainText('Resoconto originale sintetico W16.');
         expect(writes).toEqual([]); await expect(reviewed).toBeChecked(); await insert.click(); await expect(editor).toContainText('Testo dettato manualmente W16.');
-        await page.getByRole('button', { name: 'Registra nel diario', exact: true }).click(); await expect(page).toHaveURL(new RegExp(`/patients/${fixture.patientId}/modules$`));
+        await page.getByRole('button', { name: 'Rivedi', exact: true }).click(); await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
+        await expect(page.getByRole('region', { name: 'Esito della registrazione', exact: true })).toContainText('Registrata alle');
+        await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click(); await expect(page).toHaveURL(new RegExp(`/patients/${fixture.patientId}/modules$`));
         expect(writes.filter(url => url.endsWith('/entries'))).toHaveLength(1); expect(writes.filter(url => url.endsWith('/attachments'))).toHaveLength(1);
         const result = await page.evaluate(async id => (await fetch(`/api/entries?patientId=${id}`)).json(), fixture.patientId);
         expect(result).toHaveLength(2); const saved = result.find((entry: { id: string }) => entry.id !== fixture.oldEntryId);
@@ -112,7 +99,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await savedRow.getByRole('button', { name: /fonte-inventata-W16.txt/u }).click();
         await expect(page.getByTestId('document-preview-text')).toHaveText('Originale sintetico W16, da conservare con la voce.');
         await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+        await startEntry(page);
         await editor.fill('Bozza inventata da abbandonare senza scrivere W16.');
         await page.getByRole('form', { name: 'Nuova voce clinica', exact: true }).locator('input[type="file"]').setInputFiles({
             name: 'allegato-non-inviato-W16.txt', mimeType: 'text/plain', buffer: Buffer.from('Allegato sintetico da abbandonare.'),
@@ -126,7 +113,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await expect.poll(() => leave.evaluate(element => { const box = element.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return element === hit || element.contains(hit); })).toBe(true);
         await leave.click(); await expect(page).toHaveURL(new RegExp(`/patients/${fixture.patientId}/modules$`));
         expect(writes).toHaveLength(2); await zoom.setZoom(1);
-        await page.getByRole('link', { name: 'Nuova voce', exact: true }).click(); await expect(editor).toHaveText('');
+        await startEntry(page); await expect(editor).toHaveText('');
         if (!baseline && !causal) {
             const draft = 'Resoconto sintetico nel modulo incorporato.';
             await editor.fill(draft);
@@ -150,7 +137,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
 
                 const confirm = form.getByRole('button', { name: 'Conferma e registra', exact: true });
                 await expect(form.getByRole('region', { name: 'Riepilogo della voce', exact: true })).toContainText(draft);
-                await confirm.scrollIntoViewIfNeeded();
+                await confirm.evaluate(element => element.scrollIntoView({ block: 'end' }));
                 await expect(confirm).toBeInViewport({ ratio: 1 });
                 await expect(confirm).toBeEnabled();
                 if (directory) await page.screenshot({ path: `${directory}/incorporato-${width}x${height}-zoom-${factor}-rivedi.png`, animations: 'disabled' });
@@ -182,16 +169,17 @@ test('Quadro in scrittura distingue lettura, errore e paziente non disponibile',
         await pending; return route.fulfill({ status: name === 'entries' ? 503 : 500, json: { error: 'Lettura sintetica indisponibile' } });
     });
     try {
-        await page.setViewportSize({ width: 1440, height: 1000 }); await openUnlockedDocument(page, `/patients/${patientId}/entries/new`);
+        await page.setViewportSize({ width: 1440, height: 1000 }); await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`);
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
         const quadro = page.getByRole('region', { name: 'Riepilogo clinico', exact: true });
         for (const name of ['Terapie attive', 'Parametri recenti', 'Controlli aperti']) {
             const section = quadro.getByRole('region', { name, exact: true });
             await expect(section.getByRole('status')).toContainText('in corso'); await expect(section).not.toContainText(/Nessun[ao]? /u);
         }
-        const previous = page.getByRole('region', { name: 'Ultime voci registrate', exact: true });
-        await expect(previous.getByRole('status')).toContainText('Lettura'); await expect(previous).not.toContainText('Nessuna voce recente');
+        const previous = page.locator('#diario');
+        await expect(previous.getByRole('status')).toContainText('Diario in caricamento.'); await expect(previous.locator('[data-view-state="empty"]')).toHaveCount(0);
         release();
-        await expect(previous.getByRole('alert')).toHaveText('✕ Voci precedenti non disponibili.'); await expect(previous).not.toContainText('Nessuna voce recente');
+        await expect(previous.getByRole('alert')).toContainText('✕ Impossibile leggere il diario.'); await expect(previous.locator('[data-view-state="empty"]')).toHaveCount(0);
         for (const name of ['Terapie attive', 'Parametri recenti', 'Controlli aperti']) {
             const section = quadro.getByRole('region', { name, exact: true });
             await expect(section.getByRole('alert')).toContainText('Impossibile leggere'); await expect(section).not.toContainText(/Nessun[ao]? /u);
@@ -208,9 +196,9 @@ test('Quadro in scrittura distingue lettura, errore e paziente non disponibile',
         await page.route(`**/api/patients/${patientId}`, route => route.fulfill({ status: 404, json: { error: 'Synthetic not found' } }));
         await page.reload();
         await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
-        await expect(page.getByRole('alert').filter({ hasText: 'Paziente non disponibile. Il Quadro non può essere letto.' })).toBeVisible();
+        await expect(page.getByRole('alert').filter({ hasText: 'Paziente non disponibile.' })).toBeVisible();
         await expect(page.getByRole('region', { name: 'Riepilogo clinico', exact: true })).toHaveCount(0);
-        await expect(page.getByTestId('progressive-entry-composer').locator('header')).toContainText('Paziente non disponibile.');
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveCount(0);
     } finally { release(); }
 });
 
@@ -235,7 +223,7 @@ for (const status of [401, 403, 503, 200]) test(`Nuova voce: lettura precedente 
         return route.fulfill({ status, json: status === 200 ? [] : { error: 'Lettura sintetica indisponibile' } });
     });
     await page.getByRole('menuitem', { name: 'Nuova voce', exact: true }).click();
-    const history = page.getByRole('region', { name: 'Ultime voci registrate', exact: true });
+    const history = page.locator('#diario');
     if (status === 401 || status === 403) {
         await expect(page.getByLabel('MediFlow lock screen')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Rinnova accesso', exact: true })).toBeVisible();
@@ -245,11 +233,12 @@ for (const status of [401, 403, 503, 200]) test(`Nuova voce: lettura precedente 
     } else {
         await expect(history).toBeVisible();
         await expect(page.getByLabel('MediFlow lock screen')).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
         if (status === 503) {
-            await expect(history.getByRole('alert')).toHaveText('✕ Voci precedenti non disponibili.');
-            await expect(history).not.toContainText('Nessuna voce recente');
+            await expect(history.getByRole('alert')).toContainText('✕ Impossibile leggere il diario.');
+            await expect(history.locator('[data-view-state="empty"]')).toHaveCount(0);
         } else {
-            await expect(history).toContainText('Nessuna voce recente');
+            await expect(history.locator('[data-view-state="empty"]')).toBeVisible();
             await expect(history.getByRole('alert')).toHaveCount(0);
         }
     }

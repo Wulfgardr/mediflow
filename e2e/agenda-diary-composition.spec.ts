@@ -175,7 +175,7 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
         await expect(actions).toBeFocused(); await actions.press('ArrowDown');
         const menu = page.getByRole('menu', { name: 'Azioni', exact: true });
         const link = menu.getByRole('menuitem', { name: 'Nuova voce', exact: true });
-        await expect(link).toBeFocused(); await expect(link).toHaveAttribute('href', '/patients/w20-invented-a/entries/new');
+        await expect(link).toBeFocused(); await expect(link).toHaveAttribute('href', '/patients/w20-invented-a/modules?voce=nuova');
         await shot('row-menu', link); await page.keyboard.press('Escape'); await expect(actions).toBeFocused();
       }
     } else {

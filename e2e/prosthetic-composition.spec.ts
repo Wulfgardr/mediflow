@@ -56,7 +56,7 @@ test('Protesica: bozza, provenienza e azioni nei due temi e allo zoom reale', as
         await openUnlockedDocument(page, `/patients/${patientId}/modules`); await openPatientSection(page, 'protesica');
         const pane = page.locator('#protesica');
         const create = pane.getByRole('button', { name: /^Nuova voce(?: protesica)?$/u });
-        const headerCreate = page.getByRole('link', { name: 'Nuova voce', exact: true });
+        const headerPrimary = page.getByTestId('lume-scheda-header').locator('.mf-button-primary');
         await expect(pane.getByText('Nessuna prescrizione protesica registrata per questo paziente.', { exact: true })).toBeVisible();
         await expect(pane.getByRole('heading', { name: /^Diario ausili e prescrizioni/u })).toHaveCount(1);
         if (!baseline) {
@@ -109,7 +109,7 @@ test('Protesica: bozza, provenienza e azioni nei due temi e allo zoom reale', as
         await pane.getByLabel('Motivazione clinico-funzionale', { exact: true }).fill('Motivazione sintetica da conservare');
         await pane.getByLabel('Allegati / riferimenti', { exact: true }).fill('Riferimento sintetico W14b');
         await pane.getByLabel('Numero pratica / prescrizione', { exact: true }).fill('W14B-SYNTHETIC');
-        await expect(headerCreate).not.toHaveClass(/mf-button-primary/u);
+        await expect(headerPrimary).toHaveCount(0);
         await captures('form', description);
         const save = pane.getByRole('button', { name: 'Salva voce', exact: true });
         await captures('invio', save, true);
@@ -119,7 +119,7 @@ test('Protesica: bozza, provenienza e azioni nei due temi e allo zoom reale', as
         await openPatientSection(page, 'quadro'); await openPatientSection(page, 'protesica');
         await expect(description).toHaveValue(NAME); await save.click();
         const row = pane.getByRole('row').filter({ has: page.locator('td > strong').filter({ hasText: NAME }) });
-        await expect(row).toBeVisible(); await expect(headerCreate).toHaveClass(/mf-button-primary/u);
+        await expect(row).toBeVisible(); await expect(headerPrimary).toHaveCount(0);
         if (!baseline) await expect(pane).toContainText('1 voce');
         await expect(row).toContainText(`Fonte: ${source.name} · v1`);
         await captures('riga', row);

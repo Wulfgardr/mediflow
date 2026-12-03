@@ -136,7 +136,7 @@ async function diarySignatures(entries: Locator): Promise<string[]> {
         await actions.press('ArrowDown');
         const link = entry.getByRole('menuitem', { name: 'Nuova voce', exact: true });
         await expect(link).toHaveCount(1);
-        await expect(link).toHaveAttribute('href', /\/entries\/new$/);
+        await expect(link).toHaveAttribute('href', /\/modules\?voce=nuova$/);
         signatures.push(JSON.stringify([
           await link.getAttribute('href'),
           await entry.locator('h4').textContent(),
@@ -181,7 +181,7 @@ async function assertWindowPreserved(
   const cards = diary.getByTestId('lume-diario-entry');
   await expect(cards).toHaveCount(total);
   const signatures = await diarySignatures(cards);
-  const ownHref = `/patients/${patientId}/entries/new`;
+  const ownHref = `/patients/${patientId}/modules?voce=nuova`;
   const ownSignatures = signatures.filter(signature => JSON.parse(signature)[0] === ownHref);
   expect(ownSignatures).toHaveLength(ownCount);
   const otherSignatures = signatures.filter(signature => JSON.parse(signature)[0] !== ownHref);
@@ -428,7 +428,7 @@ test.describe.serial('Diario globale Lume', () => {
     await actions.press('ArrowDown');
     const newEntry = page.getByRole('menu', { name: 'Azioni', exact: true }).getByRole('menuitem', { name: 'Nuova voce', exact: true });
     await expect(newEntry).toBeFocused();
-    await expect(newEntry).toHaveAttribute('href', `/patients/${patientId}/entries/new`);
+    await expect(newEntry).toHaveAttribute('href', `/patients/${patientId}/modules?voce=nuova`);
     await page.keyboard.press('Escape');
     await expect(actions).toBeFocused();
 

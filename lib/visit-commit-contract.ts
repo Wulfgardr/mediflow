@@ -30,10 +30,14 @@ export const visitCommitSchema = z.object({
     entryAttempt: id, patientId: z.string().min(1).max(256), ambulatoryId: z.string().min(1).max(256),
     expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1),
     entry: z.object({ type: z.enum(['visit', 'phone', 'exam', 'hospitalization', 'access', 'note', 'remote']),
-        date, setting: z.enum(['home', 'hospital', 'ambulatory']).optional(), title: sealed, content: sealed, metadata: sealed }).strict(),
+        date, setting: z.enum(['home', 'hospital', 'ambulatory']).optional(), title: sealed, content: sealed, metadata: sealed,
+        attachments: sealed.optional() }).strict(),
+    attachmentIds: z.array(id).min(1).max(50).optional(),
     items: z.array(z.discriminatedUnion('kind', [diagnosis, therapy, prosthetic, exemption, scale])).max(100),
     profile: z.object({ diagnoses: sealed.optional(), exemptions: sealed.optional(), exemptionDetails: sealed.optional() }).strict(),
 }).strict().refine(value => {
+    if (Boolean(value.attachmentIds) !== Boolean(value.entry.attachments)
+        || new Set(value.attachmentIds).size !== (value.attachmentIds?.length ?? 0)) return false;
     const ids = new Set([value.entryAttempt]);
     for (const { id } of value.items) {
         if (ids.has(id)) return false;

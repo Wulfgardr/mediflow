@@ -35,6 +35,7 @@ import { PatientProfileNotes } from '@/components/patient-profile-notes';
 import { PatientIdentityLens } from '@/components/patient-identity-lens';
 import { patientAllergiesForHeader } from '@/lib/patient-allergies';
 import { PatientHeaderActions } from '@/components/patient-header-actions';
+import { EntrySurface, type EntrySurfaceOpening } from '@/components/entry-surface/entry-surface';
 import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-summary';
 import { PatientSmartImportFabricPreviewCard } from '@/components/patient-smart-import-fabric-preview-card';
 import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-manager';
@@ -77,7 +78,6 @@ import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
    to React's purity checks. */
 const DOCUMENT_SECTION_ANCHORS = ['document-synthesis', 'document-insights'] as const;
 const DesktopChatConsent = dynamic(() => import('@/components/desktop-chat-consent').then(module => module.DesktopChatConsent), { loading: () => null });
-const PatientEntryComposer = dynamic(() => import('@/components/patient-entry-composer').then(module => module.PatientEntryComposer), { loading: () => null });
 const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
 const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
 const SissWorkspace = dynamic(() => import('@/components/siss-workspace'), { loading: () => null });
@@ -133,7 +133,8 @@ export default function PatientDetailPage() {
 function PatientDetail({ id, writing: requested }: { id: string; writing: boolean }) {
     const { proposal } = useRuntimeTwinDesign();
     const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id, proposal);
-    const writing = requested || draftOnOpen;
+    const [surfaceOpening, setSurfaceOpening] = useState<EntrySurfaceOpening | null>(null);
+    const writing = requested || draftOnOpen || surfaceOpening !== null;
     const savedDraft = useEntryDraftMarker(id);
     const [fullDiary, setFullDiary] = useState(false);
     const diaryControl = useRef<HTMLButtonElement>(null);
@@ -141,7 +142,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const showFullDiary = () => {
         setFullDiary(true);
         requestAnimationFrame(() => {
-            diaryControl.current?.scrollIntoView({ block: 'nearest' });
+            diaryControl.current?.scrollIntoView({ block: 'start' });
             diaryControl.current?.focus({ preventScroll: true });
         });
     };
@@ -404,7 +405,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     if (!patient) {
         return (
             <Kree8WorkspaceShell title="Scheda paziente">
-                <ViewState state={patientError ? 'error' : 'loading'} title={patientError ? 'Impossibile leggere la scheda paziente.' : 'Caricamento scheda paziente…'} action={patientError ? { label: 'Riprova', onClick: refreshPatient } : undefined} />
+                {patientError ? <ViewState state="error" title="Impossibile leggere la scheda paziente." action={{ label: 'Riprova', onClick: refreshPatient }} />
+                    : patientLoading ? <ViewState state="loading" title="Caricamento scheda paziente…" />
+                        : <ViewState state="unavailable" title="Paziente non disponibile." />}
             </Kree8WorkspaceShell>
         );
     }
@@ -737,10 +740,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 {workspaceNavGroups.some(group => group.items.some(item => item.href === '#protesica')) ? <a href="#protesica" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione protesica</a> : null}
             </PatientSheetMenu><RecordVisitCommand patientId={id} /></> : undefined}
             navGroups={workspaceNavGroups}
-            primaryAction={writing ? undefined : { href: `/patients/${id}/modules?voce=nuova`, label: 'Nuova voce', icon: Plus }}
             headerActions={(
                 <>
-                {writing ? <Link href={`/patients/${id}/modules`} className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
+                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
                     patientLabel={patientDisplayName(patient, 'given-first')}
@@ -757,6 +759,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         >
             {proposal && savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
             <div className={workspaceStyles.clinicalStack}>
+                <EntrySurface writing={writing} hasDraft={savedDraft} opening={surfaceOpening} onOpen={setSurfaceOpening} focusRef={composerFocus}
+                    sources={sourceSelection} entries={entriesError ? undefined : entries}
+                    chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
                 <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
@@ -840,8 +845,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         surfaceClassName: workspaceStyles.clinicalSection,
                         keepMounted: true,
                     }} />}
-                    composer={writing ? <PatientEntryComposer key={id} embedded sheetSource={sourceSelection} focusRef={composerFocus}
-                        chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} /> : undefined}
+                    writing={writing}
                     diaryTools={writing ? { full: fullDiary, control: diaryControl, show: showFullDiary, resume: returnFromDiary } : undefined}
                     sources={<PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
                         onRefresh={refreshAttachments} archiveLink />}

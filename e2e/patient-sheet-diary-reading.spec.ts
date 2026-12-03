@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
 import { openSyntheticPatient, unlockSyntheticSheet } from './fixtures/synthetic-sheet';
-import { assertNoHorizontalOverflow, openPatientSection } from './utils';
+import { assertNoHorizontalOverflow, openPatientSection, startEntry } from './utils';
 
 test.describe.configure({ retries: 0 });
 
@@ -128,7 +128,7 @@ test('diario della scheda: lettura nel riepilogo, azioni nel diario completo e r
 test('diario della scheda: in scrittura le azioni del diario restano disponibili', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1320, height: 880 });
     await seedAndOpen(page, baseURL);
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await startEntry(page);
     await expect(page.locator('#quadro[data-writing]')).toBeVisible();
     await page.getByRole('button', { name: 'Tutto il diario', exact: true }).click();
     const diary = page.locator('#diario');
