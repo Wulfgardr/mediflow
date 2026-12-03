@@ -5,6 +5,7 @@ import { readAgentCassette } from '../agent-cassette-store';
 import type { AgentPrincipal } from '../agent-pairing-store';
 import { openDesktopChatTab } from '../desktop-chat/release-owner';
 import { depositDesktopDraft } from '../desktop-chat/deposit';
+import type { CatalogLabel } from '../desktop-chat/proposal-intake';
 import { readDesktopSection, type WebSource } from '../desktop-chat/read-sections';
 import { readVoiceSource } from '../desktop-chat/voice-release';
 import { type CatalogContains, type DesktopRecipient, type DesktopSelection, type ReleaseRequest, type VisitSegment } from '../desktop-chat/release-contract';
@@ -16,12 +17,12 @@ const denied = (): never => { throw new Error('desktop_chat_unavailable'); };
 const opaque = () => randomBytes(16).toString('hex');
 type Binding = ReturnType<ReturnType<typeof openDesktopChatTab>['bind']>;
 type View = { referenceDay: number; binding: Binding; current(): boolean; close(): void; webId: string; tabKey: string; read: () => ReturnType<typeof readDesktopSection>;
-    recording: string | null };
+    recording: string | null; label: CatalogLabel };
 type Entry = {
     host: DesktopRecipient; principal: AgentPrincipal; channel: string; operation: ReleaseRequest['operation'];
     expires: number; closeChannel(): void; view?: View; claiming: boolean; permitted(): boolean;
     segments?: VisitSegment[]; delivery?: string;
-    finished?: { visitId: string; digest: string; draftRevision: number };
+    finished?: { visitId: string; digest: string; draftRevision: number; items: number };
 };
 const runtime = globalThis as typeof globalThis & { mediflowDesktopRequests?: Map<string, Entry> };
 const entries = runtime.mediflowDesktopRequests ??= new Map<string, Entry>();
@@ -88,20 +89,22 @@ export function desktopAgentCall(database: Database.Database, principal: AgentPr
         return { projection: bytes.toString('utf8') };
     }
     const wire = JSON.stringify(command.args.proposal);
-    const digest = createHash('sha256').update(wire).digest('hex');
+    const digest = createHash('sha256').update(command.tool).update(wire).digest('hex');
+    const deposited = ({ draftRevision, items }: { draftRevision: number; items: number }) => command.tool === 'propose'
+        ? { status: 'deposited', draftRevision, items } : { status: 'deposited', draftRevision };
     if (e.finished) {
         if (!e.view.current() || e.finished.digest !== digest) return denied();
         const cassette = readAgentCassette(database, e.finished.visitId, principal.actorRef);
         if (cassette?.status !== 'closed' || cassette.mandateRef !== principal.mandateRef || cassette.agentRef !== principal.agentRef) return denied();
-        return { status: 'deposited', draftRevision: e.finished.draftRevision };
+        return deposited(e.finished);
     }
     const draft = e.view.binding.web.resolveReturn(wire);
     if (!draft) return denied();
     if (draft.action === 'refine') return { status: 'refined', draftRevision: draft.draftRevision };
     try {
-        const visitId = depositDesktopDraft(database, principal, draft, e.view.read(), e.view.referenceDay);
-        e.finished = { visitId, digest, draftRevision: draft.draftRevision };
-        return { status: 'deposited', draftRevision: draft.draftRevision };
+        const receipt = depositDesktopDraft(database, principal, host, draft, e.view.read(), e.view.referenceDay, e.view.label);
+        e.finished = { ...receipt, digest, draftRevision: draft.draftRevision };
+        return deposited(e.finished);
     } catch { forget(command.args.request); return denied(); }
 }
 
@@ -116,7 +119,7 @@ export function inspectDesktopRequest(id: string, session: WebSessionProjection,
 
 export async function previewDesktopRequest(id: string, session: WebSessionProjection, generation: string,
     tabKey: string, lifetime: AbortSignal, input: WebSource, database: Database.Database,
-    currentSelection: () => DesktopSelection | null, catalog: CatalogContains) {
+    currentSelection: () => DesktopSelection | null, catalog: CatalogContains, label: CatalogLabel) {
     const e = live(id);
     if (e.claiming || e.view || lifetime.aborted || e.principal.actorRef !== session.userId
         || e.principal.archiveGeneration !== generation) return denied();
@@ -145,7 +148,7 @@ export async function previewDesktopRequest(id: string, session: WebSessionProje
             const expire = () => forget(id);
             const timer = setTimeout(expire, 300_000);
             timer.unref();
-            e.view = { referenceDay: today, binding, webId: session.id, tabKey, read, current: tab.isCurrent, recording: recorded?.ref ?? null,
+            e.view = { referenceDay: today, binding, webId: session.id, tabKey, read, current: tab.isCurrent, recording: recorded?.ref ?? null, label,
                 close() { lifetime.removeEventListener('abort', expire); clearTimeout(timer); tab.close(); } };
             e.expires = performance.now() + 300_000;
             lifetime.addEventListener('abort', expire, { once: true });

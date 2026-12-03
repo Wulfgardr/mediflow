@@ -203,6 +203,45 @@ test('visit refinements replace the previous selection and isolate tangents and 
     assert.equal(c.web.resolveReturn(JSON.stringify({ ...once, action: 'finish' }))?.type, 'therapy');
 });
 
+test('structured proposals resolve only released references of the same recipient, in the local catalog and outside isolated segments', async t => {
+    const f = fixture(t);
+    const b = f.bind();
+    const p = await deliver(b);
+    const other = await deliver(f.bind(codex));
+    const finish = { ...proposal(p), action: 'finish' };
+    const [dx, rx, obs] = p.facts.map(fact => fact.fact);
+    const therapy = { type: 'therapy', evidence: [dx], atc: 'A10BA02', dose: 850, unit: 'mg' };
+    const checkup = { type: 'checkup', evidence: [], dayOffset: 90 };
+    const diagnosis = { type: 'diagnosis', evidence: [rx, obs], icd11: 'BA00' };
+    const isolating = (index: number, disposition: string) => finish.items.map((item, at) => at === index ? { ...item, routing: { disposition } } : item);
+    for (const candidate of [
+        { ...finish, proposals: [] }, { ...finish, action: 'refine', proposals: [checkup] },
+        { ...finish, proposals: Array.from({ length: 17 }, () => checkup) },
+        { ...finish, proposals: [{ ...therapy, atc: 'C09AA05' }] }, { ...finish, proposals: [{ ...diagnosis, icd11: 'BA01' }] },
+        { ...finish, proposals: [{ ...therapy, evidence: [other.facts[0].fact] }] }, { ...finish, proposals: [{ ...therapy, evidence: [p.patient] }] },
+        { ...finish, proposals: [{ ...therapy, evidence: [dx, dx] }] }, { ...finish, proposals: [{ ...therapy, evidence: Array.from({ length: 9 }, () => dx) }] },
+        { ...finish, proposals: [{ ...therapy, dose: 0 }] }, { ...finish, proposals: [{ ...therapy, unit: 'cpr' }] },
+        { ...finish, proposals: [{ ...therapy, drugName: 'free text' }] }, { ...finish, proposals: [{ ...checkup, title: 'free text' }] },
+        { ...finish, proposals: [{ ...checkup, dayOffset: 366 }] }, { ...finish, proposals: [{ ...checkup, dayOffset: -1 }] },
+        { ...finish, proposals: [{ ...checkup, dayOffset: 1.5 }] }, { ...finish, proposals: [{ type: 'visit_note', evidence: [] }] },
+        ...['third_party', 'interruption', 'phone_call'].map(disposition => ({ ...finish, items: isolating(0, disposition), proposals: [therapy] })),
+    ]) assert.equal(b.web.resolveReturn(JSON.stringify(candidate)), null);
+    const wire = JSON.stringify({ ...finish, items: isolating(2, 'tangent'), proposals: [therapy, checkup, diagnosis] });
+    const draft = b.web.resolveReturn(wire);
+    assert.deepEqual(draft?.proposals, [
+        { type: 'therapy', evidence: ['dx-A'], atc: 'A10BA02', dose: 850, unit: 'mg' },
+        { type: 'checkup', evidence: [], dayOffset: 90 }, { type: 'diagnosis', evidence: ['rx-A', 'obs-A'], icd11: 'BA00' }]);
+    assert.deepEqual(draft?.patientFacts.map(fact => fact.factId), ['dx-A', 'rx-A']);
+    assert.equal(b.web.resolveReturn(wire), null);
+    const c = f.bind(codex);
+    const again = await deliver(c), refine = proposal(again);
+    assert(c.web.resolveReturn(JSON.stringify({ ...refine, items: refine.items.map((item, at) => at ? item : { ...item, routing: { disposition: 'phone_call' } }) })));
+    const afterIsolation = { ...refine, action: 'finish', draftRevision: 1,
+        items: refine.items.map((item, at) => at ? item : { ...item, routing: { disposition: 'tangent' } }) };
+    assert.equal(c.web.resolveReturn(JSON.stringify({ ...afterIsolation, proposals: [{ ...therapy, evidence: [again.facts[0].fact] }] })), null);
+    assert.equal(c.web.resolveReturn(JSON.stringify({ ...afterIsolation, proposals: [{ ...therapy, evidence: [again.facts[1].fact] }] }))?.proposals.length, 1);
+});
+
 test('revocation while the source reader is suspended cannot publish a late preview', async t => {
     const f = fixture(t);
     const b = f.bind();

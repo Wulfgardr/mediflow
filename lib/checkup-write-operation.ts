@@ -36,34 +36,35 @@ function activeParentExists(tx: Tx, patientId: string): boolean {
 
 /* IMMEDIATE serializes the admission, row insert and required audit. */
 export function createCheckupOperation(input: CreateInput): Result {
-    return dbServer.transaction((tx): Result => {
-        const denial = input.authorizeCommit?.(tx);
-        if (denial) return denial;
-        const refused = input.mode === 'web' ? rejectLockedFieldWrite('checkups', input.values) : null;
-        if (refused) return refused;
-        const admitted = input.mode === 'network'
-            ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
-                && activeParentExists(tx, input.patientId)
-            : activeParentExists(tx, input.patientId);
-        if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
+    return dbServer.transaction((tx) => createCheckupOperationInTransaction(tx, input), { behavior: 'immediate' });
+}
 
-        // Admission precedes duplicate detection; never disclose the existing row.
-        if (tx.select({ id: checkups.id }).from(checkups).where(eq(checkups.id, input.checkupId)).get()) {
-            return { status: 409, value: { error: 'Checkup already exists' } };
-        }
+export function createCheckupOperationInTransaction(tx: Tx, input: CreateInput): Result {
+    const denial = input.authorizeCommit?.(tx);
+    if (denial) return denial;
+    const refused = input.mode === 'web' ? rejectLockedFieldWrite('checkups', input.values) : null;
+    if (refused) return refused;
+    const admitted = input.mode === 'network'
+        ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
+            && activeParentExists(tx, input.patientId)
+        : activeParentExists(tx, input.patientId);
+    if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
-        const inserted = tx.insert(checkups).values({ ...input.values, id: input.checkupId,
-            patientId: input.patientId, version: 1 }).run();
-        if (inserted.changes !== 1) throw new Error('Checkup create did not write exactly one row');
-        writeAuditEventInTransaction(tx, {
-            eventType: 'checkup.created', outcome: 'success',
-            archiveGeneration: input.audit.archiveGeneration, actorType: input.audit.actorType, actorRef: input.audit.actorRef,
-            subjectType: 'checkup', subjectRef: input.checkupId,
-            sourceSurface: input.audit.sourceSurface, requestId: input.audit.requestId,
-            redactedMetadata: { changedFields: input.changedFields, resourceVersion: 1, flags: input.audit.flags },
-        });
-        return { status: 201, value: { id: input.checkupId, version: 1 } };
-    }, { behavior: 'immediate' });
+    if (tx.select({ id: checkups.id }).from(checkups).where(eq(checkups.id, input.checkupId)).get()) {
+        return { status: 409, value: { error: 'Checkup already exists' } };
+    }
+
+    const inserted = tx.insert(checkups).values({ ...input.values, id: input.checkupId,
+        patientId: input.patientId, version: 1 }).run();
+    if (inserted.changes !== 1) throw new Error('Checkup create did not write exactly one row');
+    writeAuditEventInTransaction(tx, {
+        eventType: 'checkup.created', outcome: 'success',
+        archiveGeneration: input.audit.archiveGeneration, actorType: input.audit.actorType, actorRef: input.audit.actorRef,
+        subjectType: 'checkup', subjectRef: input.checkupId,
+        sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
+        redactedMetadata: { changedFields: input.changedFields, resourceVersion: 1, flags: input.audit.flags },
+    });
+    return { status: 201, value: { id: input.checkupId, version: 1 } };
 }
 
 /* a matched UPDATE IGNORE is an integrity fault, not an optimistic 409. */

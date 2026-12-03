@@ -41,7 +41,7 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
     }
     await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
-    if (desktopChat) await page.getByLabel('Chat desktop Codex', { exact: true }).check();
+    if (desktopChat) for (const operation of ['Chat desktop Codex', 'Proporre controlli']) await page.getByLabel(operation, { exact: true }).check();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
     await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     const creation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');

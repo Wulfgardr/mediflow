@@ -8,6 +8,7 @@ export type AgentCassette = { id: string; mandateRef: string; agentRef: string; 
 export const AGENT_ITEM_OPERATION: Record<AgentCassetteItem['kind'], AgentOperation> = {
     note: 'visita.nota', transcription: 'visita.trascrizione', pdf: 'visita.allega', therapy: 'visita.proponi.terapia',
     service: 'visita.proponi.prestazione', diagnosis: 'visita.proponi.diagnosi', exemption: 'visita.proponi.esenzione', observation: 'visita.proponi.osservazione',
+    checkup: 'visita.proponi.controllo',
 };
 export function validAgentCassetteItem(value: unknown): value is AgentCassetteItem {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
