@@ -14,7 +14,7 @@ const reply = (value: unknown, status: number) => Response.json(value, { status,
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
     try {
         const session = await requireSession();
-        if (!session) return reply({ code: 'UNAUTHENTICATED' }, 401);
+        if (!session) throw VisitCommitDenied.unauthenticated();
         if (session.role !== 'admin' || session.authChannel !== 'web' || !isTrustedWebMutationRequest(request)) {
             return reply({ code: 'VISIT_FORBIDDEN' }, 403);
         }
@@ -29,7 +29,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         if (!body.success) return reply({ code: 'VISIT_INPUT_INVALID' }, 400);
         const cookie = (await cookies()).get('ambulatory_id')?.value;
         const current = await requireSession();
-        if (current?.id !== session.id || current.role !== 'admin' || current.authChannel !== 'web' || current.userId !== session.userId || request.signal.aborted) {
+        if (!current) throw VisitCommitDenied.unauthenticated();
+        if (current.id !== session.id || current.role !== 'admin' || current.authChannel !== 'web' || current.userId !== session.userId || request.signal.aborted) {
             return reply({ code: 'VISIT_FORBIDDEN' }, 403);
         }
         const ambulatoryId = webPatientDocumentScope(cookie);

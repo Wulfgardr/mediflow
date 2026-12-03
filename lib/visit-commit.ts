@@ -16,10 +16,18 @@ import { writeAuditEventInTransaction, type RequiredAuditContext } from './secur
 import type { VisitCommit, VisitItem, VisitReceipt } from './visit-commit-contract';
 
 export class VisitCommitDenied extends Error {
-    constructor(readonly status: number, readonly value: { code: string }) { super(value.code); }
+    constructor(readonly status: number, readonly value: { code: string; error?: string }) { super(value.code); }
+    static unauthenticated() {
+        return new VisitCommitDenied(401, { code: 'UNAUTHENTICATED', error: 'Sblocca MediFlow e riprova a registrare la visita.' });
+    }
 }
 
 const deny = (status: number, code: string): never => { throw new VisitCommitDenied(status, { code }); };
+function catalogUnavailable(kind: 'diagnosis' | 'therapy'): never {
+    throw new VisitCommitDenied(422, kind === 'diagnosis'
+        ? { code: 'VISIT_DIAGNOSIS_CATALOG_UNAVAILABLE', error: 'Catalogo ICD-11 non disponibile. Riprova quando il catalogo è pronto.' }
+        : { code: 'VISIT_DRUG_CATALOG_UNAVAILABLE', error: 'Catalogo dei farmaci non disponibile. Riprova quando il catalogo è pronto.' });
+}
 const requireWrite = (result: { changes: number }) => {
     if (result.changes !== 1) throw new Error('Visit write incomplete');
 };
@@ -32,10 +40,10 @@ function recordItem(tx: Tx, item: VisitItem, source: VisitSource) {
     const identity = { id: item.id, patientId, sourceEntryId };
     switch (item.kind) {
         case 'diagnosis': {
-            if (!whoCatalogEnabled()) return deny(422, 'VISIT_DIAGNOSIS_CATALOG_UNAVAILABLE');
+            if (!whoCatalogEnabled()) return catalogUnavailable('diagnosis');
             const catalog = getWhoCatalogStore();
             const status = catalog.status();
-            if (status.state !== 'ready' || !status.manifest) return deny(422, 'VISIT_DIAGNOSIS_CATALOG_UNAVAILABLE');
+            if (status.state !== 'ready' || !status.manifest) return catalogUnavailable('diagnosis');
             const row = catalog.findCode(item.code);
             if (!row || row.code !== item.code || row.title !== item.description || row.uri !== item.canonicalUri
                 || item.datasetSnapshotId !== 'sha256:' + status.manifest.sha256) return deny(422, 'VISIT_DIAGNOSIS_UNKNOWN');
@@ -49,10 +57,11 @@ function recordItem(tx: Tx, item: VisitItem, source: VisitSource) {
             break;
         }
         case 'therapy': {
-            const row = tx.select().from(drugs).where(eq(drugs.aic, item.aic)).get();
             const catalog = readCatalogStatus(tx);
             const manifest = catalog.manifest ?? catalog.source;
-            if (!row || !manifest || manifest.version !== item.catalogVersion || manifest.sha256 !== item.catalogSha256
+            if (catalog.state !== 'ready' || !manifest) return catalogUnavailable('therapy');
+            const row = tx.select().from(drugs).where(eq(drugs.aic, item.aic)).get();
+            if (!row || manifest.version !== item.catalogVersion || manifest.sha256 !== item.catalogSha256
                 || row.name !== item.drugName) return deny(422, 'VISIT_DRUG_UNKNOWN');
             requireWrite(tx.insert(therapies).values({ ...identity, drugName: row.name, activePrinciple: row.activePrinciple,
                 atc: row.atc, aic: row.aic, dosage: item.dosage, motivation: item.motivation, status: 'active', startDate: date }).run());
@@ -85,7 +94,7 @@ export function commitVisit(input: VisitCommit, patientId: string, host: Authori
         sourceSurface: 'web', flags: ['auth:session'], requestId: entryId };
     try {
         return dbServer.transaction(tx => {
-            if (Date.now() >= host.expiresAt) return deny(403, 'VISIT_FORBIDDEN');
+            if (Date.now() >= host.expiresAt) throw VisitCommitDenied.unauthenticated();
             assertArchiveGeneration(tx, host.archiveGeneration);
             const patient = tx.select({ id: patients.id, isArchived: patients.isArchived, version: patients.version, updatedAt: patients.updatedAt }).from(patients)
                 .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
@@ -112,7 +121,7 @@ export function commitVisit(input: VisitCommit, patientId: string, host: Authori
             const patientVersion = patient.version + 1;
             requireWrite(tx.update(patients).set({ ...input.profile, updatedAt: new Date(), version: patientVersion })
                 .where(and(eq(patients.id, patientId), activePatients(), eq(patients.version, patient.version))).run());
-            if (Date.now() >= host.expiresAt) return deny(403, 'VISIT_FORBIDDEN');
+            if (Date.now() >= host.expiresAt) throw VisitCommitDenied.unauthenticated();
             const auditEventId = writeAuditEventInTransaction(tx, { ...audit, subjectType: 'entry', subjectRef: entryId,
                 eventType: 'visit.committed', outcome: 'success', redactedMetadata: { resourceVersion: patientVersion, reasonCode: digest,
                     counts: items.length, flags: [...audit.flags, ...items.map(item => item.kind + ':' + item.id)] } });
