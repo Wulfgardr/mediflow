@@ -275,6 +275,13 @@ non MIT. Sono accettati file tab-separated UTF-8, anche in ZIP. XLSX non è supp
 Le diagnosi cambiano solo dopo selezione e salvataggio espliciti del medico.
 Il servizio WHO Docker rimane opzionale. [Procedura e limiti](./icd-who-setup.md).
 
+In **Impostazioni > Diagnostica** trovi il numero di diagnosi ICD-11 prive sia
+dell’indirizzo della voce sia della versione del catalogo. Il totale comprende
+anche le diagnosi inserite fin dall’inizio senza riferimenti. Il conteggio
+riguarda le schede di tutti gli ambulatori, comprese quelle archiviate.
+Le schede eliminate sono escluse. Se una lista è illeggibile, il conteggio
+resta indisponibile. Il controllo lascia intatte le schede.
+
 ## Catalogo farmaci AIFA
 
 In **Impostazioni > Repertori**, abilita **Consenti verifiche e download del
