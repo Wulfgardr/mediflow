@@ -177,6 +177,21 @@ test('codice ICD assente, conflitto di versione, cestino e ambulatorio diverso n
     assert.deepEqual(snapshot(patientId), trashed);
 });
 
+test('paziente condiviso: dall’ambulatorio secondario la visita si registra con l’ambulatorio attivo, non con quello principale', async t => {
+    const secondary = 'synthetic-secondary-office';
+    db.insert(ambulatories).values({ id: secondary, name: 'Sede sintetica secondaria' }).onConflictDoNothing().run();
+    const visit = await draft(), { patientId } = visit;
+    db.insert(patientsToAmbulatories).values({ patientId, ambulatoryId: secondary }).run();
+    http.cookies.set('ambulatory_id', secondary);
+    t.after(login);
+    const primary = await send(patientId, await prepare(visit));
+    assert.equal(primary.status, 404);
+    assert.equal((await primary.json()).code, 'PATIENT_NOT_FOUND');
+    const active = await send(patientId, await prepare({ ...visit, ambulatoryId: secondary }));
+    assert.equal(active.status, 200);
+    assert.equal(db.select().from(entries).where(eq(entries.patientId, patientId)).all().length, 1);
+});
+
 test('la rotta richiede sessione Web, origine, generazione corrente e campi sigillati', async () => {
     const visit = await draft(), input = await prepare(visit);
     const before = snapshot(visit.patientId);

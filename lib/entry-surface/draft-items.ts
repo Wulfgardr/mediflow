@@ -64,6 +64,10 @@ export function draftItemsReducer(state: DraftItemsState, action: DraftItemsActi
     }
 }
 
+export function draftItemsEditState(current: 'pristine' | 'dirty', action: DraftItemsAction): 'pristine' | 'dirty' {
+    return action.type === 'restore' ? current : 'dirty';
+}
+
 export type ChipAction = 'add-diagnosis' | 'add-exemption' | 'find-drug' | 'find-prosthetic' | 'find-diagnosis' | 'find-exemption' | 'open-scale' | 'none';
 export type ChipState = 'proposal' | 'negated' | 'suspected' | 'accepted' | 'present' | 'missing';
 export type SurfaceChip = {

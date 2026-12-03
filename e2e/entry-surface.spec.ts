@@ -151,6 +151,20 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(page.getByTestId('lume-scheda-header')).not.toContainText('024');
 });
 
+test('un elemento aggiunto prima di scrivere resta nella bozza dopo il ricaricamento', async ({ page }) => {
+    const patientId = await createPatient(page, 'Prova elemento');
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
+    await page.getByRole('button', { name: 'Aggiungi un’esenzione', exact: true }).click();
+    const finder = page.getByTestId('entry-finder');
+    await finder.getByRole('button', { name: /Insufficienza respiratoria cronica sintetica/u }).click();
+    await finder.getByRole('button', { name: 'Aggiungi alla bozza', exact: true }).click();
+    await expect(page.getByTestId('entry-draft-item')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('mediflow:entry-draft:v1:')).length)).toBe(1);
+    await page.reload();
+    await expect(page.getByTestId('entry-draft-item')).toHaveCount(1);
+    await expect(page.getByTestId('entry-draft-item')).toContainText('Insufficienza respiratoria cronica sintetica');
+});
+
 test('conflitto, rifiuto ed errore del server lasciano la bozza intatta e nessuna scrittura', async ({ page }) => {
     test.setTimeout(120_000);
     const patientId = await createPatient(page, 'Prova rifiuti');
