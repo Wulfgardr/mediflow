@@ -203,6 +203,31 @@ test('a indice caricato i chip compaiono anche con la rete interrotta', async ({
     await page.unroute('**/*');
 });
 
+test('la scheda aperta non legge cataloghi: li legge la bozza attivata, e ICD-11 solo alla prima diagnosi scritta', async ({ page }) => {
+    const patientId = await createPatient(page, 'Prova letture');
+    const reads: string[] = [];
+    page.on('request', request => {
+        const address = new URL(request.url());
+        if (address.pathname === '/api/clinical-entry/catalogs') reads.push(address.search);
+    });
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
+    await page.getByTestId('entry-surface-rest').hover();
+    await page.getByRole('button', { name: 'Aggiungi un farmaco', exact: true }).focus();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    expect(reads).toEqual([]);
+
+    await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).click();
+    const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+    await expect(editor).toBeFocused();
+    await editor.fill('Inizia tiotropio.');
+    await expect(chip(page, /^Proposta: Tiotropio/u)).toBeVisible();
+    expect(reads).toEqual(['']);
+
+    await editor.pressSequentially(' BPCO stabile.');
+    await expect(chip(page, /^Proposta: Broncopneumopatia cronica ostruttiva/u)).toBeVisible();
+    expect(reads).toEqual(['', '?part=diagnoses']);
+});
+
 test('il vecchio indirizzo della nuova voce apre la superficie in cima alla scheda dello stesso paziente', async ({ page }) => {
     const patientId = await createPatient(page, 'Prova indirizzo');
     await openUnlockedDocument(page, `/patients/${patientId}/entries/new`, PIN);
