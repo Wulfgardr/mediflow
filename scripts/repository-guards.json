@@ -1,5 +1,6 @@
 [
   ["npm run test:repository-guards"],
+  ["npm run check:privacy-sentinels -- --base-ref origin/main","npm run test:privacy-sentinels"],
   ["npm run check:formal-coverage","npm run test:formal-coverage"],
   ["npm run test:test-selection","npm run check:test-selection"],
   ["npm run test:test-vacuity","npm run check:test-vacuity"],

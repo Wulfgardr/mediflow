@@ -247,6 +247,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:launcher-helpers': ['scripts/launcher-helpers.test.mjs', 'scripts/windows-system-command.test.mjs'],
     'npm:test:release-usage': ['scripts/check-release-usage.test.mjs'],
     'npm:test:repository-guards': ['scripts/repository-guards.test.mjs'],
+    'npm:test:privacy-sentinels': ['scripts/check-privacy-sentinels.test.mjs'],
     'npm:test:markdown-index': ['scripts/check-markdown-index.test.mjs'],
     'npm:test:formal-coverage': ['scripts/check-formal-coverage.test.mjs'],
     'npm:test:test-vacuity': ['scripts/check-test-vacuity.test.mjs'],

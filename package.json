@@ -73,6 +73,8 @@
     "test:test-fake-schema-ratchet": "node --test scripts/check-test-fake-schema-ratchet.test.mjs",
     "check:repository-guards": "node scripts/repository-guards.mjs",
     "test:repository-guards": "node --test scripts/repository-guards.test.mjs",
+    "check:privacy-sentinels": "node scripts/check-privacy-sentinels.mjs",
+    "test:privacy-sentinels": "node --test scripts/check-privacy-sentinels.test.mjs",
     "check:markdown-index": "node scripts/check-markdown-index.mjs",
     "test:markdown-index": "node --test scripts/check-markdown-index.test.mjs",
     "check:ci-guards-wired": "node scripts/check-ci-guards-wired.mjs",
