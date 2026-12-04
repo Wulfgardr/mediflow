@@ -12,7 +12,8 @@ struct PairedDiaryComposerView: View {
     @Environment(\.lumeGuardia) private var isGuardia
     @Environment(\.colorSchemeContrast) private var contrast
     @Binding var isCreatingEntry: Bool
-    var showsNewEntryHeading = true
+    var writingHeight: CGFloat?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hasOpenedVisitDraft = false
     @FocusState private var focusedTitle: TitleField?
 
@@ -39,8 +40,6 @@ struct PairedDiaryComposerView: View {
         .font(.body)
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(iOS)
-        // Separate writing from the chronology without changing draft ownership.
-        .padding(.vertical, 12)
         .buttonStyle(.bordered)
         #endif
         // Keep the opened form mounted through save/error and while reading.
@@ -189,42 +188,80 @@ struct PairedDiaryComposerView: View {
         #if os(macOS)
         200
         #else
-        44
+        max(132, (writingHeight ?? 0) - Self.mobileComposerChromeHeight)
         #endif
     }
 
+    #if os(iOS)
+    private static let mobileComposerChromeHeight: CGFloat = 10
+
+    private var newEntryForm: some View {
+        let palette = MobileChartV2Palette(scheme: colorScheme)
+        let heading = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 0) {
+            ClinicalRichTextEditorView(
+                document: $model.newEntryEditorDocument,
+                accessibilityPrefix: "homebase-new-entry-content",
+                minimumTextHeight: newEntryMinimumTextHeight,
+                writingSurface: .init(prompt: "Scrivi la visita…")
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("homebase-new-entry-content-field")
+            .disabled(model.isWorking)
+            .padding(.vertical, 6)
+            Divider()
+            heading {
+                TextField("Titolo (opzionale)", text: $model.newEntryTitle)
+                    .textFieldStyle(.plain)
+                    .frame(minHeight: 44)
+                    .disabled(model.isWorking)
+                    .accessibilityLabel("Titolo (opzionale)")
+                    .accessibilityIdentifier("homebase-new-entry-title-field")
+                entryTypePicker(selection: $model.newEntryType, identifier: "homebase-new-entry-type-picker")
+                    .mobileChartRole(.action)
+                    .frame(minHeight: 44)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(model.isWorking)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    if model.newEntryEditorDocument.isEffectivelyEmpty {
+                        model.insertNewEntrySOAPTemplate()
+                    } else {
+                        confirmsReplacingEntryTemplate = true
+                    }
+                } label: {
+                    Label("Template S/O/A/P", systemImage: "doc.text")
+                        .modifier(PairedDiaryControlLabel())
+                }
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("homebase-new-entry-soap-template-button")
+                newEntryTools
+            }
+            .buttonStyle(.borderless)
+            .tint(palette.accent)
+            .padding(.vertical, 8)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .mobileChartIsland()
+    }
+    #else
     private var newEntryForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            #if os(iOS)
-            if showsNewEntryHeading {
-                Text("Nuova voce")
-                    .mobileChartRole(.island)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            #else
             Label("Bozza non registrata", systemImage: "circle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PlatformColors.freshInk)
                 .accessibilityAddTraits(.isHeader)
-            #endif
             TextField("Titolo (opzionale)", text: $model.newEntryTitle)
-                #if os(iOS)
-                .padding(10)
-                .mobileChartRole(.value)
-                .background(MobileChartV2Palette(scheme: colorScheme).panel,
-                            in: RoundedRectangle(cornerRadius: MobileChartV2Radius.row))
-                #endif
                 .disabled(model.isWorking)
                 .focused($focusedTitle, equals: .newEntry)
                 .accessibilityLabel("Titolo (opzionale)")
                 .accessibilityIdentifier("homebase-new-entry-title-field")
             entryTypePicker(selection: $model.newEntryType, identifier: "homebase-new-entry-type-picker")
-                #if os(iOS)
-                .mobileChartRole(.action)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
-                .background(MobileChartV2Palette(scheme: colorScheme).panel, in: Capsule())
-                #endif
                 .disabled(model.isWorking)
             Button {
                 if model.newEntryEditorDocument.isEffectivelyEmpty {
@@ -246,48 +283,9 @@ struct PairedDiaryComposerView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("homebase-new-entry-content-field")
             .disabled(model.isWorking)
-            if capabilities.hasCapability("network.replica.readonly-documents") {
-                Divider()
-                attachmentReferences(
-                    selectedIds: $model.newEntryAttachmentIds,
-                    accessibilityPrefix: "homebase-new-entry-attachments"
-                )
-                .disabled(model.isWorking)
-            }
-            if capabilities.hasCapability("network.replica.write-documents"),
-               capabilities.hasCapability("network.replica.readonly-documents") {
-                PairedDiaryAttachmentUploadView(model: model)
-            }
-            if capabilities.hasCapability("network.compute.visit-draft") {
-                Divider()
-                // Opening is one-way for this mounted composer.
-                if hasOpenedVisitDraft {
-                    VisitDraftComposerView(model: model)
-                } else {
-                    Button {
-                        hasOpenedVisitDraft = true
-                    } label: {
-                        Label(hasPendingVisitDraft ? "Riprendi bozza da trascrizione" : "Bozza da trascrizione", systemImage: "waveform")
-                            .modifier(PairedDiaryControlLabel())
-                    }
-                    .disabled(model.isWorking)
-                    .accessibilityIdentifier("homebase-open-visit-draft-button")
-                }
-            } else if let message = capabilities.unavailableMessage(for: "network.compute.visit-draft") {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Disponibile solo online: se il Mac non risponde, la voce non viene accodata.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            newEntryTools
         }
         .padding(16)
-        #if os(iOS)
-        .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.writingRadius))
-        #else
         .background(
             LumePalette.palette(for: colorScheme, isGuardia: isGuardia).writing,
             in: RoundedRectangle(cornerRadius: LumeGeometry.writingRadius, style: .continuous)
@@ -298,8 +296,52 @@ struct PairedDiaryComposerView: View {
                 .strokeBorder(contrast == .increased ? palette.strongRule : palette.draftRule, lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        #endif
         .onAppear { focusedTitle = .newEntry }
+    }
+    #endif
+
+    @ViewBuilder
+    private var newEntryTools: some View {
+        if capabilities.hasCapability("network.replica.readonly-documents") {
+            #if os(macOS)
+            Divider()
+            #endif
+            attachmentReferences(
+                selectedIds: $model.newEntryAttachmentIds,
+                accessibilityPrefix: "homebase-new-entry-attachments"
+            )
+            .disabled(model.isWorking)
+        }
+        if capabilities.hasCapability("network.replica.write-documents"),
+           capabilities.hasCapability("network.replica.readonly-documents") {
+            PairedDiaryAttachmentUploadView(model: model)
+        }
+        if capabilities.hasCapability("network.compute.visit-draft") {
+            #if os(macOS)
+            Divider()
+            #endif
+            if hasOpenedVisitDraft {
+                VisitDraftComposerView(model: model)
+            } else {
+                Button {
+                    hasOpenedVisitDraft = true
+                } label: {
+                    Label(hasPendingVisitDraft ? "Riprendi bozza da trascrizione" : "Bozza da trascrizione", systemImage: "waveform")
+                        .modifier(PairedDiaryControlLabel())
+                }
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("homebase-open-visit-draft-button")
+            }
+        } else if let message = capabilities.unavailableMessage(for: "network.compute.visit-draft") {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Text("Disponibile solo online: se il Mac non risponde, la voce non viene accodata.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /* disclosure changes visibility only; the selected IDs stay model-owned. */

@@ -12,6 +12,11 @@ final class ClinicalInlineEditorController: ObservableObject {
     @Published private(set) var focusedBlockID: UUID?
     @Published private(set) var styles: Set<ClinicalInlineStyle> = []
     private var action: ((ClinicalInlineStyle) -> Void)?
+    private var focusActions: [UUID: () -> Void] = [:]
+
+    func register(id: UUID, focus: @escaping () -> Void) { focusActions[id] = focus }
+    func unregister(id: UUID) { focusActions[id] = nil }
+    func focus(_ id: UUID) { focusActions[id]?() }
 
     func activate(id: UUID, action: @escaping (ClinicalInlineStyle) -> Void) {
         if focusedBlockID != id { focusedBlockID = id }
@@ -136,6 +141,7 @@ final class ClinicalInlineEditorSession {
 
     func attach(_ surface: any ClinicalInlineEditingSurface) {
         self.surface = surface
+        controller.register(id: blockID) { [weak surface] in surface?.focusEditor() }
         synchronize(document: document, enabled: true)
     }
 
@@ -154,7 +160,7 @@ final class ClinicalInlineEditorSession {
             snapshot = nil
             return
         }
-        surface.isEditable = enabled
+        if surface.isEditable != enabled { surface.isEditable = enabled }
         let current = ClinicalInlineEditing.coalesced(blockRuns)
         if current != snapshot || kind != currentKind {
             applying = true
@@ -253,6 +259,7 @@ final class ClinicalInlineEditorSession {
     func detach() {
         surface?.inlineUndoManager.removeAllActions()
         surface = nil
+        controller.unregister(id: blockID)
         controller.detach(id: blockID)
     }
 }

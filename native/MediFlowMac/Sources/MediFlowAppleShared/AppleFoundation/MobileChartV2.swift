@@ -4,7 +4,6 @@ import SwiftUI
 enum MobileChartV2Radius {
     static let island: CGFloat = 14
     static let row: CGFloat = 10
-    static let badge: CGFloat = 8
 }
 
 struct MobileChartV2Palette {
@@ -12,7 +11,6 @@ struct MobileChartV2Palette {
 
     var canvas: Color { color(0xE4E7EC, 0x0D0F12) }
     var panel: Color { color(0xFFFFFF, 0x17191E) }
-    var island: Color { color(0xF3F4F6, 0x1F2228) }
     var liftedIsland: Color { color(0xFFFFFF, 0x1F2228) }
     var line: Color { color(0x141828, 0xFFFFFF).opacity(scheme == .dark ? 0.10 : 0.09) }
     var ink: Color { color(0x14161A, 0xECEEF1) }
@@ -39,15 +37,13 @@ struct MobileChartV2Palette {
 }
 
 enum MobileChartV2Role {
-    case patient, zone, island, item, prose, action, value, label, metadata, code
+    case patient, zone, item, action, value, label, metadata, code
 
     var font: Font {
         switch self {
-        case .patient: .title.weight(.semibold)
+        case .patient: .title.weight(.bold)
         case .zone: .title2.weight(.semibold)
-        case .island: .title3.weight(.semibold)
         case .item: .body.weight(.semibold)
-        case .prose: .body
         case .action: .subheadline.weight(.medium)
         case .value: .subheadline
         case .label: .footnote.weight(.semibold)
@@ -62,8 +58,8 @@ extension View {
         font(role.font).monospacedDigit()
     }
 
-    func mobileChartIsland(raised: Bool = false, changed: Bool = false) -> some View {
-        modifier(MobileChartV2Surface(kind: .island(raised, changed)))
+    func mobileChartIsland(changed: Bool = false) -> some View {
+        modifier(MobileChartV2Surface(kind: .island(changed: changed)))
     }
 
     func mobileChartGlass() -> some View {
@@ -73,20 +69,25 @@ extension View {
 
 private struct MobileChartV2Surface: ViewModifier {
     enum Kind {
-        case island(Bool, Bool), glass
+        case island(changed: Bool), glass
     }
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let kind: Kind
 
     func body(content: Content) -> some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         switch kind {
-        case .island(let raised, let changed):
-            let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.island)
-            content.background(changed ? palette.changed : raised ? palette.liftedIsland : palette.island, in: shape)
-                .overlay { shape.strokeBorder(changed ? palette.changedLine : palette.line).allowsHitTesting(false) }
+        case .island(let changed):
+            let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.island, style: .continuous)
+            content.background(changed ? palette.changed : palette.liftedIsland, in: shape)
+                .overlay {
+                    if contrast == .increased {
+                        shape.strokeBorder(changed ? palette.changedLine : palette.line).allowsHitTesting(false)
+                    }
+                }
         case .glass:
             let shape = Capsule()
             if #available(iOS 26, *), !reduceTransparency {
@@ -102,24 +103,34 @@ private struct MobileChartV2Surface: ViewModifier {
 struct MobileChartV2IslandTitle: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
-    let symbol: String
     var metadata: String? = nil
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
-        HStack(alignment: .center, spacing: 9) {
-            Image(systemName: symbol)
-                .mobileChartRole(.action)
-                .foregroundStyle(palette.secondary)
-                .frame(width: 32, height: 32)
-                .background(palette.panel, in: Circle())
-                .accessibilityHidden(true)
-            Text(title).mobileChartRole(.island).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             if let metadata {
-                Text(metadata).mobileChartRole(.metadata).foregroundStyle(palette.secondary)
+                Text(metadata).mobileChartRole(.value).foregroundStyle(palette.secondary)
             }
         }
         .foregroundStyle(palette.ink)
+        .padding(.horizontal, 4)
+    }
+}
+
+struct MobileChartV2Rows<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(items) { item in
+                row(item)
+                    .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
+                    .padding(.vertical, 8)
+                if item.id != items.last?.id { Divider() }
+            }
+        }
     }
 }
 
@@ -136,9 +147,55 @@ struct MobileChartV2Badge: View {
         }
         .mobileChartRole(.label)
         .foregroundStyle(ink)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(fill, in: RoundedRectangle(cornerRadius: MobileChartV2Radius.badge))
+        .background(fill, in: Capsule())
+    }
+}
+
+struct MobileChartV2Flow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(in: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: rows.map(\.width).max() ?? 0,
+                      height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(in: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(width: bounds.width, height: nil))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(in width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let extended = rows[rows.count - 1].width + (rows[rows.count - 1].indices.isEmpty ? 0 : spacing) + size.width
+            if extended > width, !rows[rows.count - 1].indices.isEmpty {
+                rows.append(Row(indices: [index], width: size.width, height: size.height))
+            } else {
+                rows[rows.count - 1].indices.append(index)
+                rows[rows.count - 1].width = extended
+                rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
+            }
+        }
+        return rows
     }
 }
 struct MobileChartV2PatientFlags: View {
@@ -150,12 +207,12 @@ struct MobileChartV2PatientFlags: View {
 
     var body: some View {
         if horizontal {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) { flags }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { flags }
             }
             .scrollBounceBehavior(.basedOnSize)
         } else {
-            VStack(alignment: .leading, spacing: 5) { flags }
+            MobileChartV2Flow { flags }
         }
     }
 
@@ -169,7 +226,7 @@ struct MobileChartV2PatientFlags: View {
                 .foregroundStyle(palette.secondary)
                 .accessibilityIdentifier("patient-allergies-unavailable")
         } else if recorded.isEmpty {
-            Text("Allergie: nessuna registrata")
+            Text("Nessuna allergia registrata")
                 .mobileChartRole(.metadata)
                 .foregroundStyle(palette.secondary)
                 .accessibilityIdentifier("patient-allergies-empty")
@@ -182,7 +239,9 @@ struct MobileChartV2PatientFlags: View {
             }
         }
         if isADI {
-            MobileChartV2Badge(text: "ADI attiva", ink: palette.care, fill: palette.careFill)
+            MobileChartV2Badge(text: "ADI", ink: palette.care, fill: palette.careFill)
+                .accessibilityLabel("Assistenza domiciliare integrata")
+                .accessibilityIdentifier("patient-adi-badge")
         }
     }
 }

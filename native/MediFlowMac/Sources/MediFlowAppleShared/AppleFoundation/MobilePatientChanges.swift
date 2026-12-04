@@ -52,16 +52,12 @@ struct MobilePatientChanges: View {
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Cambiato", systemImage: "circle.fill")
-                .mobileChartRole(.zone)
-                .labelStyle(MobileChangesZoneLabel(accent: palette.accent))
-                .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 14) {
-                MobileChartV2IslandTitle(
-                    title: "Dall’ultima visita", symbol: "clock.arrow.circlepath",
-                    metadata: lastVisit.map { ClinicalDatePresentation.day.string(from: $0) }
-                )
+        VStack(alignment: .leading, spacing: 8) {
+            MobileChartV2IslandTitle(
+                title: "Cambiato dall’ultima visita",
+                metadata: lastVisit.map { ClinicalDatePresentation.day.string(from: $0) }
+            )
+            VStack(alignment: .leading, spacing: 12) {
                 if let lastVisit {
                     let readings = comparisons(since: lastVisit)
                     let updated = suspendedTherapies(since: lastVisit)
@@ -98,8 +94,7 @@ struct MobilePatientChanges: View {
                                     fact("Fonte", source)
                                 }
                             }
-                            .padding(9)
-                            .mobileChartIsland(raised: true)
+                            .padding(.top, 6)
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(comparison.after.display).mobileChartRole(.item)
@@ -116,7 +111,7 @@ struct MobilePatientChanges: View {
                     Text("Ultima visita non disponibile.").mobileChartRole(.value)
                 }
             }
-            .padding(12)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .mobileChartIsland(changed: true)
         }
@@ -171,17 +166,6 @@ struct MobilePatientChanges: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(value))
-    }
-}
-
-private struct MobileChangesZoneLabel: LabelStyle {
-    let accent: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.title
-            configuration.icon.font(.caption).foregroundStyle(accent).accessibilityHidden(true)
-        }
     }
 }
 #endif

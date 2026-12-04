@@ -8,7 +8,7 @@ struct MediFlowMobileShellApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppleFoundationMobileRootView(snapshot: .live, appearance: appearance)
+            AppleFoundationMobileRootView(appearance: appearance)
                 .preferredColorScheme(appearance.theme.preferredColorScheme)
         }
     }

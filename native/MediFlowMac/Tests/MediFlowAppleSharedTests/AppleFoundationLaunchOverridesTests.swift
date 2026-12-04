@@ -39,14 +39,14 @@ final class AppleFoundationLaunchOverridesTests: XCTestCase {
 
     func testLoadParsesInitialSectionAndAutomaticActions() {
         let overrides = AppleFoundationLaunchOverrides.load(environment: [
-            "MEDIFLOW_APPLE_INITIAL_SECTION": "modules",
+            "MEDIFLOW_APPLE_INITIAL_SECTION": "Agenda",
             "MEDIFLOW_HOMEBASE_AUTODISCOVER": "yes",
             "MEDIFLOW_HOMEBASE_AUTOLOGIN": "true",
             "MEDIFLOW_HOMEBASE_AUTOLOAD_PATIENTS": "1",
             "MEDIFLOW_APPLE_UITEST_DYNAMIC_TYPE_SIZE": "accessibility5",
         ])
 
-        XCTAssertEqual(overrides.initialSection, .modules)
+        XCTAssertEqual(overrides.initialSection, .agenda)
         XCTAssertEqual(overrides.dynamicTypeSizeOverride, .accessibility5)
         XCTAssertEqual(
             overrides.automaticActions,
@@ -67,7 +67,7 @@ final class AppleFoundationLaunchOverridesTests: XCTestCase {
             "MEDIFLOW_HOMEBASE_USERNAME": " doctor ",
             "MEDIFLOW_HOMEBASE_OPERATOR_PIN": " 1992 ",
             "MEDIFLOW_HOMEBASE_AMBULATORY_ID": " amb-42 ",
-            "MEDIFLOW_APPLE_INITIAL_SECTION": "unknown",
+            "MEDIFLOW_APPLE_INITIAL_SECTION": "milestones",
             "MEDIFLOW_HOMEBASE_AUTOLOGIN": "off",
         ])
 

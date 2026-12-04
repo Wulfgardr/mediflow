@@ -1,9 +1,11 @@
 import XCTest
 
 extension XCUIApplication {
+    var clinicalTabLabels: [String] { ["Pazienti", "Agenda", "Diario", "Strumenti", "Impostazioni"] }
+
     func clinicalTabButtons() -> [XCUIElement] {
         let bar = tabBars.firstMatch
-        let labels = ["Pazienti", "Agenda", "Diario", "Altro"]
+        let labels = clinicalTabLabels
         let sideQueries = labels.map { toolbars.buttons.matching(NSPredicate(format: "label == %@", $0)) }
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             bar.exists || sideQueries.allSatisfy { $0.firstMatch.exists }
@@ -20,7 +22,7 @@ extension XCUIApplication {
             return window.divided(atDistance: tabBar.frame.minY - window.minY, from: .minYEdge).slice
         }
         let buttons = clinicalTabButtons()
-        guard buttons.count == 4, buttons.allSatisfy({ $0.isHittable }) else {
+        guard buttons.count == clinicalTabLabels.count, buttons.allSatisfy({ $0.isHittable }) else {
             XCTFail("La barra delle schede deve essere presente in basso o sul lato")
             return .null
         }

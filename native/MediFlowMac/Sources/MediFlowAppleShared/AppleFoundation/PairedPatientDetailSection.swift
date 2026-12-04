@@ -1052,7 +1052,6 @@ private extension PairedPatientDetailSection {
     var mobilePatientChart: some View {
         VStack(alignment: .leading, spacing: 0) {
             PatientClinicalOverview(model: model, detail: detail, showsVisitChanges: showsVisitChanges)
-                .padding(.bottom, 20)
             PatientChartGroup("Riepilogo della cartella") {
                 mobileChartCounts
             }
@@ -1249,61 +1248,28 @@ struct MobilePatientChartHeader: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     let detail: HomeBasePatientDetail
     var showsFlags = true
+    @State private var copiedIdentifier = false
 
     var body: some View {
-        let exemptions = PatientStructuredFields.exemptions(detail.exemptions)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("\(detail.lastName) \(detail.firstName)")
-                .mobileChartRole(.patient)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("patient-detail-name")
-            Text(PairedPatientsWorkspaceSupport.patientMetadata(
-                birthDate: detail.birthDate, taxCode: "",
-                birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
-                .mobileChartRole(.value)
-                .foregroundStyle(PlatformColors.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("patient-detail-metadata")
-            if detail.identifierType != "none", let code = cleanedPatientWorkspaceValue(detail.taxCode) {
-                let label = PairedPatientsWorkspaceSupport.identifierLabel(code, type: detail.identifierType)
-                Button {
-                    UIPasteboard.general.setObjects([code as NSString], localOnly: true, expirationDate: Date(timeIntervalSinceNow: 120))
-                    UIAccessibility.post(notification: .announcement, argument: "Identificativo copiato")
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("\(label)  \(code)").font(.system(.footnote, design: .monospaced))
-                        Image(systemName: "doc.on.doc").font(.footnote)
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(detail.lastName) \(detail.firstName)")
+                    .mobileChartRole(.patient)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("patient-detail-name")
+                Text(PairedPatientsWorkspaceSupport.patientMetadata(
+                    birthDate: detail.birthDate, taxCode: "",
+                    birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
+                    .mobileChartRole(.value)
                     .foregroundStyle(PlatformColors.secondaryInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copia \(PairedPatientsWorkspaceSupport.identifierTitle(code, type: detail.identifierType))")
-                .accessibilityValue(code)
-                .accessibilityIdentifier("patient-copy-identifier")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("patient-detail-metadata")
             }
             VStack(alignment: .leading, spacing: 0) {
-                if model.isPatientFieldLocked(.exemptions) {
-                    Label("Esenzioni protette", systemImage: "lock.fill")
-                        .accessibilityIdentifier("patient-exemptions-locked")
-                } else if exemptions.isUnreadable {
-                    Text("Esenzioni non leggibili.")
-                } else if let codes = exemptions.values, !codes.isEmpty {
-                    Text("Esenzioni \(codes.joined(separator: ", "))")
-                } else {
-                    Text("Nessuna esenzione registrata.")
-                        .accessibilityIdentifier("patient-exemptions-empty")
-                }
+                identifier
+                exemptions
             }
-            .mobileChartRole(.value)
-            .foregroundStyle(PlatformColors.secondaryInk)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("patient-detail-exemptions")
             if showsFlags {
                 MobileChartV2PatientFlags(
                     allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.substance) ?? [],
@@ -1316,11 +1282,96 @@ struct MobilePatientChartHeader: View {
                 Text("Archiviato").mobileChartRole(.label).foregroundStyle(PlatformColors.secondaryInk)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: PatientChartHeaderHiddenKey.self,
                     value: geometry.frame(in: .named("patient-chart-scroll")).maxY <= 0)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var identifier: some View {
+        if detail.identifierType != "none", let code = cleanedPatientWorkspaceValue(detail.taxCode) {
+            Button {
+                UIPasteboard.general.setObjects([code as NSString], localOnly: true, expirationDate: Date(timeIntervalSinceNow: 120))
+                UIAccessibility.post(notification: .announcement, argument: "Identificativo copiato")
+                copiedIdentifier = true
+            } label: {
+                let label = Text(PairedPatientsWorkspaceSupport.identifierLabel(code, type: detail.identifierType))
+                    .mobileChartRole(.metadata)
+                let value = HStack(spacing: 6) {
+                    Text(code).font(.system(.footnote, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Image(systemName: copiedIdentifier ? "checkmark" : "doc.on.doc")
+                        .font(.caption)
+                        .contentTransition(.symbolEffect(.replace))
+                        .accessibilityHidden(true)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        label
+                        value.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        label
+                        value
+                    }
+                }
+                .foregroundStyle(PlatformColors.secondaryInk)
+                .frame(minHeight: 36, alignment: .leading)
+                .contentShape(.interaction, Rectangle().inset(by: -4))
+            }
+            .buttonStyle(.plain)
+            .task(id: copiedIdentifier) {
+                guard copiedIdentifier else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copiedIdentifier = false
+            }
+            .accessibilityLabel("Copia \(PairedPatientsWorkspaceSupport.identifierTitle(code, type: detail.identifierType))")
+            .accessibilityValue(code)
+            .accessibilityIdentifier("patient-copy-identifier")
+        }
+    }
+
+    private var exemptions: some View {
+        let read = PatientStructuredFields.exemptions(detail.exemptions)
+        return VStack(alignment: .leading, spacing: 0) {
+            if model.isPatientFieldLocked(.exemptions) {
+                Label("Esenzioni protette", systemImage: "lock.fill")
+                    .accessibilityIdentifier("patient-exemptions-locked")
+            } else if read.isUnreadable {
+                Text("Esenzioni non leggibili.")
+            } else if let codes = read.values, !codes.isEmpty {
+                Text("Esenzioni \(codes.joined(separator: ", "))")
+            } else {
+                Text("Nessuna esenzione registrata.")
+                    .accessibilityIdentifier("patient-exemptions-empty")
+            }
+        }
+        .mobileChartRole(.metadata)
+        .foregroundStyle(PlatformColors.secondaryInk)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("patient-detail-exemptions")
+    }
+}
+
+struct MobilePatientAllergyStrip: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+    let detail: HomeBasePatientDetail
+
+    var body: some View {
+        let allergies = PatientAllergiesCodec.decodeResult(detail.allergies)
+        let unavailable = model.isPatientFieldLocked(.allergies) || allergies.isUnreadable
+        if unavailable || allergies.values?.isEmpty == false {
+            MobileChartV2PatientFlags(
+                allergies: allergies.values?.map(\.substance) ?? [],
+                allergiesUnavailable: unavailable, isADI: false
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("diary-writing-allergies")
         }
     }
 }
