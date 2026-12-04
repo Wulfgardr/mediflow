@@ -6,7 +6,13 @@ struct ClinicalRichTextEditorView: View {
     @Binding var document: ClinicalRichTextEditorDocument
     let accessibilityPrefix: String
     var minimumTextHeight: CGFloat = 44
+    var writingSurface: WritingSurface?
     @StateObject private var inlineEditor = ClinicalInlineEditorController()
+
+    struct WritingSurface {
+        static let textInset: CGFloat = 8
+        let prompt: String
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -63,50 +69,28 @@ struct ClinicalRichTextEditorView: View {
     ) -> some View {
         let isFocused = inlineEditor.focusedBlockID == block.id
         return VStack(alignment: .leading, spacing: 4) {
-            if isFocused {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        kindMenu(block: block, currentKind: kind)
-                        styleToggle(.bold, symbol: "bold", label: "Grassetto", block: block)
-                        styleToggle(.italic, symbol: "italic", label: "Corsivo", block: block)
-                        styleToggle(.underline, symbol: "underline", label: "Sottolineato", block: block)
-                        styleToggle(.strikethrough, symbol: "strikethrough", label: "Barrato", block: block)
-                        indentButton(increase: false, block: block)
-                        indentButton(increase: true, block: block)
-                        Button(role: .destructive) {
-                            document.removeBlock(id: block.id)
-                        } label: {
-                            Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Rimuovi blocco")
-                        .accessibilityIdentifier("\(accessibilityPrefix)-remove-\(block.id.uuidString)")
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                }
-                .accessibilityIdentifier("\(accessibilityPrefix)-format-toolbar")
-            }
-            ClinicalInlineTextView(
-                document: $document, blockID: block.id, controller: inlineEditor,
-                identifier: "\(accessibilityPrefix)-text-\(block.id.uuidString)",
-                minimumHeight: block.id == document.blocks.first?.id ? minimumTextHeight : 44
-            )
-            .frame(minHeight: block.id == document.blocks.first?.id ? minimumTextHeight : 44)
+            if isFocused, writingSurface == nil { formatToolbar(block, kind: kind) }
+            inlineText(block)
+            if isFocused, writingSurface != nil { formatToolbar(block, kind: kind) }
         }
-        .padding(10)
+        .padding(writingSurface == nil ? 10 : 0)
         .padding(.leading, CGFloat(min(block.containers.filter {
             switch $0 { case .blockquote, .list: true; case .listItem: false }
         }.count, 5)) * 12)
-        .background(
-            RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius, style: .continuous)
-                .fill(PlatformColors.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius, style: .continuous)
-                .strokeBorder(PlatformColors.strongSeparator, lineWidth: 1)
-        )
+        .background {
+            if writingSurface == nil {
+                RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius, style: .continuous)
+                    .fill(PlatformColors.cardBackground)
+            }
+        }
         .overlay {
-            if isFocused {
+            if writingSurface == nil {
+                RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius, style: .continuous)
+                    .strokeBorder(PlatformColors.strongSeparator, lineWidth: 1)
+            }
+        }
+        .overlay {
+            if isFocused, writingSurface == nil {
                 RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius + 3, style: .continuous)
                     .stroke(PlatformColors.freshInk, lineWidth: 2)
                     .padding(-3)
@@ -115,6 +99,69 @@ struct ClinicalRichTextEditorView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(accessibilityPrefix)-block-\(block.id.uuidString)")
+    }
+
+    private func formatToolbar(
+        _ block: ClinicalRichTextEditorBlock, kind: ClinicalRichTextEditorBlock.EditableKind
+    ) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                kindMenu(block: block, currentKind: kind)
+                styleToggle(.bold, symbol: "bold", label: "Grassetto", block: block)
+                styleToggle(.italic, symbol: "italic", label: "Corsivo", block: block)
+                styleToggle(.underline, symbol: "underline", label: "Sottolineato", block: block)
+                styleToggle(.strikethrough, symbol: "strikethrough", label: "Barrato", block: block)
+                indentButton(increase: false, block: block)
+                indentButton(increase: true, block: block)
+                Button(role: .destructive) {
+                    document.removeBlock(id: block.id)
+                } label: {
+                    Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rimuovi blocco")
+                .accessibilityIdentifier("\(accessibilityPrefix)-remove-\(block.id.uuidString)")
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityIdentifier("\(accessibilityPrefix)-format-toolbar")
+    }
+
+    private func inlineText(_ block: ClinicalRichTextEditorBlock) -> some View {
+        let isFirst = block.id == document.blocks.first?.id
+        let minimumHeight = isFirst ? minimumTextHeight : 44
+        #if os(iOS)
+        let text = ClinicalInlineTextView(
+            document: $document, blockID: block.id, controller: inlineEditor,
+            identifier: "\(accessibilityPrefix)-text-\(block.id.uuidString)",
+            minimumHeight: minimumHeight, usesWritingSurfaceInsets: writingSurface != nil,
+            takesFocusWhenShown: writingSurface != nil && isFirst
+        )
+        #else
+        let text = ClinicalInlineTextView(
+            document: $document, blockID: block.id, controller: inlineEditor,
+            identifier: "\(accessibilityPrefix)-text-\(block.id.uuidString)",
+            minimumHeight: minimumHeight
+        )
+        #endif
+        return text
+            .frame(minHeight: minimumHeight, alignment: .top)
+            .background {
+                if writingSurface != nil {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { inlineEditor.focus(block.id) }
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let writingSurface, isFirst, document.isEffectivelyEmpty, document.blocks.count == 1 {
+                    Text(writingSurface.prompt)
+                        .font(.body)
+                        .foregroundStyle(PlatformColors.secondaryInk)
+                        .padding(.top, WritingSurface.textInset)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 
     // Kept for existing callers/tests. Every access resolves the current UUID;

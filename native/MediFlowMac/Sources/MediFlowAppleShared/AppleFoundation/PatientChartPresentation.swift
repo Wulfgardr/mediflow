@@ -164,16 +164,19 @@ struct PatientChartGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(.primary)
+                .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
-            content
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mobileChartIsland()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 16)
-        .overlay(alignment: .top) { Divider() }
+        .padding(.top, 20)
         .background {
             if let scrollMemory, let patientID {
                 PatientChartScrollAnchor(patientID: patientID, id: anchorID, memory: scrollMemory)

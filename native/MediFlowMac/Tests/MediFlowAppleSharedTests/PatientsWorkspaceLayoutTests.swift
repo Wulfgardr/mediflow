@@ -123,4 +123,59 @@ final class PatientsWorkspaceLayoutTests: XCTestCase {
         }
     }
 
+
+    private func fold(x: CGFloat, width: CGFloat = 28, height: CGFloat = 669) -> MobilePatientSpreadGeometry.Division {
+        .init(frame: CGRect(x: x, y: 0, width: width, height: height))
+    }
+
+    func testReportedFoldDecidesTheSpreadWhateverItsActivity() {
+        let open = CGSize(width: 951, height: 669)
+        let spread = MobilePatientSpreadGeometry.resolve(containerSize: open, divisions: [fold(x: 461.5)], isPhone: true)
+        XCTAssertEqual(spread, .init(leadingWidth: 461.5, trailingWidth: 461.5, separation: 28))
+        XCTAssertEqual(MobilePatientSpreadGeometry.resolve(containerSize: open, divisions: [fold(x: 461.5)], isPhone: false), spread)
+    }
+
+    func testOffCentreFoldKeepsBothHalvesClearOfTheHinge() throws {
+        let division = fold(x: 400, width: 40)
+        let spread = try XCTUnwrap(MobilePatientSpreadGeometry.resolve(
+            containerSize: CGSize(width: 951, height: 669), divisions: [division], isPhone: true))
+        XCTAssertEqual(spread.leadingWidth, division.frame.minX)
+        XCTAssertEqual(spread.leadingWidth + spread.separation, division.frame.maxX)
+        XCTAssertEqual(spread.leadingWidth + spread.separation + spread.trailingWidth, 951)
+    }
+
+    func testFoldLeavingATooNarrowHalfKeepsOneColumn() {
+        XCTAssertNil(MobilePatientSpreadGeometry.resolve(
+            containerSize: CGSize(width: 951, height: 669), divisions: [fold(x: 200)], isPhone: true))
+    }
+
+    func testHorizontalFoldNeverBecomesAVerticalSplit() {
+        let crease = MobilePatientSpreadGeometry.Division(frame: CGRect(x: 0, y: 460, width: 669, height: 28))
+        XCTAssertNil(MobilePatientSpreadGeometry.resolve(
+            containerSize: CGSize(width: 669, height: 951), divisions: [crease], isPhone: true))
+    }
+
+    func testOpenPhoneWithoutReportedFoldIsHalvedAroundACentredGutter() throws {
+        for size in [CGSize(width: 951, height: 669), CGSize(width: 669, height: 951), CGSize(width: 664, height: 560)] {
+            let spread = try XCTUnwrap(MobilePatientSpreadGeometry.resolve(containerSize: size, divisions: [], isPhone: true), "\(size)")
+            XCTAssertEqual(spread.leadingWidth, spread.trailingWidth)
+            XCTAssertGreaterThanOrEqual(spread.leadingWidth, PatientsWorkspaceLayout.minimumListWidth)
+            XCTAssertEqual(spread.separation, MobilePatientSpreadGeometry.undividedSeparation)
+            XCTAssertEqual(spread.leadingWidth * 2 + spread.separation, size.width, accuracy: 0.001)
+        }
+    }
+
+    func testUnfoldedPhonesAndTabletsNeverFallBackToASpread() {
+        let cases: [(CGSize, Bool, String)] = [
+            (CGSize(width: 402, height: 874), true, "iPhone verticale"),
+            (CGSize(width: 956, height: 440), true, "iPhone grande orizzontale"),
+            (CGSize(width: 659, height: 900), true, "sotto la soglia di larghezza"),
+            (CGSize(width: 1024, height: 1366), false, "iPad verticale"),
+            (CGSize(width: 1366, height: 1024), false, "iPad orizzontale"),
+            (CGSize(width: 0, height: 669), true, "finestra non misurata"),
+        ]
+        for (size, isPhone, name) in cases {
+            XCTAssertNil(MobilePatientSpreadGeometry.resolve(containerSize: size, divisions: [], isPhone: isPhone), name)
+        }
+    }
 }

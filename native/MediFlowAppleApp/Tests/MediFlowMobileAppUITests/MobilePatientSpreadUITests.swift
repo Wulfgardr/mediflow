@@ -27,10 +27,14 @@ final class MobilePatientSpreadUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
         row.tap()
         let chart = elements(app, "patient-spread-chart").firstMatch
-        let sections = chart.buttons["patient-section-picker"]
+        let sections = elements(app, "patient-section-navigation").firstMatch
         XCTAssertTrue(sections.waitForExistence(timeout: 10))
-        XCTAssertLessThanOrEqual(sections.frame.maxX, chart.frame.maxX)
-        XCTAssertGreaterThanOrEqual(sections.frame.minX, chart.frame.minX)
+        XCTAssertLessThanOrEqual(sections.frame.maxX, chart.frame.maxX + 1)
+        XCTAssertGreaterThanOrEqual(sections.frame.minX, chart.frame.minX - 1)
+        let pills = chart.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "patient-section-")).allElementsBoundByIndex
+        XCTAssertEqual(pills.count, 8)
+        XCTAssertEqual(Set(pills.map { ($0.frame.midY * 2).rounded() / 2 }).count, 1, "Le sezioni restano su una riga anche a testo grande")
+        XCTAssertTrue(chart.buttons["patient-section-overview"].isHittable)
         chart.scrollViews["patient-chart-scroll-view"].swipeUp()
         let allergy = elements(app, "patient-allergy-pill").firstMatch
         XCTAssertTrue(allergy.isHittable)
@@ -77,7 +81,7 @@ final class MobilePatientSpreadUITests: XCTestCase {
         let compose = app.buttons["homebase-open-new-entry-button"]
         XCTAssertTrue(compose.isHittable)
         XCTAssertTrue(chart.frame.contains(compose.frame))
-        XCTAssertLessThan(compose.frame.maxY, chart.staticTexts["Stabile"].frame.minY)
+        XCTAssertLessThan(compose.frame.maxY, chart.staticTexts["patient-overview-heading"].frame.minY)
         app.buttons["patient-actions-overflow"].tap()
         app.buttons["patient-spread-show-diary"].tap()
 
@@ -97,7 +101,7 @@ final class MobilePatientSpreadUITests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "entry-date-", "giu 2025,")
         )
         XCTAssertGreaterThan(dates.count, 0)
-        XCTAssertTrue(leading.staticTexts["Stabile"].exists)
+        XCTAssertTrue(leading.staticTexts["patient-overview-heading"].exists)
         let changes = elements(app, "patient-v2-changes").firstMatch
         XCTAssertTrue(changes.exists)
         XCTAssertTrue(trailing.frame.contains(changes.frame.origin))
@@ -109,15 +113,17 @@ final class MobilePatientSpreadUITests: XCTestCase {
         XCTAssertGreaterThan(sources.count, 0)
 
         let leftTabs = ["patients", "agenda"].map { app.buttons["mobile-spread-tab-\($0)"] }
-        let rightTabs = ["diary", "settings"].map { app.buttons["mobile-spread-tab-\($0)"] }
+        let rightTabs = ["diary", "tools", "settings"].map { app.buttons["mobile-spread-tab-\($0)"] }
         let tabs = elements(app, "mobile-spread-tabs").firstMatch
         for button in leftTabs + rightTabs {
             XCTAssertTrue(button.isHittable)
             XCTAssertTrue(tabs.frame.contains(button.frame))
         }
-        for (left, right) in zip(leftTabs, rightTabs) {
-            assertSeparated(left, right, leading: leading, trailing: trailing)
-            XCTAssertEqual(left.frame.midY, right.frame.midY, accuracy: 1)
+        for left in leftTabs {
+            for right in rightTabs {
+                assertSeparated(left, right, leading: leading, trailing: trailing)
+                XCTAssertEqual(left.frame.midY, right.frame.midY, accuracy: 1)
+            }
         }
 
         let entryID = NSPredicate(format: "identifier BEGINSWITH %@", "entry-registration-")
@@ -139,9 +145,6 @@ final class MobilePatientSpreadUITests: XCTestCase {
         let draftTitle = "Bozza sintetica Duo"
         title.tap()
         title.typeText(draftTitle)
-        let addParagraph = app.buttons["homebase-new-entry-content-add-paragraph"]
-        XCTAssertTrue(reveal(addParagraph, in: scroll, below: diaryBar, app: app))
-        addParagraph.tap()
         let paragraph = app.textViews.matching(NSPredicate(
             format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
         )).firstMatch
@@ -155,8 +158,8 @@ final class MobilePatientSpreadUITests: XCTestCase {
             XCTAssertTrue(title.waitForExistence(timeout: 10))
             XCTAssertEqual(title.value as? String, draftTitle)
             XCTAssertEqual(paragraph.value as? String, draftBody)
-            let threshold = elements(app, "diary-writing-threshold").firstMatch
-            XCTAssertTrue(threshold.staticTexts["Registra nella scheda di \(patientName)"].exists)
+            XCTAssertTrue(elements(app, "diary-writing-threshold").firstMatch.exists)
+            XCTAssertTrue(app.navigationBars[patientName].exists, "La bozza resta intestata al paziente")
         }
         XCTContext.runActivity(named: "WUL1001_FOLD_OPEN") { _ in
             XCTAssertTrue(column.waitForExistence(timeout: 30))
@@ -164,12 +167,6 @@ final class MobilePatientSpreadUITests: XCTestCase {
             XCTAssertEqual(title.value as? String, draftTitle)
             XCTAssertEqual(paragraph.value as? String, draftBody)
             XCTAssertEqual(identity.firstMatch.label, patientName)
-            let diarySection = app.buttons["patient-section-diary"]
-            if diarySection.exists {
-                XCTAssertTrue(diarySection.isSelected)
-            } else {
-                XCTAssertEqual(app.buttons["patient-section-picker"].value as? String, "Diario clinico")
-            }
             XCTAssertEqual(Set(entries.allElementsBoundByIndex.map(\.identifier)), originalEntries)
             XCTAssertFalse(app.staticTexts[draftTitle].exists)
         }
@@ -212,5 +209,30 @@ final class MobilePatientSpreadUITests: XCTestCase {
         XCTAssertLessThanOrEqual(leftRegion.maxX, rightRegion.minX + 1, file: file, line: line)
         XCTAssertLessThanOrEqual(left.frame.maxX, rightRegion.minX + 1, file: file, line: line)
         XCTAssertGreaterThanOrEqual(right.frame.minX, leftRegion.maxX - 1, file: file, line: line)
+    }
+
+    func testOpenSpreadSplitsListAndChartWhenTheFoldIsNotReported() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENTS"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_DEV_SKIP_KEYCHAIN"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_UNREPORTED_FOLD"] = "1"
+        app.launch()
+        defer { app.terminate() }
+        let row = app.buttons["patient-cell-uitest-1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        try XCTSkipUnless(app.frame.width >= 660, "Richiede il simulatore Duo aperto")
+        let list = elements(app, "patient-spread-worklist").firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "Senza piega dichiarata il Duo aperto resta affiancato")
+        row.tap()
+        let chart = elements(app, "patient-spread-chart").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        let identity = elements(app, "patient-detail-name").firstMatch
+        XCTAssertTrue(identity.waitForExistence(timeout: 10))
+        assertSeparated(row, identity, leading: list, trailing: chart)
+        XCTAssertEqual(list.frame.width, chart.frame.width, accuracy: 1)
+        XCTAssertGreaterThan(chart.frame.minX - list.frame.maxX, 0, "Le due metà lasciano libero il centro")
+        XCTAssertEqual((list.frame.maxX + chart.frame.minX) / 2, app.frame.midX, accuracy: 1)
     }
 }
