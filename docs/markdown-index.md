@@ -12,7 +12,7 @@ verbali di prova. Questo inventario permette di trovare un tema senza dare
 lo stesso peso a documenti che hanno funzioni diverse. I file speciali che
 GitHub mette in evidenza (`README`, `CONTRIBUTING`, `SECURITY`, ecc.) sono
 soltanto alcuni degli ingressi; qui sono censiti i `.md` tracciati, con una
-breve indicazione d’uso.
+breve indicazione d’uso. Le voci dell’inventario sono i link nella prima colonna delle tabelle.
 
 La mappa precedente era aggiornata al 2026-09-08. Revisione editoriale:
 2026-10-17; aggiunta ADR 0160: 2026-10-22; contratto 0.9.1 e proposta CU: 2026-10-23; 0.9.1 solo Web con app mobile: 2026-11-30.
@@ -302,7 +302,6 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | [docs/adr/0055-network-checkup-write-boundary.md](./adr/0055-network-checkup-write-boundary.md) | Formalizza la slice write paired dei checkup: read/create/update/soft-delete su `/api/v1/network/patients/{id}/checkups*` con `checkups.version`, capability dedicate, audit PHI-safe e hard delete/AI/documenti fuori scope. |
 | [docs/adr/0056-network-observation-write-boundary.md](./adr/0056-network-observation-write-boundary.md) | Formalizza la slice write paired delle osservazioni: read/create/update/soft-delete su `/api/v1/network/patients/{id}/observations*` con `observations.version`, capability dedicate, audit PHI-safe e hard delete/AI/documenti fuori scope. |
 
-
 ## ✅ Checklist manutenzione indice
 
 | File | Scopo |
@@ -310,42 +309,110 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | [ADR 0140](./adr/0140-synthetic-plugin-feasibility.md) | WUL-756: plugin isolato con fixture inventate, contesto esplicito e gate clinici/distribuzione distinti. |
 | [Skill synthetic-review](../plugins/mediflow-synthetic/skills/synthetic-review/SKILL.md) | Workflow medico limitato a esempi inventati, senza accesso a cartelle cliniche o applicazione. |
 
-Il confronto con `rg --files -g '*.md' | sort` permette di verificare
-l’inventario. Ogni file deve comparire con una descrizione, la data «Ultimo
-aggiornamento» va riallineata e [docs/README.md](./README.md) deve seguire i
-cambi di priorità o di riferimento autorevole.
-
-[ADR 0135](./adr/0135-native-ai-configuration-authority.md) descrive grant nativo esplicito, preferenze AI e preset,
-componenti, fixture sintetiche, comandi e limiti: non sostituisce la verifica
-applicativa sulla revisione da integrare.
-
-## Proposte recuperate nella riconciliazione del 12 settembre 2026
-
-Il recupero rende consultabili questi contributi, non ne attesta accettazione,
-integrazione o qualifica. La verifica successiva deve rispettare il contratto
-di ciascuna proposta e il limite di autorità dell’host.
-
-| File | Scopo | Quando consultarlo |
-| --- | --- | --- |
-
 ## Verifica formale circoscritta
 
 | File | Scopo | Quando consultarlo |
 | --- | --- | --- |
 | [Cambio stato terapia](./formal/therapy-status/README.md) | Statechart, modello finito TLC, controesempi, comando e collegamento ai test reali. | Quando cambia il controller Web, il registro dei tentativi o la CAS terapia. |
 
-- `docs/adr/0159-plugin-local-ui-navigation.md`
-- `plugins/mediflow-local-ui/README.md`
-- `plugins/mediflow-local-ui/skills/local-ui/SKILL.md`
+## Decisioni architetturali
 
+| File | Scopo |
+| --- | --- |
+| [docs/adr/0135-native-ai-configuration-authority.md](./adr/0135-native-ai-configuration-authority.md) | Grant nativo esplicito, preferenze AI, preset e limiti delle prove sintetiche |
+| [docs/adr/0156-therapy-status-uncertain-client-write.md](./adr/0156-therapy-status-uncertain-client-write.md) | Cambio stato terapia: esito incerto nel client Web |
+| [docs/adr/0159-plugin-local-ui-navigation.md](./adr/0159-plugin-local-ui-navigation.md) | Plugin locale con sola navigazione MediFlow |
+| [docs/adr/0161-gpui-host-ports-lifecycle.md](./adr/0161-gpui-host-ports-lifecycle.md) | porte host e lifecycle del client GPUI |
+| [docs/adr/0165-native-chat-access-channel.md](./adr/0165-native-chat-access-channel.md) | Protocollo C4a senza contenuti clinici, conservato come storia del client GPUI |
+| [docs/adr/0168-durable-therapy-status-command.md](./adr/0168-durable-therapy-status-command.md) | Comando durevole per il solo stato della terapia |
+| [docs/adr/0169-gpui-ambulatory-destructive-commands.md](./adr/0169-gpui-ambulatory-destructive-commands.md) | Doppia autorità e snapshot per due comandi amministrativi nominati |
+| [docs/adr/0170-territorial-service-extension-points.md](./adr/0170-territorial-service-extension-points.md) | Nove punti di innesto e manifesto dei servizi territoriali |
+| [docs/adr/0172-gpui-local-web-session.md](./adr/0172-gpui-local-web-session.md) | Sessione Web locale del client GPUI |
+| [docs/adr/0173-portable-import-authority-and-audit-origin.md](./adr/0173-portable-import-authority-and-audit-origin.md) | Autorità e provenienza del ripristino portabile |
+| [docs/adr/0177-moduli-di-giurisdizione.md](./adr/0177-moduli-di-giurisdizione.md) | MediFlow utilizzabile ovunque, la Lombardia come modulo |
+| [docs/adr/0178-conservazione-dati-sanitari.md](./adr/0178-conservazione-dati-sanitari.md) | conservazione dei dati sanitari per giurisdizione |
+| [docs/adr/0179-identita-paziente-senza-codice-fiscale.md](./adr/0179-identita-paziente-senza-codice-fiscale.md) | Identità del paziente senza codice fiscale |
+| [docs/adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md](./adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md) | ATHENA fuori dal nucleo, modelli locali scelti per dominio |
+| [docs/adr/0181-sign-in-with-chatgpt-per-il-fabric.md](./adr/0181-sign-in-with-chatgpt-per-il-fabric.md) | Sign in with ChatGPT come venue del Fabric |
+| [docs/adr/0182-allergie-strutturate-del-paziente.md](./adr/0182-allergie-strutturate-del-paziente.md) | Allergie strutturate del paziente |
+| [docs/adr/0183-autore-delle-voci-di-diario.md](./adr/0183-autore-delle-voci-di-diario.md) | Autore delle voci di diario |
+| [docs/adr/0184-prove-sul-comportamento-e-vincoli-sul-testo.md](./adr/0184-prove-sul-comportamento-e-vincoli-sul-testo.md) | Prove sul comportamento e vincoli sul testo dei sorgenti |
+| [docs/adr/0185-rotta-di-mediflow.md](./adr/0185-rotta-di-mediflow.md) | Rotta di MediFlow, un centro e un laboratorio |
+| [docs/adr/0188-pinned-sqlite-installation.md](./adr/0188-pinned-sqlite-installation.md) | Preparazione SQLite con impronte fissate |
+| [docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md](./adr/0190-mandato-agenti-e-cassetta-della-visita.md) | Mandato agenti e cassetta della visita |
+| [docs/adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md](./adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md) | Conferma da Codex e cassetta senza finestra |
+| [docs/adr/0192-segnaposto-con-ruolo-e-date-relative.md](./adr/0192-segnaposto-con-ruolo-e-date-relative.md) | Segnaposto con ruolo e date relative |
+| [docs/adr/0193-egress-clinico-controllato-dal-server.md](./adr/0193-egress-clinico-controllato-dal-server.md) | Egress clinico controllato dal server |
+| [docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md](./adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md) | Profilo pseudonimizzato per la chat esterna |
+| [docs/adr/0195-materiale-dell-agente-dopo-il-gesto-del-medico.md](./adr/0195-materiale-dell-agente-dopo-il-gesto-del-medico.md) | Il materiale dell'agente entra dopo il gesto del medico |
+| [docs/adr/0196-collegamento-agente-locale-senza-codice.md](./adr/0196-collegamento-agente-locale-senza-codice.md) | Collegamento dell'agente locale sullo stesso Mac senza codice |
+| [docs/adr/0197-contesto-paziente-locale-per-agente.md](./adr/0197-contesto-paziente-locale-per-agente.md) | Contesto clinico locale temporaneo per l'agente |
+| [docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md](./adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) | Applicazione Web standard su desktop, launcher sottili per sistema e ritiro delle app desktop native |
+| [docs/adr/0201-sedi-dal-web-comando-confermato.md](./adr/0201-sedi-dal-web-comando-confermato.md) | cancellare o svuotare una sede dal Web solo con il comando confermato |
+| [docs/adr/0202-da-decidere-e-decisione-voce-per-voce.md](./adr/0202-da-decidere-e-decisione-voce-per-voce.md) | «Da decidere» e decisione voce per voce di una visita |
+| [docs/adr/0203-pacchetti-prestazioni-territoriali.md](./adr/0203-pacchetti-prestazioni-territoriali.md) | Pacchetti di prestazioni per diagnosi nel modulo Lombardia |
+| [docs/adr/0204-servizio-locale-della-voce.md](./adr/0204-servizio-locale-della-voce.md) | Servizio locale della voce |
+| [docs/adr/0205-documenti-dal-fascicolo.md](./adr/0205-documenti-dal-fascicolo.md) | documenti dal Fascicolo Sanitario Elettronico nell'import Dossier |
+| [docs/adr/0206-operatore-locale-da-riga-di-comando.md](./adr/0206-operatore-locale-da-riga-di-comando.md) | operatore locale da riga di comando |
+| [docs/adr/0209-chat-desktop-e-proiezione-clinica.md](./adr/0209-chat-desktop-e-proiezione-clinica.md) | Quali dati della scheda può ricevere la chat desktop |
 
-[ADR 0165 — Canale di accesso della chat alla sessione GPUI](adr/0165-native-chat-access-channel.md): protocollo C4a senza contenuti clinici, proposta e prove richieste. Resta come storia del client GPUI, uscito con l'ADR 0207.
+## Analisi e fonti
 
-- [ADR0169](adr/0169-gpui-ambulatory-destructive-commands.md): doppia autorità e snapshot per due comandi amministrativi nominati.
+| File | Scopo |
+| --- | --- |
+| [docs/analysis/2026-10-31-chat-catalog-fabric/catalogo-operativo.md](./analysis/2026-10-31-chat-catalog-fabric/catalogo-operativo.md) | Raccordo tra capacità Fabric, controlli di accesso, consumatori e test |
+| [docs/analysis/2026-11-17-agent-writer-composition.md](./analysis/2026-11-17-agent-writer-composition.md) | Composizione dei writer per la cassetta della visita |
+| [docs/analysis/2026-11-17-clinical-writer-cores.md](./analysis/2026-11-17-clinical-writer-cores.md) | Composizione sincrona dei writer clinici |
 
-## Punti di innesto territoriali, proposta del 29 ottobre 2026
+## Progettazione dell’interfaccia
 
-- [adr/0170-territorial-service-extension-points.md](./adr/0170-territorial-service-extension-points.md): ADR Proposed: nove punti di innesto e manifesto dei servizi, estensione di 0158.
-- [territorial/lombardia-services-and-prerequisites.md](./territorial/lombardia-services-and-prerequisites.md): Dodici servizi, priorità PRREG/GCM e prerequisiti Ente/Software House ancora aperti.
+| File | Scopo |
+| --- | --- |
+| [docs/design/punto-inchiostro/01-specifica.md](./design/punto-inchiostro/01-specifica.md) | Specifica |
+| [docs/design/punto-inchiostro/02-piattaforme-e-schermate.md](./design/punto-inchiostro/02-piattaforme-e-schermate.md) | Piattaforme e schermate |
+| [docs/design/punto-inchiostro/03-ascolto-della-visita.md](./design/punto-inchiostro/03-ascolto-della-visita.md) | Ascolto della visita |
+| [docs/design/punto-inchiostro/04-primo-sguardo-e-controlli.md](./design/punto-inchiostro/04-primo-sguardo-e-controlli.md) | Stabile e cambiato: scheda e controlli della 0.9.1 |
+| [docs/design/punto-inchiostro/05-sistema-web.md](./design/punto-inchiostro/05-sistema-web.md) | Sistema Web: comandi e geometrie |
+| [docs/design/punto-inchiostro/README.md](./design/punto-inchiostro/README.md) | Punto d'inchiostro: dossier per chi implementa |
 
-- `docs/analysis/2026-10-31-chat-catalog-fabric/catalogo-operativo.md`: raccordo generato tra capacità Fabric, servizi, controlli di accesso, consumatori e test; limiti delle prove sorgente.
+## Guide, plugin e licenze
+
+| File | Scopo |
+| --- | --- |
+| [docs/desktop-chat.md](./desktop-chat.md) | Collegare una chat desktop |
+| [docs/territorial/lombardia-services-and-prerequisites.md](./territorial/lombardia-services-and-prerequisites.md) | Dodici servizi, priorità PRREG/GCM e prerequisiti Ente e Software House |
+| [lib/fixtures/archive-v090/README.md](../lib/fixtures/archive-v090/README.md) | Archivio della 0.9.0 pubblicata (dati inventati) |
+| [licenses/who-icd11/NOTICE.md](../licenses/who-icd11/NOTICE.md) | ICD-11: attribuzione e licenza |
+| [plugins/mediflow-ambulatorio/PROVA.md](../plugins/mediflow-ambulatorio/PROVA.md) | Prova sintetica del plugin in Codex CLI |
+| [plugins/mediflow-ambulatorio/README.md](../plugins/mediflow-ambulatorio/README.md) | MediFlow Ambulatorio per Codex |
+| [plugins/mediflow-ambulatorio/skills/ambulatorio-visita/SKILL.md](../plugins/mediflow-ambulatorio/skills/ambulatorio-visita/SKILL.md) | MediFlow Ambulatorio |
+| [plugins/mediflow-local-ui/README.md](../plugins/mediflow-local-ui/README.md) | MediFlow locale · pacchetto privato 0.1.0 |
+| [plugins/mediflow-local-ui/skills/local-ui/SKILL.md](../plugins/mediflow-local-ui/skills/local-ui/SKILL.md) | Navigazione locale guidata dalla chat |
+
+## Modelli e prove formali
+
+| File | Scopo |
+| --- | --- |
+| [docs/formal/agent-item-decision/README.md](./formal/agent-item-decision/README.md) | Decisione voce per voce di una visita |
+| [docs/formal/agent-unlock/README.md](./formal/agent-unlock/README.md) | Rinnovo dei mandati allo sblocco |
+| [docs/formal/agent-visit-confirmation/README.md](./formal/agent-visit-confirmation/README.md) | Conferma nativa di una visita |
+| [docs/formal/ambulatory-destructive-flow/README.md](./formal/ambulatory-destructive-flow/README.md) | Potatura dei flow ambulatoriali e sessione web P3 dedicata |
+| [docs/formal/archive-maintenance/README.md](./formal/archive-maintenance/README.md) | Sostituzione in manutenzione esclusiva |
+| [docs/formal/archive-swap-recovery/README.md](./formal/archive-swap-recovery/README.md) | Recupero dopo la sostituzione del file SQLite |
+| [docs/formal/cassette-deposit-revision/README.md](./formal/cassette-deposit-revision/README.md) | Revisione della cassetta durante il deposito |
+| [docs/formal/cassette-review-expiry/README.md](./formal/cassette-review-expiry/README.md) | Revisione medica dopo la scadenza del mandato o lo scollegamento dell’agente |
+| [docs/formal/credential-generation/README.md](./formal/credential-generation/README.md) | Cambio e recupero della passphrase |
+| [docs/formal/document-create-tuple/README.md](./formal/document-create-tuple/README.md) | Nuova scheda da documento |
+| [docs/formal/durable-therapy-command/README.md](./formal/durable-therapy-command/README.md) | Ricevuta del comando di stato della terapia |
+| [docs/formal/first-visit-recipient/README.md](./formal/first-visit-recipient/README.md) | La prima scrittura della visita |
+| [docs/formal/manual-web-lock/README.md](./formal/manual-web-lock/README.md) | Blocco manuale Web e richieste pendenti |
+| [docs/formal/patient-import-reconciliation/README.md](./formal/patient-import-reconciliation/README.md) | Rilettura di una riga di importazione incerta |
+
+## Prove di qualità
+
+| File | Scopo |
+| --- | --- |
+| [docs/quality/desktop-chat/host-matrix.md](./quality/desktop-chat/host-matrix.md) | Chat desktop: matrice degli host |
+| [docs/quality/intelligence/2026-11-13-ollama/metodo-v2.md](./quality/intelligence/2026-11-13-ollama/metodo-v2.md) | Metodo v2, emendamento Ollama 0.40.16 |
+| [docs/quality/intelligence/2026-11-14-ollama/metodo-v3.md](./quality/intelligence/2026-11-14-ollama/metodo-v3.md) | Metodo v3, seconda tornata |
+| [docs/quality/intelligence/2026-11-14-ollama/resume-method.md](./quality/intelligence/2026-11-14-ollama/resume-method.md) | Ripresa dopo interruzione esterna |

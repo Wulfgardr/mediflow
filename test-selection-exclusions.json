@@ -195,6 +195,11 @@
     "owner": "@Wulfgardr"
   },
   {
+    "path": "scripts/repository-guards.mjs",
+    "reason": "Runner verificato da scripts/repository-guards.test.mjs. Convalida gli argomenti --self-test dei controlli che avvia.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "scripts/fixtures/exemption-import-session.ts",
     "reason": "WUL-729: synthetic session fixture loaded lazily after isolated SQLite bootstrap by the selected AIFA route test; verified by the dedicated lazy-edge adapter.",
     "owner": "@Wulfgardr"

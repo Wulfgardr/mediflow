@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSON_SCHEMA, load } from 'js-yaml';
+import { guardManifest, guardScript, guardWorkflow, repositoryGuardBinding, repositoryGuardGroups } from './repository-guards.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -66,6 +67,16 @@ export function checkCiGuardsWired(root, exemptions = EXEMPT_CI_GUARDS) {
         .sort();
     const wired = collectWiredCiScripts(root);
     const errors = [];
+
+    if (wired.has(guardScript)) {
+        const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+        try {
+            repositoryGuardBinding(read(guardWorkflow), scripts);
+            for (const name of extractNpmRuns(repositoryGuardGroups(read(guardManifest)).flat().join('\n'))) wired.add(name);
+        } catch (error) {
+            errors.push(`REPOSITORY_GUARD_BINDING: ${error.message}`);
+        }
+    }
 
     for (const name of guardScripts) {
         const isWired = wired.has(name);

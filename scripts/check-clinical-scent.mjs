@@ -1,5 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { checkDashCopy, readDashCopy } from './clinical-copy-dash.mjs';
 
 export const surfaces = {
     'Home e scheda': [
@@ -147,11 +149,15 @@ export function checkClinicalScent(rows, allowed = exceptions) {
 if (import.meta.main) {
     const rows = Object.entries(surfaces).flatMap(([surface, files]) => files.flatMap(file => clinicalCopy(file, readFileSync(file, 'utf8')).map(row => ({ ...row, surface }))));
     const result = checkClinicalScent(rows);
-    if (process.argv.includes('--json')) console.log(JSON.stringify({ files: Object.values(surfaces).flat().length, labels: rows.length, ...result }, null, 2));
+    const dashBaseline = JSON.parse(readFileSync(new URL('./clinical-copy-dash-baseline.json', import.meta.url), 'utf8'));
+    const dashCopy = checkDashCopy(readDashCopy(fileURLToPath(new URL('..', import.meta.url)), Object.values(surfaces).flat()), dashBaseline);
+    if (process.argv.includes('--json')) console.log(JSON.stringify({ files: Object.values(surfaces).flat().length, labels: rows.length, ...result, dashCopy }, null, 2));
     else {
         for (const row of result.violations) console.error(`${row.file}:${row.line} ${row.terms.join(', ')} | ${row.text}`);
         for (const entry of result.stale) console.error(`Remove unused clinical copy exception: ${entry.file} | ${entry.text}`);
+        for (const row of dashCopy.violations) console.error(`CLINICAL_COPY_EM_DASH: ${row.file}:${row.line}. Sostituisci il trattino lungo.`);
+        for (const row of dashCopy.stale) console.error(`CLINICAL_COPY_STALE_BASELINE: rimuovi l’eccezione di ${row.file} per ${JSON.stringify(row.text)}.`);
         console.log(`${rows.length} clinical copy fragments, ${result.violations.length} unapproved technical labels, ${result.stale.length} unused exceptions.`);
     }
-    if (result.violations.length || result.stale.length) process.exitCode = 1;
+    if (result.violations.length || result.stale.length || dashCopy.violations.length || dashCopy.stale.length) process.exitCode = 1;
 }
