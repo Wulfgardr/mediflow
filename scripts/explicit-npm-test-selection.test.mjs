@@ -9,6 +9,7 @@ import { load, JSON_SCHEMA } from 'js-yaml';
 import { collectShardedPlaywrightBinding, collectSyntheticPluginSelections, collectExplicitNpmNodeTests, collectExplicitNpmSelections, collectNpmScriptBinding, collectClaimsSelfTestSelection, collectGuardSelfTestSelections, GUARD_SELF_TEST_SUITES, EXPLICIT_NPM_SUITES } from './explicit-npm-test-selection.mjs';
 import { collectUnitTestFiles } from './unit-test-selection.mjs';
 import { checkTestSelection } from './check-test-selection.mjs';
+import { guardCall, guardManifest, guardScript, guardScriptBody } from './repository-guards.mjs';
 
 const sourceRoot = fileURLToPath(new URL('..', import.meta.url));
 const target = 'test:launcher-helpers';
@@ -71,6 +72,13 @@ function fixture(t) {
     const job = workflow.jobs[suite.job] ??= { 'runs-on': 'ubuntu-latest', steps: [] };
     job.steps.push({ run: `npm run ${suite.script}`, ...(suite.stepIf ? { if: suite.stepIf } : {}) });
   }
+  const guards = workflows[claimsWorkflow].jobs['repository-guards'];
+  write(root, guardManifest, guards.steps.map(step => [step.run]));
+  guards.steps = [
+    { id: 'install', run: 'npm ci && npm run prepare:dependencies' },
+    { run: guardCall },
+  ];
+  pkg.scripts[guardScript] = guardScriptBody;
   write(root, 'package.json', pkg);
   for (const [file, workflow] of Object.entries(workflows)) write(root, file, workflow);
   return root;
@@ -132,9 +140,7 @@ function claimsFixture(t) {
   const root = fixture(t);
   write(root, claimsFile, 'throw new Error("Claims guard must not execute");');
   change(root, 'package.json', pkg => { pkg.scripts['check:claims'] = `node ${claimsFile}`; });
-  change(root, claimsWorkflow, workflow => {
-    workflow.jobs['repository-guards'].steps.push({ run: `npm run check:claims\n${claimsCall}` });
-  });
+  change(root, guardManifest, groups => { groups.push(['npm run check:claims', claimsCall]); });
   return root;
 }
 function claimsChange(root, mutate) {
@@ -154,7 +160,7 @@ test('Claims self-test selects the actual guard and records the argument-bearing
   assert.deepEqual(selection.errors, []);
   assert.deepEqual(selection.binding.commands, ['check:claims', 'check:claims -- --self-test']);
   assert.equal(selection.binding.job, 'repository-guards');
-  assert.equal(selection.binding.stepIf, "${{ !cancelled() && steps.install.outcome == 'success' }}");
+  assert.equal(selection.binding.stepIf, null);
 });
 
 test('Claims self-test requires its exact arguments once and rejects ordinary scans or shell mentions', t => {
@@ -165,12 +171,12 @@ test('Claims self-test requires its exact arguments once and rejects ordinary sc
     `${claimsCall}\nnpm run check:other -- --self-test`,
   ]) {
     const root = claimsFixture(t);
-    claimsChange(root, (job, step) => { step.run = run; });
-    claimsRejected(root, /exactly one literal CI call/);
+    change(root, guardManifest, groups => { groups[groups.length - 1] = run ? run.split('\n') : []; });
+    claimsRejected(root, /mancanti|non supportato|duplicato|command or companion missing/);
   }
   const root = claimsFixture(t);
   claimsChange(root, job => { job.steps.push({ run: claimsCall }); });
-  claimsRejected(root, /found 2/);
+  claimsRejected(root, /deve eseguire una sola volta/);
 });
 
 test('Claims self-test missing or changed npm entrypoint never promotes the guard file', t => {
@@ -205,7 +211,7 @@ test('Claims argument-bearing call retains CI disabled, failure and execution-co
       if (level === 'job' && ['working-directory', 'shell'].includes(key)) job.defaults = { run: { [key]: value } };
       else (level === 'job' ? job : step)[key] = value;
     });
-    claimsRejected(root, /Disabled|Unsupported|repository root/);
+    claimsRejected(root, /deve eseguire una sola volta/);
   }
 });
 
@@ -240,6 +246,8 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(Object.fromEntries(Object.entries(actual).map(([id, value]) => [id, value.files])), {
     'npm:test:launcher-helpers': ['scripts/launcher-helpers.test.mjs', 'scripts/windows-system-command.test.mjs'],
     'npm:test:release-usage': ['scripts/check-release-usage.test.mjs'],
+    'npm:test:repository-guards': ['scripts/repository-guards.test.mjs'],
+    'npm:test:markdown-index': ['scripts/check-markdown-index.test.mjs'],
     'npm:test:formal-coverage': ['scripts/check-formal-coverage.test.mjs'],
     'npm:test:test-vacuity': ['scripts/check-test-vacuity.test.mjs'],
     'npm:test:clinical-scent': ['scripts/check-clinical-scent.test.mjs'],
@@ -448,7 +456,7 @@ test('required guard self-tests select real entrypoints and preserve exact CI pr
     const script = id.slice(4, -':self-test'.length);
     assert.deepEqual(selection.binding.commands, [script === 'check:openapi:drift'
       ? 'check:openapi:drift -- --base-ref origin/main' : script, `${script} -- --self-test`]);
-    assert.equal(selection.binding.stepIf, "${{ !cancelled() && steps.install.outcome == 'success' }}");
+    assert.equal(selection.binding.stepIf, null);
   }
 });
 
@@ -456,8 +464,8 @@ function guardFixture(t, suite) {
   const root = fixture(t);
   write(root, suite.file, 'throw new Error("Guard must not execute during selection");');
   change(root, 'package.json', pkg => { pkg.scripts[suite.script] = `node ${suite.file}`; });
-  change(root, suite.workflow, workflow => {
-    workflow.jobs[suite.job].steps.push({ run: `npm run ${suite.companionCall ?? suite.script}\nnpm run ${suite.script} -- --self-test` });
+  change(root, guardManifest, groups => {
+    groups.push([`npm run ${suite.companionCall ?? suite.script}`, `npm run ${suite.script} -- --self-test`]);
   });
   return root;
 }
@@ -466,9 +474,9 @@ test('each new guard fails closed for missing self-test, changed npm body or dup
   for (const suite of GUARD_SELF_TEST_SUITES.slice(1)) {
     const call = `npm run ${suite.script} -- --self-test`;
     for (const mutate of [
-      root => claimsChange(root, (job, step) => { step.run = `npm run ${suite.companionCall ?? suite.script}`; }),
+      root => change(root, guardManifest, groups => { groups.at(-1).pop(); }),
       root => change(root, 'package.json', pkg => { pkg.scripts[suite.script] += ' --filter=one'; }),
-      root => claimsChange(root, job => { job.steps.push({ run: call }); }),
+      root => change(root, guardManifest, groups => { groups.push([call]); }),
     ]) {
       const root = guardFixture(t, suite);
       assert.deepEqual(collectGuardSelfTestSelections(root)[suite.id].files, [suite.file]);
@@ -476,7 +484,7 @@ test('each new guard fails closed for missing self-test, changed npm body or dup
       const selection = collectGuardSelfTestSelections(root)[suite.id];
       assert.deepEqual(selection.files, []);
       assert.equal(selection.binding, null);
-      assert.match(selection.errors.join('\n'), /Required npm command changed or missing|exactly one literal CI call/);
+      assert.match(selection.errors.join('\n'), /Required npm command changed or missing|command or companion missing|duplicato/);
     }
   }
 });
@@ -486,10 +494,10 @@ test('OpenAPI companion arguments are exact and restricted to its own self-test 
   for (const companion of ['check:openapi:drift -- --base-ref other',
     'check:openapi:drift -- --base-ref origin/main || true', 'check:other -- --base-ref origin/main']) {
     const root = guardFixture(t, suite);
-    claimsChange(root, (job, step) => { step.run = `npm run ${companion}\nnpm run ${suite.script} -- --self-test`; });
-    assert.match(collectGuardSelfTestSelections(root)[suite.id].errors.join('\n'), /exactly one literal CI call/);
+    change(root, guardManifest, groups => { groups.at(-1)[0] = `npm run ${companion}`; });
+    assert.match(collectGuardSelfTestSelections(root)[suite.id].errors.join('\n'), /non supportato/);
   }
   const root = claimsFixture(t);
-  claimsChange(root, (job, step) => { step.run = `npm run ${suite.companionCall}\n${claimsCall}`; });
-  claimsRejected(root, /exactly one literal CI call/);
+  change(root, guardManifest, groups => { groups.at(-1)[0] = `npm run ${suite.companionCall}`; });
+  claimsRejected(root, /command or companion missing/);
 });
