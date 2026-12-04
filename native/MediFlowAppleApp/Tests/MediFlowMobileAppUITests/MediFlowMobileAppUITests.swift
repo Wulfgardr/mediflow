@@ -879,18 +879,16 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let openEntry = app.buttons["homebase-open-new-entry-button"]
         XCTAssertTrue(scrollDown(to: openEntry, requireHittable: true))
         openEntry.tap()
-        let title = app.textFields["homebase-new-entry-title-field"]
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertTrue(scrollDown(to: title, requireHittable: true))
-        title.tap()
-        title.typeText("Bozza sintetica adattiva")
         let paragraph = app.textViews.matching(NSPredicate(
             format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
         )).firstMatch
-        XCTAssertTrue(scrollDown(to: paragraph, requireHittable: true))
-        paragraph.tap()
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Writing starts in the clinical text")
         paragraph.typeText("Synthetic note: preserve the complete draft without saving.")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let title = app.textFields["homebase-new-entry-title-field"]
+        XCTAssertTrue(scrollDown(to: title, requireHittable: true))
+        title.tap()
+        title.typeText("Bozza sintetica adattiva")
 
         for width in [1000, 650, 400, 1000, 400] {
             app.buttons["layout-test-width-\(width)"].tap()
@@ -2995,7 +2993,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(revealInteropControl(openEntry))
         XCTAssertFalse(app.textFields["homebase-new-entry-title-field"].exists)
         openEntry.tap()
-        fillInteropField("homebase-new-entry-title-field", value: input.writeTitle)
         let paragraphs = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"))
         XCTAssertTrue(paragraphs.element.waitForExistence(timeout: 10))
         XCTAssertEqual(paragraphs.count, 1)
@@ -3005,6 +3002,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         paragraph.tap()
         paragraph.typeText(input.writeBody)
         XCTAssertEqual(paragraph.value as? String, input.writeBody)
+        fillInteropField("homebase-new-entry-title-field", value: input.writeTitle)
         openPatientSection(.documents)
         XCTAssertFalse(app.textFields["homebase-new-entry-title-field"].exists)
         openPatientSection(.diary)
@@ -3299,7 +3297,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(revealInteropControl(openEntry))
         XCTAssertEqual(openEntry.label, "Scrivi la visita")
         openEntry.tap()
-        fillInteropField("homebase-new-entry-title-field", value: newTitle)
         let newParagraphs = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"))
         XCTAssertTrue(newParagraphs.element.waitForExistence(timeout: 10))
         XCTAssertEqual(newParagraphs.count, 1)
@@ -3308,6 +3305,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         newParagraph.tap()
         newParagraph.typeText(newBody)
         XCTAssertEqual(newParagraph.value as? String, newBody)
+        fillInteropField("homebase-new-entry-title-field", value: newTitle)
         XCTAssertTrue(app.buttons["homebase-create-entry-button"].isEnabled)
 
         let edit = app.buttons["homebase-edit-entry-button-\(entryID)"]

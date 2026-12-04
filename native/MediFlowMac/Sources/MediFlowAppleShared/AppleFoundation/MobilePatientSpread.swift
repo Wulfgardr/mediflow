@@ -9,7 +9,8 @@ struct MobilePatientSpread: Equatable {
 
     static func read(from geometry: GeometryProxy) -> Self? {
         MobilePatientSpreadGeometry.resolve(
-            containerSize: geometry.size, divisions: divisions(in: geometry),
+            containerSize: geometry.size, leadingInset: geometry.safeAreaInsets.leading,
+            trailingInset: geometry.safeAreaInsets.trailing, divisions: divisions(in: geometry),
             isPhone: UIDevice.current.userInterfaceIdiom == .phone
         ).map { Self(leadingWidth: $0.leadingWidth, trailingWidth: $0.trailingWidth, separation: $0.separation) }
     }
