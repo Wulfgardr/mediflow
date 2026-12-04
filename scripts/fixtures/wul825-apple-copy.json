@@ -229,33 +229,6 @@
     ]
   },
   {
-    "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleRolloutModel.swift",
-    "removed": [
-      "Estensione di `/api/v1/network/*` con primi write path non-AI e stessa semantica di audit/conflitto del core.",
-      "Il backend locale e `/api/v1/network/*` read-only esistono gia. Pairing, HTTPS LAN e discovery Bonjour hanno smoke ripetibile; il bundle packaged supervisiona WebRuntime e proxy TLS.",
-      "La app macOS espone il readiness del bootstrap locale e il bundle packaged supervisiona backend e proxy TLS; Ollama resta diagnostico, mentre Docker è fuori scope e non app-managed. L'AI mobile resta separata dal data plane clinico.",
-      "La prima wave mobile resta non-AI e paired-first.",
-      "Nessun comando AI remoto in questa wave",
-      "Pairing harden su LAN fidata",
-      "Parita Apple-wide non-AI",
-      "Read/write non-AI dipendono da boundary paired",
-      "Runtime locale e AI plane",
-      "macOS packaged runtime host"
-    ],
-    "added": [
-      "Abbinamento harden su LAN fidata",
-      "Estensione di `/api/v1/network/*` con primi write path non-IA e stessa semantica di audit/conflitto del core.",
-      "Il backend locale e `/api/v1/network/*` read-only esistono gia. Abbinamento, HTTPS LAN e discovery Bonjour hanno smoke ripetibile; il bundle packaged supervisiona WebRuntime e proxy TLS.",
-      "La app macOS espone il readiness del bootstrap locale e il bundle packaged supervisiona backend e proxy TLS; Ollama resta diagnostico, mentre Docker è fuori scope e non app-managed. L'IA mobile resta separata dal data plane clinico.",
-      "La prima wave mobile resta non-IA e paired-first.",
-      "Nessun comando IA remoto in questa wave",
-      "Parita Apple-wide non-IA",
-      "Read/write non-IA dipendono da boundary paired",
-      "Runtime locale e IA plane",
-      "macOS packaged runtime home-base"
-    ]
-  },
-  {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/HomeBaseOptionalServicesProbe.swift",
     "removed": [
       "Ollama (AI locale)"
