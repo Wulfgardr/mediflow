@@ -29,17 +29,19 @@ final class MobilePatientSpreadUITests: XCTestCase {
         let chart = elements(app, "patient-spread-chart").firstMatch
         let sections = elements(app, "patient-section-navigation").firstMatch
         XCTAssertTrue(sections.waitForExistence(timeout: 10))
-        XCTAssertLessThanOrEqual(sections.frame.maxX, chart.frame.maxX + 1)
         XCTAssertGreaterThanOrEqual(sections.frame.minX, chart.frame.minX - 1)
         let pills = chart.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "patient-section-")).allElementsBoundByIndex
         XCTAssertEqual(pills.count, 8)
         XCTAssertEqual(Set(pills.map { ($0.frame.midY * 2).rounded() / 2 }).count, 1, "Le sezioni restano su una riga anche a testo grande")
-        XCTAssertTrue(chart.buttons["patient-section-overview"].isHittable)
+        let firstPill = chart.buttons["patient-section-overview"]
+        XCTAssertTrue(firstPill.isHittable)
+        XCTAssertGreaterThanOrEqual(firstPill.frame.minX, chart.frame.minX)
+        XCTAssertLessThanOrEqual(firstPill.frame.maxX, chart.frame.maxX)
         chart.scrollViews["patient-chart-scroll-view"].swipeUp()
         let allergy = elements(app, "patient-allergy-pill").firstMatch
         XCTAssertTrue(allergy.isHittable)
         XCTAssertTrue(allergy.label.contains("Amoxicillina"))
-        XCTAssertTrue(sections.isHittable)
+        XCTAssertTrue(firstPill.isHittable, "Le sezioni restano raggiungibili scorrendo la scheda")
     }
 
     func testOpenSpreadKeepsTheDiaryDraftAcrossClosingAndReopening() throws {
@@ -140,18 +142,18 @@ final class MobilePatientSpreadUITests: XCTestCase {
         openEntry.tap()
         let column = elements(app, "patient-spread-diary").firstMatch
         let scroll = column.scrollViews.firstMatch
+        let paragraph = app.textViews.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
+        )).firstMatch
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "La scrittura parte dal testo clinico")
+        let draftBody = "Controllo concordato. Nessun nuovo dato registrato."
+        paragraph.typeText(draftBody)
         let title = app.textFields["homebase-new-entry-title-field"]
         XCTAssertTrue(reveal(title, in: scroll, below: diaryBar, app: app))
         let draftTitle = "Bozza sintetica Duo"
         title.tap()
         title.typeText(draftTitle)
-        let paragraph = app.textViews.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
-        )).firstMatch
-        XCTAssertTrue(reveal(paragraph, in: scroll, below: diaryBar, app: app))
-        paragraph.tap()
-        let draftBody = "Controllo concordato. Nessun nuovo dato registrato."
-        paragraph.typeText(draftBody)
 
         XCTContext.runActivity(named: "WUL1001_FOLD_CLOSE") { _ in
             XCTAssertTrue(column.waitForNonExistence(timeout: 30))
@@ -214,25 +216,34 @@ final class MobilePatientSpreadUITests: XCTestCase {
     func testOpenSpreadSplitsListAndChartWhenTheFoldIsNotReported() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENTS"] = "1"
-        app.launchEnvironment["MEDIFLOW_APPLE_DEV_SKIP_KEYCHAIN"] = "1"
-        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_UNREPORTED_FOLD"] = "1"
-        app.launch()
-        defer { app.terminate() }
-        let row = app.buttons["patient-cell-uitest-1"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
-        try XCTSkipUnless(app.frame.width >= 660, "Richiede il simulatore Duo aperto")
-        let list = elements(app, "patient-spread-worklist").firstMatch
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "Senza piega dichiarata il Duo aperto resta affiancato")
-        row.tap()
-        let chart = elements(app, "patient-spread-chart").firstMatch
-        XCTAssertTrue(chart.waitForExistence(timeout: 10))
-        let identity = elements(app, "patient-detail-name").firstMatch
-        XCTAssertTrue(identity.waitForExistence(timeout: 10))
-        assertSeparated(row, identity, leading: list, trailing: chart)
-        XCTAssertEqual(list.frame.width, chart.frame.width, accuracy: 1)
-        XCTAssertGreaterThan(chart.frame.minX - list.frame.maxX, 0, "Le due metà lasciano libero il centro")
-        XCTAssertEqual((list.frame.maxX + chart.frame.minX) / 2, app.frame.midX, accuracy: 1)
+        var panes: [String: (list: CGRect, chart: CGRect, name: CGRect)] = [:]
+        for fold in ["reported", "unreported"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENTS"] = "1"
+            app.launchEnvironment["MEDIFLOW_APPLE_DEV_SKIP_KEYCHAIN"] = "1"
+            app.launchEnvironment["MEDIFLOW_APPLE_UITEST_UNREPORTED_FOLD"] = fold == "unreported" ? "1" : nil
+            app.launch()
+            defer { app.terminate() }
+            let row = app.buttons["patient-cell-uitest-1"]
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            try XCTSkipUnless(app.frame.width >= 660, "Richiede il simulatore Duo aperto")
+            let list = elements(app, "patient-spread-worklist").firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 10), "Duo aperto, piega \(fold): elenco e scheda restano affiancati")
+            row.tap()
+            let chart = elements(app, "patient-spread-chart").firstMatch
+            XCTAssertTrue(chart.waitForExistence(timeout: 10))
+            let identity = elements(app, "patient-detail-name").firstMatch
+            XCTAssertTrue(identity.waitForExistence(timeout: 10))
+            assertSeparated(row, identity, leading: list, trailing: chart)
+            panes[fold] = (row.frame, chart.frame, identity.frame)
+        }
+        let reported = try XCTUnwrap(panes["reported"])
+        let unreported = try XCTUnwrap(panes["unreported"])
+        for (assumed, measured, name) in [(unreported.list, reported.list, "riga dell’elenco"),
+                                          (unreported.chart, reported.chart, "scheda"),
+                                          (unreported.name, reported.name, "nome del paziente")] {
+            XCTAssertEqual(assumed.minX, measured.minX, accuracy: 1, "\(name): il ripiego deve cadere dove sta la cerniera")
+            XCTAssertEqual(assumed.maxX, measured.maxX, accuracy: 1, "\(name): il ripiego deve cadere dove sta la cerniera")
+        }
     }
 }

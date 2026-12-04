@@ -88,9 +88,10 @@ struct MobilePatientSpreadGeometry: Equatable {
 
     static let minimumUndividedWidth: CGFloat = 660
     static let minimumUndividedHeight: CGFloat = 560
-    static let undividedSeparation: CGFloat = 24
+    static let undividedSeparation: CGFloat = 40
 
-    static func resolve(containerSize: CGSize, divisions: [Division], isPhone: Bool) -> Self? {
+    static func resolve(containerSize: CGSize, leadingInset: CGFloat = 0, trailingInset: CGFloat = 0,
+                        divisions: [Division], isPhone: Bool) -> Self? {
         let width = containerSize.width
         guard width.isFinite, width > 0 else { return nil }
         if let fold = divisions.first(where: { $0.frame.height > $0.frame.width }) {
@@ -101,8 +102,10 @@ struct MobilePatientSpreadGeometry: Equatable {
         }
         guard divisions.isEmpty, isPhone, width >= minimumUndividedWidth,
               containerSize.height >= minimumUndividedHeight else { return nil }
-        let half = (width - undividedSeparation) / 2
-        guard half >= PatientsWorkspaceLayout.minimumListWidth else { return nil }
-        return Self(leadingWidth: half, trailingWidth: half, separation: undividedSeparation)
+        let screenCentre = (leadingInset + width + trailingInset) / 2 - leadingInset
+        let leading = screenCentre - undividedSeparation / 2
+        let trailing = width - screenCentre - undividedSeparation / 2
+        guard min(leading, trailing) >= PatientsWorkspaceLayout.minimumListWidth else { return nil }
+        return Self(leadingWidth: leading, trailingWidth: trailing, separation: undividedSeparation)
     }
 }
