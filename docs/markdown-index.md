@@ -361,9 +361,6 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | File | Scopo |
 | --- | --- |
 | [docs/analysis/2026-10-31-chat-catalog-fabric/catalogo-operativo.md](./analysis/2026-10-31-chat-catalog-fabric/catalogo-operativo.md) | Raccordo tra capacità Fabric, controlli di accesso, consumatori e test |
-| [docs/analysis/2026-11-17-agent-audit-provenance.md](./analysis/2026-11-17-agent-audit-provenance.md) | Schema 12 e provenienza delle proposte agenti |
-| [docs/analysis/2026-11-17-agent-mandate.md](./analysis/2026-11-17-agent-mandate.md) | Mandato agenti nella UI fidata |
-| [docs/analysis/2026-11-17-agent-pairing.md](./analysis/2026-11-17-agent-pairing.md) | Abbinamento e credenziale di un agente |
 | [docs/analysis/2026-11-17-agent-writer-composition.md](./analysis/2026-11-17-agent-writer-composition.md) | Composizione dei writer per la cassetta della visita |
 | [docs/analysis/2026-11-17-clinical-writer-cores.md](./analysis/2026-11-17-clinical-writer-cores.md) | Composizione sincrona dei writer clinici |
 
@@ -419,4 +416,3 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | [docs/quality/intelligence/2026-11-13-ollama/metodo-v2.md](./quality/intelligence/2026-11-13-ollama/metodo-v2.md) | Metodo v2, emendamento Ollama 0.40.16 |
 | [docs/quality/intelligence/2026-11-14-ollama/metodo-v3.md](./quality/intelligence/2026-11-14-ollama/metodo-v3.md) | Metodo v3, seconda tornata |
 | [docs/quality/intelligence/2026-11-14-ollama/resume-method.md](./quality/intelligence/2026-11-14-ollama/resume-method.md) | Ripresa dopo interruzione esterna |
-| [docs/quality/intelligence/ricevute.md](./quality/intelligence/ricevute.md) | Ricevute delle celle I-0 |
