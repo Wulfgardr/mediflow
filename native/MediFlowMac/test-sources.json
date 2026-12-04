@@ -33,7 +33,7 @@
     "APIContractsTests.swift",
     "AppleAppearanceStoreTests.swift",
     "AppleFoundationLaunchOverridesTests.swift",
-    "AppleRolloutModelTests.swift",
+    "ClinicalWorkspaceSectionTests.swift",
     "CatalogSelectionTests.swift",
     "CheckupFilteringTests.swift",
     "ClinicalCardStyleTests.swift",

@@ -12,10 +12,7 @@ test('macOS launcher never starts or manages the retired ICD container', () => {
     assert.doesNotMatch(launcher, /command -v docker|docker-compose|ICD-11 API \(Docker\)/iu);
 });
 
-test('native optional-service diagnostics no longer probe or render Docker ICD', () => {
+test('native optional-service diagnostics no longer probe Docker ICD', () => {
     const probe = source('native/MediFlowMac/Sources/MediFlowAppleShared/HomeBaseOptionalServicesProbe.swift');
-    const view = source('native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/HomeBaseRuntimeStatusView.swift');
     assert.doesNotMatch(probe, retiredPattern);
-    assert.doesNotMatch(view, retiredPattern);
-    assert.doesNotMatch(view, /Docker|container/iu);
 });

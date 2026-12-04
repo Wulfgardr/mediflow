@@ -38,6 +38,10 @@ struct PairedPatientDiarySection: View {
     @Binding var attachmentDetailCandidate: HomeBaseAttachmentSummary?
     var usesRegionalControls = false
     var showsVisitChanges = false
+    var writingHeight: CGFloat?
+    #if os(iOS)
+    @State private var regionalWritingHeight: CGFloat?
+    #endif
 
     /* the final layout keeps labels visible at narrow and AX widths. */
     @ViewBuilder
@@ -87,7 +91,7 @@ struct PairedPatientDiarySection: View {
             #if os(iOS)
             if model.activePatientSection != .diary {
                 Text("Diario clinico")
-                    .font(.headline)
+                    .mobileChartRole(.zone)
                     .accessibilityAddTraits(.isHeader)
             }
             if model.entries.count >= PairedPatientsWorkspaceSupport.clinicalPreviewCap {
@@ -207,6 +211,7 @@ struct PairedPatientDiarySection: View {
                             .id("patient-spread-diary-top")
                     }
                     .clipped()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { regionalWritingHeight = $0 }
                     .onChange(of: isCreatingEntry) { _, _ in
                         scroll.scrollTo("patient-spread-diary-top", anchor: .top)
                     }
@@ -217,6 +222,14 @@ struct PairedPatientDiarySection: View {
         }
         #else
         diaryContent
+        #endif
+    }
+
+    private var composerWritingHeight: CGFloat? {
+        #if os(iOS)
+        usesRegionalControls ? regionalWritingHeight : writingHeight
+        #else
+        writingHeight
         #endif
     }
 
@@ -241,7 +254,7 @@ struct PairedPatientDiarySection: View {
                     capabilities: capabilities,
                     confirmsReplacingEntryTemplate: $confirmsReplacingEntryTemplate,
                     isCreatingEntry: $isCreatingEntry,
-                    showsNewEntryHeading: !usesRegionalControls
+                    writingHeight: composerWritingHeight
                 )
             }
             #if os(iOS)
@@ -395,9 +408,11 @@ struct PairedPatientDiarySection: View {
                     }
                         #if os(iOS)
                         .padding(.vertical, 14)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .bottom) { Divider() }
+                        .overlay(alignment: .bottom) {
+                            if entry.id != filteredDiaryEntries.last?.id { Divider() }
+                        }
                         #else
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,16 +452,15 @@ struct PairedPatientDiarySection: View {
     private var regionalDiaryControls: some View {
         HStack(spacing: 12) {
             if isCreatingEntry {
-                Text("Nuova voce").mobileChartRole(.island)
+                Text("Nuova voce").font(.headline)
                     .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
             } else {
                 MobileNewDiaryEntryButton(model: model)
             }
-            Spacer(minLength: 0)
             regionalDiaryMenu
         }
-        .frame(minHeight: 44)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.vertical, 8)
     }
 
     private var regionalDiaryMenu: some View {
@@ -525,28 +539,37 @@ struct MobileNewDiaryEntryButton: View {
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
+        let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
         Button {
             onOpenPatient?()
+            if model.newEntryEditorDocument.blocks.isEmpty {
+                model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
+            }
             model.activePatientSection = .diary
             model.isDiaryComposerOpen = true
         } label: {
-            Label(actionTitle, systemImage: "square.and.pencil")
-                .font(.headline)
-                .foregroundStyle(palette.onAccent)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous))
-                .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(palette.accent)
+                    .accessibilityHidden(true)
+                Text(model.hasNewEntryDraft ? "Riprendi la bozza" : "Scrivi la visita…")
+                    .font(.body)
+                    .foregroundStyle(model.hasNewEntryDraft ? palette.ink : palette.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(palette.liftedIsland, in: shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(actionTitle)
+        .accessibilityLabel(model.hasNewEntryDraft ? "Riprendi la bozza" : "Scrivi la visita")
         .disabled(model.isWorking)
         .accessibilityIdentifier("homebase-open-new-entry-button")
-    }
-
-    private var actionTitle: String {
-        model.hasNewEntryDraft ? "Riprendi la bozza" : "Nuova voce"
     }
 }
 #endif
