@@ -15,6 +15,10 @@ test('CI invokes the same npm entry point once, after dependency setup', () => {
         'npm run check:database-import-boundary',
         'npm run test:database-import-boundary',
     ]);
+    assert.deepEqual(groups.find(group => group.includes('npm run test:privacy-sentinels')), [
+        'npm run check:privacy-sentinels -- --base-ref origin/main',
+        'npm run test:privacy-sentinels',
+    ]);
     const commands = groups.flat().filter(command => command.startsWith('npm run '));
     assert.ok(commands.length > 0);
     for (const command of commands) {
