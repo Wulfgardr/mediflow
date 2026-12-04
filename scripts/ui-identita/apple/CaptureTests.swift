@@ -31,12 +31,7 @@ final class CaptureTests: XCTestCase {
         return element.exists && element.isHittable
     }
     func diary() {
-        let direct = app.buttons["patient-section-diary"]
-        if direct.exists { direct.tap() }
-        else {
-            app.buttons["patient-section-picker"].tap()
-            app.buttons.matching(NSPredicate(format:"label == %@", "Diario clinico")).firstMatch.tap()
-        }
+        app.buttons["patient-section-diary"].tap()
     }
     func patient(_ needle: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'patient-cell-' AND label CONTAINS[c] %@", needle)).firstMatch

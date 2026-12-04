@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 struct MobilePatientSpread: Equatable {
     let leadingWidth: CGFloat
@@ -7,18 +8,24 @@ struct MobilePatientSpread: Equatable {
     let separation: CGFloat
 
     static func read(from geometry: GeometryProxy) -> Self? {
+        MobilePatientSpreadGeometry.resolve(
+            containerSize: geometry.size, leadingInset: geometry.safeAreaInsets.leading,
+            trailingInset: geometry.safeAreaInsets.trailing, divisions: divisions(in: geometry),
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
+        ).map { Self(leadingWidth: $0.leadingWidth, trailingWidth: $0.trailingWidth, separation: $0.separation) }
+    }
+
+    private static func divisions(in geometry: GeometryProxy) -> [MobilePatientSpreadGeometry.Division] {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_UNREPORTED_FOLD"] == "1" { return [] }
+        #endif
         #if compiler(>=6.4.2)
         if #available(iOS 27.1, *) {
-            let width = geometry.size.width
-            guard let division = geometry.reservedRegions(kind: .division, options: .includeInactive)
-                .first(where: { !$0.isActive && $0.frame.height > $0.frame.width }) else { return nil }
-            let leading = division.frame.minX
-            let trailing = width - division.frame.maxX
-            guard min(leading, trailing) >= PatientsWorkspaceLayout.minimumListWidth else { return nil }
-            return Self(leadingWidth: leading, trailingWidth: trailing, separation: division.frame.width)
+            return geometry.reservedRegions(kind: .division, options: .includeInactive)
+                .map { MobilePatientSpreadGeometry.Division(frame: $0.frame) }
         }
         #endif
-        return nil
+        return []
     }
 
     func regions<Leading: View, Trailing: View>(

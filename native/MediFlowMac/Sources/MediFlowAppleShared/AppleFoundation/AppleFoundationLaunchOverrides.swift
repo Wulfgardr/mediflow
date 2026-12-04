@@ -17,7 +17,7 @@ struct AppleFoundationLaunchOverrides: Equatable {
         }
     }
 
-    var initialSection: AppleFoundationSection?
+    var initialSection: ClinicalWorkspaceSection?
     var serverURL: String?
     var tlsPin: String?
     var pairedClientId: String?
@@ -59,9 +59,11 @@ struct AppleFoundationLaunchOverrides: Equatable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func normalizedSection(_ value: String?) -> AppleFoundationSection? {
-        guard let normalized = normalized(value)?.lowercased() else { return nil }
-        return AppleFoundationSection(rawValue: normalized)
+    private static func normalizedSection(_ value: String?) -> ClinicalWorkspaceSection? {
+        guard let normalized = normalized(value)?.lowercased(),
+              let section = ClinicalWorkspaceSection(rawValue: normalized),
+              ClinicalNavigationArea(rawValue: normalized)?.isAvailable(on: .mobile) == true else { return nil }
+        return section
     }
 
     private static func normalizedFlag(_ value: String?) -> Bool {

@@ -141,7 +141,14 @@ final class ClinicalNativeTextView: UITextView, ClinicalInlineEditingSurface {
         set { typingAttributes = newValue }
     }
     var isComposing: Bool { markedTextRange != nil }
+    var takesFocusWhenShown = false
     func focusEditor() { becomeFirstResponder() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard takesFocusWhenShown, window != nil else { return }
+        takesFocusWhenShown = false
+        DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() }
+    }
     func finishComposition() { if markedTextRange != nil { unmarkText() } }
     func invalidateEditorSize() { invalidateIntrinsicContentSize() }
     // Read the pasteboard only for an explicit standard Paste action.
@@ -166,6 +173,8 @@ struct ClinicalInlineTextView: UIViewRepresentable {
     let controller: ClinicalInlineEditorController
     let identifier: String
     var minimumHeight: CGFloat = 44
+    var usesWritingSurfaceInsets = false
+    var takesFocusWhenShown = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator {
@@ -177,7 +186,14 @@ struct ClinicalInlineTextView: UIViewRepresentable {
         text.isScrollEnabled = false
         text.adjustsFontForContentSizeCategory = true
         text.allowsEditingTextAttributes = false
-        text.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        if usesWritingSurfaceInsets {
+            text.textContainerInset = UIEdgeInsets(top: ClinicalRichTextEditorView.WritingSurface.textInset, left: 0,
+                                                   bottom: ClinicalRichTextEditorView.WritingSurface.textInset, right: 0)
+            text.textContainer.lineFragmentPadding = 0
+        } else {
+            text.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        }
+        text.takesFocusWhenShown = takesFocusWhenShown
         text.accessibilityIdentifier = identifier
         text.accessibilityLabel = "Testo del blocco"
         text.delegate = context.coordinator

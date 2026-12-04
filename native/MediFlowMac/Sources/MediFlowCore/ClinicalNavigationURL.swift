@@ -3,7 +3,7 @@ import Foundation
 /// Presentation destinations only; none of these values is an API command.
 public enum ClinicalNavigationArea: String, CaseIterable, Sendable {
     case patients, agenda, diary, analytics, scales, settings
-    case runtime, overview, milestones, host, repertori
+    case host, repertori
 
     public func isAvailable(on platform: ClinicalNavigationPlatform) -> Bool {
         platform == .macOS || (self != .host && self != .repertori)

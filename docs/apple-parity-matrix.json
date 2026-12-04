@@ -517,7 +517,7 @@
       "area": "settings-host",
       "feature": "Diagnostica: architettura servizi + Diagnostic Hub + service health",
       "web": "ServiceArchitecturePanel + DiagnosticHub introspezione servizi host (app/settings/diagnostica/page.tsx)",
-      "native": "host-only (view): HomeBaseRuntimeStatusView mostra stato componenti; start/stop backend/proxy solo macOS, iOS solo view (HomeBaseRuntimeStatusView.swift)",
+      "native": "host-only: nessuna vista nel client Apple; lo stato dei componenti e l'avvio di backend e proxy restano sul nodo host",
       "boundary": "host-only: introspezione servizi del nodo host",
       "gap": "host-only",
       "wave": "HOST-ONLY",
