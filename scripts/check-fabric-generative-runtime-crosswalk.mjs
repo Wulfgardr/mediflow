@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardManifest, guardWorkflow, repositoryGuardBinding, repositoryGuardGroups } from './repository-guards.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MANIFEST_PATH = 'docs/capability-mapping/fabric-generative-runtime-crosswalk.v1.json';
@@ -136,9 +137,10 @@ function validateRepositoryWiring(sources) {
     || packageLock.packages?.['']?.version !== EXPECTED_RELEASE) fail(`package version deve essere ${EXPECTED_RELEASE} in manifest e lockfile`);
   if (packageJson.scripts?.['check:fabric-generative-runtime-crosswalk'] !== 'node scripts/check-fabric-generative-runtime-crosswalk.mjs'
     || packageJson.scripts?.['test:fabric-generative-runtime-crosswalk'] !== 'node --test scripts/check-fabric-generative-runtime-crosswalk.test.mjs') fail('package scripts del crosswalk non cablati');
-  const workflow = ensureFile(sources, '.github/workflows/openapi-contract-guard.yml', 'workflow guard');
-  requireLiteral(workflow, 'npm run check:fabric-generative-runtime-crosswalk', 'workflow guard');
-  requireLiteral(workflow, 'npm run test:fabric-generative-runtime-crosswalk', 'workflow guard');
+  repositoryGuardBinding(ensureFile(sources, guardWorkflow, 'workflow guard'), packageJson.scripts);
+  const groups = repositoryGuardGroups(ensureFile(sources, guardManifest, 'repository guards'));
+  if (!groups.some(group => group.includes('npm run check:fabric-generative-runtime-crosswalk')
+    && group.includes('npm run test:fabric-generative-runtime-crosswalk'))) fail('controlli del crosswalk assenti dai repository guards');
 }
 
 function validateAvailableCapability(row, catalogBlock, sources) {

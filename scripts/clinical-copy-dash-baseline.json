@@ -1,0 +1,21 @@
+{
+  "components/document-synthesis-fabric-review-card.tsx": [
+    "review_required · unsupported_local_extraction — testo locale non disponibile; revisione manuale necessaria.",
+    "— la proposta non è utilizzabile."
+  ],
+  "components/patient-bulk-import-panel.tsx": [
+    "—"
+  ],
+  "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/RepertoriWorkspaceView.swift": [
+    "Termini ICD-11 in inglese — premi Cerca"
+  ],
+  "native/MediFlowMac/Sources/MediFlowAppleShared/HomeBaseWHOModels.swift": [
+    "ICD-11 — World Health Organization (WHO), CC BY-ND 3.0 IGO"
+  ],
+  "native/MediFlowMac/Sources/MediFlowAppleShared/MobileVisitOnlineAdapter.swift": [
+    "\\(field($0.drugName)) — \\(field($0.dosage)) · \\($0.status)"
+  ],
+  "native/MediFlowMac/Sources/MediFlowAppleShared/NativeOrdinaryDTO.swift": [
+    "\\(model) — \\(names[effort] ?? effort)"
+  ]
+}

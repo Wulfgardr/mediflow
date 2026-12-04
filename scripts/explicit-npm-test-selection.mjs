@@ -2,10 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { load, JSON_SCHEMA } from 'js-yaml';
+import { guardJob, guardManifest, guardWorkflow, repositoryGuardBinding, repositoryGuardGroups } from './repository-guards.mjs';
 
 export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:launcher-helpers', workflow: '.github/workflows/cross-platform.yml', job: 'headless-contracts' },
   { script: 'test:release-usage', workflow: '.github/workflows/release-usage.yml', job: 'release-usage' },
+  { script: 'test:repository-guards', workflow: guardWorkflow, job: guardJob },
+  { script: 'test:markdown-index', workflow: guardWorkflow, job: guardJob },
   { script: 'test:formal-coverage', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:test-vacuity', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:clinical-scent', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
@@ -122,7 +125,20 @@ function runDefaults(owner, label) {
 }
 
 function ciBinding(root, suite) {
-  const workflow = load(readText(root, suite.workflow), { schema: JSON_SCHEMA });
+  const source = readText(root, suite.workflow);
+  if (suite.workflow === guardWorkflow && suite.job === guardJob) {
+    const scripts = JSON.parse(readText(root, 'package.json')).scripts;
+    const binding = repositoryGuardBinding(source, scripts);
+    const groups = repositoryGuardGroups(readText(root, guardManifest));
+    const call = suite.selfTest ? `${suite.script} -- --self-test` : suite.script;
+    const commands = groups.find(group => group.includes(`npm run ${call}`));
+    const companion = suite.companionCall ?? suite.script;
+    if (!commands || (suite.selfTest && commands[commands.indexOf(`npm run ${call}`) - 1] !== `npm run ${companion}`)) {
+      throw new Error(`Required repository guard command or companion missing: ${call}`);
+    }
+    return { ...binding, commands: commands.filter(command => command.startsWith('npm run ')).map(command => command.slice(8)) };
+  }
+  const workflow = load(source, { schema: JSON_SCHEMA });
   checkYamlTree(workflow);
   if (suite.triggers && !isDeepStrictEqual(workflow.on, suite.triggers)) throw new Error('Required CI triggers changed');
   const job = workflow?.jobs?.[suite.job];

@@ -25,13 +25,9 @@ Il [README](../README.md) presenta la cartella clinica e spiega come provare la 
 - Gli [ADR](./adr/README.md) registrano le decisioni ed il loro stato. L'[ADR 0200](./adr/0200-web-standard-launcher-e-ritiro-app-desktop.md) spiega la scelta del Web ed il ritiro dei client desktop.
 - Nella [pagina sullo sviluppo assistito](./development-usage.md) trovi ruoli, attribuzioni e consumi dei modelli. Nei [crediti](../CREDITS.md) trovi le fonti e le licenze.
 
-## Pianificazione corrente
+## Contratto della prossima versione
 
-La 0.9.0 è la versione pubblicata. La 0.9.1 è in preparazione: è l'applicazione Web avviata dal launcher, con l'app per iPhone e iPad nell'aspetto Punto d'inchiostro ([ADR 0207](./adr/0207-solo-web-con-app-mobile.md)). Il client Rust/GPUI e l'app per Mac sono usciti dal repository: quello che segue su GPUI descrive decisioni e prove passate.
-
-Nella 0.9.1 il modello della voce si installa dal launcher e dal Web ([ADR 0208](./adr/0208-modello-della-voce-da-launcher-e-web.md)). La chat vede i pazienti a pseudonimi e i nomi si rileggono nella scheda Web sbloccata ([ADR 0194](./adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md)). App e computer dello studio si aggiornano insieme: un'app non aggiornata non riesce a salvare le prescrizioni su un computer aggiornato. Limite noto: la protezione di un campo che la sessione non ha decifrato sta nel client, non nel server.
-
-Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json), tenendo conto della revisione indicata.
+Il [contratto della 0.9.1](./releases/0.9.1-contract.md) conserva requisiti, emendamenti e prove. Per le misure delle singole funzioni consulta il [registro della 0.9.1](./quality/intelligence/registro-0.9.1.json) alla revisione indicata.
 
 ## Stato dei documenti
 
@@ -180,19 +176,9 @@ installato, clinicamente qualificato o pubblicato.
 
 </details>
 
-## File sovrapposti o secondari
-
-`docs/index.html` resta una
-pagina visuale legacy per consultazione rapida. Per le decisioni architetturali
-consulta invece i documenti di riferimento.
-
 ## Manutenzione dei documenti
 
-Registra le decisioni durature nelle ADR. Per la direzione del prodotto, consulta
-l’[ADR 0185](./adr/0185-rotta-di-mediflow.md). Quando un `.md` viene aggiunto, rimosso o
-rinominato, aggiorna l’[docs/markdown-index.md](./markdown-index.md). Se cambia il
-riferimento autorevole di un tema, aggiorna questa mappa. In caso di
-contrasto prevale il documento canonico indicato, nel proprio ambito.
+Registra le decisioni durature nelle ADR. Per la direzione del prodotto consulta l’[ADR 0185](./adr/0185-rotta-di-mediflow.md). Se cambia il riferimento autorevole di un tema, aggiorna questa mappa.
 
 Per ChatGPT, [ADR 0126](./adr/0126-chatgpt-account-control-plane.md) governa il controllo account senza inferenza e
 [ADR 0134](./adr/0134-chatgpt-subscription-synthesis-execution.md) il percorso di esecuzione distinto, con decisioni candidate
@@ -200,60 +186,11 @@ e gate di ammissione: le sue prove vanno lette per data e revisione.
 [ADR 0135](./adr/0135-native-ai-configuration-authority.md) riguarda configurazione AI nativa e grant dell’host, non
 un’autorizzazione implicita derivata dall’account.
 
-## Isolamento del launcher dei test Node
+## Fixture e prove
 
-[ADR 0130](./adr/0130-node-test-data-dir-preflight.md) stabilisce il preflight MEDIFLOW_DATA_DIR per
-scripts/run-strip-types.mjs --test e attribuisce la responsabilità del
-cleanup delle fixture. La separazione del percorso di test evita di
-confondere i suoi dati con quelli dell’applicazione.
-
-[ADR 0138](./adr/0138-explicit-data-directory-bootstrap.md) impedisce al runtime
-di copiare un database legacy nella cartella dati scelta esplicitamente.
-Copre anche il primo avvio nativo. Non qualifica da solo la separazione
-tra archivi, sessioni e copie di sicurezza.
-
-[ADR 0140](./adr/0140-synthetic-plugin-feasibility.md) documenta la fattibilità
-WUL-756 di un plugin con soli esempi inventati. Il
-[pacchetto sintetico](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/plugins/mediflow-synthetic/README.md) conserva setup,
-prove e limiti: non qualifica host reale, accesso clinico o distribuzione.
-
+Se prepari una directory di test esplicita, rimuovila al termine dei processi figli secondo l’[ADR 0130](./adr/0130-node-test-data-dir-preflight.md). Per archivi, sessioni e backup verifica separatamente l’isolamento.
 - [Punto d’inchiostro](./design/punto-inchiostro/README.md): specifica visiva e asset della famiglia MediFlow.
 
 La [verifica finita del cambio di stato terapia](./formal/therapy-status/README.md)
 collega statechart, modello TLA+/TLC e test del controller/HTTP al runtime
 indicato. Ne dichiara assunzioni e limiti, senza qualificare l’intera applicazione.
-
-[ADR 0159](./adr/0159-plugin-local-ui-navigation.md) definisce il candidato
-WUL-757 con sola navigazione nella UI fidata separata. Il
-[pacchetto locale](../plugins/mediflow-local-ui/README.md) distingue template,
-build ammessa, configurazione dei client e prove ancora necessarie. Non
-amplia il grant profilo esistente né dichiara ammissione clinica o pubblicazione.
-
-[Il broker sintetico della scheda](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/chat-card-broker.md) documenta il profilo
-chiuso e il consenso sui byte finali dell'unità 2b, con prove limitate alle fixture.
-[ADR 0160](./adr/0160-mediflow-in-desktop-chat.md) propone il nuovo client nelle
-chat desktop: contesto pseudonimizzato, ricomposizione nativa raccomandata,
-Touch ID/PIN nativi e mapping solo di sessione. Il secondo round integra
-esiti R/L per host, importazione documentale, Fabric, catalogo delle viste,
-budget di prestazione e pubblicazione. Resta Proposed. Qualifica sintetica,
-approvazione delle directory e ammissione clinica sono passaggi distinti.
-Il telecomando di ADR 0159 conserva il suo confine.
-Nella 0.9.1 la ricomposizione dei nomi avviene nella scheda Web sbloccata
-(emendamento D3 dell'ADR 0194).
-
-Il [contratto porte e lifecycle GPUI](./adr/0161-gpui-host-ports-lifecycle.md)
-preparava G-1a.1: discovery versionata, scope e cancellazione comune. Resta
-come storia del client GPUI, uscito con l'ADR 0207.
-
-Il recupero dell’autorità native dopo un nuovo login è circoscritto da
-[ADR 0164](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0164-native-inference-authority-retirement.md) e dal
-[contratto OpenAPI dedicato](openapi/native-authority-retirement-v1.json).
-
-Il [contratto clear/delete ambulatori](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/ambulatory-destructive-commands.md) distingue anteprima host, conferma nominata e recupero dei terminali. Il client GPUI che doveva usarlo è uscito con l'ADR 0207.
-
-## Punti di innesto territoriali, accettazione del 30 ottobre 2026
-
-- [adr/0170-territorial-service-extension-points.md](./adr/0170-territorial-service-extension-points.md): ADR Accepted il 30/10/2026: nove punti di innesto e manifesto dei servizi, estensione di 0158.
-- [territorial/lombardia-services-and-prerequisites.md](./territorial/lombardia-services-and-prerequisites.md): Dodici servizi, priorità PRREG/GCM e prerequisiti Ente/Software House ancora aperti.
-- [territorial/italia-generico-paper-test.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/territorial/italia-generico-paper-test.md): Prova sulla carta del solo profilo nazionale FSE/INI e SAC, senza servizi regionali.
-- [territorial/aria-letter-draft.md](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/territorial/aria-letter-draft.md): Bozza non inviata delle domande ad ARIA, senza richiesta di accesso.
