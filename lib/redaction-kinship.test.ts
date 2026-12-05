@@ -79,3 +79,20 @@ test('kinship handling never touches entities of other types', () => {
         assert.doesNotMatch(prepared.redactedText, /Padre|Reginaldo/u);
     } finally { session.close(); }
 });
+
+test('a capitalized surname that looks like a qualifier stays hidden after the role', () => {
+    const text = 'Accompagnata dalla figlia Maggiore e da sua madre Gemelli, che riferisce cefalea.';
+    const redacted = redact(text, ['figlia Maggiore', 'sua madre Gemelli']);
+    assert.match(redacted, new RegExp(`^Accompagnata dalla figlia ${placeholder} e da sua madre ${placeholder}, che riferisce cefalea\\.$`, 'u'));
+    assert.doesNotMatch(redacted, /Maggiore|Gemelli/u);
+});
+
+test('a declared identity field is replaced whole, role included', () => {
+    for (const value of ['madre', 'la madre Maria Rossi']) {
+        const session = createRedactionSession();
+        try {
+            const prepared = session.prepare({ text: value, entities: [person(value, value)] }, 'declared');
+            assert.match(prepared.redactedText, new RegExp(`^${placeholder}$`, 'u'), value);
+        } finally { session.close(); }
+    }
+});
