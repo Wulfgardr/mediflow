@@ -134,3 +134,108 @@ test('D05: TXT is refused at selection through the real import producer; RTF sti
         assert.deepEqual(rowCounts(), before);
     } finally { globalThis.fetch = originalFetch; }
 });
+
+test('CDA2 reaches Dossier review through the real loopback extraction, with no writes before confirmation', async () => {
+    const { CDA_CF, CDA_XML, CDA_NARRATIVE, syntheticCdaPdf } = await import('./domain/documents/pdf-cda.test.fixture.ts');
+    const { cdaPassageId, linkCdaPagePassages, resolveCdaPassage } = await import('./domain/documents/pdf-cda-source');
+    const { evaluateDraftGroupIdentity, loadPatientDossier } = await import('./document-dossier-session');
+    const [{ createHash }, { syntheticTaxCode }] = await Promise.all([import('node:crypto'), import('./patient-identity.test-support.ts')]);
+    const before = rowCounts();
+    const pdf = await syntheticCdaPdf();
+    const inputFile = (name: string, bytes: Uint8Array): DossierInputFile => ({
+        name, type: 'application/pdf', size: bytes.byteLength, relativePath: `Sintetico/${name}`, lastModified: 0,
+        read: async () => new Uint8Array(bytes),
+    });
+    const patient = { id: 'target', firstName: 'Ada', lastName: 'Sintetica', taxCode: CDA_CF, diagnoses: [], exemptions: [] };
+    const other = { ...patient, id: 'other', taxCode: syntheticTaxCode(519) };
+    const patients = [patient, other];
+    const live = { signal: new AbortController().signal, isCurrent: () => true };
+    const currentness = { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 };
+    const attachments: Awaited<ReturnType<ReturnType<typeof createDossierPorts>['listAttachments']>> = [];
+    let original: Uint8Array | null = null;
+    const ports: ReturnType<typeof createDossierPorts> = {
+        ...createDossierPorts(), physicianTaxCode: async () => null, exemptionCodes: async () => new Set<string>(),
+        listPatients: async () => patients, getPatient: async (id) => patients.find((item) => item.id === id),
+        listAttachments: async () => attachments.map((row) => ({ ...row })),
+        readAttachmentBytes: async () => original && new Uint8Array(original),
+        measureCreate: async () => ({ original: 1, artifact: 1, request: 1 }), measureArtifact: async () => 1,
+        createAttachment: async (input) => {
+            original = new Uint8Array(input.bytes);
+            attachments.push({ ...input, currentness });
+        },
+        updateArtifact: async (attachment, snapshot) => {
+            const row = attachments.find((item) => item.id === attachment.id);
+            assert.ok(row);
+            row.parseEvidenceArtifactSnapshot = snapshot;
+        },
+        currentRecords: async () => ({ diagnoses: [], exemptions: [], entries: [], therapies: [],
+            observations: [], servicePrescriptions: [], prostheticPrescriptions: [] }),
+        createRecord: async () => assert.fail('CDA evidence has no clinical writer'),
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+        assert.equal(input, '/api/documents/dossier-extraction');
+        return invoke(local(init!.body!));
+    };
+    try {
+        const [group] = await buildDossierInventory(ports, [inputFile('documento.pdf', pdf)], live);
+        const [source] = group.sources;
+        assert.equal(source.extraction.state, 'extracted');
+        assert.equal(source.facts.length, 0);
+        const cda = source.cda;
+        assert.equal(cda?.status, 'structured');
+        if (cda.status !== 'structured') assert.fail();
+        assert.equal(cda.sourceSha256, createHash('sha256').update(pdf).digest('hex'));
+        assert.equal(cda.attachmentSha256, createHash('sha256').update(CDA_XML).digest('hex'));
+        assert.deepEqual(cda.sections.map(({ narrative }) => narrative), [CDA_NARRATIVE, 'Passo interno & prova.']);
+        const section = cda.sections[0];
+        const [code, hidden] = section.codes;
+        assert.equal(code.code, 'XQ-17');
+        assert.equal(code.codeSystem, '2.25.12345');
+        assert.equal(hidden.code, 'ALT-9');
+        assert.equal(resolveCdaPassage(cda, cdaPassageId(cda, code)), code);
+        assert.equal(resolveCdaPassage(cda, cdaPassageId({ ...cda, sourceSha256: 'f'.repeat(64) }, code)), null);
+        const step = { id: 'synthetic-step', text: CDA_NARRATIVE, bounds: { x: 12, y: 8, width: 40, height: 12 } };
+        const steps = { kind: 'paged', sourceSha256: source.sha256, pages: [{ page: 1, status: 'located', steps: [step] }] } as const;
+        const refs = linkCdaPagePassages(cda, steps);
+        assert.deepEqual(refs.get(cdaPassageId(cda, section)), { page: 1, stepId: step.id, bounds: step.bounds });
+        assert.deepEqual(refs.get(cdaPassageId(cda, code)), refs.get(cdaPassageId(cda, section)));
+        assert.equal(refs.has(cdaPassageId(cda, hidden)), false);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, sourceSha256: 'f'.repeat(64) }).size, 0);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [{ ...steps.pages[0], steps: [step, { ...step, id: 'duplicate' }] }] }).size, 0);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [{ ...steps.pages[0], steps: [{ ...step, bounds: null }] }] }).size, 0);
+        await assert.rejects(acquireDossierGroup(ports, { group, patientId: patient.id, confirmed: false, ...live }), /confermato/u);
+        await assert.rejects(acquireDossierGroup(ports, { group, patientId: other.id, confirmed: true, ...live }), /non corrispondono/u);
+        assert.equal(evaluateDraftGroupIdentity(group, [patient, { ...patient, id: 'duplicate' }], patient.id).blocking, true);
+        assert.equal(evaluateDraftGroupIdentity(group, [{ ...patient, firstName: 'Altra' }], patient.id).blocking, true);
+        assert.equal(attachments.length, 0);
+        const result = await acquireDossierGroup(ports, { group, patientId: patient.id, confirmed: true, ...live });
+        assert.equal(result[0].status, 'stored');
+        const view = await loadPatientDossier(ports, patient.id, live.signal);
+        assert.deepEqual(view?.documents[0].record.cda, cda);
+        assert.deepEqual(view?.documents[0].record.facts, []);
+        assert.deepEqual(rowCounts(), before);
+        const [ordinaryGroup] = await buildDossierInventory(ports, [inputFile('ordinario.pdf', await syntheticCdaPdf([]))], live);
+        assert.equal(ordinaryGroup.sources[0].cda, undefined);
+        assert.equal(ordinaryGroup.sources[0].extraction.state, 'extracted');
+        assert.ok(ordinaryGroup.sources[0].facts.some(({ kind }) => kind === 'observation'));
+    } finally { globalThis.fetch = originalFetch; }
+});
+
+test('CDA2 abstains on ambiguous attachments and identity, malformed XML, drafts and non-CDA content', async () => {
+    const { CDA_XML, CDA_SUBJECT, syntheticCdaPdf } = await import('./domain/documents/pdf-cda.test.fixture.ts');
+    const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
+    const cases = [
+        { attachments: [CDA_XML, CDA_XML.replace('Relazione di prova', 'Altro documento')], reason: 'ambiguous_attachment' },
+        { attachments: [CDA_XML.replace(CDA_SUBJECT, CDA_SUBJECT.repeat(2))], reason: 'ambiguous_identity' },
+        { attachments: [CDA_XML.replace('</ClinicalDocument>', '')], reason: 'invalid_xml_or_cda' },
+        { attachments: [CDA_XML.replace('Relazione di prova', 'Bozza dimostrativa')], reason: 'draft' },
+        { attachments: [CDA_XML.replace('urn:hl7-org:v3', 'urn:other')], reason: 'invalid_xml_or_cda' },
+        { attachments: [CDA_XML.replace('<ClinicalDocument', '<!DOCTYPE ClinicalDocument [<!ENTITY test "dimostrativa">]><ClinicalDocument')], reason: 'invalid_xml_or_cda' },
+    ];
+    for (const { attachments, reason } of cases) {
+        assert.deepEqual(await extractPdfCda(await syntheticCdaPdf(attachments)), { status: 'abstained', reason });
+    }
+    assert.deepEqual(await extractPdfCda(await syntheticCdaPdf(['<xml>altro formato</xml>'])), { status: 'absent' });
+    assert.deepEqual(await extractPdfCda(new TextEncoder().encode(CDA_XML)), { status: 'absent' });
+});

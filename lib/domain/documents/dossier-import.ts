@@ -16,6 +16,7 @@ import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
 import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, resolveDocumentTaxCodeRoles, whiteElectronicPrescriberEvidence } from './document-identity-resolution';
+import { dossierCdaSchema, type DossierCda } from './pdf-cda-source';
 import { parseItalianLabReport } from './lab-report-parser';
 import {
     REPORT_UNITS, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
@@ -114,9 +115,10 @@ export type DossierExtractionFailureDetail =
     | 'resource_limit' | 'incomplete_document' | 'io_failure' | 'empty_extraction' | 'unavailable';
 
 /** Esito dell'estrazione host (route in sola lettura). */
-export type DossierHostExtraction =
+export type DossierHostExtraction = (
     | { status: 'extracted'; markdown: string; ocr: { pageCount: number; ocrPageCount: number } | null }
-    | { status: 'failed'; detail: DossierExtractionFailureDetail };
+    | { status: 'failed'; detail: DossierExtractionFailureDetail }
+) & { cda?: DossierCda };
 
 export interface DossierUnit { index: number; kind: 'page' | 'document'; start: number; end: number }
 
@@ -1270,6 +1272,7 @@ export interface DossierRecord {
     extractionAttempts?: DossierExtractionAttempt[];
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
+    cda?: DossierCda;
     identity: { taxCodes: DossierTaxCodeEvidence[]; patientNames?: string[][]; confirmedUncertainCodes?: string[]; status: DossierIdentityStatus; confirmedAt: string };
     documentDate: { value: string; source: 'text' | 'file_name' | 'physician' } | null;
     classification: DocumentDecisionClassification;
@@ -1325,6 +1328,11 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
         || !Number.isSafeInteger(record.source.byteLength) || !isRecord(record.preservation) || !isRecord(record.extraction)
         || !Array.isArray(record.facts) || !record.facts.every(validFact) || !Array.isArray(record.applied)
         || !isRecord(record.residualReview) || !isRecord(record.identity)) return { status: 'invalid' };
+    if (record.cda !== undefined) {
+        const cda = dossierCdaSchema.safeParse(record.cda);
+        if (!cda.success || (cda.data.status === 'structured' && cda.data.sourceSha256 !== record.source.sha256)
+            || record.source.kind !== 'pdf') return { status: 'invalid' };
+    }
     return { status: 'present', record: record as unknown as DossierRecord };
 }
 
