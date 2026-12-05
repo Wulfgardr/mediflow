@@ -26,6 +26,7 @@ const CLEANUP_OBSERVATION_MS = 250;
 const DPI = 144;
 const PDFJS_VERSION = '4.10.38';
 const CANVAS_VERSION = '0.1.100';
+const PDFJS_DEFAULT_FONT_MATRIX = [0.001, 0, 0, 0.001, 0, 0];
 const MAX_INPUT_BYTES = 4 + MAX_HEADER_BYTES + MAX_TOTAL_RASTER_BYTES;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const require = createRequire(import.meta.url);
@@ -355,7 +356,18 @@ function normalizedTextBounds(item, offsets, viewport) {
     return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function fontOffsets(font, normalType3Size, ops) {
+function type3TextYScale(font, sizes, ops) {
+    const matrix = font.fontMatrix;
+    if (matrix.every((value, index) => value === PDFJS_DEFAULT_FONT_MATRIX[index])) return 1;
+    const scaledHeight = (font.bbox[3] - font.bbox[1]) * matrix[3];
+    if (scaledHeight === 1 || sizes?.small && !sizes.large) return scaledHeight;
+    const charProcs = Object.values(font.charProcOperatorList ?? {});
+    if (sizes?.large && !sizes.small && charProcs.length > 0 && charProcs.length <= 256
+        && charProcs.every((proc) => proc.fnArray?.[0] === ops.setCharWidth)) return 1;
+    return null;
+}
+
+function fontOffsets(font, sizes, ops) {
     const box = font?.bbox;
     const matrix = font?.fontMatrix;
     if (font?.vertical || !Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)
@@ -364,13 +376,10 @@ function fontOffsets(font, normalType3Size, ops) {
     const [a, b, c, d, , f] = matrix;
     const determinant = a * d - b * c;
     if (left >= right || bottom >= top || !Number.isFinite(determinant) || determinant === 0) return null;
-    if (font.isType3Font && (top - bottom) * d !== 1) {
-        const charProcs = Object.values(font.charProcOperatorList ?? {});
-        if (!normalType3Size || !charProcs.length || charProcs.length > 256
-            || charProcs.some((proc) => proc.fnArray?.[0] !== ops.setCharWidth)) return null;
-    }
+    const textYScale = font.isType3Font ? type3TextYScale(font, sizes, ops) : 1;
+    if (!textYScale || !Number.isFinite(textYScale)) return null;
     const vertical = [b * left + d * bottom + f, b * right + d * bottom + f,
-        b * left + d * top + f, b * right + d * top + f];
+        b * left + d * top + f, b * right + d * top + f].map((value) => value / textYScale);
     return vertical.every(Number.isFinite) ? [Math.min(...vertical), Math.max(...vertical)] : null;
 }
 
@@ -381,16 +390,22 @@ async function loadFallbackOffsets(page, pending, pdfjs) {
     if (operators.fnArray.length > MAX_FONT_OPERATORS_PER_PAGE) return offsets;
     const sizes = new Map();
     for (const [index, operator] of operators.fnArray.entries()) {
-        if (operator !== pdfjs.OPS.setFont) continue;
-        const [name, size] = operators.argsArray[index];
-        sizes.set(name, sizes.get(name) !== false && Number.isFinite(size) && size > 1);
+        const args = operators.argsArray[index];
+        const setting = operator === pdfjs.OPS.setFont ? args
+            : operator === pdfjs.OPS.setGState ? args[0].find(([key]) => key === 'Font')?.[1] : null;
+        if (!setting) continue;
+        const [name, size] = setting;
+        const usage = sizes.get(name) ?? { small: false, large: false };
+        usage.small ||= !Number.isFinite(size) || size <= 1;
+        usage.large ||= !Number.isFinite(size) || size > 1;
+        sizes.set(name, usage);
     }
     for (const { item } of pending) {
         const name = item.fontName;
         if (offsets.has(name)) continue;
         const font = page.commonObjs.has(name) ? page.commonObjs.get(name)
             : page.objs.has(name) ? page.objs.get(name) : null;
-        offsets.set(name, fontOffsets(font, sizes.get(name) === true, pdfjs.OPS));
+        offsets.set(name, fontOffsets(font, sizes.get(name), pdfjs.OPS));
     }
     return offsets;
 }
