@@ -24,6 +24,7 @@ const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value
 type Recognizer = (input: readonly Buffer[]) => Promise<AnyDocAppleVisionOcrDocumentResult | AnyDocTesseractDocumentResult>;
 const recognizeForHost: Recognizer = (input) => process.platform === 'darwin'
     ? extractAnyDocAppleVisionDocument(input) : runAnyDocTesseractDocument(input);
+type OnOcrPages = (pages: ReadonlyMap<number, string>) => void;
 let activeLocalOcrDocument = false;
 function originalFailure(input: LocalExtractionResult): input is LocalExtractionFailure {
     return input.status === 'review_required' && input.detail === 'image_or_scan'
@@ -32,13 +33,13 @@ function originalFailure(input: LocalExtractionResult): input is LocalExtraction
 
 /** Continues only an AnyDoc image_or_scan result; the outer source authority retains final currentness. */
 export async function continueAnyDocImageOrScanWithLocalOcr(
-    attachmentId: string, input: unknown, initial: LocalExtractionResult,
+    attachmentId: string, input: unknown, initial: LocalExtractionResult, onOcrPages?: OnOcrPages,
 ): Promise<LocalExtractionResult> {
-    return continueWithRecognizer(attachmentId, input, initial, recognizeForHost);
+    return continueWithRecognizer(attachmentId, input, initial, recognizeForHost, onOcrPages);
 }
 
 async function continueWithRecognizer(attachmentId: string, input: unknown, initial: LocalExtractionResult,
-    recognize: Recognizer): Promise<LocalExtractionResult> {
+    recognize: Recognizer, onOcrPages?: OnOcrPages): Promise<LocalExtractionResult> {
     if (!originalFailure(initial) || initial.provenance.attachmentId !== attachmentId
         || types.isProxy(input) || !(input instanceof Uint8Array)) return initial;
     let bytes: Buffer; try { bytes = Buffer.from(input); } catch { return initial; }
@@ -47,13 +48,13 @@ async function continueWithRecognizer(attachmentId: string, input: unknown, init
     const source = { attachmentId, sourceSha256, byteLength: bytes.byteLength };
     if (activeLocalOcrDocument) return mapAnyDocLocalFailure(source, 'resourceLimit');
     activeLocalOcrDocument = true;
-    try { return await continueAdmittedLocalOcrDocument(bytes, initial, source, sourceSha256, recognize); }
+    try { return await continueAdmittedLocalOcrDocument(bytes, initial, source, sourceSha256, recognize, onOcrPages); }
     finally { activeLocalOcrDocument = false; }
 }
 
 async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExtractionResult,
     source: Readonly<{ attachmentId: string; sourceSha256: string; byteLength: number }>,
-    sourceSha256: string, recognize: Recognizer): Promise<LocalExtractionResult> {
+    sourceSha256: string, recognize: Recognizer, onOcrPages?: OnOcrPages): Promise<LocalExtractionResult> {
     const routing = await extractAnyDocPageRoutingBytes(bytes);
     if (!routing || routing.pageCount > ANYDOC_PDF_PAGE_RENDERER_MAX_PAGES) return initial;
     const materialization = await materializeAnyDocPdfPages(bytes, sourceSha256, routing);
@@ -105,7 +106,7 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
     }
     if (ocrReceiptBindings.length < 1 || ocrReceiptBindings.length !== rendered.size) return initial;
     const markdown = output.join('\n\n---\n\n');
-    return Buffer.byteLength(markdown, 'utf8') > ANYDOC_LOCAL_EXTRACTION_MAX_MARKDOWN_BYTES
+    const result = Buffer.byteLength(markdown, 'utf8') > ANYDOC_LOCAL_EXTRACTION_MAX_MARKDOWN_BYTES
         ? mapAnyDocLocalFailure(source, 'resourceLimit')
         : buildAnyDocLocalExtraction(source, markdown, Object.freeze({
             schemaVersion: ANYDOC_LOCAL_OCR_PROVENANCE_SCHEMA_VERSION,
@@ -116,6 +117,8 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
             ocrPageCount: ocrReceiptBindings.length,
             receiptSetSha256: sha256(ocrReceiptBindings.join('\n')),
         }));
+    if (result.status === 'extracted') onOcrPages?.(new Map([...recognized].map(([page, { text }]) => [page, text])));
+    return result;
 }
 
 /* real WASM composition smoke on the development host; no platform impersonation. */

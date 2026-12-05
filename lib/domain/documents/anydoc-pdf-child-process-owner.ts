@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { types } from 'node:util';
 import rendererProfiles from '../../../scripts/anydoc-pdf-renderer-profiles.json' with { type: 'json' };
 import tesseractArtifacts from '../../../scripts/anydoc-tesseract-artifacts.json' with { type: 'json' };
+import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_STEPS,
+    readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '76c33a3e4c68e6db85fd2dab2d189a7fdb8f4d0e4cf91a40468900ed8038bf09' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = 'd060aeafad08af5f5f37650fb99f28939ba5e87c24b2a55fec794c480bb5802c' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
@@ -291,6 +293,46 @@ function parseWorkerFailure(frame: DecodedFrame): AnyDocPdfChildFailure | null {
 function completedFrame(result: RawRunResult): DecodedFrame | AnyDocPdfChildFailure {
     if (result.status === 'failed') return result;
     return decodeFrame(result.output) ?? failure('protocol_error');
+}
+
+export async function runAnyDocPdfTextMapChild(sourceBytes: Uint8Array): Promise<AnyDocPdfChildFailure
+    | Readonly<{ status: 'text_mapped'; pages: readonly (readonly DossierStepContent[])[] }>> {
+    if (sourceBytes.byteLength < 1 || sourceBytes.byteLength > MAX_MATERIALIZED_BYTES) return failure('resource_limit');
+    const input = encodeFrame({ schemaVersion: ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION,
+        operation: 'map_text', sourceByteLength: sourceBytes.byteLength }, [Buffer.from(sourceBytes)]);
+    const value = completedFrame(await runOwnedWorker(input, {
+        args: [], timeoutMs: ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS,
+        maxOutputBytes: 4 + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + DOSSIER_MAP_MAX_CONTENT_BYTES,
+        allowAddons: false,
+    }));
+    if ('reason' in value) return value;
+    const workerFailure = parseWorkerFailure(value);
+    if (workerFailure) return workerFailure;
+    const header = exact(value.header, ['schemaVersion', 'status', 'bodyByteLength']);
+    if (!header || header.schemaVersion !== ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION || header.status !== 'text_mapped'
+        || header.bodyByteLength !== value.body.byteLength || value.body.byteLength > DOSSIER_MAP_MAX_CONTENT_BYTES) return failure('protocol_error');
+
+    let decoded: unknown;
+    try { decoded = JSON.parse(value.body.toString('utf8')); } catch { return failure('protocol_error'); }
+    const rawPages = arrayValues(decoded, DOSSIER_MAP_MAX_PAGES);
+    if (!rawPages?.length) return failure('protocol_error');
+    const pages: DossierStepContent[][] = [];
+    let remaining = DOSSIER_MAP_MAX_STEPS;
+    for (const rawPage of rawPages) {
+        const rawSteps = arrayValues(rawPage, remaining);
+        if (!rawSteps) return failure('protocol_error');
+        remaining -= rawSteps.length;
+        const steps: DossierStepContent[] = [];
+        for (const rawStep of rawSteps) {
+            const step = exact(rawStep, ['text', 'bounds']);
+            if (!step || typeof step.text !== 'string' || !step.text.trim()
+                || (step.bounds !== null && (!exact(step.bounds, ['x', 'y', 'width', 'height'])
+                    || !readDossierStepBounds(step.bounds)))) return failure('protocol_error');
+            steps.push({ text: step.text, bounds: step.bounds });
+        }
+        pages.push(steps);
+    }
+    return { status: 'text_mapped', pages };
 }
 
 /** Runs the fixed materializer in one digest-pinned child. Source hashes remain parent-owned. */

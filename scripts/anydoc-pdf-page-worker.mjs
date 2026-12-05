@@ -323,6 +323,105 @@ async function cleanup(page, document, loading) {
     } finally { clearTimeout(timer); }
 }
 
+function normalizedTextBounds(item, style, viewport) {
+    if (!style || style.vertical || !Number.isFinite(style.ascent) || !Number.isFinite(style.descent)
+        || style.ascent <= style.descent || !(item.width > 0) || !(item.height > 0)) return null;
+    const [a, b, c, d, x, y] = item.transform;
+    const baseline = Math.hypot(a, b);
+    if (!baseline || !(viewport.width > 0) || !(viewport.height > 0)) return null;
+    const advanceX = a / baseline * item.width;
+    const advanceY = b / baseline * item.width;
+    const corners = [
+        [style.descent, 0], [style.descent, 1], [style.ascent, 0], [style.ascent, 1],
+    ].map(([fontOffset, advance]) => viewport.convertToViewportPoint(
+        x + c * fontOffset + advanceX * advance,
+        y + d * fontOffset + advanceY * advance,
+    ));
+    const left = Math.max(0, Math.min(...corners.map(([px]) => px)) / viewport.width);
+    const top = Math.max(0, Math.min(...corners.map(([, py]) => py)) / viewport.height);
+    const right = Math.min(1, Math.max(...corners.map(([px]) => px)) / viewport.width);
+    const bottom = Math.min(1, Math.max(...corners.map(([, py]) => py)) / viewport.height);
+    if (![left, top, right, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+async function extractTextPages(sourceBytes) {
+    const log = console.log;
+    let pdfjs;
+    try {
+        console.log = () => undefined;
+        pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    } finally { console.log = log; }
+    if (pdfjs.version !== PDFJS_VERSION) throw new EngineUnavailable();
+    const loading = pdfjs.getDocument({
+        data: new Uint8Array(sourceBytes),
+        isEvalSupported: false,
+        useSystemFonts: false,
+        StandardFontDataFactory: PackageStandardFontDataFactory,
+        useWorkerFetch: false,
+        stopAtErrors: true,
+        disableRange: true,
+        disableStream: true,
+        disableAutoFetch: true,
+        verbosity: 0,
+    });
+    let document;
+    try {
+        document = await loading.promise;
+        if (!Number.isSafeInteger(document.numPages) || document.numPages < 1 || document.numPages > 500) throw new ResourceLimit();
+        const pages = [];
+        let count = 0;
+        let outputBytes = 0;
+        for (let number = 1; number <= document.numPages; number += 1) {
+            let page;
+            let reader;
+            const steps = [];
+            try {
+                page = await document.getPage(number);
+                const viewport = page.getViewport({ scale: 1 });
+                const styles = Object.create(null);
+                reader = page.streamTextContent().getReader();
+                for (;;) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    Object.assign(styles, value.styles);
+                    for (const item of value.items) {
+                        if (typeof item.str !== 'string' || !item.str.trim()) continue;
+                        const step = { text: item.str, bounds: normalizedTextBounds(item, styles[item.fontName], viewport) };
+                        outputBytes += Buffer.byteLength(JSON.stringify(step), 'utf8');
+                        if (++count > 4_000 || outputBytes > 512 * 1024) throw new ResourceLimit();
+                        steps.push(step);
+                    }
+                }
+                pages.push(steps);
+            } catch (error) {
+                if (error instanceof ResourceLimit) throw error;
+                pages.push([]);
+            } finally {
+                await reader?.cancel().catch(() => undefined);
+                page?.cleanup();
+            }
+        }
+        return pages;
+    } finally {
+        await cleanup(null, document, loading);
+    }
+}
+
+async function mapPdfText(frame) {
+    const header = exact(frame?.header, ['schemaVersion', 'operation', 'sourceByteLength']);
+    if (!header || header.schemaVersion !== SCHEMA_VERSION || header.operation !== 'map_text'
+        || !Number.isSafeInteger(header.sourceByteLength) || header.sourceByteLength < 1
+        || header.sourceByteLength > MAX_SOURCE_BYTES || frame.body.byteLength !== header.sourceByteLength) {
+        emitFailure('invalid_request');
+        return;
+    }
+    const pages = await extractTextPages(frame.body);
+    const body = Buffer.from(JSON.stringify(pages));
+    if (body.byteLength > 512 * 1024) throw new ResourceLimit();
+    process.stdout.write(encodeFrame({ schemaVersion: SCHEMA_VERSION, status: 'text_mapped', bodyByteLength: body.byteLength }, [body]));
+}
+
 async function renderPage(engine, bytes) {
     const started = performance.now();
     const deadline = started + PAGE_TIMEOUT_MS;
@@ -530,7 +629,9 @@ if (selfTest === '--self-test=sync-hang') {
 } else {
     try {
         const frame = decodeFrame(await readInput());
-        if (frame?.header?.operation === 'recognize_tesseract') {
+        if (frame?.header?.operation === 'map_text') {
+            await mapPdfText(frame);
+        } else if (frame?.header?.operation === 'recognize_tesseract') {
             const result = await recognizeTesseract(frame);
             if (result.failure) emitFailure(result.failure);
             else {
