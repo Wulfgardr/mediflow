@@ -8,6 +8,7 @@ const codeSchema = z.strictObject({
     code: label.min(1),
     codeSystem: label.nullable(),
     displayName: label.nullable(),
+    quantity: z.strictObject({ value: label.min(1), unit: label.min(1) }).optional(),
 });
 const sectionSchema = z.strictObject({
     path: xmlPath,
@@ -59,23 +60,40 @@ export function resolveCdaPassage(source: StructuredCda, id: string): CdaSection
     return null;
 }
 
-type Bounds = { x: number; y: number; width: number; height: number };
+const boundsSchema = z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() });
+const stepSchema = z.object({ id: z.string().min(1).max(512), text: z.string().max(512 * 1024), bounds: boundsSchema.nullable() });
+export const cdaPdfStepsSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('paged'), sourceSha256: digest, coverage: z.literal('partial').optional(), pages: z.array(z.object({
+        page: z.int().min(1).max(500), status: z.enum(['located', 'unlocated', 'unreadable']), coverage: z.literal('partial').optional(), steps: z.array(stepSchema).max(4096),
+    })).max(500) }),
+    z.object({ kind: z.literal('unpaginated') }),
+    z.object({ kind: z.literal('unavailable') }),
+]);
 export type CdaPdfSteps = {
     sourceSha256: string;
     kind: 'paged';
-    pages: readonly { page: number; status: 'located' | 'unlocated' | 'unreadable';
-        steps: readonly { id: string; text: string; bounds: Bounds | null }[] }[];
+    coverage?: 'partial';
+    pages: readonly { page: number; status: 'located' | 'unlocated' | 'unreadable'; coverage?: 'partial';
+        steps: readonly z.infer<typeof stepSchema>[] }[];
 } | { kind: 'unpaginated' | 'unavailable' };
 
-export type CdaPageReference = { page: number; stepId: string; bounds: Bounds };
+export const cdaFactEvidenceSchema = z.strictObject({
+    sectionId: z.string().max(2300),
+    page: z.int().min(1).max(500),
+    stepId: z.string().min(1).max(512),
+    bounds: boundsSchema,
+});
+export type CdaFactEvidence = z.infer<typeof cdaFactEvidenceSchema>;
+export type CdaPageReference = Omit<CdaFactEvidence, 'sectionId'>;
 
 const normalized = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim();
 
 export function linkCdaPagePassages(source: StructuredCda, map: CdaPdfSteps | undefined): ReadonlyMap<string, CdaPageReference> {
     const linked = new Map<string, CdaPageReference>();
-    if (map?.kind !== 'paged' || map.sourceSha256 !== source.sourceSha256
-        || map.pages.some(({ status }) => status !== 'located')) return linked;
+    if (map?.kind !== 'paged' || map.sourceSha256 !== source.sourceSha256 || map.coverage === 'partial'
+        || map.pages.some(({ status, page, coverage }, index) => status !== 'located' || page !== index + 1 || coverage === 'partial')) return linked;
     const steps = map.pages.flatMap(({ page, steps }) => steps.map((step) => ({ ...step, page, text: normalized(step.text) })));
+    if (new Set(steps.map(({ id }) => id)).size !== steps.length) return linked;
     for (const section of source.sections) {
         const narrative = normalized(section.narrative);
         const matches = steps.filter((step) => step.text === narrative);

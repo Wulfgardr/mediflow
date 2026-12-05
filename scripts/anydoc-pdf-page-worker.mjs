@@ -537,7 +537,7 @@ if (selfTest === '--self-test=sync-hang') {
                 emitFailure('invalid_request');
             } else {
                 const reader = new URL('./pdf-cda-reader.mjs', import.meta.url);
-                if (createHash('sha256').update(readFileSync(reader)).digest('hex') !== '26fe48fb5a67f46e5b6f1db41922db9757436ee935ee628f66db7b6527e45df7') {
+                if (createHash('sha256').update(readFileSync(reader)).digest('hex') !== 'a4c5e1851e7586b28b17b657af569bbabc93dd7a90d3adc5f9eb38f3d2d328ad') {
                     throw new EngineUnavailable();
                 }
                 const { inspectPdfCda } = await import('./pdf-cda-reader.mjs');

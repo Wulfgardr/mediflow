@@ -34,7 +34,7 @@ export function DossierCdaEvidence({ cda, stepMap }: { cda: DossierCda; stepMap?
                     const codeId = cdaPassageId(cda, code);
                     const codePage = pages.get(codeId);
                     return <li key={codeId} data-cda-passage={codeId}>
-                        <PrivacyBlur>{[code.code, code.codeSystem, code.displayName].filter(Boolean).join(' · ')}</PrivacyBlur>
+                        <PrivacyBlur>{[code.code, code.codeSystem, code.displayName, code.quantity && `${code.quantity.value} ${code.quantity.unit}`].filter(Boolean).join(' · ')}</PrivacyBlur>
                         {codePage ? <small>Pagina {codePage.page}</small> : null}
                     </li>;
                 })}</ul> : null}

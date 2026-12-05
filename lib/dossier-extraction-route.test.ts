@@ -136,9 +136,9 @@ test('D05: TXT is refused at selection through the real import producer; RTF sti
 });
 
 test('CDA2 reaches Dossier review through the real loopback extraction, with no writes before confirmation', async () => {
-    const { CDA_CF, CDA_XML, CDA_NARRATIVE, syntheticCdaPdf } = await import('./domain/documents/pdf-cda.test.fixture.ts');
+    const { CDA_CF, CDA_XML, CDA_NARRATIVE, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
     const { cdaPassageId, linkCdaPagePassages, resolveCdaPassage } = await import('./domain/documents/pdf-cda-source');
-    const { evaluateDraftGroupIdentity, loadPatientDossier } = await import('./document-dossier-session');
+    const { applyDossierDocument, evaluateDraftGroupIdentity, loadPatientDossier, saveDossierReview } = await import('./document-dossier-session');
     const [{ createHash }, { syntheticTaxCode }] = await Promise.all([import('node:crypto'), import('./patient-identity.test-support.ts')]);
     const before = rowCounts();
     const pdf = await syntheticCdaPdf();
@@ -153,6 +153,7 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
     const currentness = { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 };
     const attachments: Awaited<ReturnType<ReturnType<typeof createDossierPorts>['listAttachments']>> = [];
     let original: Uint8Array | null = null;
+    const clinicalWrites: Array<Record<string, unknown>> = [];
     const ports: ReturnType<typeof createDossierPorts> = {
         ...createDossierPorts(), physicianTaxCode: async () => null, exemptionCodes: async () => new Set<string>(),
         listPatients: async () => patients, getPatient: async (id) => patients.find((item) => item.id === id),
@@ -170,18 +171,32 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         },
         currentRecords: async () => ({ diagnoses: [], exemptions: [], entries: [], therapies: [],
             observations: [], servicePrescriptions: [], prostheticPrescriptions: [] }),
-        createRecord: async () => assert.fail('CDA evidence has no clinical writer'),
+        createRecord: async (table, record) => {
+            assert.equal(table, 'entries');
+            clinicalWrites.push(record);
+        },
+        getRecord: async (table, id) => {
+            assert.equal(table, 'entries');
+            return clinicalWrites.find((record) => record.id === id);
+        },
     };
     const originalFetch = globalThis.fetch;
+    const step = { id: 'synthetic-step', text: CDA_NARRATIVE, bounds: { x: 12, y: 8, width: 40, height: 12 } };
+    let mapMode: 'absent' | 'unique' | 'duplicate' | 'partial' = 'unique';
     globalThis.fetch = async (input, init) => {
         assert.equal(input, '/api/documents/dossier-extraction');
-        return invoke(local(init!.body!));
+        const response = await invoke(local(init!.body!));
+        const payload = await response.json();
+        if (payload.cda?.status !== 'structured' || mapMode === 'absent') return Response.json(payload, { status: response.status });
+        const steps = mapMode === 'duplicate' ? [step, { ...step, id: 'duplicate' }] : [step];
+        const stepMap = { kind: 'paged', sourceSha256: payload.cda.sourceSha256, ...(mapMode === 'partial' ? { coverage: 'partial' } : {}), pages: [{ page: 1, status: 'located', steps }] };
+        return Response.json({ ...payload, stepMap }, { status: response.status });
     };
     try {
         const [group] = await buildDossierInventory(ports, [inputFile('documento.pdf', pdf)], live);
         const [source] = group.sources;
         assert.equal(source.extraction.state, 'extracted');
-        assert.equal(source.facts.length, 0);
+        assert.equal(source.facts.length, 1);
         const cda = source.cda;
         assert.equal(cda?.status, 'structured');
         if (cda.status !== 'structured') assert.fail();
@@ -195,15 +210,42 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         assert.equal(hidden.code, 'ALT-9');
         assert.equal(resolveCdaPassage(cda, cdaPassageId(cda, code)), code);
         assert.equal(resolveCdaPassage(cda, cdaPassageId({ ...cda, sourceSha256: 'f'.repeat(64) }, code)), null);
-        const step = { id: 'synthetic-step', text: CDA_NARRATIVE, bounds: { x: 12, y: 8, width: 40, height: 12 } };
         const steps = { kind: 'paged', sourceSha256: source.sha256, pages: [{ page: 1, status: 'located', steps: [step] }] } as const;
         const refs = linkCdaPagePassages(cda, steps);
         assert.deepEqual(refs.get(cdaPassageId(cda, section)), { page: 1, stepId: step.id, bounds: step.bounds });
         assert.deepEqual(refs.get(cdaPassageId(cda, code)), refs.get(cdaPassageId(cda, section)));
         assert.equal(refs.has(cdaPassageId(cda, hidden)), false);
         assert.equal(linkCdaPagePassages(cda, { ...steps, sourceSha256: 'f'.repeat(64) }).size, 0);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, coverage: 'partial' }).size, 0);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [...steps.pages,
+            { page: 2, status: 'located', coverage: 'partial', steps: [] }] }).size, 0);
+        assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [...steps.pages,
+            { page: 2, status: 'unreadable', steps: [] }] }).size, 0);
         assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [{ ...steps.pages[0], steps: [step, { ...step, id: 'duplicate' }] }] }).size, 0);
         assert.equal(linkCdaPagePassages(cda, { ...steps, pages: [{ ...steps.pages[0], steps: [{ ...step, bounds: null }] }] }).size, 0);
+        const [fact] = source.facts;
+        assert.equal(fact.origin, 'parser:cda');
+        assert.equal(fact.kind, 'document_entry');
+        assert.equal(fact.decision, 'pending');
+        assert.equal(fact.values.text, CDA_NARRATIVE);
+        assert.equal(fact.values.date, '2025-01-10');
+        assert.deepEqual(fact.cdaEvidence, { sectionId: cdaPassageId(cda, section), ...refs.get(cdaPassageId(cda, section)) });
+        for (const mode of ['absent', 'duplicate', 'partial'] as const) {
+            mapMode = mode;
+            const [withoutWitness] = await buildDossierInventory(ports, [inputFile('documento.pdf', pdf)], live);
+            assert.equal(withoutWitness.sources[0].cda?.status, 'structured');
+            assert.deepEqual(withoutWitness.sources[0].facts, []);
+        }
+        mapMode = 'unique';
+        for (const lines of [
+            ['Sintetico senza passo.'],
+            [CDA_NARRATIVE, CDA_NARRATIVE],
+            [`Paziente: Altra Sintetica codice fiscale ${other.taxCode}`, CDA_NARRATIVE],
+        ]) {
+            const doubtful = await syntheticCdaPdf([CDA_XML], lines);
+            const [withoutWitness] = await buildDossierInventory(ports, [inputFile('documento.pdf', doubtful)], live);
+            assert.deepEqual(withoutWitness.sources[0].facts, []);
+        }
         await assert.rejects(acquireDossierGroup(ports, { group, patientId: patient.id, confirmed: false, ...live }), /confermato/u);
         await assert.rejects(acquireDossierGroup(ports, { group, patientId: other.id, confirmed: true, ...live }), /non corrispondono/u);
         assert.equal(evaluateDraftGroupIdentity(group, [patient, { ...patient, id: 'duplicate' }], patient.id).blocking, true);
@@ -213,7 +255,18 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         assert.equal(result[0].status, 'stored');
         const view = await loadPatientDossier(ports, patient.id, live.signal);
         assert.deepEqual(view?.documents[0].record.cda, cda);
-        assert.deepEqual(view?.documents[0].record.facts, []);
+        assert.deepEqual(view?.documents[0].record.facts, [fact]);
+        const document = { patientId: patient.id, attachmentId: attachments[0].id, expected: currentness, ...live };
+        assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, []);
+        assert.equal(clinicalWrites.length, 0);
+        await saveDossierReview(ports, { ...document, change: (record) => ({
+            ...record, facts: record.facts.map((item) => ({ ...item, decision: 'accepted' })),
+        }) });
+        assert.equal(clinicalWrites.length, 0);
+        const applied = await applyDossierDocument(ports, document);
+        assert.deepEqual(applied.outcomes.map(({ outcome }) => outcome), ['applied']);
+        assert.deepEqual(clinicalWrites.map(({ content }) => content), [CDA_NARRATIVE]);
+        assert.deepEqual((clinicalWrites[0].metadata as { dossier: { cdaEvidence: unknown } }).dossier.cdaEvidence, fact.cdaEvidence);
         assert.deepEqual(rowCounts(), before);
         const [ordinaryGroup] = await buildDossierInventory(ports, [inputFile('ordinario.pdf', await syntheticCdaPdf([]))], live);
         assert.equal(ordinaryGroup.sources[0].cda, undefined);
@@ -223,13 +276,15 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
 });
 
 test('CDA2 abstains on ambiguous attachments and identity, malformed XML, drafts and non-CDA content', async () => {
-    const { CDA_XML, CDA_SUBJECT, syntheticCdaPdf } = await import('./domain/documents/pdf-cda.test.fixture.ts');
+    const { CDA_XML, CDA_SUBJECT, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
     const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
     const cases = [
         { attachments: [CDA_XML, CDA_XML.replace('Relazione di prova', 'Altro documento')], reason: 'ambiguous_attachment' },
         { attachments: [CDA_XML.replace(CDA_SUBJECT, CDA_SUBJECT.repeat(2))], reason: 'ambiguous_identity' },
         { attachments: [CDA_XML.replace('</ClinicalDocument>', '')], reason: 'invalid_xml_or_cda' },
         { attachments: [CDA_XML.replace('Relazione di prova', 'Bozza dimostrativa')], reason: 'draft' },
+        { attachments: [CDA_XML.replace('<title>', '<sdtc:statusCode xmlns:sdtc="urn:hl7-org:sdtc" code="active"/><title>')], reason: 'draft' },
+        { attachments: [CDA_XML.replace('POCD_HD000040', 'OTHER_CDA')], reason: 'invalid_xml_or_cda' },
         { attachments: [CDA_XML.replace('urn:hl7-org:v3', 'urn:other')], reason: 'invalid_xml_or_cda' },
         { attachments: [CDA_XML.replace('<ClinicalDocument', '<!DOCTYPE ClinicalDocument [<!ENTITY test "dimostrativa">]><ClinicalDocument')], reason: 'invalid_xml_or_cda' },
     ];
@@ -238,4 +293,41 @@ test('CDA2 abstains on ambiguous attachments and identity, malformed XML, drafts
     }
     assert.deepEqual(await extractPdfCda(await syntheticCdaPdf(['<xml>altro formato</xml>'])), { status: 'absent' });
     assert.deepEqual(await extractPdfCda(new TextEncoder().encode(CDA_XML)), { status: 'absent' });
+    const ministerialCda = CDA_XML.replace('POCD_HD000040', 'POCD_MT000040UV02');
+    const accepted = await extractPdfCda(await syntheticCdaPdf([ministerialCda]));
+    assert.equal(accepted.status, 'structured');
+    if (accepted.status === 'structured') assert.equal(accepted.sections[0].codes[0].code, 'XQ-17');
+});
+
+
+test('a prepared observation keeps its pending decision only with the same authored CDA quantity and printed code', async () => {
+    const { CDA_XML, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
+    const { cdaDossierFacts } = await import('./domain/documents/dossier-cda-facts');
+    const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
+    const narrative = 'Glucosio 110 mg/dL. Codice 2345-7. Data prelievo: 10/01/2025.';
+    const authored = CDA_XML
+        .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', narrative)
+        .replace('<observation><code code="XQ-17" codeSystem="2.25.12345" displayName="Valore dimostrativo"/>', '<observation moodCode="EVN"><code code="2345-7" codeSystem="2.16.840.1.113883.6.1" displayName="Glucosio"/>')
+        .replace('<value code="ALT-9" codeSystem="2.25.12346"/>', '<value value="110" unit="mg/dL"/>');
+    const [cda, discordant] = await Promise.all([
+        extractPdfCda(await syntheticCdaPdf([authored], [narrative])),
+        syntheticCdaPdf([authored.replace('value="110"', 'value="111"')], [narrative]),
+    ]);
+    const evidence = { unit: 1, start: 0, end: narrative.length, excerpt: narrative };
+    const units = [{ index: 1, kind: 'page', start: 0, end: narrative.length }] as const;
+    const candidate = { origin: 'prepared', kind: 'observation', decision: 'pending', factId: 'prepared-synthetic', negated: false, evidence,
+        values: { display: 'Glucosio', code: '2345-7', value: '110', unitCode: 'mg/dL', observedAt: '2025-01-10', preparedCheck: 'verified' } } as const;
+    const pageMap = (sourceSha256: string) => ({ kind: 'paged', sourceSha256, pages: [{ page: 1, status: 'located',
+        steps: [{ id: 'synthetic-result', text: narrative, bounds: { x: 10, y: 1, width: 120, height: 14 } }] }] } as const);
+    assert.equal(cda.status, 'structured');
+    if (cda.status !== 'structured') assert.fail();
+    const [fact] = cdaDossierFacts(cda, pageMap(cda.sourceSha256), narrative, units, [candidate]);
+    assert.equal(fact.factId, candidate.factId);
+    assert.equal(fact.origin, 'prepared');
+    assert.equal(fact.decision, 'pending');
+    assert.equal(fact.cdaEvidence?.stepId, 'synthetic-result');
+    const conflicting = await extractPdfCda(discordant);
+    assert.equal(conflicting.status, 'structured');
+    if (conflicting.status !== 'structured') assert.fail();
+    assert.deepEqual(cdaDossierFacts(conflicting, pageMap(conflicting.sourceSha256), narrative, units, [candidate]).map(({ kind }) => kind), ['document_entry']);
 });

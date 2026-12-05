@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {countWindowsIcuPngInk} from './anydoc-windows-icu-png-oracle.mjs';
 const SOURCE_ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PROFILE_SHA256='e18c156831781d8324331d37b71c0f702165d731b77d2bf719c499d3267a75bf';
-const WORKER_SHA256='1b2120b89a1bdd8a926caf497b992697da11a3e9b060f5a5a27810bd31d2f55c';
+const WORKER_SHA256='4ab05fe55ce166451d89d720f9d9ed1a82dfb8d83f3a4935e0f3442e3b728f2e';
 const FONT_SHA256='f8ace1f892b2bd9dc1792ba7f097fa7588f84fed48321480e04de5390828221f';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const demand=(condition,message)=>{if(!condition)throw Error(message);};
