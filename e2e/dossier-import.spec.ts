@@ -6,9 +6,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { CDA_CF, CDA_NARRATIVE, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { test as isolatedTest } from './fixtures/isolated-runtime';
+import { fetchInterceptedRequest, trustedWebRequestHeaders } from './fixtures/trusted-web-request';
 import { randomSyntheticTaxCode as syntheticTaxCode, syntheticTaxCode as fixtureTaxCode } from '../lib/patient-identity.test-support.ts';
 
 const PIN = process.env.E2E_PIN || '1234';
@@ -232,13 +234,13 @@ async function scannedPdf(page: Page, lines: string[]): Promise<Uint8Array> {
     } finally { await scan.close(); }
 }
 
-async function createPatient(page: Page, taxCode: string): Promise<string> {
-    return page.evaluate(async (code) => {
+async function createPatient(page: Page, taxCode: string, names = { firstName: 'Mario', lastName: 'Rossi' }): Promise<string> {
+    return page.evaluate(async ({ code, names }) => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Mario', lastName: 'Rossi', taxCode: code, birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
+            body: JSON.stringify({ ...names, taxCode: code, birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
         if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
         return (await response.json() as { id: string }).id;
-    }, taxCode);
+    }, { code: taxCode, names });
 }
 
 async function attachmentCount(page: Page, patientId: string): Promise<number> {
@@ -252,6 +254,76 @@ async function observations(page: Page, patientId: string) {
     return page.evaluate(async (id) => (await (await fetch(`/api/observations?patientId=${encodeURIComponent(id)}`, { cache: 'no-store' })).json()) as
         Array<{ code: string; value: string | number; unitCode: string; patientId: string }>, patientId);
 }
+
+isolatedTest('Dossier CDA2: mostra il passaggio strutturato e attende la conferma prima di conservare il PDF', async ({ page, isolatedRuntime }, info) => {
+    isolatedTest.setTimeout(120_000);
+    const pin = '314159';
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-cda-'));
+    try {
+        await bootstrapUnlockedSession(page, pin);
+        const patientId = await createPatient(page, CDA_CF, { firstName: 'Ada', lastName: 'Sintetica' });
+        const otherId = await createPatient(page, fixtureTaxCode(519), { firstName: 'Ada', lastName: 'Sintetica' });
+        const pdf = await syntheticCdaPdf();
+        writeFileSync(path.join(root, 'cda-sintetico.pdf'), pdf);
+        await page.route('**/api/documents/dossier-extraction', async (route) => {
+            const response = await fetchInterceptedRequest(route, { headers: trustedWebRequestHeaders(route.request().url()) });
+            expect(response.status()).toBe(200);
+            const payload = await response.json();
+            expect(payload.cda?.status).toBe('structured');
+            const stepMap = { kind: 'paged', sourceSha256: createHash('sha256').update(pdf).digest('hex'),
+                pages: [{ page: 1, status: 'located', steps: [{ id: 'synthetic-step', text: CDA_NARRATIVE,
+                    bounds: { x: 30, y: 675, width: 300, height: 15 } }] }] };
+            await route.fulfill({ status: response.status(), json: { ...payload, stepMap: payload.stepMap ?? stepMap } });
+        });
+        await openUnlockedDocument(page, '/patients/import/dossier', pin);
+        const panel = page.getByTestId('dossier-import');
+        await panel.getByTestId('dossier-folder').setInputFiles(root);
+        const group = panel.getByTestId('dossier-group');
+        const destination = group.getByLabel('Scheda di destinazione');
+        const save = group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true });
+        await expect(destination).toHaveValue(patientId, { timeout: 60_000 });
+        const preview = group.getByTestId('dossier-cda');
+        await preview.getByText('Allegato CDA2', { exact: true }).click();
+        await preview.getByText('Sezione principale', { exact: true }).click();
+        const code = preview.getByText('XQ-17 · 2.25.12345 · Valore dimostrativo', { exact: true });
+        await expect(code).toBeVisible();
+        const receipt = preview.locator('li[data-cda-passage]').filter({ hasText: 'XQ-17 · 2.25.12345 · Valore dimostrativo' });
+        const sourceDigest = createHash('sha256').update(pdf).digest('hex');
+        const attachmentDigest = createHash('sha256').update(CDA_XML).digest('hex');
+        await expect(receipt).toHaveAttribute('data-cda-passage', new RegExp(`^cda2:v1:${sourceDigest}:${attachmentDigest}:`, 'u'));
+        await destination.selectOption(otherId);
+        await expect(group).toHaveAttribute('data-identity', 'discordant');
+        await expect(save).toBeDisabled();
+        await destination.selectOption(patientId);
+        await expect(save).toBeDisabled();
+        expect(await attachmentCount(page, patientId)).toBe(0);
+        expect(await attachmentCount(page, otherId)).toBe(0);
+        await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+        await save.click();
+        await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
+        const review = panel.getByTestId('dossier-document');
+        await expect(review.getByTestId('dossier-cda')).toBeVisible();
+        const proposed = review.getByTestId('dossier-fact');
+        await expect(proposed).toHaveCount(1);
+        await expect(proposed).toHaveAttribute('data-decision', 'pending');
+        await expect(proposed).toContainText('Allegato CDA2 · Pagina 1');
+        await expect(proposed.getByLabel('Testo', { exact: true })).toHaveValue(CDA_NARRATIVE);
+        await info.attach('revisione-cda2', { body: await review.screenshot(), contentType: 'image/png' });
+        expect(await attachmentCount(page, patientId)).toBe(1);
+        expect((await observations(page, patientId)).filter((row) => row.patientId === patientId)).toHaveLength(0);
+        const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+        try {
+            const count = () => (database.prepare('SELECT count(*) AS n FROM entries WHERE patient_id = ?').get(patientId) as { n: number }).n;
+            expect(count()).toBe(0);
+            await proposed.getByLabel('Decisione').selectOption('accepted');
+            await review.getByRole('button', { name: 'Salva revisione' }).click();
+            expect(count()).toBe(0);
+            await review.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+            await expect(review.getByTestId('dossier-apply-result')).toContainText('Applicazione completata');
+            expect(count()).toBe(1);
+        } finally { database.close(); }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da documento, OCR, revisione e ripresa senza duplicati', async ({ page, baseURL }) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');

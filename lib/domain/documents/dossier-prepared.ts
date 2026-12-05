@@ -307,7 +307,7 @@ function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: 
         && (!last.numeric || !/^[\p{L}\p{N}/%+−±-]/u.test(after));
 }
 
-function observationWritten(values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
+export function dossierObservationFieldsWritten(values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
     const quoted = body.slice(start, end);
     const tokens = preparedTokens(quoted);
     const from = contiguous(tokens.map(token => token.text), words(values.display));
@@ -359,7 +359,7 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
 function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
     switch (kind) {
         case 'therapy': return therapyDosageWritten(values, body.slice(start, end));
-        case 'observation': return observationWritten(values, body, start, end);
+        case 'observation': return dossierObservationFieldsWritten(values, body, start, end);
         case 'service_prescription': return servicePrescriptionWritten(values, body.slice(start, end));
         default: return true;
     }

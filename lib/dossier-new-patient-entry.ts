@@ -7,7 +7,7 @@ import { birthDateMatchesTaxCode } from './patient-identity';
 export const PATIENT_DOCUMENT_CREATE_MAX_BYTES = 10 * 1024 * 1024;
 
 export function dossierCreationCandidates(group: DossierDraftGroup): DossierDraftSource[] {
-    return group.sources.filter((source) => source.status === 'ready' && source.classification.kind === 'pdf' && source.size <= PATIENT_DOCUMENT_CREATE_MAX_BYTES);
+    return group.sources.filter((source) => source.status === 'ready' && !source.cda && source.classification.kind === 'pdf' && source.size <= PATIENT_DOCUMENT_CREATE_MAX_BYTES);
 }
 
 export function dossierPatientCode(source: DossierDraftSource): string | null {
@@ -16,7 +16,7 @@ export function dossierPatientCode(source: DossierDraftSource): string | null {
 
 function textIdentityProposals(source: DossierDraftSource): DossierIdentityProposal[] {
     const read = source.file.origin === 'visit-transcript' ? proposeSpokenIdentityFields : proposeIdentityFields;
-    return read(source.text ?? '', dossierPatientCode(source));
+    return source.cda ? [] : read(source.text ?? '', dossierPatientCode(source));
 }
 
 export function sourceConfirmsBatchIdentity(source: DossierDraftSource, identity: DossierBatchIdentity): boolean {

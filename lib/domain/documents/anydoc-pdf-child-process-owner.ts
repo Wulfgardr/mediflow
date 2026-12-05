@@ -9,10 +9,11 @@ import rendererProfiles from '../../../scripts/anydoc-pdf-renderer-profiles.json
 import tesseractArtifacts from '../../../scripts/anydoc-tesseract-artifacts.json' with { type: 'json' };
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '76c33a3e4c68e6db85fd2dab2d189a7fdb8f4d0e4cf91a40468900ed8038bf09' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = 'ac149220bb20595e0817a8c979c2e683aef5a2cb802783569083b1940127b932' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
+const MAX_CDA_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_STDOUT_BYTES = 4 + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + MAX_BODY_BYTES;
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024;
@@ -291,6 +292,28 @@ function parseWorkerFailure(frame: DecodedFrame): AnyDocPdfChildFailure | null {
 function completedFrame(result: RawRunResult): DecodedFrame | AnyDocPdfChildFailure {
     if (result.status === 'failed') return result;
     return decodeFrame(result.output) ?? failure('protocol_error');
+}
+
+export async function runPdfCdaChild(source: Uint8Array): Promise<unknown> {
+    if (!(source instanceof Uint8Array) || types.isProxy(source) || source.byteLength < 1
+        || source.byteLength > MAX_MATERIALIZED_BYTES) return null;
+    const input = encodeFrame({ schemaVersion: ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION,
+        operation: 'inspect_cda', sourceByteLength: source.byteLength }, [Buffer.from(source)]);
+    try {
+        const value = completedFrame(await runOwnedWorker(input, {
+            args: [], timeoutMs: 8_000, maxOutputBytes: MAX_CDA_RESPONSE_BYTES + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + 4,
+            allowAddons: false,
+        }));
+        if ('reason' in value) return { status: 'abstained', reason: value.reason === 'resource_limit' ? 'resource_limit' : 'unavailable' };
+        const header = exact(value.header, ['schemaVersion', 'status', 'bodyByteLength']);
+        if (!header || header.schemaVersion !== ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION
+            || header.status !== 'inspected_cda' || header.bodyByteLength !== value.body.byteLength
+            || value.body.byteLength < 1 || value.body.byteLength > MAX_CDA_RESPONSE_BYTES) {
+            return parseWorkerFailure(value)?.reason === 'resource_limit' ? { status: 'abstained', reason: 'resource_limit' } : null;
+        }
+        try { return JSON.parse(value.body.toString('utf8')) as unknown; }
+        catch { return null; }
+    } finally { input.fill(0); }
 }
 
 /** Runs the fixed materializer in one digest-pinned child. Source hashes remain parent-owned. */
