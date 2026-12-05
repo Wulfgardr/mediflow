@@ -32,9 +32,9 @@ test('places Type3 text using the glyph box at both PDF.js text transform scales
         { matrixY: 0.001, rise: 0, fontBox: glyphBox, size: 0.5 },
         { matrixY: 0.003, rise: 0.1, fontBox: glyphBox, size: 0.5 },
         { matrixY: 0.001, rise: 0, fontBox: glyphBox, size: 20 },
-        { matrixY: 0.003, rise: 0.1, fontBox: [0, 0, 0, 0], size: 0.5 },
+        { matrixY: 0.003, rise: 0.1, fontBox: [0, 0, 0, 0], size: 1, useGraphicsState: true },
     ];
-    for (const { matrixY, rise, fontBox, size } of cases) {
+    for (const { matrixY, rise, fontBox, size, useGraphicsState } of cases) {
         const font = ctx.register(ctx.obj({
             Type: 'Font', Subtype: 'Type3', FontBBox: fontBox, FontMatrix: [0.001, 0, 0, matrixY, 0, rise],
             CharProcs: { A: glyph }, Encoding: { Type: 'Encoding', Differences: [65, PDFName.of('A')] },
@@ -42,15 +42,19 @@ test('places Type3 text using the glyph box at both PDF.js text transform scales
         }));
         const page = pdf.addPage([300, 240]);
         page.node.setFontDictionary(PDFName.of('F'), font);
+        if (useGraphicsState) {
+            page.node.Resources()!.set(PDFName.of('ExtGState'), ctx.obj({ G: { Font: [font, size] } }));
+        }
         const scale = 20 / size;
-        page.node.addContentStream(ctx.register(ctx.stream(`BT /F ${size} Tf ${scale} 0 0 ${scale} 40 100 Tm (AAA) Tj ET\n`)));
+        const selectFont = useGraphicsState ? '/G gs' : `/F ${size} Tf`;
+        page.node.addContentStream(ctx.register(ctx.stream(`BT ${selectFont} ${scale} 0 0 ${scale} 40 100 Tm (AAA) Tj ET\n`)));
     }
 
     const result = await runAnyDocPdfTextMapChild(await pdf.save());
     assert.equal(result.status, 'text_mapped');
     assert.equal(result.pages.length, cases.length);
-    for (const [index, { matrixY, rise }] of cases.entries()) {
-        const page = result.pages[index]!;
+    result.pages.forEach((page, index) => {
+        const { matrixY, rise } = cases[index]!;
         assert.ok(page.complete);
         assert.deepEqual(page.steps.map(({ text }) => text), ['AAA']);
         const bounds = page.steps[0]!.bounds;
@@ -61,7 +65,38 @@ test('places Type3 text using the glyph box at both PDF.js text transform scales
         assert.ok(Math.abs(bounds.y - (240 - top) / 240) < 1e-8);
         assert.ok(Math.abs(bounds.width - 36 / 300) < 1e-8);
         assert.ok(Math.abs(bounds.height - (top - bottom) / 240) < 1e-8);
+    });
+});
+
+test('preserves non-Type3 text and only uses its nondegenerate declared bounds', async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const ctx = pdf.context;
+    for (const fontBox of [[0, -120, 600, 360], [0, 0, 600, 0]]) {
+        const descriptor = ctx.register(ctx.obj({
+            Type: 'FontDescriptor', FontName: 'SyntheticGeometry', Flags: 32, FontBBox: fontBox,
+        }));
+        const font = ctx.register(ctx.obj({
+            Type: 'Font', Subtype: 'TrueType', BaseFont: 'SyntheticGeometry', FontDescriptor: descriptor,
+            Encoding: 'WinAnsiEncoding', FirstChar: 65, LastChar: 65, Widths: [600],
+        }));
+        const page = pdf.addPage([300, 240]);
+        page.node.setFontDictionary(PDFName.of('F'), font);
+        page.node.addContentStream(ctx.register(ctx.stream('BT /F 0.5 Tf 40 0 0 40 40 100 Tm (AAA) Tj ET\n')));
     }
+
+    const result = await runAnyDocPdfTextMapChild(await pdf.save());
+    assert.equal(result.status, 'text_mapped');
+    assert.equal(result.pages.length, 2);
+    const [located, unlocated] = result.pages;
+    assert.ok(located?.complete);
+    assert.deepEqual(located.steps.map(({ text }) => text), ['AAA']);
+    const bounds = located.steps[0]!.bounds;
+    assert.ok(bounds);
+    assert.ok(Math.abs(bounds.x - 40 / 300) < 1e-8);
+    assert.ok(Math.abs(bounds.y - (240 - 107.2) / 240) < 1e-8);
+    assert.ok(Math.abs(bounds.width - 36 / 300) < 1e-8);
+    assert.ok(Math.abs(bounds.height - 9.6 / 240) < 1e-8);
+    assert.deepEqual(unlocated, { complete: true, steps: [{ text: 'AAA', bounds: null }] });
 });
 
 test('hard-kills a synchronously hung PDF worker and keeps the parent owner usable', async () => {
