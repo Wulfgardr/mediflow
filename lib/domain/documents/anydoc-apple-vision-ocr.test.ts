@@ -30,11 +30,11 @@ function image(text: string, footer = true): Buffer {
 
 function recognized(input: Uint8Array, text = 'RISULTATO SINTETICO'): AnyDocAppleVisionOcrResult {
     const inputBytes = Buffer.from(input); const outputBytes = Buffer.from(text, 'utf8');
-    return Object.freeze({ schemaVersion: 'mediflow.anydoc_apple_vision_ocr.v1', status: 'recognized', text,
+    return Object.freeze({ schemaVersion: 'mediflow.anydoc_apple_vision_ocr.v1', status: 'recognized', text, lines: null,
         receipt: Object.freeze({ engine: 'apple_vision', scriptSha256: ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256,
             inputSha256: createHash('sha256').update(inputBytes).digest('hex'), inputByteLength: inputBytes.byteLength,
             outputSha256: createHash('sha256').update(outputBytes).digest('hex'), outputByteLength: outputBytes.byteLength,
-            averageConfidence: 1, network: 'denied', temporaryInput: 'none',
+            averageConfidence: 1, lineGeometrySha256: null, network: 'denied', temporaryInput: 'none',
             timeoutMs: ANYDOC_APPLE_VISION_OCR_TIMEOUT_MS, durationMs: 0,
             review: 'required', writes: 0, apply: 'none' }),
         review: 'required', writes: 0, apply: 'none' });
@@ -68,6 +68,10 @@ test('recognizes a synthetic image offline with bounded PHI-safe provenance', { 
         if (result.status !== 'recognized') return;
         assert.match(result.text, /DOCUMENTO SINTETICO/iu);
         assert.match(result.text, /Controllo locale offline/iu);
+        assert.deepEqual(result.lines?.map(({ text }) => text), result.text.split('\n'));
+        assert.equal(result.receipt.lineGeometrySha256,
+            createHash('sha256').update(JSON.stringify(result.lines?.map(({ bounds }) => bounds))).digest('hex'));
+        assert.equal(result.receipt.outputSha256, createHash('sha256').update(result.text).digest('hex'));
         assert.equal(result.receipt.scriptSha256, ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256);
         assert.deepEqual([result.receipt.engine, result.receipt.network, result.receipt.temporaryInput],
             ['apple_vision', 'denied', 'none']);
@@ -77,6 +81,26 @@ test('recognizes a synthetic image offline with bounded PHI-safe provenance', { 
         assert.equal(retired, 2, 'both the successful and malformed-input worker retire their inspected roots');
         assert.deepEqual(fs.readdirSync(scope), []);
     } finally { fs.rmSync(scope, { recursive: true, force: true }); }
+});
+
+test('Vision stdout keeps verified text when geometric observations cannot be used', () => {
+    const { processEnvelope } = ANYDOC_APPLE_VISION_OCR_INTERNAL_TEST_SEAM;
+    const output = (lineBounds: unknown, text = 'ALFA\nBETA') =>
+        JSON.stringify({ schemaVersion: 'mediflow.apple_vision_ocr.v2', engine: 'apple_vision', ok: true, avgConfidence: 1, text, lineBounds });
+    const box = [0.1, 0.2, 0.3, 0.4];
+    assert.deepEqual(processEnvelope(output([box, null]), 0), {
+        text: 'ALFA\nBETA', confidence: 1, lines: [
+            { text: 'ALFA', bounds: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } }, { text: 'BETA', bounds: null },
+        ],
+    });
+    for (const invalid of [null, [box], [null, null], [box, [0.9, 0, 0.2, 0.2]], [box, [0, 0, 0, 1]],
+        [box, [0, 0, 1, '1']], [box, { x: 0, y: 0, width: 1, height: 1 }], Array(4_001).fill(box)]) {
+        assert.deepEqual(processEnvelope(output(invalid), 0), { text: 'ALFA\nBETA', confidence: 1, lines: null });
+    }
+    const long = 'a'.repeat(512 * 1024 + 1);
+    assert.deepEqual(processEnvelope(output([box], long), 0), { text: long, confidence: 1, lines: null });
+    assert.equal(processEnvelope(output(null, 'a'.repeat(9 * 1024 * 1024)), 0), 'resource_limit');
+    assert.equal(processEnvelope(output([box, box]), 1), 'recognition_failed');
 });
 
 test('maps owned temporary-root creation and cleanup failures without rejecting', {

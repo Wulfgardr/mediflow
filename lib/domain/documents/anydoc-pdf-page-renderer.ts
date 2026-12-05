@@ -53,6 +53,7 @@ export interface AnyDocPdfPageRenderReceipt {
     readonly backendProfile: typeof BACKEND_PROFILE_ID; readonly backendProfileSha256: typeof BACKEND_PROFILE_TARBALL_SHA256;
     readonly format: 'png'; readonly dpi: typeof ANYDOC_PDF_PAGE_RENDERER_DPI; readonly widthPixels: number;
     readonly heightPixels: number; readonly pixelCount: number; readonly rasterSha256: string; readonly rasterByteLength: number;
+    readonly viewportWidth: number; readonly viewportHeight: number;
     readonly durationMs: number; readonly timeoutMs: typeof ANYDOC_PDF_PAGE_RENDERER_PAGE_TIMEOUT_MS;
 }
 export type AnyDocPdfPageRendererResult = Readonly<{
@@ -225,6 +226,7 @@ async function renderSnapshot(snapshot: Snapshot): Promise<AnyDocPdfPageRenderer
                 backend: BACKEND_ID, backendVersion: CANVAS_VERSION, backendSha256: CANVAS_TARBALL_SHA256,
                 backendProfile: BACKEND_PROFILE_ID, backendProfileSha256: BACKEND_PROFILE_TARBALL_SHA256,
                 format: 'png', dpi: ANYDOC_PDF_PAGE_RENDERER_DPI, widthPixels: raster.width, heightPixels: raster.height,
+                viewportWidth: raster.viewportWidth, viewportHeight: raster.viewportHeight,
                 pixelCount: pixels, rasterSha256: sha256(pngBytes),
                 rasterByteLength: pngBytes.byteLength, durationMs: raster.durationMs,
                 timeoutMs: ANYDOC_PDF_PAGE_RENDERER_PAGE_TIMEOUT_MS });
