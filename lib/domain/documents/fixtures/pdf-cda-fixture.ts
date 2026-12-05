@@ -23,14 +23,14 @@ export const CDA_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </ClinicalDocument>`;
 
 export async function syntheticCdaPdf(
-    attachments: readonly string[] = [CDA_XML],
+    attachments: readonly (string | Uint8Array)[] = [CDA_XML],
     lines: readonly string[] = ['Referto di laboratorio', 'Data prelievo: 10/01/2025', 'Glucosio 110 mg/dL 70-99 H', CDA_NARRATIVE],
 ): Promise<Uint8Array<ArrayBuffer>> {
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const page = pdf.addPage();
     for (const [index, line] of lines.entries()) page.drawText(line, { x: 30, y: 760 - 24 * index, size: 12 });
     for (const [index, attachment] of attachments.entries()) {
-        await pdf.attach(new TextEncoder().encode(attachment), `parte-${index}.bin`);
+        await pdf.attach(typeof attachment === 'string' ? new TextEncoder().encode(attachment) : attachment, `parte-${index}.bin`);
     }
     return new Uint8Array(await pdf.save());
 }

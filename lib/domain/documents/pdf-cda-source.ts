@@ -15,11 +15,13 @@ const sectionSchema = z.strictObject({
     title: label,
     narrative: z.string().max(512 * 1024),
     codes: z.array(codeSchema).max(512),
+    codesOmitted: z.literal(true).optional(),
 });
 const structuredSchema = z.strictObject({
     status: z.literal('structured'),
     sourceSha256: digest,
     attachmentSha256: digest,
+    coverage: z.literal('partial').optional(),
     title: label,
     patient: z.strictObject({
         identifiers: z.array(z.strictObject({ root: label, extension: label })).max(32),
@@ -30,7 +32,8 @@ const structuredSchema = z.strictObject({
     sections: z.array(sectionSchema).min(1).max(96),
 }).refine((value) => {
     const paths = value.sections.flatMap((section) => [section.path, ...section.codes.map((code) => code.path)]);
-    return paths.length <= 96 + 512 && new Set(paths).size === paths.length
+    return paths.length - value.sections.length <= 512 && new Set(paths).size === paths.length
+        && (value.coverage === 'partial') === value.sections.some((section) => section.codesOmitted)
         && value.sections.every((section) => section.codes.every((code) => code.path.startsWith(`${section.path}/`)));
 });
 const abstentionSchema = z.strictObject({
@@ -90,7 +93,7 @@ const normalized = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' 
 
 export function linkCdaPagePassages(source: StructuredCda, map: CdaPdfSteps | undefined): ReadonlyMap<string, CdaPageReference> {
     const linked = new Map<string, CdaPageReference>();
-    if (map?.kind !== 'paged' || map.sourceSha256 !== source.sourceSha256 || map.coverage === 'partial'
+    if (source.coverage === 'partial' || map?.kind !== 'paged' || map.sourceSha256 !== source.sourceSha256 || map.coverage === 'partial'
         || map.pages.some(({ status, page, coverage }, index) => status !== 'located' || page !== index + 1 || coverage === 'partial')) return linked;
     const steps = map.pages.flatMap(({ page, steps }) => steps.map((step) => ({ ...step, page, text: normalized(step.text) })));
     if (new Set(steps.map(({ id }) => id)).size !== steps.length) return linked;
