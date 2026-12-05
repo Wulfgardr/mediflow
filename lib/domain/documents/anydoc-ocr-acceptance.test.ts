@@ -30,8 +30,8 @@ const originalSetTimeout = globalThis.setTimeout;
 const ownedChildren: ChildProcess[] = [];
 const temporaryRoots: string[] = [];
 const SUCCESS_TEXT = 'OCR SYNTHETIC RECOVERY';
-const engineEnvelope = JSON.stringify({ schemaVersion: 'mediflow.apple_vision_ocr.v1', engine: 'apple_vision',
-    ok: true, text: SUCCESS_TEXT, avgConfidence: 1 });
+const engineEnvelope = JSON.stringify({ schemaVersion: 'mediflow.apple_vision_ocr.v2', engine: 'apple_vision',
+    ok: true, text: SUCCESS_TEXT, avgConfidence: 1, lineBounds: null });
 const engineSuccess = `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(engineEnvelope)}));`;
 
 async function scannedPdf(): Promise<Buffer> {

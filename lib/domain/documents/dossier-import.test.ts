@@ -206,7 +206,9 @@ test('il Dossier rilegge la mappa archiviata e scarta una mappa di un altro orig
     const withMap = { ...original, extraction: { ...original.extraction, stepMap } };
     const serialize = (input: DossierRecord) => writeDossierRecordIntoSnapshot(undefined, input,
         { attachmentId: 'att-1', fileName: 'x.pdf', text: 'testo pieno' });
-    assert.deepEqual(readDossierRecord(serialize(withMap)), { status: 'present', record: withMap });
+    assert.deepEqual(readDossierRecord(serialize(withMap)), { status: 'present', record: {
+        ...withMap, extraction: { ...withMap.extraction, stepMap: { ...stepMap, coverage: 'partial' } },
+    } });
     const replaced = { ...withMap, source: { ...withMap.source, sha256: 'c'.repeat(64) } };
     assert.deepEqual(readDossierRecord(serialize(replaced)),
         { status: 'present', record: { ...replaced, extraction: original.extraction } });
