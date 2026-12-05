@@ -125,6 +125,12 @@ function xmlText(bytes) {
     const utf16Le = bytes[0] === 60 && bytes[1] === 0;
     if (!utf16 && !utf16Be && first !== 60) return null;
     const encoding = utf16Be || bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : utf16 || utf16Le ? 'utf-16le' : 'utf-8';
+    if (encoding === 'utf-8' && !bom) {
+        const declaration = Buffer.from(bytes.subarray(0, 512)).toString('latin1');
+        if (/^<\?xml[ \t\r\n]+[^?]*\sencoding\s*=\s*(["'])ISO-8859-1\1[^?]*\?>/iu.test(declaration)) {
+            return { text: Buffer.from(bytes).toString('latin1'), encoding: 'iso-8859-1' };
+        }
+    }
     return { text: new TextDecoder(encoding, { fatal: true }).decode(bytes), encoding };
 }
 
@@ -213,40 +219,60 @@ function parseCda(root, bytes) {
     const patient = subject(root);
     const body = single(single(root, 'component'), 'structuredBody');
     if (!body) throw new InvalidCda();
-    const sections = [];
-    let codeCount = 0;
-    function codes(node, parent) {
+    const blocks = [];
+    function declaredCode(node, parent) {
         const code = attr(node, 'code');
-        const codeSystem = attr(node, 'codeSystem');
+        if (!code?.trim() || attr(node, 'nullFlavor')) return null;
         const quantities = parent?.local === 'observation' && node.local === 'code'
             && attr(parent, 'moodCode') === 'EVN' && [undefined, 'false', '0'].includes(attr(parent, 'negationInd'))
             ? children(parent, 'value') : [];
         const quantity = quantities.length === 1 && !attr(quantities[0], 'nullFlavor') ? quantities[0] : undefined;
         const value = attr(quantity, 'value');
         const unit = attr(quantity, 'unit');
-        const current = code && !attr(node, 'nullFlavor') ? [{
-            path: node.path, code, codeSystem: codeSystem ?? null, displayName: attr(node, 'displayName') ?? null,
-            ...(value && unit ? { quantity: { value, unit } } : {}),
-        }] : [];
-        codeCount += current.length;
-        if (codeCount > MAX_CODES) throw new ResourceLimit();
-        return current.concat(children(node).filter((child) => child.local !== 'text' && child.local !== 'originalText')
-            .flatMap((child) => codes(child, node)));
+        return { path: node.path, code, codeSystem: attr(node, 'codeSystem') ?? null, displayName: attr(node, 'displayName') ?? null,
+            ...(value && unit ? { quantity: { value, unit } } : {}) };
+    }
+    function* descendants(node) {
+        for (const child of children(node)) {
+            if (child.local === 'text' || child.local === 'originalText') continue;
+            const code = declaredCode(child, node);
+            if (code) yield code;
+            yield* descendants(child);
+        }
     }
     function visit(container) {
         for (const component of children(container, 'component')) {
             const section = single(component, 'section');
             if (!section) throw new InvalidCda();
-            if (sections.length >= MAX_SECTIONS) throw new ResourceLimit();
-            const headerCode = single(section, 'code');
-            sections.push({ path: section.path, title: prose(single(section, 'title')), narrative: prose(single(section, 'text')),
-                codes: [...(headerCode ? codes(headerCode) : []), ...children(section, 'entry').flatMap((entry) => codes(entry))] });
+            if (blocks.length >= MAX_SECTIONS) throw new ResourceLimit();
+            const header = single(section, 'code');
+            const declared = header && declaredCode(header);
+            blocks.push({ header, entries: children(section, 'entry'), data: { path: section.path,
+                title: prose(single(section, 'title')), narrative: prose(single(section, 'text')), codes: declared ? [declared] : [] } });
             visit(section);
         }
     }
     visit(body);
-    if (!sections.length || !sections.some((section) => section.narrative)) throw new InvalidCda();
-    return { attachmentSha256: sha256(bytes), title, patient, sections };
+    const sections = blocks.map(({ data }) => data);
+    let codeCount = sections.reduce((total, section) => total + section.codes.length, 0);
+    let hasCodedEntry = false;
+    function project(section, codes, inEntry) {
+        for (const code of codes) {
+            if (inEntry) hasCodedEntry = true;
+            if (codeCount === MAX_CODES) section.codesOmitted = true;
+            else {
+                section.codes.push(code);
+                codeCount += 1;
+            }
+        }
+    }
+    for (const { header, entries, data } of blocks) {
+        if (header) project(data, descendants(header), false);
+        for (const entry of entries) project(data, descendants(entry), true);
+    }
+    if (!sections.some((section) => section.narrative) && !hasCodedEntry) throw new InvalidCda();
+    const coverage = sections.some((section) => section.codesOmitted) ? { coverage: 'partial' } : {};
+    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage };
 }
 
 export async function inspectPdfCda(source) {

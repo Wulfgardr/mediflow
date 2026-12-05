@@ -331,3 +331,58 @@ test('a prepared observation keeps its pending decision only with the same autho
     if (conflicting.status !== 'structured') assert.fail();
     assert.deepEqual(cdaDossierFacts(conflicting, pageMap(conflicting.sourceSha256), narrative, units, [candidate]).map(({ kind }) => kind), ['document_entry']);
 });
+
+test('CDA2 with coded entries and no narrative stays readable, and an empty body abstains', async () => {
+    const { CDA_XML, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
+    const { cdaDossierFacts } = await import('./domain/documents/dossier-cda-facts');
+    const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
+    const coded = CDA_XML.replace(/<text>.*?<\/text>/gsu, '');
+    const result = await extractPdfCda(await syntheticCdaPdf([coded]));
+    assert.equal(result.status, 'structured');
+    if (result.status !== 'structured') assert.fail();
+    assert.deepEqual(result.sections.map(({ narrative }) => narrative), ['', '']);
+    assert.equal(result.sections[0].codes[0].code, 'XQ-17');
+    assert.deepEqual(cdaDossierFacts(result, undefined, 'XQ-17', [{ kind: 'page', index: 1, start: 0, end: 5 }], []), []);
+    const empty = coded.replace(/<entry>.*?<\/entry>/gsu, '');
+    assert.deepEqual(await extractPdfCda(await syntheticCdaPdf([empty])), { status: 'abstained', reason: 'invalid_xml_or_cda' });
+});
+
+test('CDA2 preserves section codes and narrative when entry codes exceed the receipt budget', async () => {
+    const { CDA_XML, CDA_NARRATIVE, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
+    const { cdaPassageId, linkCdaPagePassages, resolveCdaPassage } = await import('./domain/documents/pdf-cda-source');
+    const { cdaDossierFacts } = await import('./domain/documents/dossier-cda-facts');
+    const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
+    const entries = Array.from({ length: 520 }, (_, index) =>
+        `<entry><observation><code code="DEMO-${index}" codeSystem="2.25.12345"/></observation></entry>`).join('');
+    const xml = CDA_XML.replace('</entry>', `</entry>${entries}`)
+        .replace('<title>Sezione interna</title>', '<code code="SEZIONE" codeSystem="2.25.12345"/><title>Sezione interna</title>');
+    const result = await extractPdfCda(await syntheticCdaPdf([xml]));
+    assert.equal(result.status, 'structured');
+    if (result.status !== 'structured') assert.fail();
+    assert.equal(result.coverage, 'partial');
+    assert.equal(result.sections[0].codesOmitted, true);
+    assert.deepEqual(result.sections.map(({ narrative }) => narrative), [CDA_NARRATIVE, 'Passo interno & prova.']);
+    assert.equal(result.sections.flatMap(({ codes }) => codes).length, 512);
+    const code = result.sections[1].codes[0];
+    assert.equal(code.code, 'SEZIONE');
+    assert.equal(resolveCdaPassage(result, cdaPassageId(result, code)), code);
+    const map = { kind: 'paged', sourceSha256: result.sourceSha256, pages: [{ page: 1, status: 'located', steps: [
+        { id: 'synthetic-visible', text: CDA_NARRATIVE, bounds: { x: 1, y: 1, width: 10, height: 10 } },
+    ] }] } as const;
+    assert.equal(linkCdaPagePassages(result, map).size, 0);
+    assert.deepEqual(cdaDossierFacts(result, map, CDA_NARRATIVE,
+        [{ kind: 'page', index: 1, start: 0, end: CDA_NARRATIVE.length }], []), []);
+});
+
+test('CDA2 honors an explicit ISO-8859-1 declaration and declines a conflicting UTF-8 BOM', async () => {
+    const { CDA_XML, syntheticCdaPdf } = await import('./domain/documents/fixtures/pdf-cda-fixture.ts');
+    const { extractPdfCda } = await import('./domain/documents/pdf-cda-extraction');
+    const xml = CDA_XML.replace('UTF-8', 'ISO-8859-1').replace('Relazione di prova', 'Relazione con caffè');
+    const encoded = Buffer.from(xml, 'latin1');
+    const result = await extractPdfCda(await syntheticCdaPdf([encoded]));
+    assert.equal(result.status, 'structured');
+    if (result.status !== 'structured') assert.fail();
+    assert.equal(result.title, 'Relazione con caffè');
+    const conflicting = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), encoded]);
+    assert.deepEqual(await extractPdfCda(await syntheticCdaPdf([conflicting])), { status: 'abstained', reason: 'invalid_xml_or_cda' });
+});

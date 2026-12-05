@@ -23,7 +23,7 @@ export const ANYDOC_PDF_PAGE_MATERIALIZER_DESCRIPTOR = [
     `limits=source:${ANYDOC_LOCAL_EXTRACTION_MAX_SOURCE_BYTES},pages:${ANYDOC_PAGE_ROUTING_MAX_PAGE_COUNT},output:${ANYDOC_PDF_PAGE_MATERIALIZER_MAX_OUTPUT_BYTES}`,
     'options=ignoreEncryption:false,throwOnInvalidObject:true,updateMetadata:false,useObjectStreams:false',
 ].join('\n');
-export const ANYDOC_PDF_PAGE_MATERIALIZER_SHA256 = 'e474395500b04cd656a7f5a250fdcf8a79f055e52614552f6ade99555fdfca6f' as const;
+export const ANYDOC_PDF_PAGE_MATERIALIZER_SHA256 = 'ee0afe80b5a881fd385e50cdc148ae904845a9b38902278498cb294c730bc1c8' as const;
 
 export type AnyDocPdfPageMaterializationFailureReason =
     | 'invalid_input' | 'source_digest_mismatch' | 'invalid_routing'

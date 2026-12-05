@@ -77,7 +77,7 @@ export function cdaDossierFacts(cda: DossierCda, map: CdaPdfSteps | undefined, t
 
 export function cdaFactIsSupported(fact: DossierFact, cda: DossierCda | undefined, text: string | null, units: readonly DossierUnit[]): boolean {
     if (!fact.cdaEvidence) return fact.origin !== 'parser:cda' && (!cda || fact.origin === 'manual');
-    if (!text || cda?.status !== 'structured') return false;
+    if (!text || cda?.status !== 'structured' || cda.coverage === 'partial') return false;
     const section = resolveCdaPassage(cda, fact.cdaEvidence.sectionId);
     if (!section || !('narrative' in section) || !textWithinEvidence(fact, section)) return false;
     const location = sectionEvidence(section, text, units, fact.cdaEvidence.page);

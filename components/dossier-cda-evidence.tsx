@@ -5,7 +5,7 @@ const abstention = {
     ambiguous_attachment: 'Più allegati CDA2 o riferimenti agli allegati ambigui.',
     ambiguous_identity: 'Il CDA2 contiene un’identità ambigua.',
     discordant_identity: 'L’identità nel CDA2 non corrisponde alla scheda.',
-    draft: 'Il documento è indicato come bozza.',
+    draft: 'Il documento è in bozza o ha uno stato che richiede verifica.',
     invalid_xml_or_cda: 'Il contenuto XML è illeggibile o il CDA2 non è strutturato.',
     unsupported_attachment: 'Il formato dell’allegato interno non è supportato.',
     unavailable: 'Impossibile verificare gli allegati del PDF.',
@@ -18,6 +18,7 @@ export function DossierCdaEvidence({ cda, stepMap }: { cda: DossierCda; stepMap?
     return <details data-testid="dossier-cda">
         <summary>Allegato CDA2</summary>
         {cda.title ? <p><PrivacyBlur>{cda.title}</PrivacyBlur></p> : null}
+        {cda.coverage === 'partial' ? <p>Alcuni codici superano il limite di lettura. Il CDA2 è consultabile.</p> : null}
         <details>
             <summary>Impronte SHA-256</summary>
             <dl><dt>PDF</dt><dd><code>{cda.sourceSha256}</code></dd>
@@ -29,6 +30,7 @@ export function DossierCdaEvidence({ cda, stepMap }: { cda: DossierCda; stepMap?
             return <details key={id} data-cda-passage={id}>
                 <summary>{section.title ? <PrivacyBlur>{section.title}</PrivacyBlur> : 'Sezione senza titolo'}</summary>
                 <small>{page ? `Pagina ${page.page}` : 'Passo nell’XML'}</small>
+                {section.codesOmitted ? <small>Alcuni codici di questa sezione sono omessi.</small> : null}
                 {section.narrative ? <p><PrivacyBlur>{section.narrative}</PrivacyBlur></p> : null}
                 {section.codes.length ? <ul>{section.codes.map((code) => {
                     const codeId = cdaPassageId(cda, code);
