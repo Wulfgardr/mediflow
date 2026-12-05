@@ -206,6 +206,12 @@ il payload conserva LICENSE del pacchetto principale e README del backend.
 La dichiarazione del pacchetto non è una revisione dei diritti di tutte le
 librerie incorporate nel binario Skia: tale revisione resta non nota.
 
+### CDA2 incorporati nei PDF
+
+Il Dossier apre gli allegati con `pdf-lib` 1.17.1 (MIT) e legge l’XML con
+`saxes` 6.0.0 (ISC). Il runtime include gli avvisi distribuiti dal progetto
+`saxes`, anche per il codice ereditato. [pdf-lib](https://github.com/Hopding/pdf-lib/blob/v1.17.1/LICENSE.md) · [saxes](https://github.com/lddubeau/saxes/blob/211fa0ebec9b628affc09219199639887174bfc3/LICENSE) · [Avvisi inclusi](./licenses/saxes/LICENSE.txt).
+
 ### Font Lume
 
 **Inter Variable** dà forma alla Voce di Lume. Il file locale

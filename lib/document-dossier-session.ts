@@ -27,9 +27,10 @@ import {
     type DossierFactAssessment, type DossierHostExtraction, type DossierIdentityEvaluation, type DossierRecord, type DossierResidualSegment,
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
 } from './domain/documents/dossier-import';
-import { cdaDossierFacts, cdaFactIsSupported } from './domain/documents/dossier-cda-facts';
+import { cdaDossierFacts, cdaFactIsSupported, dossierCdaReferences } from './domain/documents/dossier-cda-facts';
 import { cdaIdentityBlock, withCdaTaxCodes } from './domain/documents/dossier-cda-identity';
-import { cdaForDossier, type CdaPdfSteps, type DossierCda } from './domain/documents/pdf-cda-source';
+import { cdaFactEvidenceSchema, cdaForDossier, type DossierCda } from './domain/documents/pdf-cda-source';
+import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
@@ -121,7 +122,6 @@ export interface DossierDraftSource {
     classification: DossierSourceClassification;
     extraction: DossierExtraction;
     cda?: DossierCda;
-    cdaStepMap?: CdaPdfSteps;
     text: string | null;
     taxCodes: DossierTaxCodeEvidence[];
     patientNames: string[][];
@@ -217,21 +217,12 @@ export async function buildDossierInventory(
         let extraction: DossierExtraction = { state: 'not_extracted', reason: classification.kind };
         let text: string | null = null;
         let cda: DossierCda | undefined;
-        let cdaStepMap: CdaPdfSteps | undefined;
         if (!duplicateOf && classification.extractable) {
             const host = await extractWithRetry(ports, bytes, signal);
             assertLive(signal, isCurrent);
-            cda = cdaForDossier(host.cda, sha256, file.name, host.status === 'extracted' ? host.markdown : null);
-            cdaStepMap = cda?.status === 'structured' ? host.stepMap : undefined;
-            if (host.status === 'extracted' && host.markdown.trim()) {
-                text = host.markdown;
-                const pageCount = host.ocr?.pageCount ?? null;
-                const { units, unitBasis } = splitDossierUnits(text, pageCount);
-                extraction = { state: 'extracted', engine: host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount, ocrPageCount: host.ocr?.ocrPageCount ?? 0,
-                    unitBasis, units, text: { location: 'parse_bundle', sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
-            } else {
-                extraction = { state: 'failed', detail: host.status === 'failed' ? host.detail : 'empty_extraction' };
-            }
+            extraction = await toDossierExtraction(ports, host, sha256, 'parse_bundle');
+            if (host.status === 'extracted' && extraction.state === 'extracted') text = host.markdown;
+            cda = cdaForDossier(host.cda, sha256, file.name, text);
         }
         bytes.fill(0);
         const date = text ? findExplicitDocumentDate(text, file.name) : findExplicitDocumentDate('', file.name);
@@ -269,14 +260,14 @@ export async function buildDossierInventory(
             // Il CF dell'estrazione raggruppa soltanto: il controllo d'identità resta sui codici letti da MediFlow.
         }
         if (cda) {
-            facts = cdaBlocked ? [] : cdaDossierFacts(cda, cdaStepMap, text, units, facts);
+            facts = cdaBlocked ? [] : cdaDossierFacts(cda, extraction.stepMap, text, units, facts);
             const preparedFacts = facts.filter((fact) => fact.origin === 'prepared').length;
             if (preparedFacts) prepared = { patient: null, patientLabel: '', facts: preparedFacts, notes: [] };
         }
         const documentDate = date ? { value: date.date, source: date.source } : preparedDate ? { value: preparedDate, source: 'text' as const } : null;
         const group = (!cda && match && preparedPatientKey(match.patient, text)) || groupKeyOf(file.relativePath);
         sources.push({ key, group, relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
-            classification, extraction, ...(cda ? { cda } : {}), ...(cdaStepMap ? { cdaStepMap } : {}), text, taxCodes, patientNames, documentDate,
+            classification, extraction, ...(cda ? { cda } : {}), text, taxCodes, patientNames, documentDate,
             facts, classificationResult: candidates.classification, ...hinted,
             status: duplicateOf ? 'duplicate_in_selection' : 'ready', ...(duplicateOf ? { duplicateOf } : {}), ...(prepared ? { prepared } : {}), file });
         options.onProgress?.(index + 1, files.length);
@@ -285,6 +276,21 @@ export async function buildDossierInventory(
     for (const source of sources) groups.set(source.group, [...(groups.get(source.group) ?? []), source]);
     const declared = options.declaredTaxCode ? { declaredTaxCode: options.declaredTaxCode } : {};
     return [...groups.entries()].map(([key, items]) => ({ key, sources: items, physicianTaxCode, ...declared }));
+}
+
+async function toDossierExtraction(ports: DossierPorts, host: DossierHostExtraction, sourceSha256: string,
+    location: 'parse_bundle' | 'inline'): Promise<Exclude<DossierExtraction, { state: 'not_extracted' }>> {
+    const stepMap = readDossierStepMap(host.stepMap, sourceSha256);
+    const map = stepMap ? { stepMap } : {};
+    if (host.status === 'failed') return { state: 'failed', detail: host.detail, ...map };
+    const text = host.markdown;
+    if (!text.trim()) return { state: 'failed', detail: 'empty_extraction', ...map };
+    const ocrPages = host.ocr?.pageCount ?? null;
+    const pageCount = stepMap?.kind === 'paged' ? stepMap.pages.length : ocrPages;
+    const { units, unitBasis } = splitDossierUnits(text, ocrPages);
+    return { state: 'extracted', engine: host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount, ocrPageCount: host.ocr?.ocrPageCount ?? 0,
+        unitBasis, units, ...map, text: { location, ...(location === 'inline' ? { inline: text } : {}),
+            sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
 }
 
 export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
@@ -757,7 +763,9 @@ export async function retryDossierExtraction(
         guard();
     } finally { bytes.fill(0); }
     const at = ports.now().toISOString();
-    const text = host.status === 'extracted' && host.markdown.trim() ? host.markdown : null;
+    const extraction = await toDossierExtraction(ports, host, record.source.sha256, 'inline');
+    guard();
+    const text = host.status === 'extracted' ? host.markdown : '';
     const cda = cdaForDossier(host.cda, record.source.sha256, record.source.fileName, text) ?? record.cda;
     const taxCodes = withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []);
     const patientNames = text ? collectDossierPatientNames(text) : [];
@@ -769,23 +777,19 @@ export async function retryDossierExtraction(
     const cdaEvidence = cdaBlock && cda?.status === 'structured' ? { status: 'abstained', reason: 'discordant_identity' } as const : cda;
     const provenance = cdaEvidence ? { cda: cdaEvidence } : {};
     let next: DossierRecord;
-    if (!text || cdaBlock) {
-        next = { ...record, ...provenance, updatedAt: at, extractionAttempts: [...(record.extractionAttempts ?? []),
-            { at, outcome: 'failed', detail: host.status === 'failed' ? host.detail : 'empty_extraction' }] };
+    if (extraction.state === 'failed' || cdaBlock) {
+        next = { ...record, ...provenance, updatedAt: at,
+            ...(extraction.stepMap ? { extraction: { ...record.extraction, stepMap: extraction.stepMap } } : {}),
+            extractionAttempts: [...(record.extractionAttempts ?? []), { at, outcome: 'failed',
+                detail: extraction.state === 'failed' ? extraction.detail : 'unavailable' }] };
     } else {
-        const pageCount = host.status === 'extracted' ? host.ocr?.pageCount ?? null : null;
-        const { units, unitBasis } = splitDossierUnits(text, pageCount);
-        const extraction: DossierExtraction = { state: 'extracted', engine: host.status === 'extracted' && host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount,
-            ocrPageCount: host.status === 'extracted' ? host.ocr?.ocrPageCount ?? 0 : 0, unitBasis, units,
-            text: { location: 'inline', inline: text, sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
         const exemptionCodes = await ports.exemptionCodes(input.signal);
         guard();
         const date = record.documentDate ?? (() => { const found = findExplicitDocumentDate(text, record.source.fileName); return found ? { value: found.date, source: found.source } : null; })();
-        const proposed = extractDossierCandidates({
-            fileName: record.source.fileName, text, units, documentDate: date?.value ?? null, exemptionCodes,
+        const proposed = extractDossierCandidates({ fileName: record.source.fileName, text, units: extraction.units, documentDate: date?.value ?? null, exemptionCodes,
             classification: record.classification === 'unknown' ? undefined : record.classification });
         const identity = evaluateDossierGroupIdentity([{ taxCodes, patientNames }], [patient], input.patientId, physicianTaxCode);
-        const facts = cda ? cdaDossierFacts(cda, host.stepMap, text, units, proposed.facts) : proposed.facts;
+        const facts = cda ? cdaDossierFacts(cda, extraction.stepMap, text, extraction.units, proposed.facts) : proposed.facts;
         const known = new Set(record.facts.map((fact) => fact.factId));
         next = { ...record, ...provenance, updatedAt: at, extraction, documentDate: date,
             identity: { ...record.identity, taxCodes, patientNames, confirmedUncertainCodes: undefined, status: identity.status },
@@ -796,7 +800,7 @@ export async function retryDossierExtraction(
     }
     try { await persistRecord(ports, current.attachment, next, guard); }
     catch (error) { if (error instanceof DossierVersionConflict) return 'stale'; throw error; }
-    return text && !cdaBlock ? 'extracted' : 'failed';
+    return cdaBlock ? 'failed' : extraction.state;
 }
 
 // ---------------------------------------------------------------------------
@@ -820,12 +824,26 @@ function entryType(kind: DossierFact['kind']): 'exam' | 'note' | 'visit' {
     return kind === 'imaging_report' || kind === 'document_entry' ? 'exam' : kind === 'assessment' ? 'visit' : 'note';
 }
 
-export function entryFactRef(metadata: unknown): string | undefined {
+function entryDossierMetadata(metadata: unknown): { factRef?: unknown; cdaEvidence?: unknown } | undefined {
     let value = metadata;
     if (typeof value === 'string') { try { value = JSON.parse(value); } catch { return undefined; } }
     const dossier = value && typeof value === 'object' ? (value as { dossier?: unknown }).dossier : undefined;
-    const ref = dossier && typeof dossier === 'object' ? (dossier as { factRef?: unknown }).factRef : undefined;
+    return dossier && typeof dossier === 'object' ? dossier : undefined;
+}
+
+export function entryFactRef(metadata: unknown): string | undefined {
+    const ref = entryDossierMetadata(metadata)?.factRef;
     return typeof ref === 'string' ? ref : undefined;
+}
+
+function sameEntryProvenance(expected: unknown, stored: unknown): boolean {
+    const left = entryDossierMetadata(expected);
+    const right = entryDossierMetadata(stored);
+    if (!left || !right || typeof left.factRef !== 'string' || left.factRef !== right.factRef) return false;
+    if (left.cdaEvidence === undefined) return true;
+    const sent = cdaFactEvidenceSchema.safeParse(left.cdaEvidence);
+    const read = cdaFactEvidenceSchema.safeParse(right.cdaEvidence);
+    return sent.success && read.success && JSON.stringify(sent.data) === JSON.stringify(read.data);
 }
 
 type FieldRule = 'text' | 'value' | 'unit' | 'day' | 'exact' | 'dosage' | 'factRef' | 'list';
@@ -845,7 +863,7 @@ function payloadMatcher(rules: Record<string, FieldRule>, expected: Record<strin
                 case 'unit': return sameUnit(want as string, got as string);
                 case 'day': return sameDay(want, got);
                 case 'dosage': return sameDosage(want as string, got as string);
-                case 'factRef': return entryFactRef(got) === entryFactRef(want);
+                case 'factRef': return sameEntryProvenance(want, got);
                 case 'list': return JSON.stringify(Array.isArray(got) ? got : []) === JSON.stringify(Array.isArray(want) ? want : []);
                 default: return sameOptional(want, got);
             }
@@ -1031,11 +1049,17 @@ export async function applyDossierDocument(
     guard();
     const verifiedText = (record: DossierRecord) => record.extraction.state === 'extracted'
         && textHash === record.extraction.text.sha256 ? documentText : null;
+    const referencesByRecord = new WeakMap<DossierRecord, ReturnType<typeof dossierCdaReferences>>();
     const mayApply = (record: DossierRecord, fact: DossierFact) => {
         if (!eligible(record, fact, exemptionCodes, input.verifiedOnly)) return false;
         const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
         const text = verifiedText(record);
-        return cdaFactIsSupported(fact, record.cda, text, units)
+        let references = referencesByRecord.get(record);
+        if (!references) {
+            references = dossierCdaReferences(record.cda, record.extraction.stepMap);
+            referencesByRecord.set(record, references);
+        }
+        return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
             && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units) === fact);
     };
     const planned = first.record.facts.filter(fact => mayApply(first.record, fact)).map(fact => fact.factId);

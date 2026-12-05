@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { types } from 'node:util';
 import rendererProfiles from '../../../scripts/anydoc-pdf-renderer-profiles.json' with { type: 'json' };
 import tesseractArtifacts from '../../../scripts/anydoc-tesseract-artifacts.json' with { type: 'json' };
+import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_STEPS,
+    readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = 'ac149220bb20595e0817a8c979c2e683aef5a2cb802783569083b1940127b932' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '88a0f18a8f1e57d11044f3350753c63bd9a4a23603b31ef60402a9ac9e77819e' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
@@ -27,6 +29,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const PNG_IHDR = Buffer.from('IHDR', 'ascii');
 const PNG_IDAT = Buffer.from('IDAT', 'ascii');
 const PNG_IEND = Buffer.from('IEND', 'ascii');
+const PNG_ACTL = Buffer.from('acTL', 'ascii');
 const MODULE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_NAME = 'medical-record-app';
 const WORKER_FILE = 'anydoc-pdf-page-worker.mjs';
@@ -55,6 +58,8 @@ export type AnyDocPdfChildRenderingResult = AnyDocPdfChildFailure | Readonly<{
         pngBytes: Buffer;
         width: number;
         height: number;
+        viewportWidth: number;
+        viewportHeight: number;
         durationMs: number;
     }>[];
 }>;
@@ -264,7 +269,7 @@ function pngDimensions(input: Buffer): PngDimensions | null {
                 || input[dataOffset + 8] < 1 || input[dataOffset + 8] > 16
                 || input[dataOffset + 10] !== 0 || input[dataOffset + 11] !== 0
                 || (input[dataOffset + 12] !== 0 && input[dataOffset + 12] !== 1)) return null;
-        } else if (type.equals(PNG_IHDR)) return null;
+        } else if (type.equals(PNG_IHDR) || type.equals(PNG_ACTL)) return null;
         if (type.equals(PNG_IDAT)) sawIdat = true;
         if (type.equals(PNG_IEND)) {
             return byteLength === 0 && sawIdat && next === input.byteLength
@@ -314,6 +319,47 @@ export async function runPdfCdaChild(source: Uint8Array): Promise<unknown> {
         try { return JSON.parse(value.body.toString('utf8')) as unknown; }
         catch { return null; }
     } finally { input.fill(0); }
+}
+
+export async function runAnyDocPdfTextMapChild(sourceBytes: Uint8Array): Promise<AnyDocPdfChildFailure
+    | Readonly<{ status: 'text_mapped'; pages: readonly { complete: boolean; steps: readonly DossierStepContent[] }[] }>> {
+    if (sourceBytes.byteLength < 1 || sourceBytes.byteLength > MAX_MATERIALIZED_BYTES) return failure('resource_limit');
+    const input = encodeFrame({ schemaVersion: ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION,
+        operation: 'map_text', sourceByteLength: sourceBytes.byteLength }, [Buffer.from(sourceBytes)]);
+    const value = completedFrame(await runOwnedWorker(input, {
+        args: [], timeoutMs: ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS,
+        maxOutputBytes: 4 + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + DOSSIER_MAP_MAX_CONTENT_BYTES,
+        allowAddons: false,
+    }));
+    if ('reason' in value) return value;
+    const workerFailure = parseWorkerFailure(value);
+    if (workerFailure) return workerFailure;
+    const header = exact(value.header, ['schemaVersion', 'status', 'bodyByteLength']);
+    if (!header || header.schemaVersion !== ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION || header.status !== 'text_mapped'
+        || header.bodyByteLength !== value.body.byteLength || value.body.byteLength > DOSSIER_MAP_MAX_CONTENT_BYTES) return failure('protocol_error');
+
+    let decoded: unknown;
+    try { decoded = JSON.parse(value.body.toString('utf8')); } catch { return failure('protocol_error'); }
+    const rawPages = arrayValues(decoded, DOSSIER_MAP_MAX_PAGES);
+    if (!rawPages?.length) return failure('protocol_error');
+    const pages: { complete: boolean; steps: DossierStepContent[] }[] = [];
+    let remaining = DOSSIER_MAP_MAX_STEPS;
+    for (const rawPage of rawPages) {
+        const page = exact(rawPage, ['complete', 'steps']);
+        const rawSteps = arrayValues(page?.steps, remaining);
+        if (!rawSteps || typeof page?.complete !== 'boolean') return failure('protocol_error');
+        remaining -= rawSteps.length;
+        const steps: DossierStepContent[] = [];
+        for (const rawStep of rawSteps) {
+            const step = exact(rawStep, ['text', 'bounds']);
+            if (!step || typeof step.text !== 'string' || !step.text.trim()
+                || (step.bounds !== null && (!exact(step.bounds, ['x', 'y', 'width', 'height'])
+                    || !readDossierStepBounds(step.bounds)))) return failure('protocol_error');
+            steps.push({ text: step.text, bounds: step.bounds });
+        }
+        pages.push({ complete: page.complete, steps });
+    }
+    return { status: 'text_mapped', pages };
 }
 
 /** Runs the fixed materializer in one digest-pinned child. Source hashes remain parent-owned. */
@@ -395,15 +441,17 @@ export async function runAnyDocPdfRenderingChild(
         || !Number.isSafeInteger(header.bodyByteLength) || (header.bodyByteLength as number) < 1
         || (header.bodyByteLength as number) > MAX_BODY_BYTES
         || value.body.byteLength !== header.bodyByteLength) return failure('protocol_error');
-    const output: Array<Readonly<{ page: number; pngBytes: Buffer; width: number; height: number; durationMs: number }>> = [];
+    const output: Extract<AnyDocPdfChildRenderingResult, { status: 'rendered' }>['pages'][number][] = [];
     let offset = 0;
     for (let index = 0; index < pages.length; index += 1) {
-        const page = exact(pages[index], ['page', 'byteLength', 'width', 'height', 'durationMs']);
+        const page = exact(pages[index], ['page', 'byteLength', 'width', 'height', 'viewportWidth', 'viewportHeight', 'durationMs']);
         const expected = snapshots[index];
         if (!page || page.page !== expected?.page || !Number.isSafeInteger(page.byteLength)
             || (page.byteLength as number) < 57 || (page.byteLength as number) > MAX_RASTER_BYTES
             || !Number.isSafeInteger(page.width) || (page.width as number) < 1
             || !Number.isSafeInteger(page.height) || (page.height as number) < 1
+            || typeof page.viewportWidth !== 'number' || !(page.viewportWidth > 0) || Math.ceil(page.viewportWidth) !== page.width
+            || typeof page.viewportHeight !== 'number' || !(page.viewportHeight > 0) || Math.ceil(page.viewportHeight) !== page.height
             || !Number.isSafeInteger(page.durationMs) || (page.durationMs as number) < 0
             || offset + (page.byteLength as number) > value.body.byteLength) return failure('protocol_error');
         const next = offset + (page.byteLength as number);
@@ -414,7 +462,8 @@ export async function runAnyDocPdfRenderingChild(
         }
         output.push(Object.freeze({ page: page.page as number,
             pngBytes, width: dimensions.width,
-            height: dimensions.height, durationMs: page.durationMs as number }));
+            height: dimensions.height, viewportWidth: page.viewportWidth, viewportHeight: page.viewportHeight,
+            durationMs: page.durationMs as number }));
         offset = next;
     }
     return offset === value.body.byteLength

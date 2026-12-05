@@ -6,11 +6,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { CDA_CF, CDA_NARRATIVE, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
+import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { test as isolatedTest } from './fixtures/isolated-runtime';
-import { fetchInterceptedRequest, trustedWebRequestHeaders } from './fixtures/trusted-web-request';
 import { randomSyntheticTaxCode as syntheticTaxCode, syntheticTaxCode as fixtureTaxCode } from '../lib/patient-identity.test-support.ts';
 
 const PIN = process.env.E2E_PIN || '1234';
@@ -263,18 +262,11 @@ isolatedTest('Dossier CDA2: mostra il passaggio strutturato e attende la conferm
         await bootstrapUnlockedSession(page, pin);
         const patientId = await createPatient(page, CDA_CF, { firstName: 'Ada', lastName: 'Sintetica' });
         const otherId = await createPatient(page, fixtureTaxCode(519), { firstName: 'Ada', lastName: 'Sintetica' });
-        const pdf = await syntheticCdaPdf();
+        const lines = ['Passo sintetico.', 'Valore XQ-17.'];
+        const xml = CDA_XML.replace(' Data referto: 10/01/2025.', '')
+            .replace('</title>', '</title><effectiveTime value="20250110180000+0100"/>');
+        const pdf = await syntheticCdaPdf([xml], ['Data del referto: 10/01/2025', ...lines]);
         writeFileSync(path.join(root, 'cda-sintetico.pdf'), pdf);
-        await page.route('**/api/documents/dossier-extraction', async (route) => {
-            const response = await fetchInterceptedRequest(route, { headers: trustedWebRequestHeaders(route.request().url()) });
-            expect(response.status()).toBe(200);
-            const payload = await response.json();
-            expect(payload.cda?.status).toBe('structured');
-            const stepMap = { kind: 'paged', sourceSha256: createHash('sha256').update(pdf).digest('hex'),
-                pages: [{ page: 1, status: 'located', steps: [{ id: 'synthetic-step', text: CDA_NARRATIVE,
-                    bounds: { x: 30, y: 675, width: 300, height: 15 } }] }] };
-            await route.fulfill({ status: response.status(), json: { ...payload, stepMap: payload.stepMap ?? stepMap } });
-        });
         await openUnlockedDocument(page, '/patients/import/dossier', pin);
         const panel = page.getByTestId('dossier-import');
         await panel.getByTestId('dossier-folder').setInputFiles(root);
@@ -289,7 +281,7 @@ isolatedTest('Dossier CDA2: mostra il passaggio strutturato e attende la conferm
         await expect(code).toBeVisible();
         const receipt = preview.locator('li[data-cda-passage]').filter({ hasText: 'XQ-17 · 2.25.12345 · Valore dimostrativo' });
         const sourceDigest = createHash('sha256').update(pdf).digest('hex');
-        const attachmentDigest = createHash('sha256').update(CDA_XML).digest('hex');
+        const attachmentDigest = createHash('sha256').update(xml).digest('hex');
         await expect(receipt).toHaveAttribute('data-cda-passage', new RegExp(`^cda2:v1:${sourceDigest}:${attachmentDigest}:`, 'u'));
         await destination.selectOption(otherId);
         await expect(group).toHaveAttribute('data-identity', 'discordant');
@@ -303,11 +295,14 @@ isolatedTest('Dossier CDA2: mostra il passaggio strutturato e attende la conferm
         await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
         const review = panel.getByTestId('dossier-document');
         await expect(review.getByTestId('dossier-cda')).toBeVisible();
+        await expect(review.getByLabel('Aggiungi un’informazione omessa')).toHaveCount(0);
         const proposed = review.getByTestId('dossier-fact');
         await expect(proposed).toHaveCount(1);
         await expect(proposed).toHaveAttribute('data-decision', 'pending');
         await expect(proposed).toContainText('Allegato CDA2 · Pagina 1');
-        await expect(proposed.getByLabel('Testo', { exact: true })).toHaveValue(CDA_NARRATIVE);
+        await expect(proposed.getByLabel('Testo', { exact: true })).toHaveValue(lines.join(' '));
+        await expect(proposed.getByLabel('Data', { exact: true })).toHaveValue('2025-01-10');
+        await expect(proposed).toContainText('Data di creazione · CDA2 e pagina 1');
         await info.attach('revisione-cda2', { body: await review.screenshot(), contentType: 'image/png' });
         expect(await attachmentCount(page, patientId)).toBe(1);
         expect((await observations(page, patientId)).filter((row) => row.patientId === patientId)).toHaveLength(0);

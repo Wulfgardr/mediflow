@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url';
 
 const SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1';
 const MAX_HEADER_BYTES = 64 * 1024;
+const MAX_MAPPED_STEPS = 4_000;
+const MAX_TEXT_MAP_BYTES = 512 * 1024;
+const MAX_TEXT_ITEMS_PER_PAGE = 8_000;
+const MAX_FONT_OPERATORS_PER_PAGE = 100_000;
+const MAX_BOUNDS_JSON_BYTES = 160;
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 const MAX_MATERIALIZED_BYTES = 25 * 1024 * 1024;
 const MAX_RENDER_PAGES = 16;
@@ -21,6 +26,7 @@ const CLEANUP_OBSERVATION_MS = 250;
 const DPI = 144;
 const PDFJS_VERSION = '4.10.38';
 const CANVAS_VERSION = '0.1.100';
+const PDFJS_DEFAULT_FONT_MATRIX = [0.001, 0, 0, 0.001, 0, 0];
 const MAX_INPUT_BYTES = 4 + MAX_HEADER_BYTES + MAX_TOTAL_RASTER_BYTES;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const require = createRequire(import.meta.url);
@@ -323,6 +329,193 @@ async function cleanup(page, document, loading) {
     } finally { clearTimeout(timer); }
 }
 
+function styleOffsets(style) {
+    return Number.isFinite(style?.ascent) && Number.isFinite(style?.descent) && style.ascent > style.descent
+        ? [style.descent, style.ascent] : null;
+}
+
+function normalizedTextBounds(item, offsets, viewport) {
+    if (!offsets || !(offsets[1] > offsets[0]) || !Number.isFinite(item.width) || !(item.width > 0) || !(item.height > 0)) return null;
+    const [a, b, c, d, x, y] = item.transform;
+    const baseline = Math.hypot(a, b);
+    const determinant = a * d - b * c;
+    if (!baseline || !Number.isFinite(determinant) || determinant === 0 || !(viewport.width > 0) || !(viewport.height > 0)) return null;
+    const advanceX = a / baseline * item.width;
+    const advanceY = b / baseline * item.width;
+    const corners = [
+        [offsets[0], 0], [offsets[0], 1], [offsets[1], 0], [offsets[1], 1],
+    ].map(([fontOffset, advance]) => viewport.convertToViewportPoint(
+        x + c * fontOffset + advanceX * advance,
+        y + d * fontOffset + advanceY * advance,
+    ));
+    const left = Math.max(0, Math.min(...corners.map(([px]) => px)) / viewport.width);
+    const top = Math.max(0, Math.min(...corners.map(([, py]) => py)) / viewport.height);
+    const right = Math.min(1, Math.max(...corners.map(([px]) => px)) / viewport.width);
+    const bottom = Math.min(1, Math.max(...corners.map(([, py]) => py)) / viewport.height);
+    if (![left, top, right, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function type3TextYScale(font, sizes, ops) {
+    const matrix = font.fontMatrix;
+    if (matrix.every((value, index) => value === PDFJS_DEFAULT_FONT_MATRIX[index])) return 1;
+    const scaledHeight = (font.bbox[3] - font.bbox[1]) * matrix[3];
+    if (scaledHeight === 1 || sizes?.small && !sizes.large) return scaledHeight;
+    const charProcs = Object.values(font.charProcOperatorList ?? {});
+    if (sizes?.large && !sizes.small && charProcs.length > 0 && charProcs.length <= 256
+        && charProcs.every((proc) => proc.fnArray?.[0] === ops.setCharWidth)) return 1;
+    return null;
+}
+
+function fontOffsets(font, sizes, ops) {
+    const box = font?.bbox;
+    const matrix = font?.fontMatrix;
+    if (font?.vertical || !Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)
+        || !Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(Number.isFinite)) return null;
+    const [left, bottom, right, top] = box;
+    const [a, b, c, d, , f] = matrix;
+    const determinant = a * d - b * c;
+    if (left >= right || bottom >= top || !Number.isFinite(determinant) || determinant === 0) return null;
+    const textYScale = font.isType3Font ? type3TextYScale(font, sizes, ops) : 1;
+    if (!textYScale || !Number.isFinite(textYScale)) return null;
+    const vertical = [b * left + d * bottom + f, b * right + d * bottom + f,
+        b * left + d * top + f, b * right + d * top + f].map((value) => value / textYScale);
+    return vertical.every(Number.isFinite) ? [Math.min(...vertical), Math.max(...vertical)] : null;
+}
+
+async function loadFallbackOffsets(page, pending, pdfjs) {
+    if (!pending.length) return new Map();
+    const operators = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+    const offsets = new Map();
+    if (operators.fnArray.length > MAX_FONT_OPERATORS_PER_PAGE) return offsets;
+    const sizes = new Map();
+    for (const [index, operator] of operators.fnArray.entries()) {
+        const args = operators.argsArray[index];
+        const setting = operator === pdfjs.OPS.setFont ? args
+            : operator === pdfjs.OPS.setGState ? args[0].find(([key]) => key === 'Font')?.[1] : null;
+        if (!setting) continue;
+        const [name, size] = setting;
+        const usage = sizes.get(name) ?? { small: false, large: false };
+        usage.small ||= !Number.isFinite(size) || size <= 1;
+        usage.large ||= !Number.isFinite(size) || size > 1;
+        sizes.set(name, usage);
+    }
+    for (const { item } of pending) {
+        const name = item.fontName;
+        if (offsets.has(name)) continue;
+        const font = page.commonObjs.has(name) ? page.commonObjs.get(name)
+            : page.objs.has(name) ? page.objs.get(name) : null;
+        offsets.set(name, fontOffsets(font, sizes.get(name), pdfjs.OPS));
+    }
+    return offsets;
+}
+
+async function extractTextPages(sourceBytes) {
+    const log = console.log;
+    let pdfjs;
+    try {
+        console.log = () => undefined;
+        pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    } finally { console.log = log; }
+    if (pdfjs.version !== PDFJS_VERSION) throw new EngineUnavailable();
+    const loading = pdfjs.getDocument({
+        data: new Uint8Array(sourceBytes),
+        isEvalSupported: false,
+        useSystemFonts: false,
+        disableFontFace: true,
+        maxImageSize: MAX_PIXELS,
+        canvasMaxAreaInBytes: MAX_PIXELS * 4,
+        StandardFontDataFactory: PackageStandardFontDataFactory,
+        useWorkerFetch: false,
+        stopAtErrors: true,
+        disableRange: true,
+        disableStream: true,
+        disableAutoFetch: true,
+        verbosity: 0,
+    });
+    let document;
+    try {
+        document = await loading.promise;
+        if (!Number.isSafeInteger(document.numPages) || document.numPages < 1 || document.numPages > 500) throw new ResourceLimit();
+        const pages = [];
+        let stepsLeft = MAX_MAPPED_STEPS;
+        let bytesLeft = MAX_TEXT_MAP_BYTES - 32 * document.numPages - 2;
+        for (let number = 1; number <= document.numPages; number += 1) {
+            const pagesLeft = document.numPages - number + 1;
+            const stepBudget = Math.floor(stepsLeft / pagesLeft);
+            const byteBudget = Math.floor(bytesLeft / pagesLeft);
+            let page;
+            let reader;
+            let viewport;
+            const steps = [];
+            const pending = [];
+            let usedBytes = 0;
+            let examined = 0;
+            let complete = false;
+            try {
+                page = await document.getPage(number);
+                viewport = page.getViewport({ scale: 1 });
+                const styles = Object.create(null);
+                reader = page.streamTextContent().getReader();
+                readPage: for (;;) {
+                    const { value, done } = await reader.read();
+                    if (done) {
+                        complete = true;
+                        break;
+                    }
+                    Object.assign(styles, value.styles);
+                    for (const item of value.items) {
+                        if (++examined > MAX_TEXT_ITEMS_PER_PAGE) break readPage;
+                        if (typeof item.str !== 'string' || !item.str.trim()) continue;
+                        if (steps.length === stepBudget || item.str.length > byteBudget - usedBytes) break readPage;
+                        const style = styles[item.fontName];
+                        const offsets = styleOffsets(style);
+                        const needsFont = style && !style.vertical && !offsets;
+                        const step = { text: item.str, bounds: style?.vertical ? null : normalizedTextBounds(item, offsets, viewport) };
+                        const bytes = 1 + Buffer.byteLength(JSON.stringify(step), 'utf8') + (needsFont ? MAX_BOUNDS_JSON_BYTES : 0);
+                        if (usedBytes + bytes > byteBudget) break readPage;
+                        usedBytes += bytes;
+                        steps.push(step);
+                        if (needsFont) pending.push({ item, step });
+                    }
+                }
+            } catch {
+                complete = false;
+            } finally {
+                await reader?.cancel(new Error('text_map_page_finished')).catch(() => undefined);
+            }
+            if (pending.length) {
+                const offsets = await loadFallbackOffsets(page, pending, pdfjs).catch(() => new Map());
+                for (const { item, step } of pending) {
+                    step.bounds = normalizedTextBounds(item, offsets.get(item.fontName), viewport);
+                    usedBytes -= MAX_BOUNDS_JSON_BYTES - (step.bounds ? Buffer.byteLength(JSON.stringify(step.bounds), 'utf8') - 4 : 0);
+                }
+            }
+            page?.cleanup();
+            stepsLeft -= steps.length;
+            bytesLeft -= usedBytes;
+            pages.push({ complete, steps });
+        }
+        return pages;
+    } finally {
+        await cleanup(null, document, loading);
+    }
+}
+
+async function mapPdfText(frame) {
+    const header = exact(frame?.header, ['schemaVersion', 'operation', 'sourceByteLength']);
+    if (!header || header.schemaVersion !== SCHEMA_VERSION || header.operation !== 'map_text'
+        || !Number.isSafeInteger(header.sourceByteLength) || header.sourceByteLength < 1
+        || header.sourceByteLength > MAX_SOURCE_BYTES || frame.body.byteLength !== header.sourceByteLength) {
+        emitFailure('invalid_request');
+        return;
+    }
+    const pages = await extractTextPages(frame.body);
+    const body = Buffer.from(JSON.stringify(pages));
+    if (body.byteLength > MAX_TEXT_MAP_BYTES) throw new ResourceLimit();
+    process.stdout.write(encodeFrame({ schemaVersion: SCHEMA_VERSION, status: 'text_mapped', bodyByteLength: body.byteLength }, [body]));
+}
+
 async function renderPage(engine, bytes) {
     const started = performance.now();
     const deadline = started + PAGE_TIMEOUT_MS;
@@ -380,7 +573,7 @@ async function renderPage(engine, bytes) {
         if (pngBytes.byteLength < PNG_SIGNATURE.byteLength
             || !pngBytes.subarray(0, PNG_SIGNATURE.byteLength).equals(PNG_SIGNATURE)
             || pngBytes.byteLength > MAX_RASTER_BYTES) throw new ResourceLimit();
-        return { pngBytes, width, height, durationMs };
+        return { pngBytes, width, height, viewportWidth: viewport.width, viewportHeight: viewport.height, durationMs };
     } finally {
         await cleanup(page, document, loading);
         if (canvas) { canvas.width = 0; canvas.height = 0; }
@@ -424,7 +617,8 @@ function emitRendered(pages) {
         schemaVersion: SCHEMA_VERSION,
         status: 'rendered',
         pages: pages.map((page) => ({ page: page.page, byteLength: page.pngBytes.byteLength,
-            width: page.width, height: page.height, durationMs: page.durationMs })),
+            width: page.width, height: page.height, viewportWidth: page.viewportWidth, viewportHeight: page.viewportHeight,
+            durationMs: page.durationMs })),
         bodyByteLength,
     };
     process.stdout.write(encodeFrame(header, pages.map((page) => page.pngBytes)));
@@ -537,7 +731,7 @@ if (selfTest === '--self-test=sync-hang') {
                 emitFailure('invalid_request');
             } else {
                 const reader = new URL('./pdf-cda-reader.mjs', import.meta.url);
-                if (createHash('sha256').update(readFileSync(reader)).digest('hex') !== 'f95857bbe8957147b11f13fc5dd7765d7f1237de13080f4dbe44bc51db0dba91') {
+                if (createHash('sha256').update(readFileSync(reader)).digest('hex') !== '13b49892fc9b9f4936538506dd70c4ca3530260184f8244dd676bf00c05f510e') {
                     throw new EngineUnavailable();
                 }
                 const { inspectPdfCda } = await import('./pdf-cda-reader.mjs');
@@ -545,6 +739,8 @@ if (selfTest === '--self-test=sync-hang') {
                 if (body.length > 1024 * 1024) throw new ResourceLimit();
                 process.stdout.write(encodeFrame({ schemaVersion: SCHEMA_VERSION, status: 'inspected_cda', bodyByteLength: body.length }, [body]));
             }
+        } else if (frame?.header?.operation === 'map_text') {
+            await mapPdfText(frame);
         } else if (frame?.header?.operation === 'recognize_tesseract') {
             const result = await recognizeTesseract(frame);
             if (result.failure) emitFailure(result.failure);

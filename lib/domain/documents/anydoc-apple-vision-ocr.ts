@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { types } from 'node:util';
 import { seatbeltProfile } from '../../../scripts/seatbelt-profile.mjs';
+import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_STEPS, readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_APPLE_VISION_OCR_SCHEMA_VERSION = 'mediflow.anydoc_apple_vision_ocr.v1' as const;
-export const ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256 = 'fb87dd9c0ca98a9ac68840c7c4c7517fec8199dbbd3dc1b3c93ad617d80dc314' as const;
+export const ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256 = '8b50c47c04bc84608029dab338ee41f383a2fa09e82920a85c5700561f23adce' as const;
 export const ANYDOC_APPLE_VISION_OCR_TIMEOUT_MS = 30_000;
 export const ANYDOC_APPLE_VISION_OCR_DOCUMENT_TIMEOUT_MS = 30_000;
-const PROCESS_SCHEMA = 'mediflow.apple_vision_ocr.v1';
+const PROCESS_SCHEMA = 'mediflow.apple_vision_ocr.v2';
 const SCRIPT_FILE = 'apple-vision-ocr.swift';
 const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 const MAX_DOCUMENT_INPUT_BYTES = 32 * 1024 * 1024;
@@ -52,10 +53,10 @@ export type AnyDocAppleVisionOcrFailureReason =
     | 'empty_output' | 'recognition_failed' | 'temporary_storage_unavailable' | 'cleanup_failed';
 export type AnyDocAppleVisionOcrResult = Readonly<{
     schemaVersion: typeof ANYDOC_APPLE_VISION_OCR_SCHEMA_VERSION;
-    status: 'recognized'; text: string;
+    status: 'recognized'; text: string; lines: readonly DossierStepContent[] | null;
     receipt: Readonly<{ engine: 'apple_vision'; scriptSha256: typeof ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256;
         inputSha256: string; inputByteLength: number; outputSha256: string; outputByteLength: number;
-        averageConfidence: number; network: 'denied'; temporaryInput: 'none'; timeoutMs: number;
+        averageConfidence: number; lineGeometrySha256: string | null; network: 'denied'; temporaryInput: 'none'; timeoutMs: number;
         durationMs: number; review: 'required'; writes: 0; apply: 'none' }>;
     review: 'required'; writes: 0; apply: 'none';
 }> | Readonly<{
@@ -132,18 +133,44 @@ function resolveOwnedScript(): string | null {
 /* test-only seam; production resolution accepts no caller-provided path. */
 export const ANYDOC_APPLE_VISION_OCR_INTERNAL_TEST_SEAM = Object.freeze({
     resolveOwnedScriptFromPackageRoot,
+    processEnvelope,
 });
-function processEnvelope(raw: string, exitCode: number | null): { text: string; confidence: number } | AnyDocAppleVisionOcrFailureReason {
+function readLines(text: string, lineBounds: unknown): readonly DossierStepContent[] | null {
+    if (!Array.isArray(lineBounds) || lineBounds.length < 1 || lineBounds.length > DOSSIER_MAP_MAX_STEPS
+        || Buffer.byteLength(text, 'utf8') > DOSSIER_MAP_MAX_CONTENT_BYTES) return null;
+    const texts = text.split('\n', lineBounds.length + 1);
+    if (texts.length !== lineBounds.length || texts.some((line) => !line.trim())) return null;
+    const lines: DossierStepContent[] = [];
+    for (const [index, raw] of lineBounds.entries()) {
+        if (raw === null) {
+            lines.push(Object.freeze({ text: texts[index], bounds: null }));
+            continue;
+        }
+        if (!Array.isArray(raw) || raw.length !== 4) return null;
+        const [x, y, width, height] = raw;
+        const bounds: unknown = { x, y, width, height };
+        if (!readDossierStepBounds(bounds)) return null;
+        lines.push(Object.freeze({ text: texts[index], bounds: Object.freeze(bounds) }));
+    }
+    return lines.some(({ bounds }) => bounds !== null) ? Object.freeze(lines) : null;
+}
+
+function processEnvelope(raw: string, exitCode: number | null):
+    { text: string; confidence: number; lines: readonly DossierStepContent[] | null } | AnyDocAppleVisionOcrFailureReason {
+    if (Buffer.byteLength(raw, 'utf8') > MAX_PROCESS_OUTPUT_BYTES) return 'resource_limit';
     let value: unknown; try { value = JSON.parse(raw.trim()); } catch { return 'recognition_failed'; }
-    const success = exact(value, ['avgConfidence', 'engine', 'ok', 'schemaVersion', 'text']);
+    const success = exact(value, ['avgConfidence', 'engine', 'ok', 'schemaVersion', 'text', 'lineBounds']);
     if (exitCode === 0 && success?.schemaVersion === PROCESS_SCHEMA && success.engine === 'apple_vision' && success.ok === true
         && typeof success.text === 'string' && Buffer.byteLength(success.text, 'utf8') > 0
         && Buffer.byteLength(success.text, 'utf8') <= MAX_OUTPUT_BYTES && typeof success.avgConfidence === 'number'
         && Number.isFinite(success.avgConfidence) && success.avgConfidence >= 0 && success.avgConfidence <= 1)
-        return { text: success.text, confidence: success.avgConfidence };
+        return { text: success.text, confidence: success.avgConfidence, lines: readLines(success.text, success.lineBounds) };
     const failure = exact(value, ['engine', 'error', 'ok', 'schemaVersion']);
-    return failure?.schemaVersion === PROCESS_SCHEMA && failure.engine === 'apple_vision' && failure.ok === false
-        && failure.error === 'empty_output' ? 'empty_output' : 'recognition_failed';
+    if (failure?.schemaVersion === PROCESS_SCHEMA && failure.engine === 'apple_vision' && failure.ok === false) {
+        if (exitCode === 2 && failure.error === 'empty_output') return 'empty_output';
+        if (exitCode === 3 && failure.error === 'output_limit') return 'resource_limit';
+    }
+    return 'recognition_failed';
 }
 async function runOwnedScript(script: string, bytes: Buffer, temporaryRootOwner: TemporaryRootOwner,
     control: ProcessControl): Promise<OwnedProcessResult | AnyDocAppleVisionOcrFailureReason> {
@@ -220,9 +247,10 @@ async function extractWithTemporaryRootOwner(input: unknown, temporaryRootOwner:
     const parsed = processEnvelope(processResult.raw, processResult.code);
     if (typeof parsed === 'string') return denied(parsed);
     const outputByteLength = Buffer.byteLength(parsed.text, 'utf8');
-    return Object.freeze({ schemaVersion: ANYDOC_APPLE_VISION_OCR_SCHEMA_VERSION, status: 'recognized', text: parsed.text,
+    return Object.freeze({ schemaVersion: ANYDOC_APPLE_VISION_OCR_SCHEMA_VERSION, status: 'recognized', text: parsed.text, lines: parsed.lines,
         receipt: Object.freeze({ engine: 'apple_vision', scriptSha256: ANYDOC_APPLE_VISION_OCR_SCRIPT_SHA256,
             inputSha256, inputByteLength, outputSha256: sha256(parsed.text), outputByteLength,
+            lineGeometrySha256: parsed.lines && sha256(JSON.stringify(parsed.lines.map(({ bounds }) => bounds))),
             averageConfidence: parsed.confidence, network: 'denied', temporaryInput: 'none',
             timeoutMs: processResult.timeoutMs, durationMs: processResult.durationMs,
             review: 'required', writes: 0, apply: 'none' }),

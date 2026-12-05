@@ -209,6 +209,21 @@ function subject(root) {
     return { identifiers, firstName, lastName, birthTime };
 }
 
+function headerDocumentDate(root) {
+    const times = children(root, 'effectiveTime');
+    const [time] = times;
+    const value = attr(time, 'value');
+    if (times.length !== 1 || !value || attr(time, 'nullFlavor') !== undefined
+        || time.content.some((child) => typeof child !== 'string' || child.trim())) return undefined;
+    const match = /^(\d{4})(\d{2})(\d{2})(?:(?:[01]\d|2[0-3])(?:(?:[0-5]\d)(?:(?:[0-5]\d)(?:\.\d{1,4})?)?)?)?(?:[+-](?:0\d|1[0-4])[0-5]\d)?$/u.exec(value);
+    if (!match || match[0] !== value || match[1] === '0000' || /[+-]14(?!00)\d{2}$/u.test(value)) return undefined;
+    const [, year, month, dayOfMonth] = match;
+    const day = `${year}-${month}-${dayOfMonth}`;
+    const parsed = new Date(`${day}T00:00:00Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return undefined;
+    return { day, value, path: `${time.path}/@value` };
+}
+
 function parseCda(root, bytes) {
     const typeId = single(root, 'typeId');
     if (attr(typeId, 'root') !== '2.16.840.1.113883.1.3' || !DOCUMENT_MODELS.has(attr(typeId, 'extension'))) throw new InvalidCda();
@@ -217,6 +232,7 @@ function parseCda(root, bytes) {
     if (statuses.some((status) => attr(status, 'code') !== 'completed')
         || statuses.length > 1 || /\b(?:bozza|draft|preliminar[ey])\b/iu.test(title)) throw new Draft();
     const patient = subject(root);
+    const documentDate = headerDocumentDate(root);
     const body = single(single(root, 'component'), 'structuredBody');
     if (!body) throw new InvalidCda();
     const blocks = [];
@@ -272,7 +288,7 @@ function parseCda(root, bytes) {
     }
     if (!sections.some((section) => section.narrative) && !hasCodedEntry) throw new InvalidCda();
     const coverage = sections.some((section) => section.codesOmitted) ? { coverage: 'partial' } : {};
-    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage };
+    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage, ...(documentDate ? { documentDate } : {}) };
 }
 
 export async function inspectPdfCda(source) {
