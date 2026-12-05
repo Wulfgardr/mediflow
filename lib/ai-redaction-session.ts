@@ -249,7 +249,7 @@ export function createRedactionSession(): Readonly<{
             if (preparations.size >= 64) throw new Error('Redaction preparation budget exceeded');
             const input = snapshot(rawInput);
             const detections = validate(input).flatMap(span => {
-                if (span.type !== 'person') return [span];
+                if (span.type !== 'person' || origin === 'declared') return [span];
                 const named = withoutKinship(input.text, span);
                 return named ? [{ ...named, type: span.type }] : [];
             });
