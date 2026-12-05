@@ -5,6 +5,7 @@ import { SaxesParser } from 'saxes';
 
 const CDA = 'urn:hl7-org:v3';
 const SDTC = 'urn:hl7-org:sdtc';
+const DOCUMENT_MODELS = new Set(['POCD_HD000040', 'POCD_MT000040UV02']);
 const MAX_ATTACHMENTS = 16;
 const MAX_XML_BYTES = 512 * 1024;
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
@@ -204,7 +205,7 @@ function subject(root) {
 
 function parseCda(root, bytes) {
     const typeId = single(root, 'typeId');
-    if (attr(typeId, 'root') !== '2.16.840.1.113883.1.3' || attr(typeId, 'extension') !== 'POCD_HD000040') throw new InvalidCda();
+    if (attr(typeId, 'root') !== '2.16.840.1.113883.1.3' || !DOCUMENT_MODELS.has(attr(typeId, 'extension'))) throw new InvalidCda();
     const title = prose(single(root, 'title'));
     const statuses = [...children(root, 'statusCode'), ...children(root, 'statusCode', SDTC)];
     if (statuses.some((status) => attr(status, 'code') !== 'completed')
@@ -214,15 +215,23 @@ function parseCda(root, bytes) {
     if (!body) throw new InvalidCda();
     const sections = [];
     let codeCount = 0;
-    function codes(node) {
+    function codes(node, parent) {
         const code = attr(node, 'code');
         const codeSystem = attr(node, 'codeSystem');
+        const quantities = parent?.local === 'observation' && node.local === 'code'
+            && attr(parent, 'moodCode') === 'EVN' && [undefined, 'false', '0'].includes(attr(parent, 'negationInd'))
+            ? children(parent, 'value') : [];
+        const quantity = quantities.length === 1 && !attr(quantities[0], 'nullFlavor') ? quantities[0] : undefined;
+        const value = attr(quantity, 'value');
+        const unit = attr(quantity, 'unit');
         const current = code && !attr(node, 'nullFlavor') ? [{
             path: node.path, code, codeSystem: codeSystem ?? null, displayName: attr(node, 'displayName') ?? null,
+            ...(value && unit ? { quantity: { value, unit } } : {}),
         }] : [];
         codeCount += current.length;
         if (codeCount > MAX_CODES) throw new ResourceLimit();
-        return current.concat(children(node).filter((child) => child.local !== 'text' && child.local !== 'originalText').flatMap(codes));
+        return current.concat(children(node).filter((child) => child.local !== 'text' && child.local !== 'originalText')
+            .flatMap((child) => codes(child, node)));
     }
     function visit(container) {
         for (const component of children(container, 'component')) {
@@ -231,7 +240,7 @@ function parseCda(root, bytes) {
             if (sections.length >= MAX_SECTIONS) throw new ResourceLimit();
             const headerCode = single(section, 'code');
             sections.push({ path: section.path, title: prose(single(section, 'title')), narrative: prose(single(section, 'text')),
-                codes: [...(headerCode ? codes(headerCode) : []), ...children(section, 'entry').flatMap(codes)] });
+                codes: [...(headerCode ? codes(headerCode) : []), ...children(section, 'entry').flatMap((entry) => codes(entry))] });
             visit(section);
         }
     }

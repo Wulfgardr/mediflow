@@ -1,8 +1,8 @@
 import { PDFDocument } from 'pdf-lib';
-import { syntheticTaxCode } from '../../patient-identity.test-support.ts';
+import { syntheticTaxCode } from '../../../patient-identity.test-support.ts';
 
 export const CDA_CF = syntheticTaxCode(518);
-export const CDA_NARRATIVE = 'Passo sintetico. Valore XQ-17.';
+export const CDA_NARRATIVE = 'Passo sintetico. Valore XQ-17. Data referto: 10/01/2025.';
 export const CDA_SUBJECT = `<recordTarget><patientRole>
   <id root="2.16.840.1.113883.2.9.4.3.2" extension="${CDA_CF}"/>
   <patient><name><given>Ada</given><family>Sintetica</family></name></patient>
@@ -15,7 +15,7 @@ export const CDA_XML = `<?xml version="1.0" encoding="UTF-8"?>
   ${CDA_SUBJECT}
   <component><structuredBody><component><section>
     <title>Sezione principale</title>
-    <text><paragraph>Passo <content>sintetico</content>. Valore XQ-17.</paragraph></text>
+    <text><paragraph>Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.</paragraph></text>
     <entry><observation><code code="XQ-17" codeSystem="2.25.12345" displayName="Valore dimostrativo"/>
       <value code="ALT-9" codeSystem="2.25.12346"/></observation></entry>
     <component><section><title>Sezione interna</title><text>Passo interno &amp; prova.</text></section></component>

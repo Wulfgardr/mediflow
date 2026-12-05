@@ -16,6 +16,7 @@ import { DossierEvidenceText, splitDossierPassage } from '@/components/dossier-e
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import PrivacyBlur from '@/components/privacy-blur';
 import { DossierCdaEvidence } from './dossier-cda-evidence';
+import { cdaFactIsSupported } from '@/lib/domain/documents/dossier-cda-facts';
 import { useSecurity } from '@/components/security-provider';
 import PatientDocumentCreate from '@/components/patient-document-create';
 import DossierBatchPatients from '@/components/dossier-batch-patients';
@@ -129,7 +130,7 @@ function inputFiles(list: FileList): DossierInputFile[] {
 
 const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
     manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Parser locale: laboratorio', 'parser:exemption': 'Parser locale: esenzione',
-    'parser:icd': 'Parser locale: codice ICD', 'parser:section': 'Parser locale: sezione', 'parser:scale': 'Parser locale: scala', 'parser:document': 'Parser locale: documento intero',
+    'parser:cda': 'Allegato CDA2', 'parser:icd': 'Parser locale: codice ICD', 'parser:section': 'Parser locale: sezione', 'parser:scale': 'Parser locale: scala', 'parser:document': 'Parser locale: documento intero',
 };
 
 function groupTitle(key: string, sources: DossierDraftGroup['sources']): string {
@@ -489,7 +490,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 <td role="cell" data-label="File"><PrivacyBlur>{source.relativePath}</PrivacyBlur>
                                                     <small className={styles.muted}>{source.classification.reason}</small></td>
                                                 <td role="cell" data-label="Lettura">{source.status === 'already_imported' ? null : describeExtraction(source)}
-                                                    {source.cda ? <DossierCdaEvidence cda={source.cda} /> : null}
+                                                    {source.cda ? <DossierCdaEvidence cda={source.cda} stepMap={source.cdaStepMap} /> : null}
                                                     {source.categoryLabel ? <small data-testid="dossier-source-category">Categoria: {source.categoryLabel}</small> : null}
                                                     <small>{source.documentDate ? `Data: ${source.documentDate.value}` : 'Nessuna data esplicita'}</small>
                                                     {source.status === 'already_imported' ? null : <>
@@ -714,8 +715,10 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
         setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? change(fact) : fact) }));
-    const acceptedReady = record.facts.filter((fact) => fact.decision === 'accepted' && !written(fact) && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
+    const supported = (fact: DossierFact) => cdaFactIsSupported(fact, record.cda, document.textVerified ? document.text : null, units);
+    const acceptedReady = record.facts.filter((fact) => fact.decision === 'accepted' && !written(fact) && supported(fact)
+        && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
     const textUnits = units.map((unit) => ({ unit, text: unitText(document.text ?? '', unit) }));
     const unitTexts = new Map<number, string | null>();
     for (const { unit, text } of textUnits) {
@@ -794,6 +797,9 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>
                         <td role="cell" data-label="Contenuto">
                             {evidence ? <small>Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
+                            {fact.cdaEvidence ? <small data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>
+                                Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
+                            {record.cda && !supported(fact) && !written(fact) ? <small>Serve un riscontro nel PDF e nel CDA2.</small> : null}
                             {canShowEvidence && <button type="button" className="mf-button-secondary" aria-controls={`${ids}-full-text`}
                                 onClick={() => showEvidence(fact)}>Mostra nel testo</button>}
                             {fact.values.textSource === 'document' ? <small>Testo: il testo completo del documento, conservato sopra.</small> : null}

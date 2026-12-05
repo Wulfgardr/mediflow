@@ -16,7 +16,7 @@ import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
 import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, resolveDocumentTaxCodeRoles, whiteElectronicPrescriberEvidence } from './document-identity-resolution';
-import { dossierCdaSchema, type DossierCda } from './pdf-cda-source';
+import { cdaFactEvidenceSchema, dossierCdaSchema, type CdaFactEvidence, type CdaPdfSteps, type DossierCda } from './pdf-cda-source';
 import { parseItalianLabReport } from './lab-report-parser';
 import {
     REPORT_UNITS, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
@@ -118,7 +118,7 @@ export type DossierExtractionFailureDetail =
 export type DossierHostExtraction = (
     | { status: 'extracted'; markdown: string; ocr: { pageCount: number; ocrPageCount: number } | null }
     | { status: 'failed'; detail: DossierExtractionFailureDetail }
-) & { cda?: DossierCda };
+) & { cda?: DossierCda; stepMap?: CdaPdfSteps };
 
 export interface DossierUnit { index: number; kind: 'page' | 'document'; start: number; end: number }
 
@@ -620,8 +620,9 @@ export interface DossierFact {
     factId: string;
     kind: DossierFactKind;
     /** `prepared`: dall'estrazione preparata fuori da MediFlow (ADR 0176), con citazione verificata sul testo conservato. */
-    origin: 'parser:lab' | 'parser:exemption' | 'parser:icd' | 'parser:section' | 'parser:scale' | 'parser:document' | 'prepared' | 'manual';
+    origin: 'parser:lab' | 'parser:exemption' | 'parser:icd' | 'parser:section' | 'parser:scale' | 'parser:document' | 'parser:cda' | 'prepared' | 'manual';
     evidence: DossierEvidence | null;
+    cdaEvidence?: CdaFactEvidence;
     /** Il testo nega l'informazione: non si applica senza correzione esplicita. */
     negated: boolean;
     values: DossierFactValues;
@@ -1288,7 +1289,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(v
 /** Impronta sincrona del contenuto deciso di un fatto (non è una firma: rileva cambiamenti). */
 export function dossierFactFingerprint(fact: DossierFact): string {
     const canonical = JSON.stringify([fact.factId, fact.kind, fact.decision, fact.negated, fact.recordId ?? null,
-        Object.keys(fact.values).sort().map((key) => [key, fact.values[key]])]);
+        Object.keys(fact.values).sort().map((key) => [key, fact.values[key]]), ...(fact.cdaEvidence ? [fact.cdaEvidence] : [])]);
     const hash = (seed: number) => {
         let h1 = 0xdeadbeef ^ seed; let h2 = 0x41c6ce57 ^ seed;
         for (let index = 0; index < canonical.length; index += 1) {
@@ -1312,6 +1313,8 @@ function validFact(value: unknown): value is DossierFact {
         || typeof value.negated !== 'boolean' || !isRecord(value.values) || typeof value.decision !== 'string') return false;
     return Object.values(value.values).every((entry) => typeof entry === 'string')
         && ['pending', 'accepted', 'rejected', 'already_present'].includes(value.decision)
+        && (value.cdaEvidence === undefined || cdaFactEvidenceSchema.safeParse(value.cdaEvidence).success)
+        && (value.origin !== 'parser:cda' || value.cdaEvidence !== undefined)
         && (value.recordId === undefined || typeof value.recordId === 'string')
         && (value.decidedBy === undefined || value.decidedBy === 'accept_verified');
 }
