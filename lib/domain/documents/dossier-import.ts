@@ -12,6 +12,7 @@
  * leggere il formato v1 senza cambiamenti.
  */
 
+import { readDossierStepMap, type DossierStepMap } from './dossier-step-map';
 import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
@@ -114,13 +115,13 @@ export type DossierExtractionFailureDetail =
     | 'resource_limit' | 'incomplete_document' | 'io_failure' | 'empty_extraction' | 'unavailable';
 
 /** Esito dell'estrazione host (route in sola lettura). */
-export type DossierHostExtraction =
+export type DossierHostExtraction = (
     | { status: 'extracted'; markdown: string; ocr: { pageCount: number; ocrPageCount: number } | null }
-    | { status: 'failed'; detail: DossierExtractionFailureDetail };
+    | { status: 'failed'; detail: DossierExtractionFailureDetail }) & { stepMap?: DossierStepMap };
 
 export interface DossierUnit { index: number; kind: 'page' | 'document'; start: number; end: number }
 
-export type DossierExtraction =
+export type DossierExtraction = (
     | {
         state: 'extracted';
         engine: 'anydoc' | 'anydoc_ocr';
@@ -132,7 +133,7 @@ export type DossierExtraction =
         text: { location: 'parse_bundle' | 'inline'; sha256: string; chars: number; inline?: string };
     }
     | { state: 'failed'; detail: DossierExtractionFailureDetail }
-    | { state: 'not_extracted'; reason: DossierSourceKind | 'too_large' };
+    | { state: 'not_extracted'; reason: DossierSourceKind | 'too_large' }) & { stepMap?: DossierStepMap };
 
 const PAGE_MARKER = /^## Pagina (\d+)$/gmu;
 
@@ -1325,7 +1326,9 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
         || !Number.isSafeInteger(record.source.byteLength) || !isRecord(record.preservation) || !isRecord(record.extraction)
         || !Array.isArray(record.facts) || !record.facts.every(validFact) || !Array.isArray(record.applied)
         || !isRecord(record.residualReview) || !isRecord(record.identity)) return { status: 'invalid' };
-    return { status: 'present', record: record as unknown as DossierRecord };
+    const { stepMap: rawStepMap, ...extraction } = record.extraction;
+    const stepMap = readDossierStepMap(rawStepMap, record.source.sha256);
+    return { status: 'present', record: { ...record, extraction: { ...extraction, ...(stepMap ? { stepMap } : {}) } } as unknown as DossierRecord };
 }
 
 /** Testo completo del record, dove è conservato. Il chiamante ne verifica lo sha256. */
