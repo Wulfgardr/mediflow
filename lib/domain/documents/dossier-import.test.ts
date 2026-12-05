@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { dossierStepId, type DossierStepMap } from './dossier-step-map';
 import assert from 'node:assert/strict';
 
 import {
@@ -193,6 +194,23 @@ test('artifact: dossier key added to a valid v1 artifact; existing consumers kee
     assert.equal(parseDocumentParseEvidenceArtifactSnapshot(merged)!.parseBundle.rawMarkdownExcerpt, 'testo pieno', 'merge keeps v1 fields');
     assert.throws(() => writeDossierRecordIntoSnapshot('{"schemaVersion":"other"}', record(), { attachmentId: 'a', fileName: 'x', text: null }), DossierArtifactConflictError);
     assert.equal(readDossierRecord(JSON.stringify({ dossier: { schemaVersion: DOSSIER_SCHEMA_VERSION } })).status, 'invalid');
+});
+
+test('il Dossier rilegge la mappa archiviata e scarta una mappa di un altro originale', () => {
+    const original = record();
+    const sourceSha256 = original.source.sha256;
+    const stepMap: DossierStepMap = { schemaVersion: 1, sourceSha256, kind: 'paged', pages: [
+        { page: 1, status: 'unlocated', steps: [{ id: dossierStepId(sourceSha256, 1, 1), text: 'Passo sintetico', bounds: null }] },
+        { page: 2, status: 'unreadable', steps: [] },
+    ] };
+    const withMap = { ...original, extraction: { ...original.extraction, stepMap } };
+    const serialize = (input: DossierRecord) => writeDossierRecordIntoSnapshot(undefined, input,
+        { attachmentId: 'att-1', fileName: 'x.pdf', text: 'testo pieno' });
+    assert.deepEqual(readDossierRecord(serialize(withMap)), { status: 'present', record: withMap });
+    const replaced = { ...withMap, source: { ...withMap.source, sha256: 'c'.repeat(64) } };
+    assert.deepEqual(readDossierRecord(serialize(replaced)),
+        { status: 'present', record: { ...replaced, extraction: original.extraction } });
+    assert.deepEqual(readDossierRecord(serialize(original)), { status: 'present', record: original });
 });
 
 test('artifact: a property the dossier does not know survives every dossier write', () => {

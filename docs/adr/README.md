@@ -14,6 +14,8 @@ verifica dello stato successivo.
 
 ## Decisioni richiamate
 
+- L’[ADR 0211](0211-mappa-dei-passi-ed-estrazione-con-provenienza.md), **accettato** il 05/12/2026, lega i passi ai byte dell’originale e fissa le prove di copertura delle pagine PDF e delle sezioni CDA2.
+
 - L’[ADR 0210](0210-snapshot-locale-cifrato-mobile-e-riconciliazione.md), **accettato** il 03/12/2026 per il filone post-0.9.1, definisce la copia locale dei pazienti su iPhone e la scelta del medico quando una bozza incontra una modifica sul Mac.
 
 - L'[ADR 0207](0207-solo-web-con-app-mobile.md), **accettato** da Leonardo il 29/11/2026 (Refs WUL-987), esegue l'ADR 0200: il prodotto è il Web avviato dal launcher con l'app per iPhone e iPad; escono il client Rust/GPUI e l'app per Mac. Restano aperti la pulizia della libreria condivisa senza il Mac e il ruolo del launcher come «faro» per il collegamento del mobile.

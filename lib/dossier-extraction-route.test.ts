@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import Database from 'better-sqlite3';
+import { createCanvas } from '@napi-rs/canvas';
+import { degrees, PDFDocument, StandardFonts } from 'pdf-lib';
+import type { DossierHostExtraction } from './domain/documents/dossier-import';
+import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import { createDossierPorts } from './document-dossier-ports';
 import { acquireDossierGroup, buildDossierInventory, type DossierInputFile } from './document-dossier-session';
 
@@ -74,10 +79,13 @@ test('extracts with the local AnyDoc worker and writes nothing', async () => {
     const response = await invoke(local(RTF));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    const body = await response.json() as { status: string; markdown?: string; ocr?: unknown };
+    const body = await response.json() as DossierHostExtraction;
     assert.equal(body.status, 'extracted');
     assert.match(body.markdown!, /Glucosio 110 mg\/dL/u);
     assert.equal(body.ocr, null);
+    assert.equal(body.stepMap?.kind, 'unpaginated');
+    assert.deepEqual(body.stepMap.steps.map(({ text, bounds, start, end }) => ({ text, bounds, start, end })),
+        [{ text: body.markdown, bounds: null, start: 0, end: body.markdown.length }]);
     assert.deepEqual(rowCounts(), before);
 });
 
@@ -133,4 +141,106 @@ test('D05: TXT is refused at selection through the real import producer; RTF sti
         assert.deepEqual(acquired, [{ key: source.key, status: 'skipped', reason: 'unsupported_format' }]);
         assert.deepEqual(rowCounts(), before);
     } finally { globalThis.fetch = originalFetch; }
+});
+
+async function pdfWithRepeatedText() {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const text = 'Passo sintetico ripetuto';
+    const options = { x: 60, y: 80, size: 12, font };
+    for (const rotation of [0, 90]) {
+        const page = pdf.addPage([300, 240]);
+        page.setCropBox(20, 30, 200, 150);
+        page.setRotation(degrees(rotation));
+        page.drawText(text, options);
+        page.drawText(text, { ...options, y: 130 });
+    }
+    return { bytes: Buffer.from(await pdf.save()), text, width: font.widthOfTextAtSize(text, options.size) };
+}
+
+test('il Dossier trasporta la mappa PDF dal lettore locale con riquadri sul ritaglio orientato', async () => {
+    const { bytes, text, width } = await pdfWithRepeatedText();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+        assert.equal(input, '/api/documents/dossier-extraction');
+        return invoke(local(init!.body!));
+    };
+    try {
+        const ports = { ...createDossierPorts(), exemptionCodes: async () => new Set<string>(), physicianTaxCode: async () => null };
+        const signal = new AbortController().signal;
+        const original = await ports.extract(bytes, signal);
+        assert.equal(original.status, 'extracted');
+        assert.equal(original.stepMap?.kind, 'paged');
+        const map = original.stepMap;
+        assert.equal(map.sourceSha256, createHash('sha256').update(bytes).digest('hex'));
+        assert.deepEqual(map.pages.map(({ page, status }) => [page, status]), [[1, 'located'], [2, 'located']]);
+        assert.deepEqual(map.pages.map(({ steps }) => steps.map((step) => step.text)), [[text, text], [text, text]]);
+        assert.equal(new Set(map.pages.flatMap(({ steps }) => steps.map((step) => step.id))).size, 4);
+
+        const normal = map.pages[0].steps[0].bounds!;
+        const rotated = map.pages[1].steps[0].bounds!;
+        const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 0.0001, `${actual} ≈ ${expected}`);
+        close(normal.x, 40 / 200);
+        assert.ok(Math.abs(normal.width - width / 200) < 1 / 200);
+        assert.ok(normal.y < 100 / 150 && normal.y + normal.height > 100 / 150);
+        close(rotated.x, 1 - normal.y - normal.height);
+        close(rotated.y, normal.x);
+        close(rotated.width, normal.height);
+        close(rotated.height, normal.width);
+
+        const name = 'fonte-sintetica.pdf';
+        const [group] = await buildDossierInventory(ports, [{
+            name, type: 'application/pdf', size: bytes.length, relativePath: name, lastModified: 0,
+            read: async () => new Uint8Array(bytes),
+        }], { signal, isCurrent: () => true });
+        assert.deepEqual(group.sources[0].extraction.stepMap, map);
+
+        const changed = await ports.extract(Buffer.concat([bytes, Buffer.from('\n')]), signal);
+        assert.equal(changed.status, 'extracted');
+        assert.equal(changed.stepMap?.kind, 'paged');
+        assert.notEqual(changed.stepMap.sourceSha256, map.sourceSha256);
+        assert.notEqual(changed.stepMap.pages[0].steps[0].id, map.pages[0].steps[0].id);
+        assert.equal(changed.stepMap.pages[0].steps[0].text, text);
+        assert.equal(readDossierStepMap(map, changed.stepMap.sourceSha256), undefined);
+    } finally { globalThis.fetch = originalFetch; }
+});
+
+test('la mappa dichiara illeggibile una pagina immagine vuota e omette il testo fuori ritaglio', async () => {
+    const pdf = await PDFDocument.create();
+    const image = await pdf.embedPng(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64'));
+    pdf.addPage([200, 200]).drawImage(image, { x: 0, y: 0, width: 200, height: 200 });
+    const textPage = pdf.addPage([200, 200]);
+    textPage.setCropBox(50, 50, 100, 100);
+    textPage.drawText('Passo fuori area', { x: 15, y: 175, size: 12 });
+    textPage.drawText('Testo visibile', { x: 55, y: 85, size: 12 });
+    const response = await invoke(local(Buffer.from(await pdf.save())));
+    const outcome = await response.json() as DossierHostExtraction;
+    assert.equal(outcome.stepMap?.kind, 'paged');
+    assert.deepEqual(outcome.stepMap.pages[0], { page: 1, status: 'unreadable', steps: [] });
+    assert.equal(outcome.stepMap.pages[1].status, 'located');
+    assert.deepEqual(outcome.stepMap.pages[1].steps.map(({ text }) => text), ['Testo visibile']);
+});
+
+test('la scansione letta dal motore OCR locale conserva pagina e testo senza riquadro', { skip: process.platform !== 'darwin' }, async () => {
+    const canvas = createCanvas(600, 180);
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, 600, 180);
+    context.fillStyle = 'black';
+    context.font = '40px Helvetica';
+    context.fillText('TESTO SINTETICO', 20, 90);
+    const pdf = await PDFDocument.create();
+    const image = await pdf.embedPng(canvas.toBuffer('image/png'));
+    pdf.addPage([600, 180]).drawImage(image, { x: 0, y: 0, width: 600, height: 180 });
+    const response = await invoke(local(Buffer.from(await pdf.save())));
+    const outcome = await response.json() as DossierHostExtraction;
+    assert.equal(outcome.status, 'extracted');
+    assert.deepEqual(outcome.ocr, { pageCount: 1, ocrPageCount: 1 });
+    assert.equal(outcome.stepMap?.kind, 'paged');
+    const [page] = outcome.stepMap.pages;
+    assert.equal(page.page, 1);
+    assert.equal(page.status, 'unlocated');
+    assert.equal(page.steps.length, 1);
+    assert.match(page.steps[0].text, /TESTO SINTETICO/iu);
+    assert.equal(page.steps[0].bounds, null);
 });

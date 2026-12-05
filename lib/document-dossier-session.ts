@@ -27,6 +27,7 @@ import {
     type DossierFactAssessment, type DossierHostExtraction, type DossierIdentityEvaluation, type DossierRecord, type DossierResidualSegment,
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
 } from './domain/documents/dossier-import';
+import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
@@ -214,15 +215,8 @@ export async function buildDossierInventory(
         if (!duplicateOf && classification.extractable) {
             const host = await extractWithRetry(ports, bytes, signal);
             assertLive(signal, isCurrent);
-            if (host.status === 'extracted' && host.markdown.trim()) {
-                text = host.markdown;
-                const pageCount = host.ocr?.pageCount ?? null;
-                const { units, unitBasis } = splitDossierUnits(text, pageCount);
-                extraction = { state: 'extracted', engine: host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount, ocrPageCount: host.ocr?.ocrPageCount ?? 0,
-                    unitBasis, units, text: { location: 'parse_bundle', sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
-            } else {
-                extraction = { state: 'failed', detail: host.status === 'failed' ? host.detail : 'empty_extraction' };
-            }
+            extraction = await toDossierExtraction(ports, host, sha256, 'parse_bundle');
+            if (host.status === 'extracted' && extraction.state === 'extracted') text = host.markdown;
         }
         bytes.fill(0);
         const date = text ? findExplicitDocumentDate(text, file.name) : findExplicitDocumentDate('', file.name);
@@ -266,6 +260,21 @@ export async function buildDossierInventory(
     for (const source of sources) groups.set(source.group, [...(groups.get(source.group) ?? []), source]);
     const declared = options.declaredTaxCode ? { declaredTaxCode: options.declaredTaxCode } : {};
     return [...groups.entries()].map(([key, items]) => ({ key, sources: items, physicianTaxCode, ...declared }));
+}
+
+async function toDossierExtraction(ports: DossierPorts, host: DossierHostExtraction, sourceSha256: string,
+    location: 'parse_bundle' | 'inline'): Promise<Exclude<DossierExtraction, { state: 'not_extracted' }>> {
+    const stepMap = readDossierStepMap(host.stepMap, sourceSha256);
+    const map = stepMap ? { stepMap } : {};
+    if (host.status === 'failed') return { state: 'failed', detail: host.detail, ...map };
+    const text = host.markdown;
+    if (!text.trim()) return { state: 'failed', detail: 'empty_extraction', ...map };
+    const ocrPages = host.ocr?.pageCount ?? null;
+    const pageCount = stepMap?.kind === 'paged' ? stepMap.pages.length : ocrPages;
+    const { units, unitBasis } = splitDossierUnits(text, ocrPages);
+    return { state: 'extracted', engine: host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount, ocrPageCount: host.ocr?.ocrPageCount ?? 0,
+        unitBasis, units, ...map, text: { location, ...(location === 'inline' ? { inline: text } : {}),
+            sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
 }
 
 export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
@@ -718,21 +727,19 @@ export async function retryDossierExtraction(
         guard();
     } finally { bytes.fill(0); }
     const at = ports.now().toISOString();
-    const text = host.status === 'extracted' && host.markdown.trim() ? host.markdown : null;
+    const extraction = await toDossierExtraction(ports, host, record.source.sha256, 'inline');
+    guard();
+    const text = host.status === 'extracted' ? host.markdown : '';
     let next: DossierRecord;
-    if (!text) {
-        next = { ...record, updatedAt: at, extractionAttempts: [...(record.extractionAttempts ?? []),
-            { at, outcome: 'failed', detail: host.status === 'failed' ? host.detail : 'empty_extraction' }] };
+    if (extraction.state === 'failed') {
+        next = { ...record, updatedAt: at,
+            ...(extraction.stepMap ? { extraction: { ...record.extraction, stepMap: extraction.stepMap } } : {}),
+            extractionAttempts: [...(record.extractionAttempts ?? []), { at, outcome: 'failed', detail: extraction.detail }] };
     } else {
-        const pageCount = host.status === 'extracted' ? host.ocr?.pageCount ?? null : null;
-        const { units, unitBasis } = splitDossierUnits(text, pageCount);
-        const extraction: DossierExtraction = { state: 'extracted', engine: host.status === 'extracted' && host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount,
-            ocrPageCount: host.status === 'extracted' ? host.ocr?.ocrPageCount ?? 0 : 0, unitBasis, units,
-            text: { location: 'inline', inline: text, sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
         const exemptionCodes = await ports.exemptionCodes(input.signal);
         guard();
         const date = record.documentDate ?? (() => { const found = findExplicitDocumentDate(text, record.source.fileName); return found ? { value: found.date, source: found.source } : null; })();
-        const proposed = extractDossierCandidates({ fileName: record.source.fileName, text, units, documentDate: date?.value ?? null, exemptionCodes,
+        const proposed = extractDossierCandidates({ fileName: record.source.fileName, text, units: extraction.units, documentDate: date?.value ?? null, exemptionCodes,
             classification: record.classification === 'unknown' ? undefined : record.classification });
         const patient = await ports.getPatient(input.patientId, input.signal);
         guard();
@@ -752,7 +759,7 @@ export async function retryDossierExtraction(
     }
     try { await persistRecord(ports, current.attachment, next, guard); }
     catch (error) { if (error instanceof DossierVersionConflict) return 'stale'; throw error; }
-    return text ? 'extracted' : 'failed';
+    return extraction.state;
 }
 
 // ---------------------------------------------------------------------------
