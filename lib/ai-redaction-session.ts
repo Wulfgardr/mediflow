@@ -4,6 +4,7 @@ import { egressIdentifierSpans } from './ai-egress-gate';
 import type { RedactionEntityType } from './redaction-contracts';
 import { clinicalExpressionRanges, insideClinicalExpression } from './redaction-clinical-expressions';
 import { localIdentifierSpans } from './redaction-identifier-spans';
+import { withoutKinship } from './redaction-kinship';
 import { ANCHOR_SPREAD_DAYS, birthDateDays, clinicalDateDay, dayFromOffset, followsBirthCue, formatDay, inClinicalWindow, nameWords, offsetFromAnchor, registryNameWords, writtenDateDay } from './redaction-date-offsets';
 
 export type RedactionSessionEntity = Readonly<{
@@ -247,7 +248,11 @@ export function createRedactionSession(): Readonly<{
             assertOpen();
             if (preparations.size >= 64) throw new Error('Redaction preparation budget exceeded');
             const input = snapshot(rawInput);
-            const detections = validate(input);
+            const detections = validate(input).flatMap(span => {
+                if (span.type !== 'person' || origin === 'declared') return [span];
+                const named = withoutKinship(input.text, span);
+                return named ? [{ ...named, type: span.type }] : [];
+            });
             const registryWords = registryNameWords(input.knownIdentifiers?.names);
             const clinical = origin === 'neural' && detections.length ? clinicalExpressionRanges(input.text) : [];
             const neural = detections.filter(span => !insideClinicalExpression(span, clinical)
