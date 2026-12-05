@@ -77,6 +77,7 @@ const nextConfig: NextConfig = {
       "./CREDITS.md",
       "./app/fonts/*-OFL.txt",
       "./licenses/sharp-libvips/*.txt",
+      "./licenses/saxes/LICENSE.txt",
       "./licenses/who-icd11/*.md",
       // Raw scheduler closure; checked against the canonical runtime roster in tests.
       "./scripts/windows-private-directory.mjs",

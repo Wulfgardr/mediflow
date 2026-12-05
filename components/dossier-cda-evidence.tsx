@@ -1,4 +1,5 @@
 import PrivacyBlur from '@/components/privacy-blur';
+import { cdaDocumentDateLocator } from '@/lib/domain/documents/dossier-cda-date';
 import { cdaPassageId, linkCdaPagePassages, type CdaPdfSteps, type DossierCda } from '@/lib/domain/documents/pdf-cda-source';
 
 const abstention = {
@@ -18,6 +19,10 @@ export function DossierCdaEvidence({ cda, stepMap }: { cda: DossierCda; stepMap?
     return <details data-testid="dossier-cda">
         <summary>Allegato CDA2</summary>
         {cda.title ? <p><PrivacyBlur>{cda.title}</PrivacyBlur></p> : null}
+        {cda.documentDate ? <details data-cda-passage={cdaDocumentDateLocator(cda)}>
+            <summary>Data di creazione · <PrivacyBlur><time dateTime={cda.documentDate.day}>{cda.documentDate.day}</time></PrivacyBlur></summary>
+            <code>{cda.documentDate.path}</code> <PrivacyBlur><code>{cda.documentDate.value}</code></PrivacyBlur>
+        </details> : null}
         {cda.coverage === 'partial' ? <p>Alcuni codici superano il limite di lettura. Il CDA2 è consultabile.</p> : null}
         <details>
             <summary>Impronte SHA-256</summary>
