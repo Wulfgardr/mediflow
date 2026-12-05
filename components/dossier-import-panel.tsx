@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { DossierEvidenceText, splitDossierPassage } from '@/components/dossier-evidence';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import PrivacyBlur from '@/components/privacy-blur';
+import { DossierCdaEvidence } from './dossier-cda-evidence';
 import { useSecurity } from '@/components/security-provider';
 import PatientDocumentCreate from '@/components/patient-document-create';
 import DossierBatchPatients from '@/components/dossier-batch-patients';
@@ -488,6 +489,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 <td role="cell" data-label="File"><PrivacyBlur>{source.relativePath}</PrivacyBlur>
                                                     <small className={styles.muted}>{source.classification.reason}</small></td>
                                                 <td role="cell" data-label="Lettura">{source.status === 'already_imported' ? null : describeExtraction(source)}
+                                                    {source.cda ? <DossierCdaEvidence cda={source.cda} /> : null}
                                                     {source.categoryLabel ? <small data-testid="dossier-source-category">Categoria: {source.categoryLabel}</small> : null}
                                                     <small>{source.documentDate ? `Data: ${source.documentDate.value}` : 'Nessuna data esplicita'}</small>
                                                     {source.status === 'already_imported' ? null : <>
@@ -765,6 +767,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 <span>{record.extractionAttempts?.length ? formatCountLabel(record.extractionAttempts.length, 'tentativo registrato', 'tentativi registrati') : ''}</span>
                 <button type="button" className="mf-button-secondary" disabled={busy || dirty} onClick={() => { void onRetry(); }}>Riprova l’estrazione dall’originale</button>
             </div> : null}
+            {record.cda ? <DossierCdaEvidence cda={record.cda} /> : null}
             {document.text !== null ? <details className={styles.disclosure} ref={fullTextRef} id={`${ids}-full-text`}>
                 <summary>Testo completo{document.textVerified ? '' : ' (non verificato)'}</summary>
                 <dl>{textUnits.map(({ unit, text }, position) => <div key={`${unit.index}:${position}`}><dt>{unit.kind === 'page' ? `Pagina ${unit.index}` : 'Documento'}</dt>

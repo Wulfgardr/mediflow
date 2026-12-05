@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { continueAnyDocImageOrScanWithLocalOcr } from './anydoc-apple-vision-ocr-composition';
 import { extractAnyDocLocalBytes } from './anydoc-local-extraction-runner';
 import { readAttachmentExtractionProjectionBytes } from './attachment-extraction-projection-transport';
+import { extractPdfCda } from './pdf-cda-extraction';
 import type { DossierHostExtraction } from './dossier-import';
 
 /**
@@ -24,25 +25,32 @@ export async function extractDossierSource(request: Request): Promise<DossierExt
         const signal = request.signal;
         bytes = await readAttachmentExtractionProjectionBytes(request, { signal, current: () => !signal.aborted });
         if (!bytes || signal.aborted) return { status: 'unreadable' };
-        // Identità tecnica della sola chiamata: digest dei byte, mai nome o percorso.
-        const id = `dossier-${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}`;
-        let result = await extractAnyDocLocalBytes(id, bytes);
-        if (signal.aborted) return { status: 'unreadable' };
-        if (result.status === 'review_required' && result.detail === 'image_or_scan') {
-            result = await continueAnyDocImageOrScanWithLocalOcr(id, bytes, result);
-            if (signal.aborted) return { status: 'unreadable' };
-        }
-        if (result.status === 'denied') return { status: 'failed', detail: 'unavailable' };
-        if (result.status === 'extracted') {
-            const ocr = result.receipt.ocrProvenance;
-            return { status: 'extracted', markdown: result.markdown,
-                ocr: ocr ? { pageCount: ocr.pageCount, ocrPageCount: ocr.ocrPageCount } : null };
-        }
-        return { status: 'failed', detail: result.detail };
+        return await extractDossierSourceBytes(bytes, signal);
     } catch {
         return { status: 'failed', detail: 'unavailable' };
     } finally {
         bytes?.fill(0);
         active = false;
     }
+}
+
+export async function extractDossierSourceBytes(bytes: Uint8Array, signal?: AbortSignal): Promise<DossierHostExtraction> {
+    if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
+    const cdaResult = await extractPdfCda(bytes);
+    if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
+    const provenance = cdaResult.status === 'absent' ? {} : { cda: cdaResult };
+    const id = `dossier-${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}`;
+    let result = await extractAnyDocLocalBytes(id, bytes);
+    if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
+    if (result.status === 'review_required' && result.detail === 'image_or_scan') {
+        result = await continueAnyDocImageOrScanWithLocalOcr(id, bytes, result);
+        if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
+    }
+    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
+    if (result.status === 'extracted') {
+        const ocr = result.receipt.ocrProvenance;
+        return { status: 'extracted', markdown: result.markdown,
+            ocr: ocr ? { pageCount: ocr.pageCount, ocrPageCount: ocr.ocrPageCount } : null, ...provenance };
+    }
+    return { status: 'failed', detail: result.detail, ...provenance };
 }
