@@ -22,13 +22,14 @@ export interface DossierUnpaginatedStep extends DossierStep {
 export type DossierStepPage = Readonly<{
     page: number;
     status: 'located' | 'unlocated' | 'unreadable';
+    coverage?: 'partial';
     steps: readonly DossierStep[];
 }>;
 
 type MapIdentity = Readonly<{ schemaVersion: 1; sourceSha256: string }>;
 
 export type DossierStepMap = MapIdentity & (
-    | Readonly<{ kind: 'paged'; pages: readonly DossierStepPage[] }>
+    | Readonly<{ kind: 'paged'; pages: readonly DossierStepPage[]; coverage?: 'partial' }>
     | Readonly<{ kind: 'unpaginated'; steps: readonly DossierUnpaginatedStep[] }>
     | Readonly<{ kind: 'unavailable'; reason: 'resource_limit' | 'unreadable' }>
 );
@@ -48,6 +49,7 @@ export function readDossierStepBounds(value: unknown): value is DossierStepBound
 }
 
 const SHA256 = /^[a-f0-9]{64}$/u;
+type PagedMap = Extract<DossierStepMap, { kind: 'paged' }>;
 
 export function dossierStepId(sourceSha256: string, page: number | null, ordinal: number, ocrSha256?: string): string {
     const id = `v1:${sourceSha256}:${page ?? 0}:${ordinal}`;
@@ -57,6 +59,11 @@ export function dossierStepId(sourceSha256: string, page: number | null, ordinal
 export function dossierStepPageStatus(steps: readonly DossierStepContent[]): DossierStepPage['status'] {
     if (!steps.length) return 'unreadable';
     return steps.every(({ bounds }) => bounds !== null) ? 'located' : 'unlocated';
+}
+
+export function dossierPagedMap(sourceSha256: string, pages: readonly DossierStepPage[]): PagedMap {
+    const coverage = pages.some((page) => page.coverage === 'partial' || page.status === 'unreadable') ? 'partial' : undefined;
+    return { schemaVersion: 1, sourceSha256, kind: 'paged', pages, ...(coverage ? { coverage } : {}) };
 }
 
 export function readDossierStepMap(value: unknown, sourceSha256?: string): DossierStepMap | undefined {
@@ -70,20 +77,23 @@ export function readDossierStepMap(value: unknown, sourceSha256?: string): Dossi
     }
 
     let totalSteps = 0;
-    let textChars = 0;
+    let textBytes = 0;
+    const encoder = new TextEncoder();
     const readSteps = (raw: unknown, page: number | null): DossierStep[] | undefined => {
         if (!Array.isArray(raw) || (totalSteps += raw.length) > DOSSIER_MAP_MAX_STEPS) return undefined;
         const steps: DossierStep[] = [];
+        let variant: string | null | undefined;
         for (const [index, item] of raw.entries()) {
             if (!record(item) || typeof item.id !== 'string' || typeof item.text !== 'string'
-                || (textChars += item.text.length) > DOSSIER_MAP_MAX_CONTENT_BYTES || !item.text.trim()
+                || item.text.length > DOSSIER_MAP_MAX_CONTENT_BYTES
+                || (textBytes += encoder.encode(item.text).byteLength) > DOSSIER_MAP_MAX_CONTENT_BYTES || !item.text.trim()
                 || (item.bounds !== null && (!readDossierStepBounds(item.bounds) || page === null))) return undefined;
             const id = dossierStepId(digest, page, index + 1);
-            if (item.id !== id) {
-                const ocrPrefix = `${id}:ocr:`;
-                if (page === null || raw.length !== 1 || item.bounds !== null || !item.id.startsWith(ocrPrefix)
-                    || !SHA256.test(item.id.slice(ocrPrefix.length))) return undefined;
-            }
+            const ocrPrefix = `${id}:ocr:`;
+            const stepVariant = item.id === id ? null : item.id.startsWith(ocrPrefix) ? item.id.slice(ocrPrefix.length) : '';
+            if (stepVariant !== null && (page === null || !SHA256.test(stepVariant))) return undefined;
+            if (variant !== undefined && stepVariant !== variant) return undefined;
+            variant = stepVariant;
             const { bounds } = item;
             steps.push({ id: item.id, text: item.text,
                 bounds: bounds && { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } });
@@ -107,16 +117,19 @@ export function readDossierStepMap(value: unknown, sourceSha256?: string): Dossi
         return { ...identity, kind: value.kind, steps: positioned };
     }
     if (value.kind !== 'paged' || !Array.isArray(value.pages)
+        || (value.coverage !== undefined && value.coverage !== 'partial')
         || value.pages.length < 1 || value.pages.length > DOSSIER_MAP_MAX_PAGES) return undefined;
     const pages: DossierStepPage[] = [];
     for (const [index, item] of value.pages.entries()) {
         const page = index + 1;
-        if (!record(item) || item.page !== page) return undefined;
+        if (!record(item) || item.page !== page || (item.coverage !== undefined && item.coverage !== 'partial')) return undefined;
         const steps = readSteps(item.steps, page);
         if (!steps) return undefined;
         const status = dossierStepPageStatus(steps);
         if (item.status !== status) return undefined;
-        pages.push({ page, status, steps });
+        pages.push({ page, status, steps, ...(item.coverage === 'partial' ? { coverage: item.coverage } : {}) });
     }
-    return { ...identity, kind: 'paged', pages };
+    const map = dossierPagedMap(digest, pages);
+    if (value.coverage === 'partial' && map.coverage !== 'partial') return undefined;
+    return map;
 }

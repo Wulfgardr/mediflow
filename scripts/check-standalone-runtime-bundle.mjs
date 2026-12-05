@@ -83,7 +83,7 @@ class PdfPageWorkerSmokeError extends Error {}
 const ANYDOC_WORKER_FILE = 'anydoc-local-extraction-worker.mjs';
 const ANYDOC_WORKER_SHA256 = '5d6e2e60f1d71f3fd45065961258a7debe8a96e017abdcee92823986c8f08c67';
 const ANYDOC_PDF_PAGE_WORKER_FILE = 'anydoc-pdf-page-worker.mjs';
-const ANYDOC_PDF_PAGE_WORKER_SHA256 = 'd060aeafad08af5f5f37650fb99f28939ba5e87c24b2a55fec794c480bb5802c';
+const ANYDOC_PDF_PAGE_WORKER_SHA256 = '59446c74d87a2cdff65a100c08718ebeabb1803afd9c09638aa389ae31553cfd';
 const PDFJS_STANDARD_FONT_FILES = Object.freeze([
   'FoxitDingbats.pfb', 'FoxitFixed.pfb', 'FoxitFixedBold.pfb', 'FoxitFixedBoldItalic.pfb', 'FoxitFixedItalic.pfb',
   'FoxitSerif.pfb', 'FoxitSerifBold.pfb', 'FoxitSerifBoldItalic.pfb', 'FoxitSerifItalic.pfb', 'FoxitSymbol.pfb',
@@ -94,7 +94,7 @@ const ANYDOC_LOCAL_EXTRACTION_ROUTE_DIRECTORY = path.join(
   'server', 'app', 'api', 'attachments', '[id]', 'local-extraction',
 );
 const APPLE_VISION_SCRIPT_FILE = 'apple-vision-ocr.swift';
-const APPLE_VISION_SCRIPT_SHA256 = 'fb87dd9c0ca98a9ac68840c7c4c7517fec8199dbbd3dc1b3c93ad617d80dc314';
+const APPLE_VISION_SCRIPT_SHA256 = '8b50c47c04bc84608029dab338ee41f383a2fa09e82920a85c5700561f23adce';
 const APPLE_VISION_CANVAS_PACKAGE = '@napi-rs/canvas';
 const APPLE_VISION_CANVAS_BACKEND = '@napi-rs/canvas-darwin-arm64';
 const APPLE_VISION_CANVAS_VERSION = '0.1.100';

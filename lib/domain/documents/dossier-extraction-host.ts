@@ -1,13 +1,14 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 
-import { continueAnyDocImageOrScanWithLocalOcr } from './anydoc-apple-vision-ocr-composition';
+import { continueAnyDocImageOrScanWithLocalOcr, type LocalOcrPage } from './anydoc-apple-vision-ocr-composition';
 import { extractAnyDocLocalBytes } from './anydoc-local-extraction-runner';
 import { runAnyDocPdfTextMapChild } from './anydoc-pdf-child-process-owner';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './attachment-extraction-projection-protocol';
 import { readAttachmentExtractionProjectionBytes } from './attachment-extraction-projection-transport';
 import type { DossierHostExtraction } from './dossier-import';
-import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_STEPS, dossierStepId, dossierStepPageStatus, type DossierStepMap } from './dossier-step-map';
+import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_STEPS, dossierPagedMap, dossierStepId, dossierStepPageStatus,
+    type DossierStepContent, type DossierStepMap, type DossierStepPage } from './dossier-step-map';
 
 let active = false;
 
@@ -29,29 +30,55 @@ function unpaginatedMap(sourceSha256: string, markdown: string): DossierStepMap 
     return steps.length ? { ...identity, kind: 'unpaginated', steps } : { ...identity, kind: 'unavailable', reason: 'unreadable' };
 }
 
-async function pagedMap(sourceSha256: string, bytes: Uint8Array, ocrPages: ReadonlyMap<number, string>): Promise<DossierStepMap> {
-    const identity = { schemaVersion: 1 as const, sourceSha256 };
-    const result = await runAnyDocPdfTextMapChild(bytes);
-    if (result.status !== 'text_mapped') {
-        return { ...identity, kind: 'unavailable', reason: result.reason === 'resource_limit' || result.reason === 'timeout'
-            ? 'resource_limit' : 'unreadable' };
-    }
-    const pages = result.pages.map((nativeSteps, index) => {
-        const page = index + 1;
-        const ocrText = ocrPages.get(page);
-        const content = ocrText === undefined ? nativeSteps : [{ text: ocrText, bounds: null }];
-        const variant = ocrText === undefined ? undefined : createHash('sha256').update(ocrText).digest('hex');
-        const steps = content.map((step, ordinal) => ({ ...step, id: dossierStepId(sourceSha256, page, ordinal + 1, variant) }));
-        return { page, status: dossierStepPageStatus(steps), steps };
+type NativePage = Readonly<{ complete: boolean; steps: readonly DossierStepContent[] }>;
+
+function mapPages(sourceSha256: string, pageCount: number, ocrPages: ReadonlyMap<number, LocalOcrPage>,
+    nativePages: readonly NativePage[]): DossierStepMap {
+    const sources = Array.from({ length: pageCount }, (_, index) => {
+        const ocr = ocrPages.get(index + 1);
+        const native = nativePages[index];
+        const content = ocr ? ocr.lines ?? [{ text: ocr.text, bounds: null }] : native?.steps ?? [];
+        return { content, ocr, complete: ocr !== undefined || native?.complete === true };
     });
-    let textBytes = 0;
-    let stepCount = 0;
-    for (const page of pages) {
-        stepCount += page.steps.length;
-        for (const step of page.steps) textBytes += Buffer.byteLength(step.text, 'utf8');
-    }
-    if (textBytes > DOSSIER_MAP_MAX_CONTENT_BYTES || stepCount > DOSSIER_MAP_MAX_STEPS) return { ...identity, kind: 'unavailable', reason: 'resource_limit' };
-    return { ...identity, kind: 'paged', pages };
+    const total = sources.reduce((sum, { content }) => ({
+        steps: sum.steps + content.length,
+        bytes: sum.bytes + content.reduce((bytes, { text }) => bytes + Buffer.byteLength(text, 'utf8'), 0),
+    }), { steps: 0, bytes: 0 });
+    const redistribute = total.steps > DOSSIER_MAP_MAX_STEPS || total.bytes > DOSSIER_MAP_MAX_CONTENT_BYTES;
+    let remainingSteps = DOSSIER_MAP_MAX_STEPS;
+    let remainingBytes = DOSSIER_MAP_MAX_CONTENT_BYTES;
+    const pages = sources.map(({ content, ocr, complete }, index): DossierStepPage => {
+        const page = index + 1;
+        const pagesLeft = redistribute ? pageCount - index : 1;
+        const stepBudget = Math.floor(remainingSteps / pagesLeft);
+        const byteBudget = Math.floor(remainingBytes / pagesLeft);
+        const variant = ocr && createHash('sha256').update(ocr.lines ? JSON.stringify(ocr.lines) : ocr.text).digest('hex');
+        const steps = [];
+        let usedBytes = 0;
+        for (const step of content) {
+            const bytes = Buffer.byteLength(step.text, 'utf8');
+            if (steps.length === stepBudget || usedBytes + bytes > byteBudget) break;
+            usedBytes += bytes;
+            steps.push({ ...step, id: dossierStepId(sourceSha256, page, steps.length + 1, variant) });
+        }
+        remainingSteps -= steps.length;
+        remainingBytes -= usedBytes;
+        const coverage = !complete || steps.length < content.length ? 'partial' : undefined;
+        return { page, status: dossierStepPageStatus(steps), steps, ...(coverage ? { coverage } : {}) };
+    });
+    return dossierPagedMap(sourceSha256, pages);
+}
+
+async function pagedMap(sourceSha256: string, bytes: Uint8Array, ocrPages: ReadonlyMap<number, LocalOcrPage>,
+    ocrDocumentPageCount: number | undefined): Promise<DossierStepMap> {
+    const result = await runAnyDocPdfTextMapChild(bytes);
+    if (result.status === 'text_mapped' && (ocrDocumentPageCount === undefined || result.pages.length === ocrDocumentPageCount))
+        return mapPages(sourceSha256, result.pages.length, ocrPages, result.pages);
+    if (ocrDocumentPageCount !== undefined)
+        return mapPages(sourceSha256, ocrDocumentPageCount, ocrPages, []);
+    return { schemaVersion: 1, sourceSha256, kind: 'unavailable',
+        reason: result.status === 'failed' && (result.reason === 'resource_limit' || result.reason === 'timeout')
+            ? 'resource_limit' : 'unreadable' };
 }
 
 export async function extractDossierSourceBytes(input: Uint8Array, signal?: AbortSignal): Promise<DossierHostExtraction> {
@@ -70,23 +97,26 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     if (result.status === 'denied') return { status: 'failed', detail: 'unavailable' };
     const imageOrScan = result.status === 'review_required' && result.detail === 'image_or_scan';
-    let ocrPages: ReadonlyMap<number, string> = new Map();
-    if (imageOrScan) {
-        result = await continueAnyDocImageOrScanWithLocalOcr(id, bytes, result, (pages) => { ocrPages = pages; });
+    let ocrPages: ReadonlyMap<number, LocalOcrPage> = new Map();
+    if (imageOrScan || (!pdf && result.status === 'review_required' && result.detail === 'unsupported_format')) {
+        result = await continueAnyDocImageOrScanWithLocalOcr(id, bytes, result, {
+            kind: pdf ? 'pdf' : 'image', onOcrPages: (pages) => { ocrPages = pages; },
+        });
         if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     }
     if (result.status === 'denied') return { status: 'failed', detail: 'unavailable' };
+    const ocr = result.receipt.ocrProvenance;
     const stepMap = pdf
         ? (result.status === 'extracted' || imageOrScan || result.detail === 'empty_extraction')
-            ? await pagedMap(sourceSha256, bytes, ocrPages)
+            ? await pagedMap(sourceSha256, bytes, ocrPages, ocr?.pageCount)
             : { schemaVersion: 1 as const, sourceSha256, kind: 'unavailable' as const,
                 reason: result.detail === 'resource_limit' ? 'resource_limit' as const : 'unreadable' as const }
-        : result.status === 'extracted' ? unpaginatedMap(sourceSha256, result.markdown) : undefined;
+        : ocrPages.size ? mapPages(sourceSha256, 1, ocrPages, [])
+            : result.status === 'extracted' ? unpaginatedMap(sourceSha256, result.markdown) : undefined;
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     if (result.status !== 'extracted') {
         return { status: 'failed', detail: result.detail, ...(stepMap ? { stepMap } : {}) };
     }
-    const ocr = result.receipt.ocrProvenance;
     return { status: 'extracted', markdown: result.markdown,
         ocr: ocr ? { pageCount: ocr.pageCount, ocrPageCount: ocr.ocrPageCount } : null,
         ...(stepMap ? { stepMap } : {}) };
