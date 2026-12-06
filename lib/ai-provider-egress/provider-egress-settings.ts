@@ -21,7 +21,7 @@ type Stored = Readonly<{
 }>;
 export type ProviderEgressSettingsOrigin = 'default' | 'authentic' | 'unattested' | 'restored';
 export type ProviderEgressSettings = Stored & Readonly<{ revision: string; origin: ProviderEgressSettingsOrigin }>;
-export type ProviderEgressAttestation = Readonly<{ archiveGeneration: string; auditEventId: string }>;
+export type ProviderEgressAttestation = Readonly<{ archiveGeneration: string }>;
 
 export class ProviderEgressSettingsError extends Error {
     constructor(public readonly code: 'settings_invalid' | 'revision_conflict') {
@@ -75,11 +75,10 @@ export function parseStoredProviderEgressSettings(raw: string): Readonly<{ setti
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { return invalid(); }
     const value = exact(parsed, ['schema', 'functions', 'controllerDeclaration', 'attestation']);
-    const attestation = exact(value.attestation, ['archiveGeneration', 'auditEventId']);
-    if (typeof attestation.archiveGeneration !== 'string' || !UUID.test(attestation.archiveGeneration)
-        || typeof attestation.auditEventId !== 'string' || !UUID.test(attestation.auditEventId)) return invalid();
+    const attestation = exact(value.attestation, ['archiveGeneration']);
+    if (typeof attestation.archiveGeneration !== 'string' || !UUID.test(attestation.archiveGeneration)) return invalid();
     return Object.freeze({ settings: settingsOf(storedContent(value), 'authentic'),
-        attestation: Object.freeze({ archiveGeneration: attestation.archiveGeneration, auditEventId: attestation.auditEventId }) });
+        attestation: Object.freeze({ archiveGeneration: attestation.archiveGeneration }) });
 }
 
 export type ProviderEgressSettingsChange =
@@ -103,7 +102,7 @@ export function providerEgressChangeFlags(change: ProviderEgressSettingsChange):
 
 export function serializeProviderEgressSettings(settings: ProviderEgressSettings, attestation: ProviderEgressAttestation): string {
     return JSON.stringify({ schema: settings.schema, functions: settings.functions, controllerDeclaration: settings.controllerDeclaration,
-        attestation: { archiveGeneration: attestation.archiveGeneration, auditEventId: attestation.auditEventId } });
+        attestation: { archiveGeneration: attestation.archiveGeneration } });
 }
 
 export function isProviderEgressFunction(value: unknown): value is ProviderEgressFunction {

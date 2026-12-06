@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -57,7 +56,7 @@ test('il medico vede l’anteprima, conferma e legge perché nulla è partito; u
         db.prepare('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('ai.providerEgress', JSON.stringify({
             schema: 'mediflow.provider-egress-settings.v2', functions: { dossier_step_entries: { openai: true, anthropic: true } },
             controllerDeclaration: { legalBasis: 'Inventata', processorAgreement: 'Inventato', retention: 'Inventata', declaredAt: '2026-12-06T10:00:00.000Z' },
-            attestation: { archiveGeneration: generation, auditEventId: randomUUID() } }));
+            attestation: { archiveGeneration: generation } }));
     } finally { db.close(); }
     await page.goto('/settings/ai/provider-esterni');
     await expect(page.getByTestId('provider-egress-origin')).toHaveText('Le impostazioni salvate non risultano registrate da questa pagina: valgono come spente e senza dichiarazione.');

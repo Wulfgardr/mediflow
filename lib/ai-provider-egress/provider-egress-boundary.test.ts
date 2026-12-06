@@ -340,6 +340,16 @@ test('un segnaposto alterato nella risposta fa scartare la risposta', async () =
     const outcome = await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId);
     assert.equal(outcome.kind, 'response_discarded');
     assert.equal(h.transport.calls.length, 1);
+    const partly = (input: string) => {
+        const value = JSON.parse(modelOutputFrom(input));
+        const good = value.documentDate as string;
+        value.entries[1].concept = `${value.entries[1].concept} e ${good.replace(/_[a-z2-7]{8}\]\]$/u, '_aaaaaaaa]]')}`;
+        return JSON.stringify(value);
+    };
+    const mixed = harness({ settings: enabled('anthropic', true), reply: partly });
+    const third = await prepared();
+    assert.equal((await run(mixed, third, 'anthropic', consent(mixed, third, 'anthropic').consentId)).kind, 'response_discarded');
+    await third.close();
     const leaked = harness({ settings: enabled('anthropic', true), reply: (input) => modelOutputFrom(input).replace('ipotiroidismo', `ipotiroidismo di ${FICTIONAL_NAME}`) });
     const again = await prepared();
     assert.equal((await run(leaked, again, 'anthropic', consent(leaked, again, 'anthropic').consentId)).kind, 'response_discarded');

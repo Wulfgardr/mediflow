@@ -55,7 +55,7 @@ test('una riga scritta a mano nel database vale come spenta e senza dichiarazion
     const forged = { schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: { dossier_step_entries: { openai: true, anthropic: true } },
         controllerDeclaration: { legalBasis: 'Inventata', processorAgreement: 'Inventato', retention: 'Inventata', declaredAt: '2026-12-06T10:00:00.000Z' } };
     for (const value of [
-        JSON.stringify({ ...forged, attestation: { archiveGeneration: currentArchiveGeneration(), auditEventId: randomUUID() } }),
+        JSON.stringify({ ...forged, attestation: { archiveGeneration: currentArchiveGeneration() } }),
         JSON.stringify({ ...forged, schema: 'mediflow.provider-egress-settings.v1' }),
         '{"non":"valido"}',
     ]) {
@@ -92,12 +92,14 @@ test('dopo una scrittura negata o un invio registrato le impostazioni restano au
 
     const withdrawn = await writeProviderEgressSettings(enabled.revision, { kind: 'withdraw_declaration' }, actor());
     assert.equal(withdrawn.controllerDeclaration, null);
+    const withdrawnValue = storedValue()!;
     setStored(enabledValue);
     assert.equal((await readProviderEgressSettings()).origin, 'unattested');
 
-    const edited = JSON.parse(enabledValue);
-    edited.controllerDeclaration.retention = 'Ritoccata a mano';
-    setStored(JSON.stringify(edited));
+    const current = JSON.parse(withdrawnValue);
+    current.functions.dossier_step_entries.anthropic = false;
+    current.controllerDeclaration = { legalBasis: 'Ritoccata', processorAgreement: 'Ritoccato', retention: 'Ritoccata', declaredAt: '2026-12-06T10:00:00.000Z' };
+    setStored(JSON.stringify(current));
     assert.equal((await readProviderEgressSettings()).origin, 'unattested');
 });
 
