@@ -7,7 +7,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
 import { DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID, type DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
 import { DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION, dossierPrescriptionProfileSha256 } from './dossier-prescription-qualification';
-import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
+import { prescriptionSheet, SYNTHETIC_DATE, SYNTHETIC_PRESCRIBER, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf, typedPrescriptionProfile,
+    typedPrescriptionSheet } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { sealPatientDocumentFile, openPatientDocumentFile } from './security/attachment-file-envelope';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
@@ -568,6 +569,56 @@ test('with a qualified promemoria profile, unsafe sources and chart conflicts wr
                 assert.equal(active(original.target.patientId).length, 2);
             } finally { copy.cleanup(); reprint.cleanup(); }
         } finally { original.cleanup(); }
+    } finally {
+        for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
+            if (saved[index] === undefined) delete process.env[key];
+            else process.env[key] = saved[index];
+        }
+    }
+});
+
+const labelledProfile = {
+    ...Object.fromEntries(Object.entries(typedPrescriptionProfile).filter(([key]) => key !== 'dateLabel')),
+    id: 'synthetic-labelled:v1', date: [0.24, 0.59, 0.94, 0.625], fieldLabels: { date: 'Giorno di emissione', prescriber: 'Medico' },
+} as DossierPrescriptionProfile;
+
+function labelledSheet(subject = SYNTHETIC_SUBJECT) {
+    return typedPrescriptionSheet('medication').filter(line => line.text !== 'Giorno di emissione' && line.text !== SYNTHETIC_DATE)
+        .map(line => line.text === `*${SYNTHETIC_SUBJECT}*` ? { ...line, text: `*${subject}*` }
+            : line.text === SYNTHETIC_PRESCRIBER ? { ...line, text: `Medico: ${SYNTHETIC_PRESCRIBER}` } : line)
+        .concat({ ...typedPrescriptionSheet('medication')[0], text: `Giorno di emissione: ${SYNTHETIC_DATE}`, x: 0.28, y: 0.609 });
+}
+
+test('two qualified layouts read together: the second one acquires, and voided or two-subject copies write nothing', async () => {
+    const profileEnv = 'MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES';
+    const qualificationEnv = 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES';
+    const saved = [process.env[profileEnv], process.env[qualificationEnv]];
+    process.env[profileEnv] = JSON.stringify([privateProfile, labelledProfile]);
+    process.env[qualificationEnv] = [privateProfile, labelledProfile].map(profile => `${profile.id}@${dossierPrescriptionProfileSha256(profile)}`).join(',');
+    const privateSheet = prescriptionSheet('service').map(line => line.text === 'PRESCRIZIONE' ? { ...line, text: 'Modulo sintetico' } : line);
+    try {
+        const valid = await fixture(await syntheticPrescriptionPdf([labelledSheet()]), SYNTHETIC_SUBJECT);
+        try {
+            const receipt = writer.commit(first, (await valid.prepare()).commit);
+            assert.deepEqual(receipt.items.map(item => [item.status, item.source?.readerProfile]), [['acquired', labelledProfile.id]]);
+            assert.equal(active(valid.target.patientId).length, 1);
+        } finally { valid.cleanup(); }
+        const unsafe = [
+            { pages: [[...labelledSheet(), { text: 'RICETTA ANNULLATA', x: 0.1, y: 0.9 }]], reason: 'not_definitive' },
+            { pages: [labelledSheet(), labelledSheet(syntheticTaxCode(904))], reason: 'multiple_subjects' },
+            { pages: [privateSheet, labelledSheet(syntheticTaxCode(905))], reason: 'multiple_subjects' },
+        ];
+        for (const { pages, reason } of unsafe) {
+            const { target, prepare, cleanup } = await fixture(await syntheticPrescriptionPdf(pages), SYNTHETIC_SUBJECT);
+            try {
+                const { commit, candidates } = await prepare();
+                assert.deepEqual(candidates, [], reason);
+                const receipt = writer.commit(first, commit);
+                assert.ok(receipt.items.length > 0 && receipt.items.every(item => item.status === 'review'), reason);
+                assert.ok(receipt.items.some(item => item.reason === reason), `${reason}: ${JSON.stringify(receipt.items.map(item => item.reason))}`);
+                assert.equal(active(target.patientId).length, 0, reason);
+            } finally { cleanup(); }
+        }
     } finally {
         for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
             if (saved[index] === undefined) delete process.env[key];
