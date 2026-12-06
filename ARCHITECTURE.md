@@ -364,6 +364,13 @@ l’intervallo del risultato di laboratorio, la priorità e le singole voci dell
 prescrizione. I valori che il passaggio non conferma restano da rivedere. Il
 controllo vale anche per le proposte in attesa salvate prima dell’aggiornamento.
 
+Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in
+scheda le voci documentali verificate dei CDA2 e le righe prescritte dei
+promemoria di ricetta, con il passo dell’originale conservato. Le registrazioni
+sono note documentali. I promemoria riportano la prescrizione esterna e
+mantengono il ruolo della singola riga. I casi dubbi e le proposte da modello
+restano in revisione. [ADR 0212](./docs/adr/0212-acquisizione-documentale-verificata.md)
+
 La root web `/` apre direttamente il cockpit Kree8, unica shell ufficiale su
 `main`, come stabilito da [ADR 0060](./docs/adr/0060-kree8-cockpit-live-root-entry.md).
 Graphite è un riferimento storico del principio no-selector. Nuove

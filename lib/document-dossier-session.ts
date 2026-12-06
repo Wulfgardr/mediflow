@@ -1339,6 +1339,14 @@ export async function applyDossierDocument(
         return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
             && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units) === fact);
     };
+    const manualSection = async (fact: DossierFact) => {
+        if (fact.origin !== 'parser:cda' || !fact.cdaEvidence || !ports.acquisition || ports.sessionSignal().aborted) return true;
+        const receipt = await loadDossierAcquisition(ports, input);
+        guard();
+        return !receipt?.items.some(item => item.status !== 'review' && item.status !== 'excluded'
+            && item.source?.xml && fact.cdaEvidence?.sectionId ===
+                `cda2:v1:${receipt.sourceSha256}:${item.source.xml.attachmentSha256}:${item.source.xml.path}`);
+    };
     const planned = first.record.facts.filter(fact => mayApply(first.record, fact)).map(fact => fact.factId);
     for (const factId of planned) {
         guard();
@@ -1347,7 +1355,7 @@ export async function applyDossierDocument(
         guard();
         if (!doc || !sameAdmittedSource(doc) || !preservationIsCurrent(doc.record, doc.attachment.currentness?.sourceRef)) return finish('stale');
         let fact = doc.record.facts.find((item) => item.factId === factId);
-        if (!fact || !mayApply(doc.record, fact)) continue;
+        if (!fact || !mayApply(doc.record, fact) || !await manualSection(fact)) continue;
         let claim = doc.record.pendingWrites?.find((item) => item.factId === factId);
         const target = DOSSIER_FACT_TARGET[fact.kind];
         const codeTarget = target === 'patient_diagnoses' || target === 'patient_exemptions';
@@ -1397,7 +1405,7 @@ export async function applyDossierDocument(
             guard();
             const freshFact = fresh?.record.facts.find((item) => item.factId === factId);
             return Boolean(fresh && sameAdmittedSource(fresh) && linked && !evaluateDossierRecordIdentity(fresh.record, linked, await ports.physicianTaxCode?.(signal)).blocking
-                && freshFact && mayApply(fresh.record, freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
+                && freshFact && mayApply(fresh.record, freshFact) && await manualSection(freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
                 && dossierFactFingerprint(freshFact) === activeClaim.factFingerprint && freshFact.decision === 'accepted'
                 && preservationIsCurrent(fresh.record, fresh.attachment.currentness?.sourceRef));
         };
@@ -1581,15 +1589,19 @@ async function acquireStoredDocument(ports: DossierPorts, patientId: string, sou
     const { attachmentId } = outcome;
     const target = { patientId, attachmentId, sourceSha256: source.sha256 };
     const scope = AbortSignal.any([ports.sessionSignal(), signal]);
-    const current = (await ports.listAttachments(patientId, scope)).find(item => item.id === attachmentId)?.currentness;
-    guard();
-    const review = (reason: 'source_changed' | 'write_failed') =>
+    const review = (reason: 'source_changed' | 'session_changed' | 'write_failed' | 'comparison_changed') =>
         ({ ...outcome, acquisition: { ...target, revision: 0, items: [dossierReview(reason)] } });
-    if (!current) return review('source_changed');
+    guard();
+    if (scope.aborted) return review('session_changed');
+    const attachment = (await ports.listAttachments(patientId, scope)).find(item => item.id === attachmentId);
+    guard();
+    if (!attachment?.currentness) return review('source_changed');
+    const stored = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
+    if (stored.status !== 'present' || stored.record.pendingWrites?.length) return review('comparison_changed');
     const bytes = await readDossierAcquisitionSource(ports, { ...target, signal: scope });
     if (!bytes) return review('source_changed');
     try {
-        const receipt = await ports.acquisition.run({ ...target, bytes, fileName: source.fileName, expected: current }, scope);
+        const receipt = await ports.acquisition.run({ ...target, bytes, fileName: source.fileName, expected: attachment.currentness }, scope);
         guard();
         if (!receipt) return review('write_failed');
         const preparedOnly = source.facts.filter(fact => fact.origin === 'prepared' && !fact.cdaEvidence);
@@ -1597,8 +1609,7 @@ async function acquireStoredDocument(ports: DossierPorts, patientId: string, sou
             ...preparedOnly.map(fact => dossierReview('model_only', fact.factId))] } };
     } catch {
         guard();
-        scope.throwIfAborted();
-        return review('write_failed');
+        return review(scope.aborted ? 'session_changed' : 'write_failed');
     } finally { bytes.fill(0); }
 }
 

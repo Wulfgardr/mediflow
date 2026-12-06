@@ -9,9 +9,9 @@ import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 export const dossierAcquisitionReasons = [
     'admitted_document', 'origin_uncertain', 'excluded_origin', 'multiple_subjects', 'identity_unverified',
     'identity_duplicate', 'identity_mismatch', 'profile_unqualified', 'not_definitive', 'map_unavailable', 'passage_missing',
-    'date_unverified', 'source_values_conflict', 'missing_subject', 'missing_nre', 'missing_kind', 'missing_description', 'missing_quantity',
+    'date_unverified', 'source_values_conflict', 'missing_subject', 'missing_nre', 'missing_date', 'missing_kind', 'missing_description', 'missing_quantity',
     'missing_code', 'model_only', 'conflicting_record', 'comparison_unreadable', 'comparison_changed', 'source_changed',
-    'same_record', 'record_created', 'record_withdrawn', 'record_modified', 'write_failed',
+    'session_changed', 'same_record', 'record_created', 'record_withdrawn', 'record_modified', 'write_failed',
 ] as const;
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
