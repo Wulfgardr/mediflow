@@ -4,9 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 
 import {
-    DossierAbortedError, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
+    DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, evaluateDraftGroupIdentity, loadPatientDossier,
-    readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
+    readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
@@ -237,22 +237,21 @@ test('an attachment already in the app with identical bytes is reused, not dupli
     assert.equal(read.status === 'present' && read.record.extraction.state === 'extracted' && read.record.extraction.text.location, 'inline');
 });
 
-test('failed OCR page and unsupported p7m are preserved but never complete; nothing is extracted from them', async () => {
+test('an unreadable scan stays outside the chart; an unsupported signed envelope keeps its existing path', async () => {
     const scan = '%PDF-1.4 scansione sintetica illeggibile';
     const p7m = 'busta firmata sintetica';
-    const { files, ports } = setup([['D/R/scan.pdf', scan], ['D/R/firmato.pdf.p7m', p7m]], () => ({ status: 'failed', detail: 'image_or_scan' }));
+    const { files, ports, counts } = setup([['D/R/scan.pdf', scan], ['D/R/firmato.pdf.p7m', p7m]], (text) =>
+        ({ status: 'failed', detail: text === scan ? 'image_or_scan' : 'unsupported_format' }));
     const [group] = await buildDossierInventory(ports, files, live);
-    assert.deepEqual(group.sources.map((item) => item.extraction.state), ['failed', 'not_extracted']);
+    assert.deepEqual(group.sources.map((item) => item.admission?.code), ['identity_unreadable', undefined]);
     assert.deepEqual(group.sources.map((item) => item.facts.length), [0, 0]);
-    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const [blocked, stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(blocked.status, 'skipped');
+    assert.equal(stored.status, 'stored');
+    assert.equal(counts().attachmentCreates, 1);
     const view = (await loadPatientDossier(ports, 'pa', live.signal))!;
-    assert.equal(view.documents.length, 2);
-    for (const document of view.documents) {
-        assert.equal(document.record.preservation.state, 'verified');
-        assert.equal(document.coverage.complete, false);
-    }
-    assert.ok(view.documents.some((item) => item.coverage.gaps.includes('extraction_failed')));
-    assert.ok(view.documents.some((item) => item.coverage.gaps.includes('not_extracted')));
+    assert.equal(view.documents.length, 1);
+    assert.ok(view.documents[0].coverage.gaps.includes('not_extracted'));
 });
 
 test('lock during acquisition stops the batch: no further originals are written', async () => {
@@ -504,32 +503,40 @@ async function storedDocument(text: string, extraction?: (text: string) => Dossi
     return { ...fixture, attachmentId: (stored as { attachmentId: string }).attachmentId };
 }
 
-test('OCR retry from the preserved original: transient failure, then readable text; reviewed facts and history kept', async () => {
+function markLegacyExtractionFailed(fixture: Awaited<ReturnType<typeof storedDocument>>,
+    detail: 'resource_limit' | 'unavailable') {
+    const { meta } = fixture.attachments.get(fixture.attachmentId)!;
+    const snapshot = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+    snapshot.dossier.extraction = { state: 'failed', detail };
+    snapshot.dossier.extractionAttempts = [{ at: snapshot.dossier.identity.confirmedAt, outcome: 'failed', detail }];
+    snapshot.dossier.facts = snapshot.dossier.facts.filter((fact: DossierRecord['facts'][number]) => fact.origin === 'manual');
+    meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+}
+
+test('OCR retry from a legacy original keeps manual decisions and records the successful reading', async () => {
     const text = labText(CF_A);
-    let available = false;
-    const fixture = await storedDocument(text, () => ({ status: 'failed', detail: 'resource_limit' }));
-    const { ports, attachmentId } = fixture;
-    const original = ports.extract;
-    ports.extract = async (bytes, signal) => available ? { status: 'extracted', markdown: text.replace('%PDF-1.4 sintetico\n', ''), ocr: { pageCount: 1, ocrPageCount: 1 } } : original(bytes, signal);
+    const fixture = await storedDocument(text);
+    const { ports, attachmentId, counts } = fixture;
     let view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
-    assert.ok(view.coverage.gaps.includes('extraction_failed'));
-    // Una decisione presa a mano prima del recupero deve sopravvivere.
     await saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: view.attachment.currentness!, ...live,
         change: (record) => ({ ...record, facts: [...record.facts, { factId: 'm-note', kind: 'care_context', origin: 'manual', evidence: null, negated: false,
             decision: 'accepted', values: { title: 'Contesto', date: '2025-01-10', text: 'Vive con la figlia (sintetico).' } }] }) });
+    markLegacyExtractionFailed(fixture, 'resource_limit');
     view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+    assert.ok(view.coverage.gaps.includes('extraction_failed'));
+    ports.extract = async () => ({ status: 'failed', detail: 'resource_limit' });
+    const before = counts();
     assert.equal(await retryDossierExtraction(ports, { patientId: 'pa', attachmentId, expected: view.attachment.currentness!, ...live }), 'failed');
-    view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
-    assert.deepEqual(view.record.extractionAttempts!.map((attempt) => attempt.outcome), ['failed', 'failed']);
-    available = true;
+    assert.deepEqual(counts(), before);
+    ports.extract = async () => ({ status: 'extracted', markdown: text.replace('%PDF-1.4 sintetico\n', ''), ocr: { pageCount: 1, ocrPageCount: 1 } });
     assert.equal(await retryDossierExtraction(ports, { patientId: 'pa', attachmentId, expected: view.attachment.currentness!, ...live }), 'extracted');
     view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
     assert.equal(view.record.extraction.state, 'extracted');
     assert.equal(view.textVerified, true);
     assert.equal(view.record.extraction.state === 'extracted' && view.record.extraction.engine, 'anydoc_ocr');
-    assert.deepEqual(view.record.extractionAttempts!.map((attempt) => attempt.outcome), ['failed', 'failed', 'extracted']);
+    assert.deepEqual(view.record.extractionAttempts!.map((attempt) => attempt.outcome), ['failed', 'extracted']);
     assert.equal(view.record.facts.find((fact) => fact.factId === 'm-note')!.decision, 'accepted');
-    assert.ok(view.record.facts.some((fact) => fact.kind === 'observation' && fact.decision === 'pending'), 'new proposals arrive undecided');
+    assert.ok(view.record.facts.some((fact) => fact.kind === 'observation' && fact.decision === 'pending'));
     assert.equal(view.record.residualReview.state, 'pending');
     assert.equal(await retryDossierExtraction(ports, { patientId: 'pa', attachmentId, expected: view.attachment.currentness!, ...live }), 'not_retryable');
 });
@@ -632,19 +639,19 @@ test('measured original ciphertext stays with its source; a reused original is r
 });
 
 
-test('parent delta: retry OCR revealing another patient must block subsequent apply', async () => {
-    const { files, ports } = setup([['D/R/a.pdf', labText(CF_B)]], () => ({ status: 'failed', detail: 'unavailable' }));
-    const [group] = await buildDossierInventory(ports, files, live);
-    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-    const attachmentId = (stored as { attachmentId: string }).attachmentId;
-    let document = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
-    ports.extract = async () => ({ status: 'extracted', markdown: labText(CF_B), ocr: null });
-    await retryDossierExtraction(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-    document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record,
-        facts: record.facts.filter((fact) => fact.kind === 'exemption') }));
-    const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-    assert.equal(result.stopped, 'identity');
-    assert.deepEqual((await ports.getPatient('pa', live.signal))!.exemptions, []);
+test('OCR revealing another patient on a legacy attachment blocks retry and apply without updating the record', async () => {
+    const text = labText(CF_B);
+    const fixture = await storedDocument(text, () => ({ status: 'extracted', markdown: labText(CF_A), ocr: null }));
+    markLegacyExtractionFailed(fixture, 'unavailable');
+    const { ports, attachmentId, counts } = fixture;
+    const document = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+    ports.extract = async () => ({ status: 'extracted', markdown: text, ocr: null });
+    const target = { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live };
+    const before = counts();
+    await assert.rejects(retryDossierExtraction(ports, target),
+        error => error instanceof DossierAdmissionBlocked && error.admission.code === 'identity_conflict');
+    assert.equal((await applyDossierDocument(ports, target)).stopped, 'identity');
+    assert.deepEqual(counts(), before);
 });
 
 test('parent delta: unknown dispatch error with no record yet must keep an uncertain claim', async () => {
@@ -669,19 +676,16 @@ for (const prefix of ['Lettera sintetica\nSig. Bianchi Luca C.F.:', 'ASST sintet
         const [draft] = await buildDossierInventory(first.ports, first.files, live);
         await assert.rejects(acquireDossierGroup(first.ports, { group: draft, patientId: 'pa', confirmed: true, ...live }), DossierIdentityBlocked);
         assert.equal(first.attachments.size, 0);
-        const { files, ports, counts } = setup([['D/R/a.pdf', text]], () => ({ status: 'failed', detail: 'unavailable' }));
-        const [group] = await buildDossierInventory(ports, files, live);
-        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-        const attachmentId = (stored as { attachmentId: string }).attachmentId;
-        let document = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+        const fixture = await storedDocument(text, () => ({ status: 'extracted', markdown: labText(CF_A), ocr: null }));
+        markLegacyExtractionFailed(fixture, 'unavailable');
+        const { ports, attachmentId, counts } = fixture;
+        const document = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
         ports.extract = async () => ({ status: 'extracted', markdown: text, ocr: null });
-        await retryDossierExtraction(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-        document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: record.facts.filter((fact) => fact.kind === 'exemption') }));
-        assert.ok(document.coverage.gaps.includes('identity_conflict'));
-        const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-        assert.equal(result.stopped, 'identity');
-        assert.deepEqual((await ports.getPatient('pa', live.signal))!.exemptions, []);
-        assert.equal(counts().clinicalCreates, 0);
+        const target = { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live };
+        const before = counts();
+        await assert.rejects(retryDossierExtraction(ports, target), DossierAdmissionBlocked);
+        assert.equal((await applyDossierDocument(ports, target)).stopped, 'identity');
+        assert.deepEqual(counts(), before);
     });
 }
 
@@ -943,16 +947,9 @@ test('WUL-924 a prescription reminder without the physician code in the Profile 
     const text = `%PDF-1.4 sintetico\nPromemoria ricetta\nPaziente: Mario Rossi CF ${CF_A}\nTimbro: Dott. Sintetico ${CF_B}`;
     const { ports, files } = setup([['promemoria.pdf', text]]);
     const [withoutProfile] = await buildDossierInventory(ports, files, live);
-    const blocked = evaluateDraftGroupIdentity(withoutProfile, patientsFixture(), 'pa');
-    assert.equal(blocked.status, 'mixed');
-    assert.equal(blocked.missingPhysicianTaxCode, true);
-    assert.match(blocked.message, /Manca il tuo codice fiscale nel Profilo/u);
-    await assert.rejects(
-        acquireDossierGroup(ports, { group: withoutProfile, patientId: 'pa', confirmed: true, ...live }),
-        (error: unknown) => error instanceof DossierIdentityBlocked
-            && error.identity.missingPhysicianTaxCode === true
-            && /Manca il tuo codice fiscale nel Profilo/u.test(error.message),
-    );
+    assert.equal(withoutProfile.sources[0].admission?.code, 'physician_profile_required');
+    const [blocked] = await acquireDossierGroup(ports, { group: withoutProfile, patientId: 'pa', confirmed: true, ...live });
+    assert.ok(blocked.status === 'skipped' && blocked.admission?.code === 'physician_profile_required');
     Object.assign(ports, { physicianTaxCode: async () => CF_B });
     const [group] = await buildDossierInventory(ports, files, live);
     assert.equal(evaluateDraftGroupIdentity(group, patientsFixture(), 'pa').status, 'matched');
@@ -981,7 +978,7 @@ test('WUL-878 profile physician code is excluded without labels and cannot recei
     const text = `%PDF-1.4 sintetico\nRicetta\nPaziente CF ${CF_A}\n${CF_B}`;
     const { ports, files } = setup([['ricetta.pdf', text]]);
     const [withoutProfile] = await buildDossierInventory(ports, files, live);
-    assert.equal(evaluateDraftGroupIdentity(withoutProfile, patientsFixture(), 'pa').status, 'mixed');
+    assert.equal(withoutProfile.sources[0].status, 'blocked');
     Object.assign(ports, { physicianTaxCode: async () => CF_B });
     const [group] = await buildDossierInventory(ports, files, live);
     assert.equal(evaluateDraftGroupIdentity(group, patientsFixture(), 'pa').status, 'matched');
@@ -995,7 +992,7 @@ test('WUL-878 profile physician code is excluded without labels and cannot recei
     const other = setup([['altro.pdf', `${text}\nRSSMRA80A01H501U`]]);
     Object.assign(other.ports, { physicianTaxCode: async () => CF_B });
     const [mixed] = await buildDossierInventory(other.ports, other.files, live);
-    assert.equal(evaluateDraftGroupIdentity(mixed, patientsFixture(), 'pa').status, 'mixed');
+    assert.equal(mixed.sources[0].status, 'blocked');
 });
 
 test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazione in revisione', async () => {
@@ -1045,7 +1042,7 @@ test('WUL-925: three RefertoSpecialistico PDFs with specialist CF in header, foo
     assert.equal(attachments.size, 3);
 });
 
-test('WUL-925: one uncertain document does not block coherent ones and is never written without per-document confirmation', async () => {
+test('WUL-925: one unresolved code blocks its source and leaves a coherent source available', async () => {
     const CF_SPEC = 'MEDPRS00A01A000W';
     const CF_UNCERTAIN = 'OPRTST00A01A000K';
     const coherentPdf = `%PDF-1.4 sintetico\nRefertoSpecialistico\nAssistito: Mario Rossi\nCodice fiscale assistito: ${CF_A}\nData referto: 10/11/2026\nEsenzione 031\nFirmato digitalmente da: BIANCHI LUCA (CF: ${CF_SPEC})`;
@@ -1062,50 +1059,28 @@ test('WUL-925: one uncertain document does not block coherent ones and is never 
     const identity = evaluateDraftGroupIdentity(group, patients, 'pa');
     assert.equal(identity.status, 'matched');
     assert.equal(identity.blocking, false);
-    assert.deepEqual(
-        identity.uncertainDocuments?.map((doc) => [doc.fileName, doc.codes]),
-        [['incerto.pdf', [CF_UNCERTAIN]], ['estraneo.pdf', [CF_B]]],
-    );
-
+    assert.deepEqual(identity.uncertainDocuments?.map((doc) => [doc.fileName, doc.codes]), [['estraneo.pdf', [CF_B]]]);
     const firstPass = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-    assert.deepEqual(
-        firstPass.map((item) => [item.status, 'reason' in item ? item.reason : undefined]),
-        [['stored', undefined], ['skipped', 'identity_unconfirmed'], ['skipped', 'identity_unconfirmed']],
-    );
+    assert.deepEqual(firstPass.map((item) => [item.status, 'reason' in item ? item.reason : undefined]),
+        [['stored', undefined], ['skipped', 'blocked'], ['skipped', 'identity_unconfirmed']]);
     assert.equal(attachments.size, 1);
 
-    const confirmedGroup = {
-        ...group,
-        sources: group.sources.map((source) => source.fileName === 'incerto.pdf'
-            ? { ...source, confirmedUncertainCodes: [CF_UNCERTAIN] }
-            : source),
-    };
-    const secondPass = await acquireDossierGroup(ports, { group: confirmedGroup, patientId: 'pa', confirmed: true, ...live });
-    assert.deepEqual(
-        secondPass.map((item) => [item.status, 'reason' in item ? item.reason : undefined]),
-        [['reused', undefined], ['stored', undefined], ['skipped', 'identity_unconfirmed']],
-    );
-    assert.equal(attachments.size, 2);
-
-    const confirmedAttachmentId = (secondPass[1] as { attachmentId: string }).attachmentId;
-    const loaded = (await loadPatientDossier(ports, 'pa', live.signal))!;
-    const confirmedDoc = loaded.documents.find((doc) => doc.attachment.id === confirmedAttachmentId)!;
-    assert.equal(confirmedDoc.coverage.gaps.includes('identity_conflict'), false);
-    const reviewed = await acceptAll(ports, 'pa', confirmedAttachmentId, (record) => ({
-        ...record,
-        facts: record.facts.filter((fact) => fact.kind === 'exemption'),
-    }));
-    const applied = await applyDossierDocument(ports, { patientId: 'pa', attachmentId: confirmedAttachmentId, expected: reviewed.attachment.currentness!, ...live });
-    assert.equal(applied.stopped, null);
-    assert.deepEqual((await ports.getPatient('pa', live.signal))!.exemptions, ['048']);
-
-    const meta = attachments.get(confirmedAttachmentId)!.meta;
+    const uncertain = group.sources.find(source => source.fileName === 'incerto.pdf')!;
+    const forced = { ...uncertain, admission: undefined, status: 'ready' as const, confirmedUncertainCodes: [CF_UNCERTAIN] };
+    const [outcome] = await acquireDossierGroup(ports, { group: { ...group, sources: [forced] }, patientId: 'pa', confirmed: true, ...live });
+    assert.ok(outcome.status === 'skipped' && outcome.admission?.status === 'blocked');
+    assert.equal(attachments.size, 1);
+    const [saved] = firstPass;
+    assert.equal(saved.status, 'stored');
+    if (saved.status !== 'stored') assert.fail();
+    const [original] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+    assert.equal(original.coverage.gaps.includes('identity_conflict'), false);
+    const { meta } = attachments.get(saved.attachmentId)!;
     const tampered = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
     tampered.dossier.identity.taxCodes.push({ value: CF_B, role: 'unknown_cf', checksumValid: true });
     meta.parseEvidenceArtifactSnapshot = JSON.stringify(tampered);
-    const reloaded = (await loadPatientDossier(ports, 'pa', live.signal))!;
-    const tamperedDoc = reloaded.documents.find((doc) => doc.attachment.id === confirmedAttachmentId)!;
-    assert.equal(tamperedDoc.coverage.gaps.includes('identity_conflict'), true);
+    const [reloaded] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+    assert.ok(reloaded.coverage.gaps.includes('identity_conflict'));
 });
 
 function fseFolder(cf: string, entries: Array<[string, string]>) {
@@ -1295,4 +1270,63 @@ test('the Dossier inventories, preserves and rereads prescription occurrences fr
         assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes: changed, row, signal: live.signal }), { status: 'source_changed' });
     }
     assert.equal(counts().clinicalCreates, 0);
+});
+
+test('admission precedes normal and prepared import and refuses a forged ready state', async () => {
+    const mixed = `${labText(CF_A)}\nPaziente: Mario Rossi codice fiscale ${CF_B}`;
+    const draft = labText(CF_A).replace('Referto di laboratorio', 'Bozza referto di laboratorio');
+    const external = draft.replace('Testo residuo sintetico.', 'Testo esterno sintetico.');
+    const { ports, files, attachments } = setup([['interno.pdf', draft], ['esterno.pdf', external], ['insieme.pdf', mixed]]);
+    const originalExtract = ports.extract;
+    ports.extract = async (bytes, signal) => {
+        const outcome = await originalExtract(bytes, signal);
+        const digest = sha(bytes);
+        return digest === sha(enc.encode(draft)) && outcome.status !== 'busy'
+            ? { ...outcome, originEvidence: { sourceSha256: digest, origin: 'internal', lifecycle: 'draft' } } : outcome;
+    };
+
+    for (const prepared of [undefined, preparedFor([draft, external, mixed].map(text => ({ text, cf: CF_A })))]) {
+        const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+        const sources = groups.flatMap(group => group.sources);
+        const [excluded, admitted, blocked] = files.map(file => sources.find(source => source.file === file)!);
+        assert.equal(excluded.admission?.code, 'internal_draft');
+        assert.equal(admitted.status, 'ready');
+        assert.ok(admitted.facts.length);
+        assert.equal(blocked.admission?.code, 'separate_originals_required');
+        assert.deepEqual(blocked.facts, []);
+        assert.deepEqual(excluded.facts, []);
+
+        const reopened = { key: '.', sources: [excluded, blocked].map(source => ({ ...source, status: 'ready' as const, admission: undefined })) };
+        const results = await acquireDossierGroup(ports, { group: reopened, patientId: 'pa', confirmed: true, ...live });
+        assert.deepEqual(results.map(item => item.status === 'skipped' && item.admission?.code), ['internal_draft', 'separate_originals_required']);
+        assert.equal(attachments.size, 0);
+        await assert.rejects(readAdmittedDossierDraft(ports, reopened.sources[1], live.signal), DossierAdmissionBlocked);
+    }
+});
+
+test('legacy attachment rechecked on retry, review and application before any write', async () => {
+    const text = labText(CF_A);
+    const { ports, files, counts, attachments } = setup([['fonte.pdf', text]]);
+    const [group] = await buildDossierInventory(ports, files, live);
+    const [outcome] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(outcome.status, 'stored');
+    if (outcome.status !== 'stored') assert.fail();
+    const document = await acceptAll(ports, 'pa', outcome.attachmentId);
+    const target = { patientId: 'pa', attachmentId: outcome.attachmentId, expected: document.attachment.currentness!, ...live };
+    const storage = attachments.get(outcome.attachmentId)!;
+    const before = counts();
+    const good = storage.bytes;
+    storage.bytes = enc.encode(labText(CF_B));
+    const replaced = await applyDossierDocument(ports, target);
+    assert.equal(replaced.admission?.code, 'source_changed');
+    storage.bytes = good;
+
+    ports.extract = async () => ({ status: 'extracted', markdown: `${text}\nPaziente: Mario Rossi codice fiscale ${CF_B}`, ocr: null });
+    await assert.rejects(saveDossierReview(ports, { ...target, change: record => record }), DossierAdmissionBlocked);
+    assert.equal((await applyDossierDocument(ports, target)).admission?.code, 'separate_originals_required');
+    const legacy = JSON.parse(storage.meta.parseEvidenceArtifactSnapshot!);
+    legacy.dossier.extraction = { state: 'failed', detail: 'unavailable' };
+    storage.meta.parseEvidenceArtifactSnapshot = JSON.stringify(legacy);
+    await assert.rejects(retryDossierExtraction(ports, target), DossierAdmissionBlocked);
+    assert.deepEqual(counts(), before);
 });

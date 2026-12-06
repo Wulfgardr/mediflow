@@ -16,7 +16,9 @@ import { readEncryptedList } from './encrypted-list';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
     type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
+import { readDossierOriginEvidence } from './domain/documents/dossier-admission';
 import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
+import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './domain/documents/attachment-extraction-projection-protocol';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 import { readDossierPrescriptionProfiles } from './domain/documents/dossier-prescription';
@@ -70,18 +72,41 @@ export function createDossierPorts(): DossierPorts {
             const result = await checkWhoCode(code, undefined, signal);
             return result.entry?.stemTitle ?? null;
         },
+        async renderSeparation(bytes, pages, signal) {
+            const partition = pages.map(group => group.join(',')).join(';');
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                    const response = await fetch(EXTRACTION_ENDPOINT, { method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal,
+                        headers: { 'Content-Type': 'application/octet-stream', 'X-Dossier-Page-Partition': partition }, body: new Uint8Array(bytes) });
+                    if (response.status === 503) continue;
+                    if (!response.ok) return null;
+                    const value = await response.json();
+                    if (value?.status !== 'separated' || !Array.isArray(value.originals) || value.originals.length !== pages.length
+                        || !value.originals.every((item: unknown) => typeof item === 'string' && item.startsWith('JVBERi0'))
+                        || value.originals.reduce((sum: number, item: string) => sum + item.length, 0)
+                            > Math.ceil(ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES / 3) * 4 + 4 * pages.length) return null;
+                    return value.originals.map(decodeBase64);
+                } catch (error) {
+                    if (signal.aborted) throw error;
+                    return null;
+                }
+            }
+            return null;
+        },
         async extract(bytes, signal): Promise<DossierHostExtraction | { status: 'busy' }> {
             try {
                 const response = await fetch(EXTRACTION_ENDPOINT, { method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal,
                     headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(bytes) });
                 if (response.status === 503) return { status: 'busy' };
-                if (!response.ok) return { status: 'failed', detail: 'unavailable' };
+                if (!response.ok) return { status: 'failed', detail: 'admission_unavailable' };
                 const value = await response.json() as DossierHostExtraction;
                 const cda = value?.cda === undefined ? undefined : dossierCdaSchema.safeParse(value.cda);
                 const stepMap = readDossierStepMap(value?.stepMap);
                 const prescriptionProfiles: DossierHostExtraction['prescriptionProfiles'] = value?.prescriptionProfiles === undefined ? undefined
                     : readDossierPrescriptionProfiles(value.prescriptionProfiles) ?? 'invalid';
+                const originEvidence = readDossierOriginEvidence(value?.originEvidence);
                 const provenance = {
+                    ...(originEvidence ? { originEvidence } : {}),
                     ...(cda ? { cda: cda.success ? cda.data : { status: 'abstained', reason: 'unavailable' } as const } : {}),
                     ...(stepMap ? { stepMap } : {}),
                     ...(prescriptionProfiles ? { prescriptionProfiles } : {}),
@@ -90,10 +115,10 @@ export function createDossierPorts(): DossierPorts {
                     const ocr = value.ocr && Number.isSafeInteger(value.ocr.pageCount) && Number.isSafeInteger(value.ocr.ocrPageCount) ? value.ocr : null;
                     return { status: 'extracted', markdown: value.markdown, ocr, ...provenance };
                 }
-                return value?.status === 'failed' && typeof value.detail === 'string' ? { status: 'failed', detail: value.detail, ...provenance } : { status: 'failed', detail: 'unavailable' };
+                return value?.status === 'failed' && typeof value.detail === 'string' ? { status: 'failed', detail: value.detail, ...provenance } : { status: 'failed', detail: 'admission_unavailable' };
             } catch (error) {
                 if (signal.aborted) throw error;
-                return { status: 'failed', detail: 'unavailable' };
+                return { status: 'failed', detail: 'admission_unavailable' };
             }
         },
         async sha256(bytes) { return toHex(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))); },

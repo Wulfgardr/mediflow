@@ -32,6 +32,25 @@ Si confrontano le versioni prima e dopo sugli stessi documenti, deduplicati per 
 
 La copertura misura quanto il medico può ritrovare nella fonte. L’accuratezza del giudizio clinico richiede una verifica distinta. Ogni famiglia successiva dichiara prima della prova le zone attese, la soglia e i motivi di astensione. I risultati del corpus e i materiali di verifica restano in locale.
 
+## Origine interna e separazione
+
+Il lettore locale riconosce le fonti interne attraverso un registro qualificato
+dell’installazione. L’ambiente del processo Web può fornire
+`MEDIFLOW_DOSSIER_INTERNAL_ORIGINS` con coppie `sha256:draft` o
+`sha256:final` separate da virgole. Il digest riguarda il file intero. Registra
+una coppia solo quando il flusso di emissione permette di accertare sia l’origine
+sia lo stato. Conserva valori e configurazione nell’installazione locale.
+
+La separazione guidata richiede una mappa completa e un identificativo verificabile
+per ogni pagina. Il medico può consultare il PDF iniziale prima di confermare
+l’assegnazione. Il renderer locale ricostruisce ciascun nuovo PDF dalle sole
+immagini delle pagine visibili, nell’ordine iniziale e con l’orientamento di
+lettura. Il Dossier rilegge l’identificativo su ogni pagina del nuovo file prima
+di proporlo alla scheda. Il record conserva l’impronta del PDF iniziale e i
+numeri delle sue pagine. Pagine condivise, componenti interattivi, allegati o
+una verifica incompleta richiedono originali distinti. Una scansione illeggibile
+resta nell’inventario della selezione, fuori dalle schede.
+
 ## Aggiornamento del 6 dicembre 2026
 
 Il percorso con conferma esplicita descrive la prima consegna. Per l’acquisizione delle voci deterministiche complete e la revisione motivata dei casi dubbi si applica l’[ADR 0212](./0212-acquisizione-documentale-verificata.md).
