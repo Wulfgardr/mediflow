@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { CDA_CF, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import { decideCdaAcquisition, dossierReview } from './domain/documents/dossier-acquisition';
-import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
+import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { sealPatientDocumentFile, openPatientDocumentFile } from './security/attachment-file-envelope';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
@@ -18,7 +17,6 @@ openDbServer();
 const { currentArchiveGeneration } = await import('./security/archive-session-generation');
 const { attachments, auditEvents, entries, patients } = await import('./schema');
 const { hasActiveDossierAcquisition } = await import('./dossier-acquisition-journal');
-const { createDossierAcquisitionWriter } = await import('./dossier-acquisition-writer');
 const { updateEntryOperationInTransaction } = await import('./entry-write-operation');
 
 const master = await generateMasterKey();
@@ -30,10 +28,7 @@ const open = (value: string) => {
     const [, iv, data] = value.split(':');
     return decryptData(data, iv, master);
 };
-const writer = createDossierAcquisitionWriter(dbServer, async ({ bytes, sha256, fileName, signal, patientId, patients }) =>
-    decideCdaAcquisition({ extraction: await extractDossierSourceBytes(bytes, signal), sha256, fileName, patientId,
-        patients: patients.map(patient => ({ ...patient, birthDate: patient.birthDate?.toISOString().slice(0, 10) })) })
-    ?? { candidates: [], items: [dossierReview('profile_unqualified')] });
+const { dossierAcquisitionWriter: writer } = await import('./dossier-acquisition-production');
 const signal = new AbortController().signal;
 const operator = (id: string) => ({
     sessionId: `${id}-session`,
@@ -50,12 +45,12 @@ const content = CDA_XML.replace('  <title>', '  <statusCode code="completed"/><e
     .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primaryText);
 const pdf = await syntheticCdaPdf([content], ['Sezione principale', primaryText, 'Data del referto: 29/02/2024', 'Sezione interna', otherText]);
 
-async function fixture(bytes = pdf, code = CDA_CF) {
+async function fixture(bytes: Uint8Array = pdf, code = CDA_CF) {
     const patientId = randomUUID();
     const attachmentId = randomUUID();
     const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
     const expected = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 1, freshnessEpoch: 1 };
-    const { data, fileKey } = await sealPatientDocumentFile(bytes, master);
+    const { data, fileKey } = await sealPatientDocumentFile(new Uint8Array(bytes), master);
     fileKey.fill(0);
     dbServer.insert(patients).values({ id: patientId, firstName: 'Ada', lastName: 'Sintetica', taxCode: code }).run();
     dbServer.insert(attachments).values({ id: attachmentId, patientId, data, type: 'application/pdf', size: bytes.length,
@@ -70,7 +65,7 @@ async function fixture(bytes = pdf, code = CDA_CF) {
             if (!result.ticket || !result.candidates) throw new Error('Missing preparation ticket');
             const rows: DossierAcquisitionCommit['rows'] = await Promise.all(result.candidates.map(async candidate => ({
                 action: 'create', itemId: candidate.itemId, title: await seal(candidate.title), content: await seal(candidate.text),
-                metadata: await seal({ dossierAcquisition: candidate.source }), attachments: await seal([attachmentId]),
+                metadata: await seal({ dossierAcquisition: candidate.source, documentaryPrescription: candidate.prescription }), attachments: await seal([attachmentId]),
             })));
             const observed = active(patientId).map(({ id, version }) => ({ id, version }));
             const commit: DossierAcquisitionCommit = { action: 'commit', ...target, ticket: result.ticket, observed, rows };
@@ -193,4 +188,77 @@ test('wrong subject and a source with no definitive status get explicit outcomes
     }
 });
 
+
+test('the qualified promemoria reader preserves typed fields, the prescribed role and each citation in the real writer', async () => {
+    for (const kind of ['medication', 'service'] as const) {
+        const { target, prepare, cleanup } = await fixture(await syntheticPrescriptionPdf([prescriptionSheet(kind)]), SYNTHETIC_SUBJECT);
+        try {
+            const prepared = await prepare();
+            const { commit, candidates } = prepared;
+            const receipt = writer.commit(first, commit);
+            assert.equal(candidates.length, 2, JSON.stringify(receipt.items));
+            const role = kind === 'medication' ? 'prescribed_medication' : 'requested_service';
+            assert.ok(candidates.every(candidate => candidate.role === role));
+            assert.ok(receipt.items.every(item => item.status === 'acquired' && item.source?.readerProfile === 'dm-2011-allegato-2:v1'));
+            for (const item of receipt.items) {
+                const expected = candidates.find(candidate => candidate.itemId === item.itemId)!;
+                const stored = active(target.patientId).find(row => row.id === item.recordId)!;
+                assert.equal(stored.type, 'note');
+                assert.deepEqual(await open(stored.content), expected.text);
+                const metadata = await open(stored.metadata!) as Record<string, unknown>;
+                assert.deepEqual(metadata.documentaryPrescription, expected.prescription);
+                const index = candidates.indexOf(expected);
+                assert.deepEqual(metadata.documentaryPrescription, {
+                    nre: '000ZZ0000000001', subject: SYNTHETIC_SUBJECT, date: '2025-04-03', kind: role,
+                    description: `${kind === 'medication' ? 'Prodotto' : 'Prestazione'} fittizi${kind === 'medication' ? 'o' : 'a'} ${index ? 'Beta' : 'Alfa'}`,
+                    quantity: index ? 1 : 2, code: (kind === 'medication' ? ['000000011', '000000022'] : ['99.99.A', '99.99.B'])[index],
+                });
+                assert.deepEqual(new Set(item.source?.passages.map(passage => passage.field)),
+                    new Set(['subject', 'nre', 'date', 'kind', 'description', 'quantity', 'code']));
+            }
+        } finally { cleanup(); }
+    }
+});
+
+test('production admission excludes a registered internal draft before creating any note', async () => {
+    const sha256 = createHash('sha256').update(pdf).digest('hex');
+    const previous = process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS;
+    process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS = `${sha256}:draft`;
+    const { target, prepare, cleanup } = await fixture();
+    try {
+        const { commit, candidates } = await prepare();
+        assert.equal(candidates.length, 0);
+        const receipt = writer.commit(first, commit);
+        assert.deepEqual(receipt.items, [{ itemId: 'document', status: 'excluded', reason: 'excluded_origin' }]);
+        assert.equal(active(target.patientId).length, 0);
+    } finally {
+        if (previous === undefined) delete process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS;
+        else process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS = previous;
+        cleanup();
+    }
+});
+
 test.after(() => dbServer.$client.close());
+
+test('withdrawal rolls back the whole document if the journal cannot commit, then blocks restoration of retired entries', async () => {
+    const { target, prepare, cleanup } = await fixture();
+    try {
+        const { commit } = await prepare();
+        const receipt = writer.commit(first, commit);
+        dbServer.$client.exec(`CREATE TRIGGER dossier_test_abort BEFORE INSERT ON audit_events
+            WHEN NEW.event_type = 'dossier.acquisition.withdrawn' BEGIN SELECT RAISE(ABORT, 'synthetic withdrawal abort'); END`);
+        try {
+            assert.throws(() => writer.withdraw(second, target), /synthetic withdrawal abort/u);
+            assert.equal(active(target.patientId).length, 2);
+            assert.deepEqual(writer.load(first, target), receipt);
+        } finally { dbServer.$client.exec('DROP TRIGGER dossier_test_abort'); }
+        const withdrawn = writer.withdraw(second, target)!;
+        assert.ok(withdrawn.items.every(item => item.status === 'withdrawn'));
+        assert.equal(active(target.patientId).length, 0);
+        const item = withdrawn.items[0];
+        const restoration = dbServer.transaction(tx => updateEntryOperationInTransaction(tx, { entryId: item.recordId!,
+            expectedVersion: 2, mode: 'web', values: { deletedAt: null }, changedFields: ['deletedAt'], audit: first.audit }));
+        assert.equal(restoration.status, 409);
+        assert.equal(active(target.patientId).length, 0);
+    } finally { cleanup(); }
+});

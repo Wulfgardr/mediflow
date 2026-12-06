@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { dbServer } from './db-server';
-import { entries, entryRevisions, attachments, patients, servicePrescriptions } from './schema';
+import { entries, entryRevisions, attachments, patients, prostheticPrescriptions, servicePrescriptions, therapies } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { dossierAcquisitionJournal, dossierOwnsEntry, DOSSIER_ACQUISITION_EVENTS } from './dossier-acquisition-journal';
 import { createEntryOperationInTransaction, updateEntryOperationInTransaction } from './entry-write-operation';
@@ -75,7 +75,9 @@ function withdrawItem(tx: Tx, host: Host, target: Target, item: DossierAcquisiti
         ({ ...item, status, reason });
     const row = tx.select().from(entries).where(and(eq(entries.id, item.recordId), eq(entries.patientId, target.patientId))).get();
     if (!row || row.deletedAt) return updated('withdrawn', 'record_withdrawn');
-    const derived = tx.select({ id: entries.id }).from(entries).where(and(eq(entries.sourceEntryId, row.id), isNull(entries.deletedAt))).get();
+    const derived = tx.select({ id: entries.id }).from(entries).where(and(eq(entries.sourceEntryId, row.id), isNull(entries.deletedAt))).get()
+        || tx.select({ id: therapies.id }).from(therapies).where(and(eq(therapies.sourceEntryId, row.id), isNull(therapies.deletedAt))).get()
+        || tx.select({ id: prostheticPrescriptions.id }).from(prostheticPrescriptions).where(eq(prostheticPrescriptions.sourceEntryId, row.id)).get();
     const revised = tx.select({ id: entryRevisions.eventId }).from(entryRevisions).where(eq(entryRevisions.entryId, row.id)).get();
     if (row.version !== item.version || derived || revised) return updated('withdrawal_blocked', 'record_modified');
     const result = updateEntryOperationInTransaction(tx, { entryId: row.id, expectedVersion: row.version, mode: 'web',

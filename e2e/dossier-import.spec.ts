@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
+import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from '../lib/domain/documents/fixtures/dossier-prescription-fixture.ts';
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { test as isolatedTest } from './fixtures/isolated-runtime';
@@ -1079,5 +1080,60 @@ isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e r
         await expect(groups.getByTestId('dossier-source')).toHaveAttribute('data-source-status', 'blocked', { timeout: 60_000 });
         expect(await attachmentCount(page, firstId)).toBe(1);
         expect(await attachmentCount(page, secondId)).toBe(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+isolatedTest('Dossier acquisizione verificata registra il CDA2 e il promemoria al salvataggio degli originali', async ({ page, isolatedRuntime }) => {
+    isolatedTest.setTimeout(120_000);
+    const pin = '314159';
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-acquisition-'));
+    try {
+        await bootstrapUnlockedSession(page, pin);
+        const cdaPatient = await createPatient(page, CDA_CF, { firstName: 'Ada', lastName: 'Sintetica' });
+        const prescriptionPatient = await createPatient(page, SYNTHETIC_SUBJECT);
+        const narrative = 'Riscontro documentale sintetico.';
+        const xml = CDA_XML.replace(' Data referto: 10/01/2025.', '')
+            .replace('Passo <content>sintetico</content>. Valore XQ-17.', narrative)
+            .replace('</title>', '</title><statusCode code="completed"/><effectiveTime value="20250110"/>');
+        const cda = await syntheticCdaPdf([xml], ['Data del referto: 10/01/2025', 'Sezione principale', narrative]);
+        const prescription = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
+        const cases = [
+            { name: 'cda', bytes: cda, id: cdaPatient, entries: 1 },
+            { name: 'promemoria', bytes: prescription, id: prescriptionPatient, entries: 2 },
+        ];
+        const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+        try {
+            for (const [index, document] of cases.entries()) {
+                const folder = path.join(root, document.name);
+                mkdirSync(folder);
+                writeFileSync(path.join(folder, 'originale.pdf'), document.bytes);
+                await openUnlockedDocument(page, '/patients/import/dossier', pin);
+                const panel = page.getByTestId('dossier-import');
+                const group = panel.getByTestId('dossier-group');
+                await panel.getByTestId('dossier-folder').setInputFiles(folder);
+                await expect(group.getByLabel('Scheda di destinazione')).toHaveValue(document.id, { timeout: 60_000 });
+                const count = () => (database.prepare('SELECT count(*) AS n FROM entries WHERE patient_id = ? AND deleted_at IS NULL')
+                    .get(document.id) as { n: number }).n;
+                expect(count()).toBe(0);
+                if (index === 0) {
+                    const backup = panel.getByRole('button', { name: 'Continua senza backup' });
+                    if (await backup.isVisible()) await backup.click();
+                }
+                await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+                await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
+                await expect.poll(count, { timeout: 60_000 }).toBe(document.entries);
+                const notes = database.prepare('SELECT type, content, metadata FROM entries WHERE patient_id = ?').all(document.id) as
+                    { type: string; content: string; metadata: string }[];
+                expect(notes.every(note => note.type === 'note' && /^ENC:/u.test(note.content) && /^ENC:/u.test(note.metadata))).toBe(true);
+                const audit = database.prepare("SELECT redacted_metadata FROM audit_events WHERE event_type = 'dossier.acquisition.recorded'").all() as
+                    { redacted_metadata: string }[];
+                const receipt = audit.map(event => JSON.parse(event.redacted_metadata).dossierAcquisition)
+                    .find(item => item.patientId === document.id);
+                expect(receipt.sourceSha256).toBe(createHash('sha256').update(document.bytes).digest('hex'));
+                expect(receipt.items.filter((item: { status: string }) => item.status === 'acquired')).toHaveLength(document.entries);
+                expect(await attachmentCount(page, document.id)).toBe(1);
+            }
+            expect((database.prepare('SELECT count(*) AS n FROM therapies').get() as { n: number }).n).toBe(0);
+        } finally { database.close(); }
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
