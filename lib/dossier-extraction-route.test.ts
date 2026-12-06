@@ -8,7 +8,7 @@ import path from 'node:path';
 import test, { after, mock } from 'node:test';
 import Database from 'better-sqlite3';
 import { createCanvas } from '@napi-rs/canvas';
-import { degrees, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { decodePDFRawStream, degrees, PDFDict, PDFDocument, PDFName, PDFRawStream, rgb, StandardFonts } from 'pdf-lib';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 import { DOSSIER_MAP_MAX_STEPS, dossierStepId, readDossierStepMap, type DossierStepBounds } from './domain/documents/dossier-step-map';
 import { createDossierPorts } from './document-dossier-ports';
@@ -756,5 +756,132 @@ test('the Dossier producer carries prescription fields through the authenticated
         assert.deepEqual(group.sources[2].prescription?.rows, []);
         assert.ok(group.sources.every(({ facts }) => facts.every(({ kind }) => kind !== 'therapy' && kind !== 'service_prescription')));
         assert.deepEqual(rowCounts(), before);
+    } finally { globalThis.fetch = originalFetch; }
+});
+
+test('internal draft provenance uses the complete digest and keeps a similarly worded external source and an internal final', async () => {
+    const { evaluateDossierAdmission } = await import('./domain/documents/dossier-admission');
+    const draft = Buffer.from('{\\rtf1\\ansi Bozza di referto sintetico A.}');
+    const external = Buffer.from('{\\rtf1\\ansi Bozza di referto sintetico B.}');
+    const final = Buffer.from('{\\rtf1\\ansi Referto sintetico C.}');
+    const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    const prior = process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS;
+    process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS = `${digest(draft)}:draft,${digest(final)}:final`;
+    const before = rowCounts();
+    try {
+        for (const [bytes, status] of [[draft, 'excluded'], [external, 'admitted'], [final, 'admitted']] as const) {
+            const response = await invoke(local(bytes, { 'x-document-origin': 'internal:draft' }));
+            const host = await response.json() as DossierHostExtraction;
+            assert.equal(host.status, status === 'excluded' ? 'failed' : 'extracted');
+            assert.equal(evaluateDossierAdmission(host, digest(bytes), 'bozza.rtf').status, status);
+        }
+        assert.deepEqual(rowCounts(), before);
+    } finally {
+        if (prior === undefined) delete process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS;
+        else process.env.MEDIFLOW_DOSSIER_INTERNAL_ORIGINS = prior;
+    }
+});
+
+test('real PDF extraction and confirmed partition keep only each subject’s pages; shared pages and attachments stay blocked', async () => {
+    const [{ confirmDossierSeparation }, { syntheticTaxCode }, { inspectAnyDocDesktopOcrCapability }] = await Promise.all([
+        import('./document-dossier-session'), import('./patient-identity.test-support.ts'),
+        import('./domain/documents/anydoc-pdf-child-process-owner'),
+    ]);
+    const hasOcr = process.platform === 'darwin' || inspectAnyDocDesktopOcrCapability().status === 'artifacts_verified';
+    const [first, second, relative, physician] = [541, 542, 543, 544].map(syntheticTaxCode);
+    const linesFor = (subject: string, marker: string) => [`Codice fiscale paziente: ${subject}`, marker];
+    const pageA = [...linesFor(first, 'Verifica del mattino'), `Codice fiscale del familiare: ${relative}`, `Codice fiscale del medico: ${physician}`];
+    const pageB = linesFor(second, 'Verifica del pomeriggio');
+    const pdf = async (pages: string[][], attach = false) => {
+        const document = await PDFDocument.create();
+        const font = await document.embedFont(StandardFonts.Helvetica);
+        for (const [number, lines] of pages.entries()) {
+            const page = document.addPage(number === 1 ? [800, 600] : [600, 800]);
+            if (number === 1) {
+                page.setCropBox(40, 20, 740, 560);
+                page.setRotation(degrees(90));
+                lines.forEach((text, index) => page.drawText(text,
+                    { x: 740 - index * 32, y: 50, rotate: degrees(90), size: 18, font }));
+                page.drawRectangle({ x: 620, y: 55, width: 8, height: 8, color: rgb(0, 0, 1) });
+            } else {
+                page.setCropBox(20, 40, 560, 740);
+                lines.forEach((text, index) => page.drawText(text, { x: 50, y: 740 - index * 32, size: 18, font }));
+                page.drawRectangle({ x: 55, y: 600, width: 8, height: 8, color: number === 0 ? rgb(1, 0, 0) : rgb(0, 1, 0) });
+            }
+            page.drawRectangle({ x: 2, y: 2, width: 12, height: 12, color: rgb(1, 0, 1) });
+            page.drawText('Nota di stampa riservata al margine', { x: 50, y: 9, size: 8, font });
+        }
+        if (attach) await document.attach(Buffer.from('Allegato sintetico'), 'dati.txt');
+        return document.save();
+    };
+    const patient = (taxCode: string) => ({ id: taxCode, firstName: 'Ada', lastName: 'Sintetica', taxCode, diagnoses: [], exemptions: [] });
+    const tape = [patient(first), patient(second)];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+        assert.equal(input, '/api/documents/dossier-extraction');
+        return invoke(local(init!.body!, Object.fromEntries(new Headers(init!.headers))));
+    };
+    const ports = { ...createDossierPorts(), physicianTaxCode: async () => null, listPatients: async () => tape,
+        exemptionCodes: async () => new Set<string>() };
+    const live = { signal: new AbortController().signal, isCurrent: () => true };
+    const read = async (bytes: Uint8Array) => (await buildDossierInventory(ports, [{
+        name: 'sintetico.pdf', relativePath: 'sintetico.pdf', size: bytes.byteLength, type: 'application/pdf', lastModified: 0,
+        read: async () => new Uint8Array(bytes),
+    }], live))[0].sources[0];
+    try {
+        assert.equal((await read(await pdf([pageA]))).status, 'ready');
+        const shared = await read(await pdf([[...pageA, ...pageB]]));
+        assert.equal(shared.admission?.code, 'shared_page');
+        await assert.rejects(confirmDossierSeparation(ports, { source: shared, confirmed: true, ...live }));
+        const bundled = await read(await pdf([pageA, pageB], true));
+        await assert.rejects(confirmDossierSeparation(ports, { source: bundled, confirmed: true, ...live }), /Carica originali distinti/u);
+        const parent = await read(await pdf([pageA, pageB, pageA]));
+        assert.deepEqual(parent.admission, { status: 'blocked', code: 'separation_required',
+            assignments: [{ patientCode: first, pages: [1, 3] }, { patientCode: second, pages: [2] }] });
+        await assert.rejects(confirmDossierSeparation(ports, { source: parent, confirmed: false, ...live }));
+        const confirm = () => confirmDossierSeparation(ports, { source: parent, confirmed: true, ...live });
+        const sources = hasOcr ? (await buildDossierInventory(ports, await confirm(), live)).flatMap(group => group.sources) : [];
+        if (hasOcr) {
+            assert.equal(new Set([parent.sha256, ...sources.map(source => source.sha256)]).size, 3);
+            assert.deepEqual(sources.map(source => source.separation?.parentPages), [[1, 3], [2]]);
+            assert.ok(sources.every(source => source.separation?.parentSha256 === parent.sha256));
+        } else {
+            await assert.rejects(confirm(), /Carica originali distinti/u);
+        }
+        const originals = hasOcr ? await Promise.all(sources.map(source => source.file.read()))
+            : await ports.renderSeparation!(await parent.file.read(), [[1, 3], [2]], live.signal);
+        assert.equal(originals?.length, 2);
+        for (const [index, bytes] of originals.entries()) {
+            const derivative = await PDFDocument.load(bytes);
+            assert.equal(derivative.getPageCount(), index === 0 ? 2 : 1);
+            const expectedColors = index === 0 ? [[255, 0, 0], [0, 255, 0]] : [[0, 0, 255]];
+            assert.deepEqual(derivative.catalog.keys().map(key => key.decodeText()).sort(), ['Pages', 'Type']);
+            for (const [sequence, page] of derivative.getPages().entries()) {
+                assert.deepEqual(page.getSize(), { width: 560, height: 740 });
+                assert.equal(page.getRotation().angle, 0);
+                assert.equal(page.node.Annots()?.size() ?? 0, 0);
+                const resources = page.node.Resources()!;
+                const images = resources.lookup(PDFName.of('XObject'), PDFDict);
+                assert.equal(images.keys().length, 1);
+                assert.equal(resources.lookup(PDFName.of('Font'), PDFDict).keys().length, 0);
+                const image = images.lookup(images.keys()[0]);
+                assert.ok(image instanceof PDFRawStream);
+                assert.equal(image.dict.lookup(PDFName.of('Subtype'), PDFName).decodeText(), 'Image');
+                const pixels = decodePDFRawStream(image).decode();
+                const primaries = new Set<string>();
+                for (let offset = 0; offset < pixels.length; offset += 3) {
+                    const r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
+                    if (Math.max(r, g, b) - Math.min(r, g, b) >= 240) primaries.add(`${r},${g},${b}`);
+                }
+                assert.deepEqual([...primaries], [expectedColors[sequence].join(',')]);
+            }
+            if (!hasOcr) continue;
+            const source = sources[index];
+            assert.match(source.text!, index === 0 ? /del mattino/u : /del pomeriggio/u);
+            assert.doesNotMatch(source.text!, index === 0 ? /del pomeriggio|Nota di stampa/u : /del mattino|Nota di stampa/u);
+            assert.ok(source.extraction.state === 'extracted' && source.extraction.stepMap?.kind === 'paged');
+            assert.ok(source.extraction.stepMap.pages.every(page => page.steps.every(step => step.id.includes(':ocr:'))));
+            assert.equal(source.status, 'ready');
+        }
     } finally { globalThis.fetch = originalFetch; }
 });
