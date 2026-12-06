@@ -19,6 +19,7 @@ import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierV
 import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
+import { readDossierPrescriptionProfiles } from './domain/documents/dossier-prescription';
 
 const EXTRACTION_ENDPOINT = '/api/documents/dossier-extraction';
 const CREATE_REQUEST_LIMIT = 25 * 1024 * 1024;
@@ -78,9 +79,12 @@ export function createDossierPorts(): DossierPorts {
                 const value = await response.json() as DossierHostExtraction;
                 const cda = value?.cda === undefined ? undefined : dossierCdaSchema.safeParse(value.cda);
                 const stepMap = readDossierStepMap(value?.stepMap);
+                const prescriptionProfiles: DossierHostExtraction['prescriptionProfiles'] = value?.prescriptionProfiles === undefined ? undefined
+                    : readDossierPrescriptionProfiles(value.prescriptionProfiles) ?? 'invalid';
                 const provenance = {
                     ...(cda ? { cda: cda.success ? cda.data : { status: 'abstained', reason: 'unavailable' } as const } : {}),
                     ...(stepMap ? { stepMap } : {}),
+                    ...(prescriptionProfiles ? { prescriptionProfiles } : {}),
                 };
                 if (value?.status === 'extracted' && typeof value.markdown === 'string') {
                     const ocr = value.ocr && Number.isSafeInteger(value.ocr.pageCount) && Number.isSafeInteger(value.ocr.ocrPageCount) ? value.ocr : null;

@@ -28,6 +28,8 @@ import {
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
 } from './domain/documents/dossier-import';
 import { cdaDossierFacts, cdaFactIsSupported, dossierCdaReferences } from './domain/documents/dossier-cda-facts';
+import { readDossierPrescription, verifyDossierPrescriptionRow, type DossierPrescriptionRead,
+    type DossierPrescriptionRow } from './domain/documents/dossier-prescription';
 import { cdaIdentityBlock, withCdaTaxCodes } from './domain/documents/dossier-cda-identity';
 import { cdaFactEvidenceSchema, cdaForDossier, type DossierCda } from './domain/documents/pdf-cda-source';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
@@ -122,6 +124,7 @@ export interface DossierDraftSource {
     classification: DossierSourceClassification;
     extraction: DossierExtraction;
     cda?: DossierCda;
+    prescription?: DossierPrescriptionRead;
     text: string | null;
     taxCodes: DossierTaxCodeEvidence[];
     patientNames: string[][];
@@ -152,7 +155,7 @@ function groupKeyOf(relativePath: string): string {
     return parts.length > 2 ? parts[1] : '.';
 }
 
-async function extractWithRetry(ports: DossierPorts, bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction> {
+async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const outcome = await ports.extract(bytes, signal);
         if (outcome.status !== 'busy') return outcome;
@@ -226,15 +229,17 @@ export async function buildDossierInventory(
         }
         bytes.fill(0);
         const date = text ? findExplicitDocumentDate(text, file.name) : findExplicitDocumentDate('', file.name);
-        const taxCodes = withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []);
+        const prescription = !duplicateOf && classification.kind === 'pdf' && !cda ? prescriptionFromExtraction(extraction) : undefined;
+        const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []), extraction);
         const patientNames = text ? collectDossierPatientNames(text) : [];
         const cdaBlocked = cdaIdentityBlock([{ cda, taxCodes, patientNames }], [], null, physicianTaxCode);
         const units = extraction.state === 'extracted' ? extraction.units : [];
-        const candidates = !cdaBlocked && text && units.length
+        const hasPrescriptionRows = prescription?.status === 'recognized';
+        const candidates = !hasPrescriptionRows && !cdaBlocked && text && units.length
             ? extractDossierCandidates({ fileName: file.name, text, units, documentDate: date?.date ?? null, exemptionCodes,
                 classification: file.hints?.classification })
             : { facts: [], classification: file.hints?.classification ?? 'unknown' };
-        const match = duplicateOf || cdaBlocked ? undefined : preparedSources.get(sha256);
+        const match = duplicateOf || cdaBlocked || hasPrescriptionRows ? undefined : preparedSources.get(sha256);
         let facts = candidates.facts;
         let prepared: DossierDraftSource['prepared'];
         let preparedDate: string | null = null;
@@ -264,10 +269,11 @@ export async function buildDossierInventory(
             const preparedFacts = facts.filter((fact) => fact.origin === 'prepared').length;
             if (preparedFacts) prepared = { patient: null, patientLabel: '', facts: preparedFacts, notes: [] };
         }
+        if (prescription?.status === 'excluded') facts = facts.filter((fact) => fact.kind !== 'service_prescription');
         const documentDate = date ? { value: date.date, source: date.source } : preparedDate ? { value: preparedDate, source: 'text' as const } : null;
         const group = (!cda && match && preparedPatientKey(match.patient, text)) || groupKeyOf(file.relativePath);
         sources.push({ key, group, relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
-            classification, extraction, ...(cda ? { cda } : {}), text, taxCodes, patientNames, documentDate,
+            classification, extraction, ...(cda ? { cda } : {}), ...(prescription ? { prescription } : {}), text, taxCodes, patientNames, documentDate,
             facts, classificationResult: candidates.classification, ...hinted,
             status: duplicateOf ? 'duplicate_in_selection' : 'ready', ...(duplicateOf ? { duplicateOf } : {}), ...(prepared ? { prepared } : {}), file });
         options.onProgress?.(index + 1, files.length);
@@ -281,7 +287,8 @@ export async function buildDossierInventory(
 async function toDossierExtraction(ports: DossierPorts, host: DossierHostExtraction, sourceSha256: string,
     location: 'parse_bundle' | 'inline'): Promise<Exclude<DossierExtraction, { state: 'not_extracted' }>> {
     const stepMap = readDossierStepMap(host.stepMap, sourceSha256);
-    const map = stepMap ? { stepMap } : {};
+    const map = { ...(stepMap ? { stepMap } : {}),
+        ...(host.prescriptionProfiles ? { prescriptionProfiles: host.prescriptionProfiles } : {}) };
     if (host.status === 'failed') return { state: 'failed', detail: host.detail, ...map };
     const text = host.markdown;
     if (!text.trim()) return { state: 'failed', detail: 'empty_extraction', ...map };
@@ -291,6 +298,62 @@ async function toDossierExtraction(ports: DossierPorts, host: DossierHostExtract
     return { state: 'extracted', engine: host.ocr ? 'anydoc_ocr' : 'anydoc', pageCount, ocrPageCount: host.ocr?.ocrPageCount ?? 0,
         unitBasis, units, ...map, text: { location, ...(location === 'inline' ? { inline: text } : {}),
             sha256: await ports.sha256(new TextEncoder().encode(text)), chars: text.length } };
+}
+
+function withPrescriptionTaxCodes(prescription: DossierPrescriptionRead | undefined,
+    existing: DossierTaxCodeEvidence[], extraction: DossierExtraction): DossierTaxCodeEvidence[] {
+    if (prescription?.status !== 'recognized' || extraction.stepMap?.kind !== 'paged'
+        || prescription.issues.some(({ code }) => code === 'role_conflict' || code === 'ocr_unverified')) return existing;
+    const subjects = new Set(prescription.headers.flatMap(({ fields }) => fields.subject ? [fields.subject.value] : []));
+    const prescriberSteps = new Map<string, Set<string>>();
+    for (const { prescriber } of prescription.headers) {
+        if (!prescriber || subjects.has(prescriber.value)) continue;
+        const ids = prescriberSteps.get(prescriber.value) ?? new Set<string>();
+        for (const { stepId } of prescriber.citations) ids.add(stepId);
+        prescriberSteps.set(prescriber.value, ids);
+    }
+    const steps = extraction.stepMap.pages.flatMap(({ steps }) => steps);
+    const professionals = [...prescriberSteps].filter(([value, ids]) =>
+        steps.filter(({ text }) => text.toUpperCase().includes(value)).every(({ id }) => ids.has(id))).map(([value]) => value);
+    return [
+        ...existing.filter(({ value }) => !subjects.has(value) && !professionals.includes(value)),
+        ...[...subjects].map((value): DossierTaxCodeEvidence => ({ value, role: 'patient_cf', checksumValid: true })),
+        ...professionals.map((value): DossierTaxCodeEvidence => ({ value, role: 'professional_cf', checksumValid: true,
+            explicitProfessional: true, professionalLabelScope: 'prescriber_block' })),
+    ];
+}
+
+function prescriptionFromExtraction(extraction: DossierExtraction): DossierPrescriptionRead {
+    return readDossierPrescription(extraction.stepMap, extraction.prescriptionProfiles);
+}
+
+export function readDossierRecordPrescription(record: DossierRecord): DossierPrescriptionRead | undefined {
+    if (record.source.kind !== 'pdf' || record.cda) return undefined;
+    return readDossierPrescription(readDossierStepMap(record.extraction.stepMap, record.source.sha256), record.extraction.prescriptionProfiles);
+}
+
+export type DossierPrescriptionVerification =
+    | { status: 'verified'; row: DossierPrescriptionRow }
+    | { status: 'source_changed' | 'unsupported' | 'unavailable' | 'unverified' };
+
+export async function verifyDossierPrescriptionRowFromBytes(
+    ports: Pick<DossierPorts, 'extract' | 'sha256'>,
+    input: { bytes: Uint8Array; row: DossierPrescriptionRow; signal: AbortSignal },
+): Promise<DossierPrescriptionVerification> {
+    const bytes = new Uint8Array(input.bytes);
+    try {
+        if (input.signal.aborted) return { status: 'unavailable' };
+        const sha256 = await ports.sha256(bytes);
+        if (sha256 !== input.row.sourceSha256) return { status: 'source_changed' };
+        if (classifyDossierSource({ name: '', size: bytes.length, head: bytes.subarray(0, 16) }).kind !== 'pdf')
+            return { status: 'unsupported' };
+        const host = await extractWithRetry(ports, bytes, input.signal);
+        if (input.signal.aborted || host.status !== 'extracted') return { status: 'unavailable' };
+        if (host.cda) return { status: 'unsupported' };
+        const map = readDossierStepMap(host.stepMap, sha256);
+        const row = verifyDossierPrescriptionRow(readDossierPrescription(map, host.prescriptionProfiles), input.row);
+        return row ? { status: 'verified', row } : { status: 'unverified' };
+    } finally { bytes.fill(0); }
 }
 
 export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
@@ -767,7 +830,8 @@ export async function retryDossierExtraction(
     guard();
     const text = host.status === 'extracted' ? host.markdown : '';
     const cda = cdaForDossier(host.cda, record.source.sha256, record.source.fileName, text) ?? record.cda;
-    const taxCodes = withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []);
+    const prescription = record.source.kind === 'pdf' && !cda ? prescriptionFromExtraction(extraction) : undefined;
+    const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []), extraction);
     const patientNames = text ? collectDossierPatientNames(text) : [];
     const patient = await ports.getPatient(input.patientId, input.signal);
     const physicianTaxCode = await ports.physicianTaxCode?.(input.signal) ?? null;
@@ -779,7 +843,8 @@ export async function retryDossierExtraction(
     let next: DossierRecord;
     if (extraction.state === 'failed' || cdaBlock) {
         next = { ...record, ...provenance, updatedAt: at,
-            ...(extraction.stepMap ? { extraction: { ...record.extraction, stepMap: extraction.stepMap } } : {}),
+            ...(extraction.stepMap ? { extraction: { ...record.extraction, stepMap: extraction.stepMap,
+                prescriptionProfiles: extraction.prescriptionProfiles } } : {}),
             extractionAttempts: [...(record.extractionAttempts ?? []), { at, outcome: 'failed',
                 detail: extraction.state === 'failed' ? extraction.detail : 'unavailable' }] };
     } else {
@@ -789,7 +854,9 @@ export async function retryDossierExtraction(
         const proposed = extractDossierCandidates({ fileName: record.source.fileName, text, units: extraction.units, documentDate: date?.value ?? null, exemptionCodes,
             classification: record.classification === 'unknown' ? undefined : record.classification });
         const identity = evaluateDossierGroupIdentity([{ taxCodes, patientNames }], [patient], input.patientId, physicianTaxCode);
-        const facts = cda ? cdaDossierFacts(cda, extraction.stepMap, text, extraction.units, proposed.facts) : proposed.facts;
+        const facts = cda ? cdaDossierFacts(cda, extraction.stepMap, text, extraction.units, proposed.facts)
+            : prescription?.status === 'recognized' ? []
+            : prescription?.status === 'excluded' ? proposed.facts.filter((fact) => fact.kind !== 'service_prescription') : proposed.facts;
         const known = new Set(record.facts.map((fact) => fact.factId));
         next = { ...record, ...provenance, updatedAt: at, extraction, documentDate: date,
             identity: { ...record.identity, taxCodes, patientNames, confirmedUncertainCodes: undefined, status: identity.status },
