@@ -117,8 +117,10 @@ const profileSchema = z.strictObject({
 type Box = z.infer<typeof boxSchema>;
 export type DossierPrescriptionProfile = z.infer<typeof profileSchema>;
 
+export const DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID = 'dm-2011-allegato-2:v1';
+
 const publicProfile: DossierPrescriptionProfile = {
-    id: 'dm-2011-allegato-2:v1',
+    id: DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID,
     anchors: [
         { text: 'SERVIZIO SANITARIO NAZIONALE', box: [0.105, 0.18, 0.534, 0.208] },
         { text: 'DATI DELL’ASSISTITO', box: [0.105, 0.214, 0.495, 0.233] },

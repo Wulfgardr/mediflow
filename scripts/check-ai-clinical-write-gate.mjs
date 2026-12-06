@@ -84,6 +84,58 @@ const TREATMENT_REASONING_CONTRACT = 'lib/treatment-reasoning-contract.ts';
 const ALLOWED_WRITE_POLICIES = ['no_write', 'review_only', 'form_prefill_only'];
 const FORBIDDEN_WRITE_POLICY = 'auto_apply';
 
+const DOSSIER_ROUTE = 'app/api/documents/dossier-acquisition/route.ts';
+const DOSSIER_PRODUCTION = 'lib/dossier-acquisition-production.ts';
+const DOSSIER_WRITER = 'lib/dossier-acquisition-writer.ts';
+const DOSSIER_CLIENT = 'lib/dossier-acquisition-client.ts';
+const DOSSIER_ENTRY_WRITERS = new Set(['createEntryOperationInTransaction', 'updateEntryOperationInTransaction']);
+
+function findAcquisitionBoundaryViolations(file, source, isAiPath) {
+    const violations = [];
+    const scope = parse(file, source);
+    const visit = (node) => {
+        if (ts.isStringLiteralLike(node)) {
+            const literal = node.text.replace(/\.(?:mjs|tsx?)$/u, '');
+            if (literal.endsWith('/dossier-acquisition-writer') && file !== DOSSIER_PRODUCTION) violations.push('dossier writer import');
+            if (literal.endsWith('/dossier-acquisition-production') && file !== DOSSIER_ROUTE) violations.push('dossier production import');
+            if (literal.endsWith('/api/documents/dossier-acquisition') && file !== DOSSIER_CLIENT) violations.push('dossier route access');
+            const reference = ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)
+                || ts.isCallExpression(node.parent) || ts.isExternalModuleReference(node.parent);
+            if (isAiPath && reference && (/(?:^|\/)(?:entry-write-operation|service-prescription-write|observation-write-operation|therapy-write-operation|prosthetic-prescription-write|dossier-acquisition-client|document-dossier-ports|document-dossier-session)$/u.test(literal)
+                || /(?:^|\/)api\/(?:entries|therapies|observations|service-prescriptions|service-prescription-items|service-prescription-sets|prosthetic-prescriptions)(?:$|\/)/u.test(literal))) {
+                violations.push('clinical writer on AI path');
+            }
+        }
+        if (file === DOSSIER_WRITER && ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+            && /write|operation/u.test(node.moduleSpecifier.text)) {
+            const named = node.importClause?.namedBindings;
+            if (node.importClause?.name || node.moduleSpecifier.text !== './entry-write-operation'
+                || !named || !ts.isNamedImports(named)
+                || named.elements.some(item => !DOSSIER_ENTRY_WRITERS.has((item.propertyName ?? item.name).text))) {
+                violations.push('unexpected dossier write authority');
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(scope);
+    if (file === DOSSIER_WRITER && findWrites(scope).length) violations.push('direct database mutation in dossier writer');
+    return violations;
+}
+
+function checkAcquisitionBoundary(findings, aiFiles) {
+    const ai = new Set(aiFiles);
+    const collect = (directory) => fs.readdirSync(path.join(ROOT, directory), { recursive: true, withFileTypes: true })
+        .filter(item => item.isFile() && /(?<!\.test|\.fixture|\.fixtures)\.tsx?$/u.test(item.name))
+        .map(item => path.relative(ROOT, path.join(item.parentPath, item.name)).split(path.sep).join('/'));
+    const files = new Set([...ai, ...['app', 'components', 'lib', 'packages'].flatMap(collect)]);
+    for (const file of files) {
+        for (const reason of findAcquisitionBoundaryViolations(file, read(file), ai.has(file))) {
+            addFinding(findings, 'DOSSIER_WRITE_BOUNDARY', `${file}: ${reason}`, { file });
+        }
+    }
+}
+
+
 function read(relativePath) {
     return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
@@ -351,6 +403,7 @@ function main() {
     checkDerivedProjections(findings, observed);
     checkAllowlistIntegrity(findings, schemaPatientFields());
     checkWritePolicyClosedSet(findings);
+    checkAcquisitionBoundary(findings, files);
 
     const report = {
         schemaVersion: 1,
@@ -387,6 +440,21 @@ function main() {
 function selfTest() {
     const failures = [];
     const check = (label, condition) => { if (!condition) failures.push(label); };
+
+    check('dossier qualified writer can delegate to the entry writer',
+        findAcquisitionBoundaryViolations(DOSSIER_WRITER, "import { createEntryOperationInTransaction as create } from './entry-write-operation';", false).length === 0);
+    check('dossier route can use the dedicated writer',
+        findAcquisitionBoundaryViolations(DOSSIER_PRODUCTION, "import { createDossierAcquisitionWriter } from './dossier-acquisition-writer';", false).length === 0);
+    check('the dedicated writer cannot gain the service writer',
+        findAcquisitionBoundaryViolations(DOSSIER_WRITER, "import { createHostServicePrescriptionSet } from './service-prescription-write';", false).length > 0);
+    check('a model cannot invoke the new route',
+        findAcquisitionBoundaryViolations('lib/ai-providers/example.ts', "fetch('/api/documents/dossier-acquisition');", true).length > 0);
+    check('a provider cannot import the existing diary writer',
+        findAcquisitionBoundaryViolations('lib/ai-providers/example.ts', "import { createEntryOperation as create } from '../entry-write-operation';", true).length > 0);
+    check('a provider cannot invoke the atomic prescription writer',
+        findAcquisitionBoundaryViolations('lib/ai-providers/example.ts', "fetch('/api/service-prescription-sets');", true).length > 0);
+    check('an ordinary writer cannot bypass acquisition through direct calls',
+        findAcquisitionBoundaryViolations('lib/another-writer.ts', "await import('./dossier-acquisition-writer');", false).length > 0);
 
     const tables = new Set(['patients', 'therapies', 'settings']);
     const writesOf = (source) => findWrites(parse('fixture.ts', source), tables);
