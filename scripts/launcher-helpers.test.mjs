@@ -41,6 +41,22 @@ test('the launcher build receives the standalone PDF smoke inputs without passin
     assert.deepEqual(JSON.parse(result.stdout), { output, timings: '1', leaksToWeb: false });
 });
 
+test('the Web runtime receives the local promemoria profiles and their qualification, the build does not', () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { launcherBuildEnvironment, launcherRuntimeEnvironment } from './scripts/launcher-child-env.mjs';
+        const names = ['MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES', 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES'];
+        process.stdout.write(JSON.stringify({
+            web: names.map(name => launcherRuntimeEnvironment()[name]),
+            build: names.filter(name => name in launcherBuildEnvironment()),
+        }));
+    `], {
+        cwd: repoRoot, encoding: 'utf8',
+        env: { ...process.env, MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES: '[]', MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES: 'synthetic:v1@0' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { web: ['[]', 'synthetic:v1@0'], build: [] });
+});
+
 function fixtureImportArguments(loader, options) {
     return ['--import', pathToFileURL(loader, options).href];
 }
