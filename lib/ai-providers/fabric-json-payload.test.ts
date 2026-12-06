@@ -13,6 +13,7 @@ for (const responseFormat of ['patient_insight', 'smart_import'] as const) {
 import { GENERATIVE_JSON_SCHEMAS } from './generative-json-schemas';
 import { DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA } from './document-synthesis-json-schema';
 import { PATIENT_INSIGHT_JSON_SCHEMA, SMART_IMPORT_JSON_SCHEMA } from './extraction-json-schemas';
+import { DOSSIER_STEP_ENTRIES_JSON_SCHEMA } from '../domain/documents/dossier-step-entries-contract';
 import { validateGenerativeJson } from './generative-json-validation';
 import ts from 'typescript';
 import path from 'node:path';
@@ -21,6 +22,7 @@ const expected = {
     patient_insight: PATIENT_INSIGHT_JSON_SCHEMA,
     smart_import: SMART_IMPORT_JSON_SCHEMA,
     document_synthesis_v2: DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA,
+    dossier_step_entries: DOSSIER_STEP_ENTRIES_JSON_SCHEMA,
 } as const;
 for (const [responseFormat, schema] of Object.entries(expected)) {
     test(`${responseFormat} serializza esattamente il contratto condiviso`, () => {
@@ -65,4 +67,13 @@ test('un nuovo responseFormat privo di schema rompe la mappa tipizzata', () => {
     assert.deepEqual(diagnostics(false).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), []);
     assert.ok(diagnostics(true).some(d => d.file?.fileName === registry
         && ts.flattenDiagnosticMessageText(d.messageText, '\n').includes('synthetic_missing_schema')));
+});
+
+test('lo schema delle voci dai passi valida le risposte del contratto e rifiuta campi estranei', () => {
+    const entry = { kind: 'therapy', concept: 'levotiroxina', subject: 'patient', reportedBy: 'physician', status: 'present', eventDate: '2026-02-04', dose: '50 mcg', steps: ['3.2'] };
+    const valid = { abstention: 'none', documentDate: '2026-02-08', entries: [entry] };
+    assert.doesNotThrow(() => validateGenerativeJson('dossier_step_entries', JSON.stringify(valid)));
+    for (const invalid of [{ ...valid, extra: true }, { ...valid, entries: [{ ...entry, status: 'performed' }] }, { ...valid, entries: [{ ...entry, confidence: 1 }] }, { ...valid, entries: [{ ...entry, steps: [] }] }]) {
+        assert.throws(() => validateGenerativeJson('dossier_step_entries', JSON.stringify(invalid)));
+    }
 });

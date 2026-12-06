@@ -1,0 +1,92 @@
+{
+  "abstention": "none",
+  "documentDate": "2026-02-08",
+  "entries": [
+    {
+      "kind": "anamnesis",
+      "concept": "stanchezza al risveglio",
+      "subject": "patient",
+      "reportedBy": "sister",
+      "status": "present",
+      "eventDate": "2026-01-28",
+      "dose": "",
+      "steps": [
+        "1.3"
+      ]
+    },
+    {
+      "kind": "therapy",
+      "concept": "apixaban",
+      "subject": "patient",
+      "reportedBy": "sister",
+      "status": "present",
+      "eventDate": "",
+      "dose": "",
+      "steps": [
+        "1.4"
+      ]
+    },
+    {
+      "kind": "diagnosis",
+      "concept": "ipotiroidismo",
+      "subject": "patient",
+      "reportedBy": "physician",
+      "status": "present",
+      "eventDate": "2026-01-30",
+      "dose": "",
+      "steps": [
+        "2.2"
+      ]
+    },
+    {
+      "kind": "therapy",
+      "concept": "levotiroxina",
+      "subject": "patient",
+      "reportedBy": "physician",
+      "status": "present",
+      "eventDate": "2026-02-04",
+      "dose": "50 mcg",
+      "steps": [
+        "3.2"
+      ]
+    },
+    {
+      "kind": "therapy",
+      "concept": "levotiroxina",
+      "subject": "patient",
+      "reportedBy": "physician",
+      "status": "suspended",
+      "eventDate": "2026-02-04",
+      "dose": "75 mcg",
+      "steps": [
+        "2.4",
+        "3.2"
+      ]
+    },
+    {
+      "kind": "service_prescription",
+      "concept": "ecografia tiroidea",
+      "subject": "patient",
+      "reportedBy": "physician",
+      "status": "decided",
+      "eventDate": "2026-02-16",
+      "dose": "",
+      "steps": [
+        "2.5",
+        "3.3"
+      ]
+    },
+    {
+      "kind": "service_prescription",
+      "concept": "dosaggio del TSH",
+      "subject": "patient",
+      "reportedBy": "physician",
+      "status": "performed",
+      "eventDate": "2026-01-29",
+      "dose": "",
+      "steps": [
+        "2.9"
+      ]
+    }
+  ]
+}

@@ -14,8 +14,10 @@ const EXPECTED_IDS = Object.freeze([
   'document_synthesis',
   'ocr',
   'treatment_reasoning',
+  'dossier_step_entries',
 ]);
-const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
+const UNWIRED_IDS = Object.freeze(['dossier_step_entries']);
+const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals and one review-only proposal without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
 const HISTORICAL_SHA256 = '74e876832199b39e29e17f33df4a101a0f5cfc9d4f023036870ba6f2952ef7fc';
 const TOP_LEVEL_KEYS = Object.freeze([
   'schema',
@@ -186,6 +188,23 @@ function validateAvailableCapability(row, catalogBlock, sources) {
   }
 }
 
+function validateUnwiredCapability(row, catalogBlock, sources) {
+  if (row.disposition !== 'proposal_only') fail(`${row.id}: disposition deve essere proposal_only`);
+  const productionRoot = safePath(row.productionRoot, `${row.id}: production root`);
+  if (row.descriptorEntryPoint !== productionRoot || !productionRoot.startsWith('lib/')) fail(`${row.id}: entryPoint deve coincidere con la production root in lib/`);
+  if (!catalogBlock.includes("'proposal_only'") || !catalogBlock.includes(`'${productionRoot}'`)) {
+    fail(`${row.id}: descriptor entryPoint o disposition in drift nel catalogo live`);
+  }
+  if (row.requestPath !== null || row.uiEvidence !== null) fail(`${row.id}: una capability senza percorso di richiesta non dichiara route o interfaccia`);
+  const routeDirectory = `app/api/ai/${row.id.replaceAll('_', '-')}/route.ts`;
+  if (sources.exists(routeDirectory)) fail(`${row.id}: route runtime non prevista ${routeDirectory}`);
+  const production = ensureFile(sources, productionRoot, `${row.id}: production root`);
+  requireLiteralList(production, row.productionRootLiterals, `${row.id}: production root`, 2);
+  exactKeys(row.wireEvidence, ['path', 'requiredLiterals'], `${row.id}: wire evidence`);
+  const wireSource = ensureFile(sources, row.wireEvidence.path, `${row.id}: wire evidence`);
+  requireLiteralList(wireSource, row.wireEvidence.requiredLiterals, `${row.id}: wire receipt/provenance`, 2);
+}
+
 function validateUnavailable(row, catalogBlock, sources) {
   if (row.disposition !== 'unavailable') fail('OCR deve restare unavailable');
   if (row.descriptorEntryPoint !== null) fail('OCR richiede entryPoint null');
@@ -217,9 +236,9 @@ export function validateFabricGenerativeRuntimeCrosswalk(manifest = loadFabricGe
   validateRepositoryWiring(sources);
 
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length !== EXPECTED_IDS.length
-    || JSON.stringify(manifest.capabilities.map(({ id }) => id)) !== JSON.stringify(EXPECTED_IDS)) fail('roster capability deve contenere le cinque identità previste');
+    || JSON.stringify(manifest.capabilities.map(({ id }) => id)) !== JSON.stringify(EXPECTED_IDS)) fail('roster capability deve contenere le sei identità previste');
   for (const row of manifest.capabilities) exactKeys(row, CAPABILITY_KEYS, `capability ${row?.id ?? '<unknown>'}`);
-  if (manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length !== 3) fail('tre capability devono essere proposal_only');
+  if (manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length !== 4) fail('quattro capability devono essere proposal_only');
 
   const roots = manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').map(({ productionRoot }) => productionRoot);
   if (roots.some((root) => typeof root !== 'string') || new Set(roots).size !== roots.length) fail('production root duplicata o non valida');
@@ -235,13 +254,14 @@ export function validateFabricGenerativeRuntimeCrosswalk(manifest = loadFabricGe
   manifest.capabilities.forEach((row, index) => {
     const block = capabilityBlock(catalog, row.id, manifest.capabilities[index + 1]?.id);
     if (row.id === 'ocr' || row.id === 'treatment_reasoning') validateUnavailable(row, block, sources);
+    else if (UNWIRED_IDS.includes(row.id)) validateUnwiredCapability(row, block, sources);
     else validateAvailableCapability(row, block, sources);
   });
-  return Object.freeze({ capabilities: 5, proposalOnly: 3, unavailable: 2, release: EXPECTED_RELEASE });
+  return Object.freeze({ capabilities: 6, proposalOnly: 4, unwired: UNWIRED_IDS.length, unavailable: 2, release: EXPECTED_RELEASE });
 }
 
 /** Capability-local proposal. The accepted generic v1 manifest is not widened. */
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = validateFabricGenerativeRuntimeCrosswalk();
-  console.log(`Fabric generative runtime crosswalk OK: ${result.proposalOnly} proposal-only, ${result.unavailable} unavailable, release ${result.release}.`);
+  console.log(`Fabric generative runtime crosswalk OK: ${result.proposalOnly} proposal-only (${result.unwired} senza percorso di richiesta), ${result.unavailable} unavailable, release ${result.release}.`);
 }
