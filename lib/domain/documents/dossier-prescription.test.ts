@@ -554,3 +554,17 @@ test('a dash closing a physical line of a wrapped description separates it like 
         ['Prodotto Alfa soluzione di prova', 'Prodotto Alfa soluzione - x di prova']);
     assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), result.rows[0]);
 });
+
+test('only a lone dash at the edge of a physical line is a separator, also at the end of the description', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const wrapped = (first: string, last: string) => [...base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: first } : step),
+        { ...base.find((step) => step.y === 0.41 && step.x === 0.12)!, text: last, y: 0.422 }];
+    const { map } = await read(
+        wrapped('Prodotto Alfa [AIC: 000000011] soluzione', 'di prova -'),
+        wrapped('Prodotto Alfa- [AIC: 000000011] soluzione --', '-di prova (orale).'),
+    );
+    const profile = { ...typedPrescriptionProfile, table: { ...typedPrescriptionProfile.table!, maxLineGap: 0.015 } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => fields.description?.value),
+        ['Prodotto Alfa soluzione di prova', 'Prodotto Alfa- soluzione -- -di prova (orale).']);
+});
