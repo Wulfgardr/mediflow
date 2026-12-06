@@ -1,5 +1,6 @@
 import { PatientEntryRevisions } from './patient-entry-revisions';
 import { format } from 'date-fns';
+import { useMemo } from 'react';
 import { presentTinettiResult, scaleHistoryNotice } from '@/lib/scale-history';
 
 import { it } from 'date-fns/locale';
@@ -14,6 +15,9 @@ import { Disclosure } from '@/components/disclosure';
 import PrivacyBlur from '@/components/privacy-blur';
 import { useLiveQuery } from '@/lib/live-query';
 import { LumeFilo, LumeFiloNodo } from '@/components/ui/lume-filo';
+import { acquisitionSourceSchema } from '@/lib/dossier-acquisition-receipt';
+import { acquisitionEvidence } from './dossier-acquisition-presentation';
+import { DossierSourceButton } from './dossier-source-button';
 /* a reading-led diary presentation uses the same entry and actions. */
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import twin from './twin-diary.module.css';
@@ -56,6 +60,14 @@ function firstMetadataText(metadata: unknown, keys: string[]): string | undefine
         if (typeof value === 'string' && value.trim()) return value.trim();
     }
     return undefined;
+}
+
+function acquiredDocument(link: unknown, patientId: string) {
+    if (!link || typeof link !== 'object' || !('patientId' in link) || link.patientId !== patientId
+        || !('attachmentId' in link) || typeof link.attachmentId !== 'string' || !link.attachmentId || !('source' in link)) return null;
+    const source = acquisitionSourceSchema.safeParse(link.source);
+    return source.success ? { attachmentId: link.attachmentId, sourceSha256: source.data.sourceSha256,
+        evidence: acquisitionEvidence({ status: 'acquired', reason: 'record_created', source: source.data }) } : null;
 }
 
 function presentEntry(entry: TimelineEntryData, readableMetadata: unknown = entry.metadata): EntryPresentation & { stateKnown: boolean } {
@@ -152,6 +164,10 @@ export function TimelineEntryCard({
     };
     const tinetti = entry.type === 'scale' ? presentTinettiResult(entry.metadata, entry.title) : null;
     const scaleNotice = entry.type === 'scale' && !tinetti ? scaleHistoryNotice(entry.metadata, entry.title) : null;
+    const dossierLink = entry.metadata?.dossierAcquisition;
+    const acquisition = useMemo(() => patientDiary ? acquiredDocument(dossierLink, entry.patientId) : null,
+        [dossierLink, entry.patientId, patientDiary]);
+    const attachmentIds = entry.attachments?.filter(id => id !== acquisition?.attachmentId);
 
     const prose = <>
         {diaryPresentation && entry.title && !(reading && entry.title.trim().toLocaleLowerCase('it-IT') === typeLabel.toLocaleLowerCase('it-IT')) ? <h4 className={twin.entryTitle}><PrivacyBlur>{entry.title}</PrivacyBlur></h4> : null}
@@ -287,10 +303,15 @@ export function TimelineEntryCard({
                 </div> : null}
 
                 {metadataUnreadable ? <p className={twin.metadataNotice} role="status">Metadati della voce non leggibili. Autore, fonte e stato non verificabili.</p> : null}
+                {acquisition && !isDeleted ? <div className="mt-3">
+                    <DossierSourceButton key={`${entry.id}:${acquisition.attachmentId}:${acquisition.sourceSha256}`} patientId={entry.patientId}
+                        attachmentId={acquisition.attachmentId} sourceSha256={acquisition.sourceSha256}
+                        evidence={acquisition.evidence} label="Acquisita dal documento" />
+                </div> : null}
 
                 {/* Attachments List */}
-                {entry.attachments && entry.attachments.length > 0 && !isDeleted && onViewAttachment && (
-                    <EntryAttachments attachmentIds={entry.attachments} onView={onViewAttachment} />
+                {attachmentIds && attachmentIds.length > 0 && !isDeleted && onViewAttachment && (
+                    <EntryAttachments attachmentIds={attachmentIds} onView={onViewAttachment} />
                 )}
 
                 {scaleNotice && (

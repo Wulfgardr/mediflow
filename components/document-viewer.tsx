@@ -9,6 +9,8 @@ import DocumentPreviewCanvas from './document-viewer-canvas';
 import DocumentOriginalSave from './document-original-save';
 import { readDocumentPreview, releaseDocumentPreview, type DocumentPreview } from './document-viewer-preview.ts';
 import { PREVIEW_LIMITS, PreviewError, previewFailure, textWindow, type PreviewFailure } from './document-viewer-policy.ts';
+import type { DocumentPassages, DocumentPassage } from './document-viewer-passages';
+import PrivacyBlur from './privacy-blur';
 
 type DocumentFile = Blob | string;
 
@@ -19,6 +21,7 @@ type DocumentViewerProps = {
     closeLabel?: string;
     signal?: AbortSignal;
     draftPreview?: ReactNode;
+    evidence?: DocumentPassages;
 } & ({ file: DocumentFile; pending?: never } | { file?: undefined; pending: ReactNode });
 
 function DocumentText({ text }: { text: string }) {
@@ -40,7 +43,10 @@ type Source = { file: Blob | string; fileName: string; attempt: number };
 type PreviewState = { source: Source; preview: DocumentPreview; signal: AbortSignal }
     | { source: Source; error: PreviewFailure };
 
-function DocumentPreviewBody({ file, fileName, fitWidth }: { file: DocumentFile; fileName: string; fitWidth: boolean }) {
+function DocumentPreviewBody({ file, fileName, fitWidth, evidence, selected }: {
+    file: DocumentFile; fileName: string; fitWidth: boolean;
+    evidence?: DocumentPassages; selected?: DocumentPassage;
+}) {
     const [attempt, setAttempt] = useState(0);
     const source = useMemo(() => ({ file, fileName, attempt }), [file, fileName, attempt]);
     const [state, setState] = useState<PreviewState | null>(null);
@@ -78,15 +84,21 @@ function DocumentPreviewBody({ file, fileName, fitWidth }: { file: DocumentFile;
         <button type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
     </div>;
     return current.preview.kind === 'text'
-        ? <DocumentText text={current.preview.text} />
-        : <DocumentPreviewCanvas source={current.preview} signal={current.signal} fitWidth={fitWidth} />;
+        ? <><DocumentText text={current.preview.text} />
+            {evidence?.passages.length ? <p className="relative w-fit bg-[color:var(--lume-surface-field)] px-4 py-1" role="status">Riquadri non disponibili per il testo.</p> : null}</>
+        : <DocumentPreviewCanvas source={current.preview} signal={current.signal} fitWidth={fitWidth}
+            passages={evidence?.passages} initialPage={evidence?.initialPage} selected={selected} />;
 }
 
-export default function DocumentViewer({ file, fileName, onClose, inline = false, signal, closeLabel = 'Chiudi', draftPreview, pending }: DocumentViewerProps) {
+export default function DocumentViewer({ file, fileName, onClose, inline = false, signal, closeLabel = 'Chiudi', draftPreview, pending, evidence }: DocumentViewerProps) {
 
     const fromDraft = Boolean(draftPreview);
     const source = useMemo(() => ({ file, fileName, signal, token: Symbol('document-view') }), [file, fileName, signal]);
     const [closedView, setClosedView] = useState<symbol | null>(null);
+    const [selection, setSelection] = useState<{ evidence: DocumentPassages; index: number } | null>(null);
+    const preferred = evidence?.passages.findIndex(passage => passage.field === 'description' || passage.field === 'title') ?? 0;
+    const selectedIndex = selection && selection.evidence === evidence ? selection.index : Math.max(0, preferred);
+    const selected = evidence?.passages[selectedIndex];
     const closed = closedView === source.token;
     const titleId = useId();
     const shell = useRef<HTMLDivElement>(null);
@@ -130,13 +142,28 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         onKeyDown={event => { if (fromDraft && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } }}
         className={inline ? styles.inlineViewer : `${ink.surface} ${ink.viewer} mf-modal-shell lume-overlay-shadow relative w-full h-full flex flex-col overflow-hidden ${fromDraft ? styles.draftViewer : 'max-w-6xl'}`}>
         <header className={inline ? undefined : fromDraft ? styles.draftViewerHeader : 'flex items-center justify-between gap-3 p-4 graphite-divider'}>
-            <div className="flex min-w-0 items-center gap-3"><FileText size={18} aria-hidden /><h3 id={titleId}>{fileName}</h3></div>
+            <div className="flex min-w-0 items-center gap-3"><FileText size={18} aria-hidden /><h3 id={titleId}>{evidence ? <PrivacyBlur>{fileName}</PrivacyBlur> : fileName}</h3></div>
             {fromDraft ? save : null}
             <button ref={closeButton} type="button" onClick={close} className={styles.control} aria-label={closeLabel} title={closeLabel}>{closeLabel === 'Chiudi' ? <X size={18} aria-hidden /> : closeLabel}</button>
         </header>
         {fromDraft ? null : save}
+        {evidence ? <div className="flex flex-wrap items-center gap-3 p-3 graphite-divider">
+            {selected ? <label className="flex flex-wrap items-center gap-2">
+                Passo nel documento
+                <select className={styles.control} value={selectedIndex}
+                    onChange={event => setSelection({ evidence, index: Number(event.currentTarget.value) })}>
+                    {evidence.passages.map((passage, index) => <option key={index} value={index}>
+                        {evidence.fields[passage.field] ?? 'Passo'} · pagina {passage.page}
+                        {evidence.passages.some((other, otherIndex) => otherIndex !== index && other.field === passage.field && other.page === passage.page)
+                            ? ` · passo ${index + 1}` : ''}
+                    </option>)}
+                </select>
+            </label> : null}
+            {evidence.issue ? <p role="status">{evidence.issue}</p> : null}
+        </div> : null}
         <div className={inline ? `${styles.inlineCanvas} relative` : 'min-h-0 flex-1 relative'} style={{ background: 'var(--lume-surface-field)' }}>
-            {file ? <DocumentPreviewBody file={file} fileName={fileName} fitWidth={fromDraft} /> : pending}
+            {file ? <DocumentPreviewBody file={file} fileName={fileName} fitWidth={fromDraft || Boolean(selected)}
+                evidence={evidence} selected={selected} /> : pending}
         </div>
         {fromDraft ? <footer aria-label="Bozza" className={styles.draftStrip}>
             {draftPreview}
@@ -148,5 +175,5 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         <button type="button" tabIndex={fromDraft ? -1 : undefined} aria-label="Chiudi sfondo" className="absolute inset-0 cursor-default" onClick={close} />
         {viewer}
     </div>;
-    return fromDraft ? createPortal(modal, document.body) : modal;
+    return fromDraft || evidence ? createPortal(modal, document.body) : modal;
 }
