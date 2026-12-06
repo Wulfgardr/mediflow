@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "mediflow.dossier.step-entries.request.v1",
+  "sourceSha256": "250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d",
+  "documentType": "Referto specialistico",
+  "documentDate": "2026-02-08",
+  "steps": [
+    {
+      "ref": "1.1",
+      "text": "Referto con integrazione · Endocrinologia. Documento chiuso il 08/02/2026. Questo testo raccoglie il referto della seduta e la successiva precisazione inviata al curante. Sono riportati il giorno degli accertamenti e le decisioni comunicate dopo il confronto dei fogli domiciliari con la documentazione specialistica."
+    },
+    {
+      "ref": "1.2",
+      "text": "Ha spostato la colazione per seguire le indicazioni ricevute al primo accesso. I due cartoncini con le dosi riportano colori diversi, ma la stessa grafia."
+    },
+    {
+      "ref": "1.3",
+      "text": "Al colloquio del 28/01/2026 la sorella segnala che la persona assistita ha avuto stanchezza al risveglio in quella stessa giornata. Era presente al momento dell'episodio e sa distinguere il disturbo da quello che prova talvolta in prima persona."
+    },
+    {
+      "ref": "1.4",
+      "text": "La sorella precisa di assumere personalmente apixaban. La confezione era insieme alle altre perché era stata riposta nella stessa borsa. Questa informazione viene raccolta nel colloquio con il familiare, senza indicazione della data di inizio."
+    },
+    {
+      "ref": "1.5",
+      "text": "Si allegano le annotazioni della prima valutazione. Per i risultati già disponibili e per la riconciliazione della terapia si rimanda alle pagine successive."
+    },
+    {
+      "ref": "2.1",
+      "text": "Si è ricostruita la sequenza a partire dal diario e dai fogli consegnati. La data in testa al fascicolo corrisponde alla stampa della copia. Per collocare i singoli accertamenti si sono usati i verbali firmati nel giorno della loro esecuzione."
+    },
+    {
+      "ref": "2.2",
+      "text": "Nel verbale del 30/01/2026 il medico documenta ipotiroidismo. Nella medesima valutazione esclude gozzo nodulare. Il referto è stato ritirato in un giorno successivo e allegato per intero alla relazione."
+    },
+    {
+      "ref": "2.3",
+      "text": "Risulta eseguito il seguente accertamento in data 29/01/2026: dosaggio del TSH. Il laboratorio o ambulatorio ha trasmesso la copia quando la persona aveva già lasciato la sede. Il giorno qui indicato è quello della procedura."
+    },
+    {
+      "ref": "2.4",
+      "text": "Il foglio domiciliare riporta levotiroxina 75 mcg al giorno. Nella telefonata del 31/01/2026 il curante aveva chiesto di rivedere questa voce una volta disponibile il verbale completo. La decisione finale sulla terapia è registrata nell'integrazione."
+    },
+    {
+      "ref": "2.5",
+      "text": "Nella richiesta iniziale del 31/01/2026 viene menzionata la possibilità di ecografia tiroidea. La modulistica è rimasta in cartella per la discussione con il curante. Il seguito di questa proposta è precisato nella pagina firmata dopo il colloquio."
+    },
+    {
+      "ref": "3.1",
+      "text": "Integrazione del 06/02/2026. Il medico ha ripreso le due voci rimaste aperte al colloquio precedente. La comunicazione viene trascritta per esteso per poter ricostruire quale indicazione sia stata effettivamente consegnata."
+    },
+    {
+      "ref": "3.2",
+      "text": "Con decorrenza 04/02/2026 il medico conferma levotiroxina alla dose di 50 mcg al giorno. La voce sulla scheda della seconda pagina è stata sostituita dall'indicazione qui firmata."
+    },
+    {
+      "ref": "3.3",
+      "text": "Per l'accertamento discusso nella seconda pagina il medico ha firmato la richiesta il 06/02/2026. La prestazione è fissata per il 16/02/2026 e la ricevuta è stata consegnata."
+    },
+    {
+      "ref": "3.4",
+      "text": "Al termine del contatto vengono restituite le copie presentate e raccolte le domande rimaste aperte. Il curante riceverà il testo integrale con la data di chiusura. La persona porterà alla visita successiva il diario e le confezioni che usa effettivamente."
+    }
+  ]
+}
