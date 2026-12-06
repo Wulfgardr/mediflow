@@ -525,8 +525,9 @@ function withoutCodeRanges(printed: PrintedCell, mentions: readonly CodeMention[
     if (cursor < printed.text.length) ranges.push({ start: cursor, end: printed.text.length });
     const textRanges = ranges.flatMap(({ start, end }) => {
         const raw = printed.text.slice(start, end);
-        const content = raw.trim();
-        const from = start + raw.indexOf(content);
+        const leading = raw.trimStart().replace(/^[-–](?:\s+|$)/u, '').trimStart();
+        const content = leading.trimEnd().replace(/(?:^|\s+)[-–]$/u, '').trimEnd();
+        const from = start + raw.length - leading.length;
         return content ? [{ start: from, end: from + content.length }] : [];
     });
     return { value: tidy(textRanges.map(({ start, end }) => printed.text.slice(start, end)).join(' ')), steps: spanSteps(printed, ...textRanges) };

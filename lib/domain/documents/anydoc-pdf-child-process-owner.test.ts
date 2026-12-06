@@ -150,6 +150,20 @@ test('locates standard Type1 text without a FontDescriptor using the production 
     }
 });
 
+test('gives punctuation and words in one standard Type1 font the same line extent', async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const font = await pdf.embedFont(StandardFonts.Courier);
+    const page = pdf.addPage([300, 240]);
+    ['Alfa', '-', 'beta,', '.'].forEach((text, index) => page.drawText(text, { x: 20 + 60 * index, y: 120, size: 14, font }));
+    const outcome = await runAnyDocPdfTextMapChild(await pdf.save());
+    assert.equal(outcome.status, 'text_mapped');
+    const [mapped] = outcome.pages;
+    assert.deepEqual(mapped.steps.map(({ text }) => text), ['Alfa', '-', 'beta,', '.']);
+    const extents = new Set(mapped.steps.map(({ bounds }) => bounds && `${bounds.y}:${bounds.height}`));
+    assert.equal(extents.size, 1);
+    assert.ok(!extents.has(null));
+});
+
 test('does not use outlines to override a missing font or explicitly degenerate Type1 metrics', async () => {
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const cases = [

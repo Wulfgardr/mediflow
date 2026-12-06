@@ -428,7 +428,7 @@ test('split NRE cells corroborate identical reprints and decline invalid, partia
     const { map } = await read([...base, ...reprint],
         [...base, reprint[0], { ...reprint[1], text: '*0000000002*' }], [...base, reprint[1]],
         substitute({ ...serial, text: '*ISBN000012*' }), substitute({ ...serial, text: '*0000000001' }),
-        substitute({ ...serial, y: 0.089 }), substitute({ ...serial, text: '*000ZZ*' }));
+        substitute({ ...serial, y: 0.087 }), substitute({ ...serial, text: '*000ZZ*' }));
     const result = readDossierPrescription(map, [typedPrescriptionProfile]);
     assert.equal(result.rows.length, 7);
     assert.equal(result.rows[0].fields.nre?.value, SYNTHETIC_NRE);
@@ -456,6 +456,20 @@ test('a positioned date label printed with a trailing colon still names the emis
     const result = readDossierPrescription(map, [typedPrescriptionProfile]);
     assert.deepEqual(result.rows.map((row) => row.fields.date?.value ?? null), ['2025-04-03', '2025-04-03', null]);
     assert.ok((result.rows[0].fields.date?.citations.length ?? 0) > 1);
+});
+
+test('a dash that only separates the description from a removed code is not part of the description', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const describe = (text: string) => base.map((step) => step.text.startsWith('Prodotto Alfa') ? { ...step, text } : step);
+    const { map } = await read(describe('Prodotto Alfa soluzione - AIC: 000000011'), describe('AIC: 000000011 - Prodotto Alfa soluzione'),
+        describe('Prodotto Alfa - soluzione AIC: 000000011'));
+    const result = readDossierPrescription(map, [typedPrescriptionProfile]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.description?.value, fields.code?.value]), [
+        ['Prodotto Alfa soluzione', '000000011'],
+        ['Prodotto Alfa soluzione', '000000011'],
+        ['Prodotto Alfa - soluzione', '000000011'],
+    ]);
+    for (const row of result.rows) assert.equal(verifyDossierPrescriptionRow(result, row), row);
 });
 
 test('a unique number interleaved by a qualified profile is cited without granting the medication role', async () => {
