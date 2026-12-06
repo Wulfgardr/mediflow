@@ -42,6 +42,13 @@ di validazione senza modificare codici e nomi ufficiali.
 Il collegamento delle app Apple genera il QR nel browser con `qr` di Paul
 Miller, distribuito con licenza MIT o Apache-2.0. [Sorgente e licenze](https://github.com/paulmillr/qr).
 
+## Promemoria di ricetta elettronica
+
+Il profilo di lettura del Dossier segue i campi e la disposizione del modello
+pubblicato nell’allegato 2 del D.M. 2 novembre 2011. I PDF di prova sono
+generati nel repository con dati fittizi.
+[Gazzetta Ufficiale](https://www.gazzettaufficiale.it/eli/id/2011/11/12/11A14746/sg).
+
 ## Ispirazione
 
 Questi riferimenti mi hanno suggerito una forma o un metodo. Non ne ho

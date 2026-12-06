@@ -8,6 +8,7 @@ import { runAnyDocPdfTextMapChild } from './anydoc-pdf-child-process-owner';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './attachment-extraction-projection-protocol';
 import { readAttachmentExtractionProjectionBytes } from './attachment-extraction-projection-transport';
 import type { DossierHostExtraction } from './dossier-import';
+import { readDossierPrescriptionProfiles } from './dossier-prescription';
 import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_STEPS, dossierPagedMap, dossierStepId, dossierStepPageStatus,
     type DossierStepContent, type DossierStepMap, type DossierStepPage } from './dossier-step-map';
 
@@ -90,13 +91,23 @@ export async function extractDossierSourceBytes(input: Uint8Array, signal?: Abor
     finally { bytes.fill(0); }
 }
 
+function localPrescriptionProfiles(): DossierHostExtraction['prescriptionProfiles'] {
+    const input = process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES;
+    if (input === undefined) return undefined;
+    if (Buffer.byteLength(input, 'utf8') > 64 * 1024) return 'invalid';
+    try { return readDossierPrescriptionProfiles(JSON.parse(input)) ?? 'invalid'; }
+    catch { return 'invalid'; }
+}
+
 async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal): Promise<DossierHostExtraction> {
     const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
     const id = `dossier-${sourceSha256.slice(0, 32)}`;
     const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
     const cdaResult = pdf ? await extractPdfCda(bytes) : { status: 'absent' } as const;
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
-    const provenance = cdaResult.status === 'absent' ? {} : { cda: cdaResult };
+    const prescriptionProfiles = pdf && cdaResult.status === 'absent' ? localPrescriptionProfiles() : undefined;
+    const provenance = { ...(cdaResult.status === 'absent' ? {} : { cda: cdaResult }),
+        ...(prescriptionProfiles ? { prescriptionProfiles } : {}) };
     let result = await extractAnyDocLocalBytes(id, bytes);
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
