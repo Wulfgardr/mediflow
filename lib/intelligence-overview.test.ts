@@ -9,6 +9,7 @@ import {
     deriveEgressAnswer,
     deriveIntelligenceOverview,
     parseNetworkOperatingMode,
+    parseProviderEgressSummary,
     pendingSwitches,
     readSendingAuthorizations,
     type IntelligenceReadings,
@@ -37,6 +38,7 @@ const allLocal: IntelligenceReadings = {
     mandates: { kind: 'read', value: [] },
     network: { kind: 'read', value: 'local-only' },
     chatgpt: { kind: 'read', value: 'disconnected' },
+    providers: { kind: 'read', value: { patientEgressEnabled: false } },
     preferences: { kind: 'read', value: preferences(true) },
     now: NOW,
 };
@@ -138,7 +140,7 @@ test('letture fallite: righe e conteggi dicono «Non letto», mai No', () => {
     assert.equal(onlyChatgpt.rows.find(row => row.id === 'document_synthesis')?.leaves.kind, 'unread');
 });
 
-test('proprietà: «No» richiede tutte e quattro le letture riuscite e nessun percorso aperto', () => {
+test('proprietà: «No» richiede tutte e cinque le letture riuscite e nessun percorso aperto', () => {
     const reading = <T>(value: fc.Arbitrary<T>) => fc.oneof(fc.constant({ kind: 'unread' } as const), value.map(v => ({ kind: 'read', value: v } as const)));
     fc.assert(fc.property(
         reading(fc.constant(fabric)),
@@ -146,13 +148,15 @@ test('proprietà: «No» richiede tutte e quattro le letture riuscite e nessun p
             expiresAt: fc.integer({ min: NOW - 5 * HOUR, max: NOW + 5 * HOUR }), revokedAt: fc.constantFrom(null, NOW - HOUR) }), { maxLength: 4 })),
         reading(fc.constantFrom('local-only', 'network-home-base')),
         reading(fc.constantFrom('unavailable', 'disconnected', 'connected', 'error')),
-        (fabricReading, mandates, network, chatgpt) => {
-            const readings = { ...allLocal, fabric: fabricReading, mandates, network, chatgpt } as IntelligenceReadings;
+        reading(fc.record({ patientEgressEnabled: fc.boolean() })),
+        (fabricReading, mandates, network, chatgpt, providers) => {
+            const readings = { ...allLocal, fabric: fabricReading, mandates, network, chatgpt, providers } as IntelligenceReadings;
             const answer = deriveEgressAnswer(readings);
             if (answer.kind !== 'no') return;
             assert.ok(EGRESS_READINGS.every(name => readings[name].kind === 'read'));
             assert.notEqual(network.kind === 'read' && network.value, 'network-home-base');
             assert.notEqual(chatgpt.kind === 'read' && chatgpt.value, 'connected');
+            assert.notEqual(providers.kind === 'read' && providers.value.patientEgressEnabled, true);
             if (mandates.kind === 'read') assert.ok(!mandates.value.some(entry => entry.allowsClinicalEgress && entry.revokedAt === null && entry.expiresAt > NOW));
         },
     ), { numRuns: 300 });
@@ -204,4 +208,14 @@ test('le modifiche in attesa confrontano proposta e configurazione letta', () =>
     const proposed = preferences(true);
     const changed = { ...proposed, functions: proposed.functions.map(row => row.id === 'smart_import' || row.id === 'treatment_reasoning' ? { ...row, enabled: false } : row) };
     assert.deepEqual([...pendingSwitches(preferences(true), changed)], [['smart_import', false]]);
+});
+
+test('OpenAI e Anthropic compaiono fra le uscite solo con funzione accesa e dichiarazione del titolare', () => {
+    const status = (enabled: boolean, declared: boolean) => parseProviderEgressSummary({ controllerDeclaration: declared ? { legalBasis: 'x' } : null,
+        functions: [{ providers: [{ enabled }, { enabled: false }] }] });
+    assert.deepEqual([status(true, false), status(false, true), status(true, true)].map(value => value.patientEgressEnabled), [false, false, true]);
+    const answer = deriveEgressAnswer({ ...allLocal, providers: { kind: 'read', value: status(true, true) } });
+    assert.equal(answer.kind, 'yes');
+    assert.deepEqual(answer.paths.map(path => path.id), ['providers']);
+    assert.throws(() => parseProviderEgressSummary(null));
 });

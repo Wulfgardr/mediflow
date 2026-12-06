@@ -2,13 +2,8 @@ import 'server-only';
 
 import { types } from 'node:util';
 
-import { executeAnthropicMessagesV2 } from './anthropic-messages-adapter';
-import {
-    ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA,
-    createAnthropicMessagesOfficialHttpsTransport,
-} from './anthropic-messages-official-transport';
-import { executeOpenAIResponsesV2 } from './openai-responses-adapter';
-import { createOpenAIResponsesOfficialHttpsTransport } from './openai-responses-official-transport';
+import { ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA } from './anthropic-messages-official-transport';
+import { executeOfficialProviderComposition, OFFICIAL_PROVIDER_IDS } from './official-provider-dispatch';
 import {
     bindProviderLifecycleToInstanceProfileV2,
     snapshotProviderInstanceProfileV2,
@@ -19,7 +14,6 @@ import {
     transitionProviderLifecycleV2,
 } from './provider-lifecycle';
 import { poweredByFromProviderReceiptV2, type ProviderOperationReceiptV2 } from './provider-operation-policy';
-import { createProviderSecretBrokerV2 } from './provider-secret-broker';
 
 export const DOCUMENT_SYNTHESIS_CLOUD_PROBE_RESULT_SCHEMA = 'mediflow.ai.document-synthesis-cloud-probe-result.v1' as const;
 const OUTPUT_SCHEMA = 'mediflow.ai.cloud-document-synthesis-probe.v1' as const;
@@ -169,47 +163,23 @@ function create(
 ): DocumentSynthesisCloudProbeComposition | null {
     const configuration = hostConfiguration(configurationValue); const sources = dependencies(dependenciesValue);
     if (!configuration || !sources) return null;
-    let transport;
-    try {
-        transport = configuration.provider === 'openai'
-            ? createOpenAIResponsesOfficialHttpsTransport(Object.freeze({
-                instanceBinding: configuration.instanceBinding,
-                fetch: sources.fetch,
-            }))
-            : createAnthropicMessagesOfficialHttpsTransport(Object.freeze({
-                instanceBinding: configuration.instanceBinding,
-                workspaceAuthority: configuration.workspaceAuthority,
-                fetch: sources.fetch,
-            }));
-    } catch { return null; }
     let state: 'ready' | 'terminal' = 'ready';
     return Object.freeze({
         async execute(): Promise<DocumentSynthesisCloudProbeResult | null> {
             if (state !== 'ready') return null; state = 'terminal';
             try {
-                const broker = createProviderSecretBrokerV2({ now: sources.now, readEnv: sources.readEnv });
-                const common = { lifecycle: configuration.lifecycle, evidence: configuration.evidence,
-                    secretRef: configuration.secretRef, broker, input: PROMPT, now: sources.now,
-                    transport, signal: operationSignal };
-                const execution = configuration.provider === 'openai'
-                    ? await executeOpenAIResponsesV2(common as Parameters<typeof executeOpenAIResponsesV2>[0])
-                    : await executeAnthropicMessagesV2(common as Parameters<typeof executeAnthropicMessagesV2>[0]);
+                const execution = await executeOfficialProviderComposition(configuration, sources, PROMPT, undefined, operationSignal);
                 return result(execution.outputText, execution.receipt);
             } catch { return null; }
         },
     });
 }
 
-const PROVIDER_IDS = Object.freeze({
-    openai: Object.freeze({ instance: 'pvi_11111111111111111111111111111111', workspace: 'pws_11111111111111111111111111111111', auth: 'par_11111111111111111111111111111111', model: 'gpt-5.4-mini', secret: 'OPENAI_API_KEY' }),
-    anthropic: Object.freeze({ instance: 'pvi_22222222222222222222222222222222', workspace: 'pws_22222222222222222222222222222222', auth: 'par_22222222222222222222222222222222', model: 'claude-sonnet-4-6', secret: 'ANTHROPIC_API_KEY' }),
-} as const);
-
 function productionConfiguration(): Readonly<Record<string, unknown>> | null {
     if (process.env.MEDIFLOW_PROVIDER_V2_ENABLED !== '1' || process.env.MEDIFLOW_PROVIDER_V2_NETWORK !== '1') return null;
     const provider = process.env.MEDIFLOW_PROVIDER_V2_SELECTION;
     if (provider !== 'openai' && provider !== 'anthropic') return null;
-    const identity = PROVIDER_IDS[provider];
+    const identity = { ...OFFICIAL_PROVIDER_IDS[provider], model: provider === 'openai' ? 'gpt-5.4-mini' : 'claude-sonnet-4-6' };
     const binding = Object.freeze({ schemaVersion: BINDING_SCHEMA, operation: 'document_synthesis', providerId: provider,
         kind: 'cloud', venue: 'cloud', model: identity.model, dataClass: 'synthetic_nonclinical',
         egressProfileRef: 'egress.synthetic.v1', retentionProfileRef: 'retention.standard.v1', consentRef: null,

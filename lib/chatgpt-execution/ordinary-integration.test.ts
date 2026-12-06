@@ -46,7 +46,7 @@ mockOrdinaryModule(import.meta.url, './ordinary-egress-chokepoint', { namedExpor
         // Explicit test-only replacement. There is NO corresponding runtime switch.
         consents.assertOrdinaryProductConsent(consent, preparation);
         const read = prep.readPreparedOrdinaryProfile(preparation); contentChecks++;
-        audit.appendChatGptEgressAudit({ payload: read.payload, lane: read.functionId, entityCounts: read.entityCounts, status: 'allowed' });
+        audit.appendProviderEgressAudit({ provider: 'chatgpt_subscription', payload: read.payload, lane: read.functionId, entityCounts: read.entityCounts, status: 'allowed' });
     },
 } });
 const { createOrdinaryExecutionService } = await import('./execution-service');

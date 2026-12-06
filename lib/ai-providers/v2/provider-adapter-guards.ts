@@ -5,7 +5,7 @@ import type { createProviderSecretBrokerV2 } from './provider-secret-broker';
 /* Shared input guards of the official provider adapters (Anthropic Messages, OpenAI Responses):
  * plain data records only, the lifecycle authorization re-read at every step, a broker reached
  * through its own methods, native promises and abort signals read through captured intrinsics. */
-export const INPUT_KEYS = ['lifecycle', 'evidence', 'secretRef', 'broker', 'input', 'now', 'transport', 'signal'] as const;
+export const INPUT_KEYS = ['lifecycle', 'evidence', 'secretRef', 'broker', 'input', 'now', 'transport', 'signal', 'outputSchema'] as const;
 export const INPUT_REQUIRED_KEYS = ['lifecycle', 'evidence', 'secretRef', 'broker', 'input', 'now', 'transport'] as const;
 const LIFECYCLE_KEYS = ['schemaVersion', 'generation', 'status', 'binding'] as const;
 const BINDING_KEYS = ['schemaVersion', 'operation', 'providerId', 'kind', 'venue', 'model', 'dataClass', 'egressProfileRef',
@@ -113,4 +113,14 @@ export function addAbortListener(signal: AbortSignal, listener: () => void): voi
 }
 export function removeAbortListener(signal: AbortSignal, listener: () => void): void {
     Reflect.apply(REMOVE_EVENT_LISTENER, signal, ['abort', listener]);
+}
+
+export function snapshotOutputSchema(value: unknown, structured: boolean): Readonly<Record<string, unknown>> | null | undefined {
+    if (!structured) return value === undefined ? null : undefined;
+    try {
+        if (!value || typeof value !== 'object' || IS_PROXY(value) || Array.isArray(value)) return undefined;
+        const copy: unknown = JSON.parse(JSON.stringify(value));
+        return copy && typeof copy === 'object' && !Array.isArray(copy) && (copy as Record<string, unknown>).type === 'object'
+            ? copy as Readonly<Record<string, unknown>> : undefined;
+    } catch { return undefined; }
 }

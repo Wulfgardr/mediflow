@@ -38,6 +38,7 @@ const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
 const SETTING_PLACES = [
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Collegamento a Ollama e scelta dei modelli' },
     { href: '/settings/ai/chatgpt', title: 'ChatGPT (servizio esterno)', description: 'Collegamento dell’account e prova con dati dimostrativi' },
+    { href: '/settings/ai/provider-esterni', title: 'OpenAI e Anthropic (servizi esterni)', description: 'Voci proposte dai documenti, con anteprima e conferma di ogni invio' },
     { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
     { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
 ] as const;
@@ -66,7 +67,7 @@ function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now
     </>;
     return <>
         <p className={styles.answer} data-answer="no"><span className={styles.mark} aria-hidden="true">✓</span> No. Nessun dato dei pazienti esce da questo Mac.</p>
-        <ul><li>Uscirebbe solo se attivi: ChatGPT con conferma del singolo invio · un assistente collegato con invio autorizzato · iPhone e iPad in rete locale.</li></ul>
+        <ul><li>Uscirebbe solo se attivi: ChatGPT con conferma del singolo invio · OpenAI o Anthropic con conferma del singolo invio · un assistente collegato con invio autorizzato · iPhone e iPad in rete locale.</li></ul>
     </>;
 }
 
@@ -155,7 +156,7 @@ export default function SettingsIntelligencePage() {
     const now = ready?.readAt ?? 0;
     const overview = ready ? deriveIntelligenceOverview({
         fabric: ready.fabric.kind === 'read' ? { kind: 'read', value: ready.fabric.value.status } : { kind: 'unread' },
-        mandates: ready.mandates, network: ready.network, chatgpt: ready.chatgpt, preferences, now,
+        mandates: ready.mandates, network: ready.network, chatgpt: ready.chatgpt, providers: ready.providers, preferences, now,
     }) : null;
     const pending = active ? pendingSwitches(view.dto, view.proposed) : new Map();
     const changes = pending.size;

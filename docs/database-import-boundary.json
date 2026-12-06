@@ -47,7 +47,8 @@
     "agent-cassette-host": "ADR0190: loopback authenticated agent deposits only ciphertext in the caller IMMEDIATE; trusted Web admin reads encrypted cassettes and wrapped keys for browser-only review. No clinical writer or private key opening on the server.",
     "agent-visit-application": "ADR0190: trusted Web admin application of a closed encrypted visit. Existing SQL handle composes clinical Tx cores, current mandate and generation admission, expected patient revision, mandatory audit and item consumption receipts in one IMMEDIATE. Agent tokens cannot call this boundary; private keys and PDF identity resolution stay in the browser.",
     "desktop-chat-release": "ADR0209: the authenticated Web previews the selected source. The paired desktop operation uses the same admitted handle and encrypted cassette writer inside its mandate transaction. The reviewed recording reads only the chart drugs to derive local candidates.",
-    "icd11-reference-count": "Read-only Web admin archive diagnostic. Selects diagnoses from non-deleted charts through the existing SQLite authority. Returns a count for legacy lists and sealed fields for counting in the unlocked browser."
+    "icd11-reference-count": "Read-only Web admin archive diagnostic. Selects diagnoses from non-deleted charts through the existing SQLite authority. Returns a count for legacy lists and sealed fields for counting in the unlocked browser.",
+    "provider-egress-settings": "ADR0213: authenticated Web admin settings for provider egress per function and provider and the controller declaration, with revision CAS in one IMMEDIATE on the existing handle. No clinical writer, generic settings authority or provider admission."
   },
   "semantics": {
     "edge": "Exact source path, resolved target, capability, import form, imported symbols and occurrence count. Value imports are conservatively treated as runtime dependencies; explicit type-only imports are not authority.",
@@ -2190,6 +2191,17 @@
       ],
       "count": 1,
       "classification": "runtime-entry"
+    },
+    {
+      "file": "lib/ai-provider-egress/provider-egress-settings-store.ts",
+      "target": "lib/db-server.ts",
+      "capability": "server:lib/db-server.ts",
+      "form": "dynamic",
+      "symbols": [
+        "*"
+      ],
+      "count": 1,
+      "classification": "provider-egress-settings"
     }
   ],
   "opaqueLoaders": [

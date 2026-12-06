@@ -45,6 +45,15 @@ L’uscita richiede insieme queste condizioni.
 
 Un testo pseudonimizzato resta un dato sanitario. La base giuridica e l’accordo con il fornitore sono decisioni del titolare del trattamento. Il prodotto le registra come condizione dichiarata e non le presume. Il nome del modello di un provider è una configurazione qualificata per singola operazione e si aggiorna dopo una misura.
 
+Il codice precisa questi punti (WUL-1052).
+
+- Un solo confine porta il contenuto preparato verso le API ufficiali di OpenAI e Anthropic, e un solo punto costruisce la richiesta per l’adattatore dell’ADR 0112. Lo usano anche la sonda sintetica; un test d’architettura lo verifica.
+- La classe dei dati è decisa dalla fonte, non dal chiamante. È sintetica solo per i documenti di prova registrati; ogni altra mappa dei passi è testo clinico pseudonimizzato. Questa classe è negata finché le impostazioni non registrano la dichiarazione del titolare: base giuridica, accordo con il fornitore, ritenzione. Le impostazioni nascono spente e senza dichiarazione.
+- Il consenso vale per l’impronta dei byte mostrati, per quel provider e quel modello, una sola volta e al massimo cinque minuti.
+- La preparazione usa sempre il riconoscitore neurale qualificato. Se manca o è diverso, la preparazione o l’invio si fermano. Un identificativo rimasto in chiaro ferma la preparazione.
+- I segnaposto della risposta si ripristinano sul computer. Un segnaposto alterato o un identificativo in chiaro fanno scartare la risposta. Il testo ripristinato passa dalla stessa verifica del modello locale.
+- Ogni modello usabile ha una riga di qualifica per operazione. Senza riga il provider non riceve nulla.
+
 ## Sintesi con la fonte per riga
 
 La base è un riepilogo calcolato senza modello dai dati registrati. Risponde a quattro domande: che cosa sapere subito, che cosa è cambiato dall’ultima visita, che cosa è in sospeso, quali dati mancano. Ogni riga cita il record da cui viene e, quando esiste, il documento e il passo. Un dato assente viene dichiarato mancante. L’assenza non diventa un negativo clinico.

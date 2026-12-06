@@ -41,6 +41,7 @@ export const SETTINGS_WRITE_REGISTRY: Record<string, SettingsKeyPolicy> = {
     'ai.fabric.chatgptOrdinary': { write: [], note: 'ADR 0077 named authenticated ordinary controller with revision CAS only' },
     'ai.fabric.configurationGeneration': { write: [], note: 'host-managed monotonic configuration revocation; settings owner transaction only' },
     'ai.fabric.functionPreferences': { write: [], note: 'ADR 0129 dedicated authenticated preference service' },
+    'ai.providerEgress': { write: [], note: 'ADR 0213 provider egress settings route with revision CAS only' },
     // --- AI model / provider / endpoint config (written from the web settings
     // controller only; treated as operator config because it steers where PHI is
     // sent for inference). ---

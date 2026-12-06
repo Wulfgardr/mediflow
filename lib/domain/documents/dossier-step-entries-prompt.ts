@@ -18,11 +18,23 @@ const INSTRUCTIONS = [
     'Rispondi solo in JSON secondo lo schema.',
 ].join(' ');
 
+export type DossierStepEntriesPromptPart = string | Readonly<{ data: string }>;
+
+export function dossierStepEntriesPromptParts(request: DossierStepEntriesRequest): readonly DossierStepEntriesPromptPart[] {
+    const parts: DossierStepEntriesPromptPart[] = [INSTRUCTIONS];
+    const context: DossierStepEntriesPromptPart[][] = [
+        request.documentType ? ['Tipo di documento: ', { data: request.documentType }, '.'] : [],
+        request.documentDate ? ['Data del documento verificata: ', { data: request.documentDate }, '.'] : [],
+    ].filter((items) => items.length);
+    if (context.length) {
+        parts.push('\n');
+        context.forEach((items, index) => parts.push(...(index ? [' '] : []), ...items));
+    }
+    parts.push('\nPassi del documento:\n');
+    request.steps.forEach((step, index) => parts.push(...(index ? ['\n'] : []), `[${step.ref}] `, { data: step.text }));
+    return Object.freeze(parts);
+}
+
 export function dossierStepEntriesPrompt(request: DossierStepEntriesRequest): string {
-    const context = [
-        request.documentType ? `Tipo di documento: ${request.documentType}.` : null,
-        request.documentDate ? `Data del documento verificata: ${request.documentDate}.` : null,
-    ].filter(Boolean).join(' ');
-    const steps = request.steps.map((step) => `[${step.ref}] ${step.text}`).join('\n');
-    return `${INSTRUCTIONS}${context ? `\n${context}` : ''}\nPassi del documento:\n${steps}`;
+    return dossierStepEntriesPromptParts(request).map((part) => typeof part === 'string' ? part : part.data).join('');
 }

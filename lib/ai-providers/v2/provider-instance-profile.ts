@@ -1,12 +1,13 @@
 import { types as nodeUtilTypes } from 'node:util';
 import { snapshotProviderLifecycleV2 } from './provider-lifecycle';
+import { CLOUD_DATA_USE_PROFILES, QUALIFIED_PROVIDER_MODELS } from './provider-qualified-models';
 export const PROVIDER_INSTANCE_PROFILE_V2_SCHEMA = 'mediflow.ai.provider-instance-profile.v2' as const;
 export const PROVIDER_AUTH_POLICY_V2_SCHEMA = 'mediflow.ai.provider-auth-policy.v2' as const;
 export const PROVIDER_INSTANCE_LIFECYCLE_BINDING_V2_SCHEMA = 'mediflow.ai.provider-instance-lifecycle-binding.v2' as const;
 export const PROVIDER_INSTANCE_LIFECYCLE_LINK_V2_SCHEMA = 'mediflow.ai.provider-instance-lifecycle-link.v2' as const;
 const PROVIDER_TYPES = ['ollama', 'openai', 'anthropic'] as const;
 const CREDENTIAL_CLASSES = ['local_model', 'api_key', 'provider_oauth', 'host_subscription'] as const;
-const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] as const;
+const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning', 'dossier_step_entries'] as const;
 const DATA_USES = ['synthetic_nonclinical', 'redacted_clinical', 'clinical_identifiable'] as const;
 const PROFILE_KEYS = [
     'schemaVersion', 'providerType', 'providerInstance', 'auth', 'model', 'capabilities', 'groups', 'bindings',
@@ -33,19 +34,15 @@ type ProviderTypeV2 = typeof PROVIDER_TYPES[number];
 type CredentialClassV2 = typeof CREDENTIAL_CLASSES[number];
 type ProviderOperationV2 = typeof OPERATIONS[number];
 type ProviderDataUseV2 = typeof DATA_USES[number];
+const CLOUD_PROFILE_BINDINGS = QUALIFIED_PROVIDER_MODELS.flatMap((qualified) => qualified.dataUses.map((dataUse) => Object.freeze({
+    providerType: qualified.providerId, model: qualified.model, operation: qualified.operation,
+    groupRef: 'group.review-only.v1', venue: 'cloud', egress: 'official_provider_api',
+    egressProfileRef: CLOUD_DATA_USE_PROFILES[dataUse].egressProfileRef, residency: 'provider_managed',
+    residencyProfileRef: 'residency.provider-managed.v1', retention: 'provider_declared',
+    retentionProfileRef: CLOUD_DATA_USE_PROFILES[dataUse].retentionProfileRef, dataUse,
+    dataUseProfileRef: CLOUD_DATA_USE_PROFILES[dataUse].dataUseProfileRef })));
 const HOST_PROFILE_BINDINGS = Object.freeze([
-    Object.freeze({ providerType: 'openai', model: 'gpt-5.4-mini', operation: 'document_synthesis',
-        groupRef: 'group.review-only.v1', venue: 'cloud', egress: 'official_provider_api',
-        egressProfileRef: 'egress.synthetic.v1', residency: 'provider_managed',
-        residencyProfileRef: 'residency.provider-managed.v1', retention: 'provider_declared',
-        retentionProfileRef: 'retention.standard.v1', dataUse: 'synthetic_nonclinical',
-        dataUseProfileRef: 'data-use.synthetic-nonclinical.v1' }),
-    Object.freeze({ providerType: 'anthropic', model: 'claude-sonnet-4-6', operation: 'document_synthesis',
-        groupRef: 'group.review-only.v1', venue: 'cloud', egress: 'official_provider_api',
-        egressProfileRef: 'egress.synthetic.v1', residency: 'provider_managed',
-        residencyProfileRef: 'residency.provider-managed.v1', retention: 'provider_declared',
-        retentionProfileRef: 'retention.standard.v1', dataUse: 'synthetic_nonclinical',
-        dataUseProfileRef: 'data-use.synthetic-nonclinical.v1' }),
+    ...CLOUD_PROFILE_BINDINGS,
     Object.freeze({ providerType: 'ollama', model: 'qwen3.5:35b-a3b', operation: 'document_synthesis',
         groupRef: 'group.review-only.v1', venue: 'local_process', egress: 'none',
         egressProfileRef: 'egress.local.v1', residency: 'local_device',

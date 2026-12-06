@@ -8,6 +8,7 @@ import {
     snapshotProviderInstanceProfileV2,
 } from './provider-instance-profile';
 import { PROVIDER_BINDING_V2_LIMITS, snapshotProviderLifecycleV2 } from './provider-lifecycle';
+import { CLOUD_DATA_USE_PROFILES, qualifiedProviderModel, type QualifiedProviderModel } from './provider-qualified-models';
 
 export const OPENAI_RESPONSES_OFFICIAL_URL = 'https://api.openai.com/v1/responses' as const;
 export const OPENAI_RESPONSES_OFFICIAL_MAX_REQUEST_BYTES = 1_048_576 as const;
@@ -78,18 +79,18 @@ function checkedFactory(value: unknown) {
         link = bindProviderLifecycleToInstanceProfileV2(factory.instanceBinding);
         lifecycle = snapshotProviderLifecycleV2(instanceBinding.lifecycle);
     } catch { throw new OpenAIResponsesOfficialHttpsTransportError('input_invalid'); }
-    if (lifecycle.status !== 'enabled' || profile.providerType !== 'openai' || profile.model !== 'gpt-5.4-mini'
+    const qualified = qualifiedProviderModel('openai', link.operation, profile.model, link.dataUse);
+    const dataUse = qualified ? CLOUD_DATA_USE_PROFILES[link.dataUse as keyof typeof CLOUD_DATA_USE_PROFILES] : null;
+    if (!qualified || !dataUse || lifecycle.status !== 'enabled' || profile.providerType !== 'openai'
         || profile.auth.credentialClass !== 'api_key' || profile.auth.authRef === null
         || link.providerType !== 'openai' || link.providerInstanceRef !== profile.providerInstance.instanceRef
-        || link.operation !== 'document_synthesis' || link.model !== profile.model
-        || link.groupRef !== 'group.review-only.v1' || link.venue !== 'cloud'
-        || link.egress !== 'official_provider_api' || link.egressProfileRef !== 'egress.synthetic.v1'
-        || link.retention !== 'provider_declared' || link.retentionProfileRef !== 'retention.standard.v1'
-        || link.dataUse !== 'synthetic_nonclinical' || link.dataUseProfileRef !== 'data-use.synthetic-nonclinical.v1'
-        || link.functionAllowlist.length !== 0) {
+        || link.model !== profile.model || link.groupRef !== 'group.review-only.v1' || link.venue !== 'cloud'
+        || link.egress !== 'official_provider_api' || link.egressProfileRef !== dataUse.egressProfileRef
+        || link.retention !== 'provider_declared' || link.retentionProfileRef !== dataUse.retentionProfileRef
+        || link.dataUseProfileRef !== dataUse.dataUseProfileRef || link.functionAllowlist.length !== 0) {
         throw new OpenAIResponsesOfficialHttpsTransportError('input_invalid');
     }
-    return Object.freeze({ fetch: factory.fetch });
+    return Object.freeze({ fetch: factory.fetch, qualified });
 }
 
 function nativePromise(value: unknown): Promise<unknown> | null {
@@ -129,21 +130,32 @@ function checkedHeaders(value: unknown): { source: Headers; copy: Headers } | nu
     } catch { return null; }
 }
 
-function checkedBody(value: unknown): string | null {
+function checkedTextFormat(value: unknown): boolean {
+    const text = exact(value, ['format']);
+    const format = exact(text?.format, ['type', 'name', 'schema', 'strict']);
+    return !!format && format.type === 'json_schema' && typeof format.name === 'string' && /^[a-zA-Z0-9_-]{1,64}$/u.test(format.name)
+        && format.strict === true && !!format.schema && typeof format.schema === 'object' && !Array.isArray(format.schema)
+        && (format.schema as Record<string, unknown>).type === 'object';
+}
+
+function checkedBody(value: unknown, qualified: QualifiedProviderModel): string | null {
     if (typeof value !== 'string' || ENCODER.encode(value).byteLength > OPENAI_RESPONSES_OFFICIAL_MAX_REQUEST_BYTES) return null;
     let parsed: unknown;
     try { parsed = JSON.parse(value); } catch { return null; }
-    const body = exact(parsed, BODY_KEYS);
-    if (!body || body.model !== 'gpt-5.4-mini' || typeof body.input !== 'string' || !body.input
+    const keys = [...BODY_KEYS, ...(qualified.maxOutputTokens === null ? [] : ['max_output_tokens']), ...(qualified.structuredOutput ? ['text'] : [])];
+    const body = exact(parsed, keys);
+    if (!body || body.model !== qualified.model || typeof body.input !== 'string' || !body.input
         || ENCODER.encode(body.input).byteLength > PROVIDER_BINDING_V2_LIMITS.maxInputBytes
+        || (qualified.maxOutputTokens !== null && body.max_output_tokens !== qualified.maxOutputTokens)
+        || (qualified.structuredOutput && !checkedTextFormat(body.text))
         || body.store !== false || body.background !== false) return null;
     return value;
 }
 
-function checkedRequest(value: unknown) {
+function checkedRequest(value: unknown, qualified: QualifiedProviderModel) {
     const request = exact(value, REQUEST_KEYS, true);
     const headers = checkedHeaders(request?.headers);
-    const body = checkedBody(request?.body);
+    const body = checkedBody(request?.body, qualified);
     const signal = checkedSignal(request?.signal);
     if (!request || request.target !== OPENAI_RESPONSES_V2_TARGET || request.method !== 'POST' || !headers || !body
         || !signal || !Number.isSafeInteger(request.maxResponseBytes) || (request.maxResponseBytes as number) <= 0
@@ -229,7 +241,7 @@ export function createOpenAIResponsesOfficialHttpsTransport(factoryValue: unknow
     const factory = checkedFactory(factoryValue);
     const fetchImpl = factory.fetch;
     return async (requestValue) => {
-        const request = checkedRequest(requestValue);
+        const request = checkedRequest(requestValue, factory.qualified);
         let retired = false;
         const retire = () => {
             if (retired) return;

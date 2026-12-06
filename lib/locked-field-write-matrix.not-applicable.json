@@ -138,6 +138,8 @@
         "POST settings/ai/chatgpt/synthesis/cancel",
         "POST settings/ai/chatgpt/synthesis/consent",
         "POST settings/ai/chatgpt/synthesis/generate",
+        "POST settings/ai/provider-egress/dossier-step-entries",
+        "PUT settings/ai/provider-egress",
         "POST settings/ai/chatgpt/synthesis/login/cancel",
         "POST settings/ai/chatgpt/synthesis/login/complete",
         "POST settings/ai/chatgpt/synthesis/login/start",
