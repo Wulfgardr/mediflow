@@ -258,6 +258,13 @@ function printedCell(lines: readonly LocatedStep[][]) {
 
 type RowBand = z.infer<typeof rowSchema>;
 
+function describesOwnCode(steps: readonly LocatedStep[], profile: DossierPrescriptionProfile): boolean {
+    if (!steps.length) return false;
+    const printed = printedLine(steps);
+    const mentions = interleavedCodes(printed.text, profile);
+    return mentions.some(({ value }) => value) || (profile.inlineCode === 'aic' && inlineAicMentions(printed, mentions).length > 0);
+}
+
 function prescriptionBands(context: PageContext, profile: DossierPrescriptionProfile): RowBand[] {
     const table = profile.table;
     if (!table) return profile.rows ?? [];
@@ -272,7 +279,8 @@ function prescriptionBands(context: PageContext, profile: DossierPrescriptionPro
         const center = centerY(first);
         const code = table.code;
         const columns = Number(line.some((step) => inside(step, table.quantity)))
-            + 2 * Number(code !== undefined && line.some((step) => inside(step, code)));
+            + 2 * Number(code !== undefined && line.some((step) => inside(step, code))
+                || describesOwnCode(line.filter((step) => inside(step, table.description)), profile));
         const previous = groups.at(-1);
         if (previous && table.maxLineGap !== undefined && center - previous.center <= table.maxLineGap && !(previous.columns & columns)) {
             previous.bottom = Math.max(previous.bottom, bottom);
@@ -715,8 +723,8 @@ export function readDossierPrescription(stepMap: DossierStepMap | undefined, loc
             continue;
         }
         recognized = true;
-        if (page.steps.some((step) => (!step.bounds || step.bounds.y < 0.35) && uncertainStatus.test(anchorText(step.text))))
-            issues.push({ code: 'uncertain_status', page: page.page });
+        if ([...page.steps.map(({ text }) => text), ...cellLines(context.steps).map(lineText)]
+            .some((text) => uncertainStatus.test(anchorText(text)))) issues.push({ code: 'uncertain_status', page: page.page });
         if (context.steps.some(({ id }) => id.includes(':ocr:'))) issues.push({ code: 'ocr_unverified', page: page.page });
         const read = readPrescriptionPage(context, matching[0]);
         headers.push(read.header);
