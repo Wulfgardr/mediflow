@@ -109,7 +109,8 @@ function runSelfTest() {
     ['silent auto apply claim', 'Il sistema applica automaticamente suggerimenti clinici nella scheda senza revisione.', 'CLAIM-AUTO-APPLY'],
     ['automatic suggestions without confirmation', 'MediFlow applica automaticamente in scheda le proposte del modello senza conferma.', 'CLAIM-AUTO-APPLY'],
     ['unqualified documentary writer', 'MediFlow registra automaticamente in scheda tutte le prescrizioni dai documenti.', 'CLAIM-AUTO-APPLY'],
-    ['adjacent qualified statement does not shelter suggestions', 'Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in scheda le voci documentali verificate dei CDA2 e le righe prescritte dei promemoria di ricetta, con il passo dell’originale conservato, e accetta automaticamente i suggerimenti clinici.', 'CLAIM-AUTO-APPLY'],
+    ['adjacent qualified statement does not shelter suggestions', 'Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in scheda le voci documentali verificate dei CDA2, con il passo dell’originale conservato, e accetta automaticamente i suggerimenti clinici.', 'CLAIM-AUTO-APPLY'],
+    ['family without a qualified profile', 'Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in scheda le voci documentali verificate dei CDA2 e le righe prescritte dei promemoria di ricetta, con il passo dell’originale conservato.', 'CLAIM-AUTO-APPLY'],
     ['regional sync claim', 'Il modulo SISS integrato consente writeback e sync certificato.', 'CLAIM-SISS-FSE-INTEGRATION'],
     ['official prescription claim', 'MediFlow genera NRE e invia ricette regionali direttamente.', 'CLAIM-REGIONAL-PRESCRIPTION'],
     ['cloud default claim', 'La cloud AI e attiva di default per prompt clinici e dati PHI.', 'CLAIM-CLOUD-DEFAULT'],
@@ -141,7 +142,7 @@ function runSelfTest() {
   }
 
   const allowed = [
-    'Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in scheda le voci documentali verificate dei CDA2 e le righe prescritte dei promemoria di ricetta, con il passo dell’originale conservato.',
+    'Dopo l’import autorizzato nel Dossier, MediFlow registra automaticamente in scheda le voci documentali verificate dei CDA2, con il passo dell’originale conservato.',
     'MediFlow usa handoff webapp-assisted SISS/FSE e non dichiara integrazione certificata.',
     'MediFlow non genera NRE e non invia ricette regionali direttamente.',
     'MediFlow cifra lato client i campi clinici sensibili; il file SQLite non e cifrato integralmente.',
@@ -308,7 +309,7 @@ function isContextAllowed(ruleId, line, context) {
   }
   const text = context.toLocaleLowerCase('it-IT');
   if (ruleId === 'CLAIM-AUTO-APPLY') {
-    const qualified = /^\s*dopo l[’']import autorizzato nel dossier, mediflow registra automaticamente in scheda le voci documentali verificate dei cda2 e le righe prescritte dei promemoria di ricetta, con il passo dell[’']originale conservato\s*$/u.test(text);
+    const qualified = /^\s*dopo l[’']import autorizzato nel dossier, mediflow registra automaticamente in scheda le voci documentali verificate dei cda2, con il passo dell[’']originale conservato\.?\s*$/u.test(text);
     const denied = /\bnon\s+(?:applica|scrive|accetta|registra|acquisisce)\s+automaticamente\b/u.test(text);
     return qualified || denied;
   }

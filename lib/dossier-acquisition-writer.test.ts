@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { CDA_CF, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import type { DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
-import { dossierPrescriptionProfileSha256 } from './dossier-prescription-qualification';
+import { DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID, type DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
+import { DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION, dossierPrescriptionProfileSha256 } from './dossier-prescription-qualification';
 import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { sealPatientDocumentFile, openPatientDocumentFile } from './security/attachment-file-envelope';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
@@ -47,11 +47,12 @@ const content = CDA_XML.replace('  <title>', '  <statusCode code="completed"/><e
     .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primaryText);
 const pdf = await syntheticCdaPdf([content], ['Sezione principale', primaryText, 'Data del referto: 29/02/2024', 'Sezione interna', otherText]);
 
-async function fixture(bytes: Uint8Array = pdf, code = CDA_CF) {
+async function fixture(initial: Uint8Array = pdf, code = CDA_CF) {
     const patientId = randomUUID();
     const attachmentId = randomUUID();
-    const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
-    const expected = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 1, freshnessEpoch: 1 };
+    let bytes = initial;
+    let sourceSha256 = createHash('sha256').update(bytes).digest('hex');
+    let expected = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 1, freshnessEpoch: 1 };
     const { data, fileKey } = await sealPatientDocumentFile(new Uint8Array(bytes), master);
     fileKey.fill(0);
     dbServer.insert(patients).values({ id: patientId, firstName: 'Ada', lastName: 'Sintetica', taxCode: code }).run();
@@ -72,6 +73,16 @@ async function fixture(bytes: Uint8Array = pdf, code = CDA_CF) {
             const observed = active(patientId).map(({ id, version }) => ({ id, version }));
             const commit: DossierAcquisitionCommit = { action: 'commit', ...target, ticket: result.ticket, observed, rows };
             return { commit, candidates: result.candidates };
+        },
+        async replace(next: Uint8Array) {
+            const sealedNext = await sealPatientDocumentFile(new Uint8Array(next), master);
+            sealedNext.fileKey.fill(0);
+            bytes = next;
+            sourceSha256 = createHash('sha256').update(next).digest('hex');
+            expected = { sourceRef: createHash('sha256').update(sourceSha256).digest('hex'), revision: expected.revision + 1, freshnessEpoch: 1 };
+            dbServer.update(attachments).set({ data: sealedNext.data, size: next.length, documentSourceRef: expected.sourceRef,
+                documentRevision: expected.revision }).where(eq(attachments.id, attachmentId)).run();
+            return sourceSha256;
         },
         cleanup() {
             dbServer.delete(entries).where(eq(entries.patientId, patientId)).run();
@@ -130,6 +141,28 @@ test('a ticket is bound to the unlocked operator, two valid preparations create 
         assert.deepEqual(done.items.map(item => item.status), ['withdrawn', 'withdrawn']);
         assert.equal(active(target.patientId).length, 0);
         assert.equal(dbServer.transaction(tx => hasActiveDossierAcquisition(tx, target.patientId, target.attachmentId)), false);
+    } finally { cleanup(); }
+});
+
+test('a replacement original after a full withdrawal gets its own receipt, revision and entries', async () => {
+    const { target, prepare, replace, cleanup } = await fixture();
+    try {
+        const before = writer.commit(first, (await prepare()).commit);
+        writer.withdraw(first, target);
+        const withdrawn = writer.load(first, target)!;
+        assert.ok(withdrawn.items.every(item => item.status === 'withdrawn'));
+        const replacementText = 'Conclusione sostitutiva da conservare.';
+        const replacement = await syntheticCdaPdf([content.replace(primaryText, replacementText)],
+            ['Sezione principale', replacementText, 'Data del referto: 29/02/2024', 'Sezione interna', otherText]);
+        const sha256 = await replace(replacement);
+        assert.notEqual(sha256, before.sourceSha256);
+        const after = writer.commit(first, (await prepare()).commit);
+        assert.equal(after.sourceSha256, sha256);
+        assert.ok(after.revision > withdrawn.revision);
+        assert.deepEqual(after.items.map(item => item.status), ['acquired', 'acquired']);
+        assert.deepEqual(writer.load(first, target), after);
+        assert.equal(active(target.patientId).length, 2);
+        assert.ok(await Promise.all(active(target.patientId).map(row => open(row.content))).then(texts => texts.some(text => String(text).includes(replacementText))));
     } finally { cleanup(); }
 });
 
@@ -192,9 +225,34 @@ test('wrong subject and a source with no definitive status get explicit outcomes
 });
 
 
-test('the qualified promemoria reader preserves typed fields, the prescribed role and each citation in the real writer', async () => {
+test('the public promemoria profile is not qualified: every row goes to review with its reason and passages, and nothing is written', async () => {
+    assert.deepEqual(DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION, { [DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID]: { qualified: false } });
     for (const kind of ['medication', 'service'] as const) {
         const { target, prepare, cleanup } = await fixture(await syntheticPrescriptionPdf([prescriptionSheet(kind)]), SYNTHETIC_SUBJECT);
+        try {
+            const { commit, candidates } = await prepare();
+            assert.equal(candidates.length, 0);
+            const receipt = writer.commit(first, commit);
+            assert.equal(receipt.items.length, 2);
+            for (const item of receipt.items) {
+                assert.deepEqual([item.status, item.reason, item.source?.readerProfile], ['review', 'profile_unqualified', DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID]);
+                assert.deepEqual(new Set(item.source?.passages.map(passage => passage.field)),
+                    new Set(['subject', 'nre', 'date', 'kind', 'description', 'quantity', 'code', 'prescriber']));
+            }
+            assert.equal(active(target.patientId).length, 0);
+        } finally { cleanup(); }
+    }
+});
+
+test('a qualified promemoria profile preserves typed fields, the prescribed role and each citation in the real writer', async () => {
+    const profileEnv = 'MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES';
+    const qualificationEnv = 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES';
+    const saved = [process.env[profileEnv], process.env[qualificationEnv]];
+    process.env[profileEnv] = JSON.stringify([privateProfile]);
+    process.env[qualificationEnv] = `${privateProfile.id}@${dossierPrescriptionProfileSha256(privateProfile)}`;
+    try { for (const kind of ['medication', 'service'] as const) {
+        const sheet = prescriptionSheet(kind).map(line => line.text === 'PRESCRIZIONE' ? { ...line, text: 'Modulo sintetico' } : line);
+        const { target, prepare, cleanup } = await fixture(await syntheticPrescriptionPdf([sheet]), SYNTHETIC_SUBJECT);
         try {
             const prepared = await prepare();
             const { commit, candidates } = prepared;
@@ -202,7 +260,7 @@ test('the qualified promemoria reader preserves typed fields, the prescribed rol
             assert.equal(candidates.length, 2, JSON.stringify(receipt.items));
             const role = kind === 'medication' ? 'prescribed_medication' : 'requested_service';
             assert.ok(candidates.every(candidate => candidate.role === role));
-            assert.ok(receipt.items.every(item => item.status === 'acquired' && item.source?.readerProfile === 'dm-2011-allegato-2:v1'));
+            assert.ok(receipt.items.every(item => item.status === 'acquired' && item.source?.readerProfile === privateProfile.id));
             for (const item of receipt.items) {
                 const expected = candidates.find(candidate => candidate.itemId === item.itemId)!;
                 const stored = active(target.patientId).find(row => row.id === item.recordId)!;
@@ -220,6 +278,11 @@ test('the qualified promemoria reader preserves typed fields, the prescribed rol
                     new Set(['subject', 'nre', 'date', 'kind', 'description', 'quantity', 'code', 'prescriber']));
             }
         } finally { cleanup(); }
+    } } finally {
+        for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
+            if (saved[index] === undefined) delete process.env[key];
+            else process.env[key] = saved[index];
+        }
     }
 });
 
@@ -394,3 +457,25 @@ test('an archived chart with the same fiscal code still makes the subject ambigu
 });
 
 test.after(() => dbServer.$client.close());
+
+test('a source whose identity MediFlow cannot read goes to review with its reason, even when the physician saved it', async () => {
+    const { decideVerifiedDossierSource } = await import('./dossier-acquisition-decision');
+    const { extractDossierSourceBytes } = await import('./domain/documents/dossier-extraction-host');
+    const sha256 = createHash('sha256').update(pdf).digest('hex');
+    const patientId = randomUUID();
+    const chart = [{ id: patientId, taxCode: CDA_CF, firstName: 'Ada', lastName: 'Sintetica' }];
+    const extracted = await extractDossierSourceBytes(pdf);
+    assert.equal(extracted.status, 'extracted');
+    assert.equal(extracted.stepMap?.kind, 'paged');
+    const verified = decideVerifiedDossierSource({ extraction: extracted, sha256, fileName: 'banco.pdf', patients: chart, patientId });
+    assert.ok(verified.candidates.length > 0);
+    const scan = decideVerifiedDossierSource({ extraction: { status: 'failed', detail: 'image_or_scan' }, sha256, fileName: 'banco.pdf', patients: chart, patientId });
+    assert.deepEqual(scan, { candidates: [], items: [{ itemId: 'document', status: 'review', reason: 'identity_unverified' }] });
+    const bytes = await syntheticPrescriptionPdf([prescriptionSheet('service'), []]);
+    const prescription = await extractDossierSourceBytes(bytes);
+    const rows = decideVerifiedDossierSource({ extraction: prescription, sha256: createHash('sha256').update(bytes).digest('hex'), fileName: 'promemoria.pdf',
+        patients: [{ ...chart[0], taxCode: SYNTHETIC_SUBJECT }], patientId });
+    assert.equal(rows.candidates.length, 0);
+    assert.deepEqual(rows.items[0], { itemId: 'document', status: 'review', reason: 'identity_unverified' });
+    assert.ok(rows.items.slice(1).length > 0 && rows.items.slice(1).every(item => item.status === 'review' && item.source?.passages.length));
+});

@@ -1083,7 +1083,7 @@ isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e r
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-isolatedTest('Dossier acquisizione verificata registra il CDA2 e il promemoria al salvataggio degli originali', async ({ page, isolatedRuntime }) => {
+isolatedTest('Dossier acquisizione verificata registra il CDA2 e lascia in revisione il promemoria del profilo non qualificato', async ({ page, isolatedRuntime }) => {
     isolatedTest.setTimeout(120_000);
     const pin = '314159';
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-acquisition-'));
@@ -1098,8 +1098,8 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e il promemoria a
         const cda = await syntheticCdaPdf([xml], ['Data del referto: 10/01/2025', 'Sezione principale', narrative]);
         const prescription = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
         const cases = [
-            { name: 'cda', bytes: cda, id: cdaPatient, entries: 1 },
-            { name: 'promemoria', bytes: prescription, id: prescriptionPatient, entries: 2 },
+            { name: 'cda', bytes: cda, id: cdaPatient, entries: 1, review: 0 },
+            { name: 'promemoria', bytes: prescription, id: prescriptionPatient, entries: 0, review: 2 },
         ];
         const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
         try {
@@ -1121,17 +1121,21 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e il promemoria a
                 }
                 await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
                 await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
-                await expect.poll(count, { timeout: 60_000 }).toBe(document.entries);
+                const receiptOf = () => (database.prepare("SELECT redacted_metadata FROM audit_events WHERE event_type = 'dossier.acquisition.recorded'").all() as
+                    { redacted_metadata: string }[]).map(event => JSON.parse(event.redacted_metadata).dossierAcquisition)
+                    .find(item => item.patientId === document.id);
+                await expect.poll(() => Boolean(receiptOf()), { timeout: 60_000 }).toBe(true);
+                expect(count()).toBe(document.entries);
                 const notes = database.prepare('SELECT type, content, metadata FROM entries WHERE patient_id = ?').all(document.id) as
                     { type: string; content: string; metadata: string }[];
                 expect(notes.every(note => note.type === 'note' && /^ENC:/u.test(note.content) && /^ENC:/u.test(note.metadata))).toBe(true);
-                const audit = database.prepare("SELECT redacted_metadata FROM audit_events WHERE event_type = 'dossier.acquisition.recorded'").all() as
-                    { redacted_metadata: string }[];
-                const receipt = audit.map(event => JSON.parse(event.redacted_metadata).dossierAcquisition)
-                    .find(item => item.patientId === document.id);
+                const receipt = receiptOf();
                 expect(receipt.sourceSha256).toBe(createHash('sha256').update(document.bytes).digest('hex'));
                 expect(receipt.items.filter((item: { status: string }) => item.status === 'acquired')).toHaveLength(document.entries);
+                expect(receipt.items.filter((item: { status: string; reason: string }) => item.status === 'review' && item.reason === 'profile_unqualified'))
+                    .toHaveLength(document.review);
                 expect(await attachmentCount(page, document.id)).toBe(1);
+                if (!document.entries) continue;
                 const stored = database.prepare('SELECT data, document_source_ref, document_revision, document_freshness_epoch FROM attachments WHERE id = ?')
                     .get(receipt.attachmentId) as { data: string; document_source_ref: string; document_revision: number; document_freshness_epoch: number };
                 const expected = { sourceRef: stored.document_source_ref, revision: stored.document_revision, freshnessEpoch: stored.document_freshness_epoch };
