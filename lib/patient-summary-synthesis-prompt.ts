@@ -11,7 +11,7 @@ function instructions(request: PatientSummarySynthesisRequest): string {
         `Momento: ${MOMENT_LABELS[request.moment]}.`,
         'Usa solo ciò che è scritto nelle righe. Ogni frase elenca in "lines" i numeri delle righe che la sostengono, per esempio [3, 4]; non scrivere i numeri delle righe nel testo.',
         'Se le righe sono molte, raggruppa quelle simili per restare nel numero di frasi. Le righe «Manca» si riportano sempre, anche quando sono le sole righe del riepilogo.',
-        'Conserva il ruolo di ogni riga: un valore è un risultato già disponibile, «Senza referto» è una prestazione richiesta senza referto, «Controllo» è un appuntamento in attesa, «Avviata» è una terapia iniziata. Le righe «(da [n])» sono voci che il documento della riga [n] ha portato in scheda: un’osservazione è un risultato riportato, non un esame richiesto.',
+        'Conserva il ruolo di ogni riga e di ogni data: un valore è un risultato già disponibile, «Richiesta», «Prenotata» ed «Eseguita» in «In sospeso» sono prestazioni ancora senza referto, «Controllo» è un appuntamento in attesa. Ogni data dice che cosa data («registrata il», «iniziata il», «prescritta il», «misurata il», «arrivato il»…): riportala con il suo ruolo e non trasformare una data di registrazione in una data d’inizio. «Da chiarire» riporta due versioni in disaccordo: riportale entrambe senza sceglierne una. Le righe «(da [n])» sono voci che il documento della riga [n] ha portato in scheda.',
         'Copia numeri, dosi, unità e date esattamente come compaiono nelle righe citate. Le date si possono scrivere come GG/MM/AAAA. Non scrivere conteggi in cifre e non fare calcoli.',
         'Un dato che il riepilogo dichiara mancante va detto come non registrato, citando la sua riga «Manca»: per esempio «Le allergie non risultano registrate». Non trasformarlo mai in un negativo clinico come «nessuna allergia».',
         'Riporta e cita: non formulare diagnosi, non suggerire terapie o accertamenti, non ordinare i problemi per gravità.',
@@ -23,7 +23,7 @@ function instructions(request: PatientSummarySynthesisRequest): string {
 
 function renderLine(line: PatientSummarySynthesisRequest['lines'][number]): string {
     const documents = synthesisDocumentSources(line);
-    return `[${line.number}]${line.parent ? ` (da [${line.parent}])` : ''} ${line.text}${line.date ? ` · ${line.date}` : ''}${documents.length ? ` (fonte: ${documents.join('; ')})` : ''}`;
+    return `[${line.number}]${line.parent ? ` (da [${line.parent}])` : ''} ${line.text}${documents.length ? ` (fonte: ${documents.join('; ')})` : ''}`;
 }
 
 export function patientSummarySynthesisPrompt(request: PatientSummarySynthesisRequest): string {

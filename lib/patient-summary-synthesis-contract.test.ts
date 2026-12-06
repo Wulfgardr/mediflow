@@ -38,7 +38,7 @@ test('la firma delle fonti cambia quando cambia una riga e resta uguale a paritÃ
 });
 
 test('la risposta Ã¨ un JSON chiuso con astensione esplicita', () => {
-    const valid = { abstention: 'none', sentences: [{ text: ' Ramipril  5 mg. ', lines: [3, 3] }], declaredMissing: [8] };
+    const valid = { abstention: 'none', sentences: [{ text: ' Ramipril  5 mg. ', lines: [3, 3] }], declaredMissing: [10] };
     const parsed = parsePatientSummarySynthesisResponse(JSON.stringify(valid));
     assert.ok(parsed.ok);
     if (parsed.ok) assert.deepEqual(parsed.response.sentences, [{ text: 'Ramipril 5 mg.', lines: [3] }]);
