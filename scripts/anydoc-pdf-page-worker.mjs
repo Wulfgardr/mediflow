@@ -724,7 +724,22 @@ if (selfTest === '--self-test=sync-hang') {
 } else {
     try {
         const frame = decodeFrame(await readInput());
-        if (frame?.header?.operation === 'map_text') {
+        if (frame?.header?.operation === 'inspect_cda') {
+            const header = exact(frame.header, ['schemaVersion', 'operation', 'sourceByteLength']);
+            if (!header || header.schemaVersion !== SCHEMA_VERSION || header.sourceByteLength !== frame.body.byteLength
+                || frame.body.byteLength < 1 || frame.body.byteLength > MAX_SOURCE_BYTES) {
+                emitFailure('invalid_request');
+            } else {
+                const reader = new URL('./pdf-cda-reader.mjs', import.meta.url);
+                if (createHash('sha256').update(readFileSync(reader)).digest('hex') !== '13b49892fc9b9f4936538506dd70c4ca3530260184f8244dd676bf00c05f510e') {
+                    throw new EngineUnavailable();
+                }
+                const { inspectPdfCda } = await import('./pdf-cda-reader.mjs');
+                const body = Buffer.from(JSON.stringify(await inspectPdfCda(frame.body)));
+                if (body.length > 1024 * 1024) throw new ResourceLimit();
+                process.stdout.write(encodeFrame({ schemaVersion: SCHEMA_VERSION, status: 'inspected_cda', bodyByteLength: body.length }, [body]));
+            }
+        } else if (frame?.header?.operation === 'map_text') {
             await mapPdfText(frame);
         } else if (frame?.header?.operation === 'recognize_tesseract') {
             const result = await recognizeTesseract(frame);

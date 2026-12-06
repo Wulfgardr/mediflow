@@ -11,10 +11,11 @@ import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_S
     readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '08c3908d6d88fc54606c441fd00d71d3f24ae6443580b7ce84bbd1197555aac4' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '88a0f18a8f1e57d11044f3350753c63bd9a4a23603b31ef60402a9ac9e77819e' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
+const MAX_CDA_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_STDOUT_BYTES = 4 + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + MAX_BODY_BYTES;
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024;
@@ -296,6 +297,28 @@ function parseWorkerFailure(frame: DecodedFrame): AnyDocPdfChildFailure | null {
 function completedFrame(result: RawRunResult): DecodedFrame | AnyDocPdfChildFailure {
     if (result.status === 'failed') return result;
     return decodeFrame(result.output) ?? failure('protocol_error');
+}
+
+export async function runPdfCdaChild(source: Uint8Array): Promise<unknown> {
+    if (!(source instanceof Uint8Array) || types.isProxy(source) || source.byteLength < 1
+        || source.byteLength > MAX_MATERIALIZED_BYTES) return null;
+    const input = encodeFrame({ schemaVersion: ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION,
+        operation: 'inspect_cda', sourceByteLength: source.byteLength }, [Buffer.from(source)]);
+    try {
+        const value = completedFrame(await runOwnedWorker(input, {
+            args: [], timeoutMs: 8_000, maxOutputBytes: MAX_CDA_RESPONSE_BYTES + ANYDOC_PDF_CHILD_MAX_HEADER_BYTES + 4,
+            allowAddons: false,
+        }));
+        if ('reason' in value) return { status: 'abstained', reason: value.reason === 'resource_limit' ? 'resource_limit' : 'unavailable' };
+        const header = exact(value.header, ['schemaVersion', 'status', 'bodyByteLength']);
+        if (!header || header.schemaVersion !== ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION
+            || header.status !== 'inspected_cda' || header.bodyByteLength !== value.body.byteLength
+            || value.body.byteLength < 1 || value.body.byteLength > MAX_CDA_RESPONSE_BYTES) {
+            return parseWorkerFailure(value)?.reason === 'resource_limit' ? { status: 'abstained', reason: 'resource_limit' } : null;
+        }
+        try { return JSON.parse(value.body.toString('utf8')) as unknown; }
+        catch { return null; }
+    } finally { input.fill(0); }
 }
 
 export async function runAnyDocPdfTextMapChild(sourceBytes: Uint8Array): Promise<AnyDocPdfChildFailure

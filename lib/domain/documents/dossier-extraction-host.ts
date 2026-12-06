@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { continueAnyDocImageOrScanWithLocalOcr, type LocalOcrPage } from './anydoc-apple-vision-ocr-composition';
 import { extractAnyDocLocalBytes } from './anydoc-local-extraction-runner';
+import { extractPdfCda } from './pdf-cda-extraction';
 import { runAnyDocPdfTextMapChild } from './anydoc-pdf-child-process-owner';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './attachment-extraction-projection-protocol';
 import { readAttachmentExtractionProjectionBytes } from './attachment-extraction-projection-transport';
@@ -93,9 +94,12 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
     const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
     const id = `dossier-${sourceSha256.slice(0, 32)}`;
     const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+    const cdaResult = pdf ? await extractPdfCda(bytes) : { status: 'absent' } as const;
+    if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
+    const provenance = cdaResult.status === 'absent' ? {} : { cda: cdaResult };
     let result = await extractAnyDocLocalBytes(id, bytes);
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
-    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable' };
+    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
     const imageOrScan = result.status === 'review_required' && result.detail === 'image_or_scan';
     let ocrPages: ReadonlyMap<number, LocalOcrPage> = new Map();
     if (imageOrScan || (!pdf && result.status === 'review_required' && result.detail === 'unsupported_format')) {
@@ -104,7 +108,7 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
         });
         if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     }
-    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable' };
+    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
     const ocr = result.receipt.ocrProvenance;
     const stepMap = pdf
         ? (result.status === 'extracted' || imageOrScan || result.detail === 'empty_extraction')
@@ -115,11 +119,11 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
             : result.status === 'extracted' ? unpaginatedMap(sourceSha256, result.markdown) : undefined;
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     if (result.status !== 'extracted') {
-        return { status: 'failed', detail: result.detail, ...(stepMap ? { stepMap } : {}) };
+        return { status: 'failed', detail: result.detail, ...provenance, ...(stepMap ? { stepMap } : {}) };
     }
     return { status: 'extracted', markdown: result.markdown,
         ocr: ocr ? { pageCount: ocr.pageCount, ocrPageCount: ocr.ocrPageCount } : null,
-        ...(stepMap ? { stepMap } : {}) };
+        ...provenance, ...(stepMap ? { stepMap } : {}) };
 }
 
 export async function extractDossierSource(request: Request): Promise<DossierExtractionHostOutcome> {

@@ -15,6 +15,8 @@ import Link from 'next/link';
 import { DossierEvidenceText, splitDossierPassage } from '@/components/dossier-evidence';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import PrivacyBlur from '@/components/privacy-blur';
+import { DossierCdaEvidence } from './dossier-cda-evidence';
+import { cdaFactIsSupported, dossierCdaReferences } from '@/lib/domain/documents/dossier-cda-facts';
 import { useSecurity } from '@/components/security-provider';
 import PatientDocumentCreate from '@/components/patient-document-create';
 import DossierBatchPatients from '@/components/dossier-batch-patients';
@@ -128,7 +130,7 @@ function inputFiles(list: FileList): DossierInputFile[] {
 
 const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
     manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Parser locale: laboratorio', 'parser:exemption': 'Parser locale: esenzione',
-    'parser:icd': 'Parser locale: codice ICD', 'parser:section': 'Parser locale: sezione', 'parser:scale': 'Parser locale: scala', 'parser:document': 'Parser locale: documento intero',
+    'parser:cda': 'Allegato CDA2', 'parser:icd': 'Parser locale: codice ICD', 'parser:section': 'Parser locale: sezione', 'parser:scale': 'Parser locale: scala', 'parser:document': 'Parser locale: documento intero',
 };
 
 function groupTitle(key: string, sources: DossierDraftGroup['sources']): string {
@@ -488,6 +490,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 <td role="cell" data-label="File"><PrivacyBlur>{source.relativePath}</PrivacyBlur>
                                                     <small className={styles.muted}>{source.classification.reason}</small></td>
                                                 <td role="cell" data-label="Lettura">{source.status === 'already_imported' ? null : describeExtraction(source)}
+                                                    {source.cda ? <DossierCdaEvidence cda={source.cda} stepMap={source.extraction.stepMap} /> : null}
                                                     {source.categoryLabel ? <small data-testid="dossier-source-category">Categoria: {source.categoryLabel}</small> : null}
                                                     <small>{source.documentDate ? `Data: ${source.documentDate.value}` : 'Nessuna data esplicita'}</small>
                                                     {source.status === 'already_imported' ? null : <>
@@ -712,8 +715,12 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
         setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? change(fact) : fact) }));
-    const acceptedReady = record.facts.filter((fact) => fact.decision === 'accepted' && !written(fact) && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
+    const cdaReferences = dossierCdaReferences(record.cda, record.extraction.stepMap);
+    const supported = (fact: DossierFact) => cdaFactIsSupported(fact, record.cda, document.textVerified ? document.text : null,
+        units, cdaReferences.sections, cdaReferences.documentDate);
+    const acceptedReady = record.facts.filter((fact) => fact.decision === 'accepted' && !written(fact) && supported(fact)
+        && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
     const textUnits = units.map((unit) => ({ unit, text: unitText(document.text ?? '', unit) }));
     const unitTexts = new Map<number, string | null>();
     for (const { unit, text } of textUnits) {
@@ -765,6 +772,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 <span>{record.extractionAttempts?.length ? formatCountLabel(record.extractionAttempts.length, 'tentativo registrato', 'tentativi registrati') : ''}</span>
                 <button type="button" className="mf-button-secondary" disabled={busy || dirty} onClick={() => { void onRetry(); }}>Riprova l’estrazione dall’originale</button>
             </div> : null}
+            {record.cda ? <DossierCdaEvidence cda={record.cda} stepMap={record.extraction.stepMap} /> : null}
             {document.text !== null ? <details className={styles.disclosure} ref={fullTextRef} id={`${ids}-full-text`}>
                 <summary>Testo completo{document.textVerified ? '' : ' (non verificato)'}</summary>
                 <dl>{textUnits.map(({ unit, text }, position) => <div key={`${unit.index}:${position}`}><dt>{unit.kind === 'page' ? `Pagina ${unit.index}` : 'Documento'}</dt>
@@ -786,11 +794,18 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const applied = latestAppliedOutcome(record, fact.factId);
                     const locked = written(fact) || busy || Boolean(record.pendingWrites?.some((claim) => claim.factId === fact.factId));
                     const evidence = fact.evidence;
+                    const sourceIsCurrent = supported(fact);
+                    const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>
                         <td role="cell" data-label="Contenuto">
                             {evidence ? <small>Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
+                            {fact.cdaEvidence && sourceIsCurrent ? <small data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>
+                                Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
+                            {documentDate && fact.values.date === documentDate.xml.day ?
+                                <small data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
+                            {record.cda && !sourceIsCurrent && !written(fact) ? <small>Serve un riscontro nel PDF e nel CDA2.</small> : null}
                             {canShowEvidence && <button type="button" className="mf-button-secondary" aria-controls={`${ids}-full-text`}
                                 onClick={() => showEvidence(fact)}>Mostra nel testo</button>}
                             {fact.values.textSource === 'document' ? <small>Testo: il testo completo del documento, conservato sopra.</small> : null}
@@ -840,18 +855,18 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             </table>
             {document.residual.length ? <details className={styles.disclosure} data-testid="dossier-residual">
                 <summary>Testo non strutturato: {formatCountLabel(document.residual.length, 'segmento', 'segmenti')} senza proposta</summary>
-                <p className={styles.muted}>Questi passaggi restano nel testo conservato. Aggiungi un’informazione se contengono dati utili, poi conferma il residuo.</p>
+                {!record.cda ? <p className={styles.muted}>Questi passaggi restano nel testo conservato. Aggiungi un’informazione se contengono dati utili, poi conferma il residuo.</p> : null}
                 <dl>{document.residual.map((segment) => <div key={`${segment.unit}-${segment.start}`}><dt>Unità {segment.unit}</dt>
                     <dd><PrivacyBlur>{segment.excerpt}</PrivacyBlur></dd></div>)}</dl>
             </details> : null}
-            <div className={styles.actions}>
+            {!record.cda ? <div className={styles.actions}>
                 <label htmlFor={`${ids}-new-kind`}>Aggiungi un’informazione omessa</label>
                 <select id={`${ids}-new-kind`} value={newKind} disabled={busy} onChange={(event) => setNewKind(event.currentTarget.value as DossierFactKind)}>
                     {(Object.keys(DOSSIER_FACT_KIND_LABELS) as DossierFactKind[]).map((kind) => <option key={kind} value={kind}>{DOSSIER_FACT_KIND_LABELS[kind]}</option>)}
                 </select>
                 <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => setDraft((current) => ({ ...current,
                     facts: [...current.facts, createManualDossierFact(newKind, { ...Object.fromEntries(FIELDS[newKind].map((field) => [field.name, ''])), ...DEFAULT_VALUES[newKind] }, crypto.randomUUID())] }))}>Aggiungi</button>
-            </div>
+            </div> : null}
             <label className={styles.consent}>
                 <input type="checkbox" checked={draft.residualReview.state === 'acknowledged'} disabled={busy}
                     onChange={(event) => { const checked = event.currentTarget.checked; setDraft((current) => ({ ...current, residualReview: checked ? { state: 'acknowledged', at: new Date().toISOString() } : { state: 'pending' } })); }} />
