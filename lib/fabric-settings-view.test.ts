@@ -61,7 +61,7 @@ test('describes executable and terminally unavailable capabilities without impli
 test('maps every Fabric capability to an Italian label', () => {
     const expected = [...GENERATIVE_CAPABILITY_IDS, ...DETERMINISTIC_CAPABILITY_IDS].sort();
     assert.deepEqual(Object.keys(FABRIC_CAPABILITY_LABELS).sort(), expected);
-    assert.equal(expected.length, 16);
+    assert.equal(expected.length, 17);
 });
 
 test('maps every venue and observation reason exhaustively', () => {
@@ -135,7 +135,7 @@ test('rejects every non-canonical capability field and unexpected status key', (
         capabilities: Array<Record<string, unknown>>;
         providerDisclosure: { providers: Array<Record<string, unknown>> };
     };
-    assert.equal(parseFabricSnapshotPair(valid(), observability).status.capabilities.length, 16);
+    assert.equal(parseFabricSnapshotPair(valid(), observability).status.capabilities.length, 17);
 
     const mutations: Array<readonly [string, (status: ReturnType<typeof valid>) => void]> = [
         ['missing availability disposition', (status) => { delete status.capabilities[0].availabilityDisposition; }],
