@@ -4,7 +4,7 @@ import { degrees, PDFDocument } from 'pdf-lib';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
-import { CDA_CF, CDA_XML } from '../lib/domain/documents/fixtures/pdf-cda-fixture';
+import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture';
 import { prescriptionSheet, syntheticPrescriptionPdf } from '../lib/domain/documents/fixtures/dossier-prescription-fixture';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
@@ -67,93 +67,85 @@ async function assertHighlightedInk(viewer: Locator, field: string, kind: 'pdf' 
     expect(ink).toBeGreaterThan(0);
 }
 
-test('Dossier e diario mostrano la fonte e conservano la rettifica durante il ritiro', async ({ page }, info) => {
+test('Dossier e diario mostrano la fonte, i dubbi con il motivo e conservano la rettifica durante il ritiro', async ({ page }, info) => {
     test.setTimeout(150_000);
-    const subject = syntheticTaxCode(604);
     await bootstrapUnlockedSession(page, PIN);
-    const patientId = await createSyntheticPatient(page, subject);
-    const rows = prescriptionSheet('medication', { subject });
+    const patientId = await createSyntheticPatient(page, CDA_CF);
+    const [primary, secondary] = ['Conclusione sintetica da conservare.', 'Passo interno sintetico.'];
+    const xml = CDA_XML.replace('  <title>', '  <statusCode code="completed"/><effectiveTime value="20240229"/><title>')
+        .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primary)
+        .replace('Passo interno &amp; prova.', secondary);
+    const report = await syntheticCdaPdf([xml], ['Sezione principale', primary, 'Data del referto: 29/02/2024', 'Sezione interna', secondary]);
+    const rows = prescriptionSheet('medication', { subject: CDA_CF });
     const prescription = await syntheticPrescriptionPdf([[...rows,
-        { text: 'Prodotto fittizio Gamma AIC: 000000033', x: 0.116, y: 0.522, size: 5 },
-        { text: '1', x: 0.382, y: 0.522, size: 5 },
-        { text: 'Prodotto fittizio Delta AIC: 000000044', x: 0.116, y: 0.535, size: 5 },
+        { text: 'Prodotto fittizio Delta AIC: 000000044', x: 0.116, y: 0.522, size: 5 },
     ]]);
-    const noRows = await syntheticPrescriptionPdf([rows.filter(line => line.y < 0.486 || line.y > 0.538)]);
     const panel = await acquire(page, patientId, [
-        { name: 'prescrizione-sintetica.pdf', bytes: prescription }, { name: 'promemoria-senza-righe.pdf', bytes: noRows },
+        { name: 'relazione-sintetica.pdf', bytes: report }, { name: 'prescrizione-sintetica.pdf', bytes: prescription },
     ]);
-    const review = panel.getByTestId('dossier-document').filter({ hasText: 'prescrizione-sintetica.pdf' });
+    const review = panel.getByTestId('dossier-document').filter({ hasText: 'relazione-sintetica.pdf' });
     const cases = review.getByTestId('dossier-acquisition-item');
-    await expect(cases.filter({ hasText: 'Farmaco prescritto' }).locator('strong', { hasText: /^Acquisita$/u })).toHaveCount(3);
-    const doubt = cases.filter({ hasText: 'Prodotto fittizio Delta' });
+    await expect(cases.locator('strong', { hasText: /^Acquisita$/u })).toHaveCount(2);
+    const reminder = panel.getByTestId('dossier-document').filter({ hasText: 'prescrizione-sintetica.pdf' });
+    const reminderRows = reminder.getByTestId('dossier-acquisition-item');
+    await expect(reminderRows.filter({ hasText: 'Prodotto fittizio Alfa' })).toContainText('Famiglia documentale senza un profilo di lettura verificato.');
+    await expect(reminderRows.locator('[data-status="acquired"]')).toHaveCount(0);
+    const doubt = reminderRows.filter({ hasText: 'Prodotto fittizio Delta' });
     await expect(doubt).toHaveAttribute('data-status', 'review');
     await expect(doubt).toContainText('Manca la quantità prescritta.');
-    await expect(review.getByTestId('dossier-fact')).toHaveCount(0);
     await doubt.getByRole('button', { name: 'Apri fonte' }).click();
-    const viewer = page.getByRole('dialog', { name: 'prescrizione-sintetica.pdf' });
-    await expect(viewer).toContainText('Manca la quantità prescritta.');
-    await assertHighlightedInk(viewer, 'description');
-    await viewer.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    const reminderViewer = page.getByRole('dialog', { name: 'prescrizione-sintetica.pdf' });
+    await expect(reminderViewer).toContainText('Manca la quantità prescritta.');
+    await assertHighlightedInk(reminderViewer, 'description');
+    await reminderViewer.screenshot({ path: info.outputPath('dubbio-con-motivo.png') });
+    await reminderViewer.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
-    const empty = panel.getByTestId('dossier-document').filter({ hasText: 'promemoria-senza-righe.pdf' });
-    await expect(empty.getByTestId('dossier-acquisition-item')).toContainText('Nessuna riga di prescrizione leggibile.');
-    await empty.getByRole('button', { name: 'Apri fonte' }).click();
-    const header = page.getByRole('dialog', { name: 'promemoria-senza-righe.pdf' });
-    await expect(header.getByLabel('Passo nel documento')).toBeVisible();
-    await header.getByRole('button', { name: 'Chiudi', exact: true }).click();
-
-    const copy = await PDFDocument.load(prescription);
+    const copy = await PDFDocument.load(report);
     copy.setTitle('Seconda copia sintetica');
     await acquire(page, patientId, [{ name: 'seconda-copia.pdf', bytes: await copy.save() }]);
     const duplicate = panel.getByTestId('dossier-document').filter({ hasText: 'seconda-copia.pdf' });
-    await expect(duplicate.locator('[data-status="already_present"]')).toHaveCount(3);
+    await expect(duplicate.locator('[data-status="already_present"]')).toHaveCount(2);
     await expect(duplicate.getByRole('button', { name: /Ritira/u })).toHaveCount(0);
 
     let diary = await openDiary(page, patientId);
-    await expect(diary.getByRole('button', { name: 'Acquisita dal documento' })).toHaveCount(3);
+    await expect(diary.getByRole('button', { name: 'Acquisita dal documento' })).toHaveCount(2);
     await page.reload();
     await unlockIfNeeded(page, PIN);
     await openPatientSection(page, 'diario');
-    const beta = diary.filter({ hasText: 'Prodotto fittizio Beta' });
-    await beta.getByRole('button', { name: 'Acquisita dal documento' }).click();
-    await assertHighlightedInk(viewer, 'description');
-    await expect.poll(() => viewer.getByTestId('document-passage-highlight').count()).toBeGreaterThan(1);
-    await viewer.getByLabel('Passo nel documento').selectOption({ label: 'Quantità · pagina 1' });
-    await viewer.getByLabel('Zoom PDF').selectOption('150');
-    await assertHighlightedInk(viewer, 'quantity');
-    await viewer.getByLabel('Zoom PDF').selectOption('100');
+    const corrected = diary.filter({ hasText: secondary });
+    await corrected.getByRole('button', { name: 'Acquisita dal documento' }).click();
+    const viewer = page.getByRole('dialog', { name: 'relazione-sintetica.pdf' });
+    await assertHighlightedInk(viewer, 'title');
     await viewer.screenshot({ path: info.outputPath('fonte-nel-diario.png') });
     await viewer.getByRole('button', { name: 'Salva originale', exact: true }).click();
     const download = page.waitForEvent('download');
     await viewer.getByRole('button', { name: 'Salva copia decifrata', exact: true }).click();
     expect(createHash('sha256').update(await readFile(await (await download).path())).digest('hex'))
-        .toBe(createHash('sha256').update(prescription).digest('hex'));
+        .toBe(createHash('sha256').update(report).digest('hex'));
     await viewer.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
-    await beta.getByRole('button', { name: 'Rettifica', exact: true }).click();
-    await beta.getByRole('textbox', { name: 'Testo della rettifica' }).fill('Rettifica sintetica successiva.');
-    await beta.getByRole('button', { name: 'Salva rettifica', exact: true }).click();
-    await expect(beta).toContainText('Rettifica sintetica successiva.');
+    await corrected.getByRole('button', { name: 'Rettifica', exact: true }).click();
+    await corrected.getByRole('textbox', { name: 'Testo della rettifica' }).fill('Rettifica sintetica successiva.');
+    await corrected.getByRole('button', { name: 'Salva rettifica', exact: true }).click();
+    await expect(corrected).toContainText('Rettifica sintetica successiva.');
 
     await openUnlockedDocument(page, `/patients/import/dossier?patientId=${encodeURIComponent(patientId)}`, PIN);
-    const alfa = cases.filter({ hasText: 'Prodotto fittizio Alfa' });
-    await alfa.getByRole('button', { name: 'Ritira voce', exact: true }).click();
+    const [principal, internal] = [cases.nth(0), cases.nth(1)];
+    await principal.getByRole('button', { name: 'Ritira voce', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Ritira', exact: true }).click();
-    await expect(alfa).toHaveAttribute('data-status', 'withdrawn');
-    await expect(cases.locator('strong', { hasText: /^Acquisita$/u })).toHaveCount(2);
+    await expect(principal).toHaveAttribute('data-status', 'withdrawn');
+    await expect(cases.locator('strong', { hasText: /^Acquisita$/u })).toHaveCount(1);
     await review.getByRole('button', { name: 'Ritira acquisizione del documento', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Ritira', exact: true }).click();
-    await expect(cases.filter({ hasText: 'Prodotto fittizio Gamma' })).toHaveAttribute('data-status', 'withdrawn');
-    const blocked = cases.filter({ hasText: 'Prodotto fittizio Beta' });
-    await expect(blocked).toHaveAttribute('data-status', 'withdrawal_blocked');
-    await expect(blocked).toContainText('La voce è stata modificata dopo l’acquisizione');
+    await expect(internal).toHaveAttribute('data-status', 'withdrawal_blocked');
+    await expect(internal).toContainText('La voce è stata modificata dopo l’acquisizione');
     await expect(doubt).toHaveAttribute('data-status', 'review');
     await review.screenshot({ path: info.outputPath('esiti-ritiro-dossier.png') });
 
     await page.reload();
     await unlockIfNeeded(page, PIN);
-    await expect(alfa).toHaveAttribute('data-status', 'withdrawn');
-    await expect(blocked).toHaveAttribute('data-status', 'withdrawal_blocked');
+    await expect(principal).toHaveAttribute('data-status', 'withdrawn');
+    await expect(internal).toHaveAttribute('data-status', 'withdrawal_blocked');
     diary = await openDiary(page, patientId);
     await expect(diary).toHaveCount(1);
     await expect(diary).toContainText('Rettifica sintetica successiva.');
