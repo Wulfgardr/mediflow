@@ -31,3 +31,7 @@ Si confrontano le versioni prima e dopo sugli stessi documenti, deduplicati per 
 | Proposte utilizzabili | Il 100% delle proposte esposte come utilizzabili deve risolvere i propri passi nella versione corrente. I casi sintetici privi di riscontro, con soggetti discordanti o senza conferma del medico devono produrre zero scritture cliniche. |
 
 La copertura misura quanto il medico può ritrovare nella fonte. L’accuratezza del giudizio clinico richiede una verifica distinta. Ogni famiglia successiva dichiara prima della prova le zone attese, la soglia e i motivi di astensione. I risultati del corpus e i materiali di verifica restano in locale.
+
+## Aggiornamento del 6 dicembre 2026
+
+Il percorso con conferma esplicita descrive la prima consegna. Per l’acquisizione delle voci deterministiche complete e la revisione motivata dei casi dubbi si applica l’[ADR 0212](./0212-acquisizione-documentale-verificata.md).
