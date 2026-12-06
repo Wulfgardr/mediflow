@@ -515,7 +515,7 @@ function attachRegionalCode(text: string, profile: DossierPrescriptionProfile, m
     return { ...mention, end, regional: { value: match[1].toUpperCase(), span: { start: end - match[1].length - 2, end } } };
 }
 
-function inlineAicMentions(printed: PrintedCell, qualified: readonly CodeMention[]): CodeMention[] {
+function inlineAicMentions(printed: Pick<PrintedCell, 'text' | 'spans'>, qualified: readonly CodeMention[]): CodeMention[] {
     return [...printed.text.matchAll(/(?<!\S)\d{9}(?!\S)/gu)].flatMap((match) => {
         const start = match.index;
         const end = start + match[0].length;
