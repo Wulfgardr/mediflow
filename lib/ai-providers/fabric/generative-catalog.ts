@@ -78,4 +78,18 @@ export const GENERATIVE_CAPABILITY_DESCRIPTORS: Readonly<
         contractSchema: 'mediflow.dossier.step-entries.response.v1',
         entryPoint: 'lib/ai-providers/fabric/dossier-step-entries-operation.ts',
     }),
+    patient_summary_synthesis: Object.freeze({
+        id: 'patient_summary_synthesis',
+        class: 'generative',
+        operation: 'synthesis',
+        authorityPlane: 'clinical_application',
+        dataClass: 'clinical',
+        venues: GENERATIVE_VENUES,
+        egressProfileId: 'local_only',
+        review: 'review_first',
+        availabilityDisposition: 'proposal_only',
+        killSwitch: null,
+        contractSchema: 'mediflow.patient-summary.synthesis.response.v1',
+        entryPoint: 'lib/ai-providers/fabric/patient-summary-synthesis-operation.ts',
+    }),
 });

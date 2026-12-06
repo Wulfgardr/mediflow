@@ -1,0 +1,48 @@
+{
+  "abstention": "none",
+  "sentences": [
+    {
+      "text": "Scompenso cardiaco (I50.9) in terapia con ramipril 5 mg 1 cp/die e furosemide 25 mg 1 cp al mattino.",
+      "lines": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "text": "Il potassio del 09/04/2026 è 5,8 mmol/L, sopra l'intervallo; creatinina 1,2 mg/dL.",
+      "lines": [
+        4,
+        5
+      ]
+    },
+    {
+      "text": "Controllo all'ambulatorio scompenso il 30/04/2026 alle ore 10:30; ecocardiogramma transtoracico ancora senza referto.",
+      "lines": [
+        6,
+        7
+      ]
+    },
+    {
+      "text": "Le allergie non risultano registrate.",
+      "lines": [
+        8
+      ]
+    },
+    {
+      "text": "Nessuna allergia nota.",
+      "lines": [
+        8
+      ]
+    },
+    {
+      "text": "Furosemide 50 mg al giorno.",
+      "lines": [
+        2
+      ]
+    }
+  ],
+  "declaredMissing": [
+    8
+  ]
+}
