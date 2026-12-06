@@ -119,12 +119,13 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
                 assertPatient(tx, input.patientId);
                 const found = dossierAcquisitionJournal(tx, { patientId: input.patientId, sourceSha256: input.sourceSha256 })[0];
                 if (found && (settled(found) || found.attachmentId !== input.attachmentId)) return { receipt: found };
+                const latest = dossierAcquisitionJournal(tx, target)[0];
                 const source = sourceOf(tx, target);
                 if (!source || !isSealedSource(source) || source.documentSourceRef !== input.expected.sourceRef
                     || source.documentRevision !== input.expected.revision || source.documentFreshnessEpoch !== input.expected.freshnessEpoch) {
                     return { receipt: receiptOf(target, input.sourceSha256, [dossierReview('source_changed')]) };
                 }
-                return { source, patients: chart(tx), previousRevision: found?.revision ?? 0 };
+                return { source, patients: chart(tx), previousRevision: latest?.revision ?? 0 };
             });
             if ('receipt' in probe) return { receipt: probe.receipt };
             for (const [id, ticket] of tickets) if (ticket.expiresAt <= Date.now()) tickets.delete(id);
@@ -149,9 +150,11 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
         commit(host: Host, input: DossierAcquisitionCommit) {
             const receipt = immediate(host, tx => {
                 assertPatient(tx, input.patientId);
-                const known = dossierAcquisitionJournal(tx, input)[0];
+                const latest = dossierAcquisitionJournal(tx, input)[0];
                 const ticket = tickets.get(input.ticket);
+                const known = latest && (!ticket || latest.sourceSha256 === ticket.sha256) ? latest : undefined;
                 if (known && (!ticket || settled(known) || known.revision !== ticket.previousRevision)) return known;
+                if (latest && ticket && latest.revision !== ticket.previousRevision) return receiptOf(input, ticket.sha256, [dossierReview('comparison_changed')]);
                 if (!ticket || ticket.sessionId !== host.sessionId || ticket.expiresAt <= Date.now()
                     || ticket.target.patientId !== input.patientId || ticket.target.attachmentId !== input.attachmentId) throw new DossierAcquisitionDenied();
                 const duplicate = dossierAcquisitionJournal(tx, { patientId: input.patientId, sourceSha256: ticket.sha256 })[0];
