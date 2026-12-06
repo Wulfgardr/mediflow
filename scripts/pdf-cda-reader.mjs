@@ -231,6 +231,8 @@ function parseCda(root, bytes) {
     const statuses = [...children(root, 'statusCode'), ...children(root, 'statusCode', SDTC)];
     if (statuses.some((status) => attr(status, 'code') !== 'completed')
         || statuses.length > 1 || /\b(?:bozza|draft|preliminar[ey])\b/iu.test(title)) throw new Draft();
+    const completion = statuses.length === 1 && !attr(statuses[0], 'nullFlavor')
+        ? { path: '/ClinicalDocument[1]/statusCode[1]/@code', value: 'completed' } : undefined;
     const patient = subject(root);
     const documentDate = headerDocumentDate(root);
     const body = single(single(root, 'component'), 'structuredBody');
@@ -288,7 +290,7 @@ function parseCda(root, bytes) {
     }
     if (!sections.some((section) => section.narrative) && !hasCodedEntry) throw new InvalidCda();
     const coverage = sections.some((section) => section.codesOmitted) ? { coverage: 'partial' } : {};
-    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage, ...(documentDate ? { documentDate } : {}) };
+    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage, ...(completion ? { completion } : {}), ...(documentDate ? { documentDate } : {}) };
 }
 
 export async function inspectPdfCda(source) {

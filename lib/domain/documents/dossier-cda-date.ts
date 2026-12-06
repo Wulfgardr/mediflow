@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { cdaAcquisitionDateRoleSchema } from '../../dossier-acquisition-receipt';
+import { explicitDossierDateSpans } from './dossier-explicit-date';
 import type { DossierFact } from './dossier-import';
 import { readDossierStepBounds, readDossierStepMap } from './dossier-step-map';
-import type { CdaPdfSteps, DossierCda } from './pdf-cda-source';
+import type { CdaPageReference, CdaPdfSteps, DossierCda } from './pdf-cda-source';
 
 const DATE_PATH = '/ClinicalDocument[1]/effectiveTime[1]/@value';
 const DIGEST = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -25,6 +27,11 @@ const VISIBLE_DATE = String.raw`(?<![\p{L}\p{N}/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}(
 const DATE_OCCURRENCES = new RegExp(VISIBLE_DATE, 'gu');
 const DATE_LITERAL = new RegExp(VISIBLE_DATE, 'u');
 const DOCUMENT_DATE_LABEL = /\bdata\s+(?:(?:del|della|di)\s+)?(?:documento|referto|emissione|refertazione|creazione)\b/giu;
+type NarrativeDateRole = Exclude<z.infer<typeof cdaAcquisitionDateRoleSchema>, 'document_creation'>;
+const NARRATIVE_ROLES = new Map<string, NarrativeDateRole>([
+    ['referto', 'document_date'], ['refertazione', 'document_date'], ['emissione', 'document_date'], ['documento', 'document_date'],
+    ['visita', 'visit'], ['esame', 'exam'], ['dimissione', 'discharge'],
+]);
 const NARRATIVE_DATE_LABEL = /\bdata\s+(?:(?:del|della|di)\s+)?(?:documento|referto|emissione|refertazione|creazione|nascita|prelievo|visita|esame|prescrizione|dimissione|accettazione|ricovero)\b/iu;
 const NARRATIVE_DATE = /(?<!\p{N})\p{N}{1,4}\s*[./-]\s*\p{N}{1,2}\s*[./-]\s*\p{N}{1,4}(?!\p{N})|\b(?:19|20)\d{6}\b|\b\d{1,2}\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/iu;
 
@@ -107,4 +114,20 @@ export function cdaFactUsesVerifiedDocumentDate(
     const expected = cdaDocumentDateForNarrative(evidence, narrative);
     return expected !== undefined && fact.kind === 'document_entry' && fact.origin === 'parser:cda'
         && fact.values.date === expected.xml.day && sameCdaDocumentDateEvidence(fact.cdaEvidence?.documentDate, expected);
+}
+
+export function cdaNarrativeDateEvidence(narrative: string, page: CdaPageReference) {
+    const text = narrative.normalize('NFC').replace(/\s+/gu, ' ').trim();
+    const [label, ...otherLabels] = explicitDossierDateSpans(text);
+    const allDates = [...text.matchAll(new RegExp(NARRATIVE_DATE.source, 'giu'))];
+    const role = label?.role && NARRATIVE_ROLES.get(label.role);
+    if (!role || !label.date || otherLabels.length || allDates.length !== 1) return undefined;
+    const [literal] = allDates;
+    if (literal.index < label.start || literal.index + literal[0].length !== label.end) return undefined;
+    const steps = [{ stepId: page.stepId, bounds: page.bounds, narrativeStart: 0 }, ...page.additionalSteps ?? []];
+    const positions = steps.flatMap(({ stepId, bounds, narrativeStart }, index) => {
+        const end = steps[index + 1]?.narrativeStart ?? text.length;
+        return narrativeStart < label.end && label.start < end ? [{ page: page.page, stepId, bounds }] : [];
+    });
+    return { day: label.date, role, positions };
 }
