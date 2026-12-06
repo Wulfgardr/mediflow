@@ -249,14 +249,18 @@ const lineText = (steps: readonly LocatedStep[]) => printedLine(steps).text;
 
 function printedCell(lines: readonly LocatedStep[][]) {
     let text = '';
+    const breaks: number[] = [];
     const spans = lines.flatMap((line, index) => {
-        if (index) text += ' ';
+        if (index) {
+            breaks.push(text.length);
+            text += ' ';
+        }
         const offset = text.length;
         const printed = printedLine(line);
         text += printed.text;
         return printed.spans.map(({ step, start, end }) => ({ step, start: start + offset, end: end + offset }));
     });
-    return { text, spans };
+    return { text, spans, breaks };
 }
 
 type RowBand = z.infer<typeof rowSchema>;
@@ -530,7 +534,11 @@ function withoutCodeRanges(printed: PrintedCell, mentions: readonly CodeMention[
         cursor = Math.max(cursor, end);
     }
     if (cursor < printed.text.length) ranges.push({ start: cursor, end: printed.text.length });
-    const textRanges = ranges.flatMap(({ start, end }) => {
+    const physical = ranges.flatMap(({ start, end }) => {
+        const cuts = printed.breaks.filter((position) => position > start && position < end);
+        return [start, ...cuts].map((from, index) => ({ start: from, end: cuts[index] ?? end }));
+    });
+    const textRanges = physical.flatMap(({ start, end }) => {
         const raw = printed.text.slice(start, end);
         const leading = raw.trimStart().replace(/^[-–](?:\s+|$)/u, '').trimStart();
         const content = leading.trimEnd().replace(/(?:^|\s+)[-–]$/u, '').trimEnd();
