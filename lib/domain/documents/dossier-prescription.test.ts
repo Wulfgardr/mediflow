@@ -214,6 +214,18 @@ test('a prescription marked annulled and a conflicting total preserve the printe
     }
 });
 
+test('a cancellation printed anywhere on the page, even split across steps, blocks every row', async () => {
+    for (const marks of [
+        [{ text: 'Ricetta annullata', x: 0.6, y: 0.66 }],
+        [{ text: 'Ricetta', x: 0.116, y: 0.9 }, { text: 'annullata', x: 0.16, y: 0.9 }],
+    ]) {
+        const { result } = await read([...prescriptionSheet('service'), ...marks]);
+        assert.equal(result.rows.length, 2);
+        assert.ok(result.issues.some(({ code }) => code === 'uncertain_status'));
+        for (const row of result.rows) assert.equal(verifyDossierPrescriptionRow(result, row), null);
+    }
+});
+
 test('a prescription with no readable item keeps its header as an occurrence', async () => {
     const sheet = prescriptionSheet('medication').filter(({ y }) => y < 0.486 || y >= 0.538);
     const { result } = await read(sheet);
@@ -289,6 +301,22 @@ test('a configured table handles uneven spacing, continuation lines, a missing q
     assert.equal(verifyDossierPrescriptionRow(result, missing), null);
     assert.equal(verifyDossierPrescriptionRow(result, last), last);
     for (const row of [first, second, last]) checkCitations(map, { ...result, rows: [row] });
+});
+
+test('a nearby line with its own code opens a new item instead of borrowing the previous quantity', async () => {
+    const sheet = variableSheet.map((step) => step.text === 'ID.Voce:000000011 Prodotto Alfa'
+        ? { ...step, text: 'Codice prestazione: 99.12.A Prestazione Alfa' }
+        : step.text === 'confezione di prova' ? { ...step, text: 'Codice prestazione: 99.12.A Prestazione Alfa bis' } : step);
+    const { map } = await read(sheet);
+    const result = readDossierPrescription(map, [variableProfile]);
+    const [first, repeated] = result.rows;
+    assert.deepEqual([first, repeated].map(({ fields }) => [fields.description?.value, fields.code?.value, fields.quantity?.value]), [
+        ['Prestazione Alfa', '99.12.A', 2],
+        ['Prestazione Alfa bis', '99.12.A', undefined],
+    ]);
+    assert.ok(repeated.issues.some(({ field, code }) => field === 'quantity' && code === 'missing'));
+    assert.equal(verifyDossierPrescriptionRow(result, repeated), null);
+    assert.equal(first.fields.description?.citations.length, 1);
 });
 
 test('rejects gaps between NRE segments and conflicts between a stated type and a verified code zone', async () => {
