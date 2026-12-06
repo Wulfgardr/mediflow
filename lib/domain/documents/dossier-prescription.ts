@@ -23,7 +23,8 @@ interface CitedValue<T> {
 export interface DossierPrescriptionIssue {
     readonly code: 'missing' | 'unreadable' | 'conflict' | 'outside_cell' | 'ocr_unverified' | 'incomplete_page'
         | 'unrecognized_page' | 'no_rows' | 'role_conflict' | 'multiple_subjects' | 'unassigned_subject_code' | 'ambiguous_layout'
-        | 'unavailable_map' | 'invalid_profiles' | 'not_prescription' | 'unrecognized_layout' | 'uncertain_status';
+        | 'unavailable_map' | 'invalid_profiles' | 'not_prescription' | 'unrecognized_layout' | 'uncertain_status'
+        | 'unresolved_table_text';
     readonly field?: CitationField;
     readonly page?: number;
     readonly citations?: readonly DossierPrescriptionCitation[];
@@ -303,6 +304,49 @@ function prescriptionBands(context: PageContext, profile: DossierPrescriptionPro
         const band = ([left, , right]: Box): Box => [left, top, right, bottom];
         return { description: band(table.description), quantity: band(table.quantity), ...(table.code ? { code: band(table.code) } : {}) };
     });
+}
+
+const bandCells = ({ description, quantity, code }: RowBand): Box[] => [description, quantity, ...(code ? [code] : [])];
+
+function tableArea(profile: DossierPrescriptionProfile): Box {
+    const cells = profile.table ? bandCells(profile.table) : (profile.rows ?? []).flatMap(bandCells);
+    return [Math.min(...cells.map((box) => box[0])), Math.min(...cells.map((box) => box[1])),
+        Math.max(...cells.map((box) => box[2])), Math.max(...cells.map((box) => box[3]))];
+}
+
+interface TableSlot {
+    readonly top: number;
+    readonly rowId?: string;
+    readonly unresolved: readonly DossierPrescriptionCitation[];
+}
+
+const completeRow = ({ fields }: DossierPrescriptionRow) => Boolean(fields.description && fields.quantity && fields.code);
+
+function tableSlots(context: PageContext, profile: DossierPrescriptionProfile, bands: readonly RowBand[],
+    rows: readonly (DossierPrescriptionRow | undefined)[]): TableSlot[] {
+    const area = tableArea(profile);
+    const assigned = (step: LocatedStep, band: RowBand) => bandCells(band).some((box) => inside(step, box));
+    const touching = (step: LocatedStep, band: RowBand) => bandCells(band).some((box) => overlaps(boundsBox(step.bounds), box));
+    const banded = bands.flatMap((band, index): TableSlot[] => {
+        const row = rows[index];
+        if (!row) return [];
+        const own = completeRow(row) ? [] : context.steps.filter((step) => touching(step, band));
+        return [{ top: band.description[1], rowId: row.id, unresolved: citations(context, 'description', own) }];
+    });
+    const loose = context.steps.filter((step) => overlaps(boundsBox(step.bounds), area) && !bands.some((band) => assigned(step, band)))
+        .map((step): TableSlot => ({ top: centerY(step), unresolved: citations(context, 'description', [step]) }));
+    return [...banded, ...loose].sort((a, b) => a.top - b.top);
+}
+
+function unresolvedNeighbours(slots: readonly TableSlot[]): Map<string, DossierPrescriptionCitation[]> {
+    const blocked = new Map<string, DossierPrescriptionCitation[]>();
+    slots.forEach(({ unresolved }, index) => {
+        if (!unresolved.length) return;
+        for (const rowId of [slots[index - 1], slots[index], slots[index + 1]].flatMap((slot) => slot?.rowId ? [slot.rowId] : [])) {
+            blocked.set(rowId, [...blocked.get(rowId) ?? [], ...unresolved]);
+        }
+    });
+    return blocked;
 }
 
 function cell(context: PageContext, box: Box) {
@@ -694,7 +738,10 @@ function readPrescriptionPage(context: PageContext, profile: DossierPrescription
     };
     const bands = prescriptionBands(context, profile);
     if (bands.length > 48) issues.push({ code: 'incomplete_page', page: context.page });
-    const rows = bands.slice(0, 48).flatMap((row, index) => readPrescriptionRow(context, header, profile, row, index));
+    const readable = bands.slice(0, 48);
+    const banded = readable.map((row, index) => readPrescriptionRow(context, header, profile, row, index).at(0));
+    const rows = banded.filter((row): row is DossierPrescriptionRow => row !== undefined);
+    const slots = tableSlots(context, profile, readable, banded);
     const totalIssues: DossierPrescriptionIssue[] = [];
     const total = profile.total ? readScalar(context, 'total', cell(context, profile.total), labelled('total', prescriptionQuantity), totalIssues, true) : null;
     const quantities = rows.flatMap(({ fields }) => fields.quantity ? [fields.quantity] : []);
@@ -704,8 +751,8 @@ function readPrescriptionPage(context: PageContext, profile: DossierPrescription
     }
     const documentIssues = issues.filter(({ field }) => field === undefined || field === 'subject' || field === 'prescriber');
     return rows.length
-        ? { header, rows: rows.map((row) => ({ ...row, issues: [...row.issues, ...totalIssues] })), issues: documentIssues }
-        : { header, rows, issues: [...issues, ...totalIssues, { code: 'no_rows', page: context.page } as const] };
+        ? { header, slots, rows: rows.map((row) => ({ ...row, issues: [...row.issues, ...totalIssues] })), issues: documentIssues }
+        : { header, slots, rows, issues: [...issues, ...totalIssues, { code: 'no_rows', page: context.page } as const] };
 }
 
 const nonPrescriptionHeading = /^(?:(?:PROMEMORIA\s+(?:DI\s+|DELLA\s+)?|(?:CONFERMA|RICEVUTA)\s+(?:DI\s+)?)?PRENOTAZIONE\b|REFERTO\b)/u;
@@ -721,6 +768,7 @@ export function readDossierPrescription(stepMap: DossierStepMap | undefined, loc
     const profiles = [publicProfile, ...(custom ?? [])];
     const headers: DossierPrescriptionHeader[] = [];
     const rows: DossierPrescriptionRow[] = [];
+    const slots: TableSlot[] = [];
     const issues: DossierPrescriptionIssue[] = custom ? [] : [{ code: 'invalid_profiles' }];
     let recognized = false;
     let excluded = false;
@@ -748,6 +796,7 @@ export function readDossierPrescription(stepMap: DossierStepMap | undefined, loc
         const read = readPrescriptionPage(context, matching[0]);
         headers.push(read.header);
         rows.push(...read.rows);
+        slots.push(...read.slots);
         issues.push(...read.issues);
     }
     if (!recognized) return {
@@ -772,9 +821,13 @@ export function readDossierPrescription(stepMap: DossierStepMap | undefined, loc
             code: 'conflict', field, citations: occurrences.flatMap((row) => row.fields[field]?.citations ?? []),
         })));
     }
-    return { status: 'recognized', issues, headers, rows: rows.map((row) => ({
-        ...row, issues: [...new Set([...row.issues, ...issues, ...(conflicts.get(row.fields.nre?.value ?? '') ?? [])])],
-    })) };
+    const unresolved = unresolvedNeighbours(slots);
+    return { status: 'recognized', issues, headers, rows: rows.map((row) => {
+        const neighbours = unresolved.get(row.id);
+        const table: DossierPrescriptionIssue[] = neighbours
+            ? [{ code: 'unresolved_table_text', field: 'description', page: row.page, citations: neighbours }] : [];
+        return { ...row, issues: [...new Set([...row.issues, ...issues, ...(conflicts.get(row.fields.nre?.value ?? '') ?? []), ...table])] };
+    }) };
 }
 
 function sameCitations(expected: readonly DossierPrescriptionCitation[], actual: readonly DossierPrescriptionCitation[]): boolean {

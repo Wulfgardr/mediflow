@@ -299,7 +299,8 @@ test('a configured table handles uneven spacing, continuation lines, a missing q
     assert.equal(second.fields.kind?.value, 'medication');
     assert.ok(missing.issues.some(({ field, code }) => field === 'quantity' && code === 'missing'));
     assert.equal(verifyDossierPrescriptionRow(result, missing), null);
-    assert.equal(verifyDossierPrescriptionRow(result, last), last);
+    assert.deepEqual([second, last].map(({ issues }) => issues.map(({ code }) => code)), [['unresolved_table_text'], ['unresolved_table_text']]);
+    assert.equal(verifyDossierPrescriptionRow(result, last), null);
     for (const row of [first, second, last]) checkCitations(map, { ...result, rows: [row] });
 });
 
@@ -372,7 +373,8 @@ test('a configured code column derives a type only from the allowed format in th
     const [valid, missing, displaced] = result.rows;
     assert.equal(valid.fields.code?.value, '99.12.A');
     assert.equal(valid.role, 'requested_service');
-    assert.equal(verifyDossierPrescriptionRow(result, valid), valid);
+    assert.deepEqual(valid.issues.map(({ code }) => code), ['unresolved_table_text']);
+    assert.equal(verifyDossierPrescriptionRow(result, valid), null);
     assert.equal(missing.fields.code, null);
     assert.equal(displaced.role, null);
     assert.equal(displaced.fields.code, null);
