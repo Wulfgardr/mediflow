@@ -13,7 +13,8 @@ import PrivacyBlur from '@/components/privacy-blur';
 import { DossierCdaEvidence } from './dossier-cda-evidence';
 import { cdaFactIsSupported, dossierCdaReferences } from '@/lib/domain/documents/dossier-cda-facts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { DossierAcquisitionReview, dossierReviewCoverage, handledDossierSections, type DossierReceiptRead } from './dossier-acquisition-review';
+import { DossierAcquisitionReview } from './dossier-acquisition-review';
+import { dossierFactVisible, dossierReviewCoverage, handledDossierSections, type DossierReceiptRead } from './dossier-acquisition-coverage';
 import { acquisitionEvidence } from './dossier-acquisition-presentation';
 import { DossierSourceButton } from './dossier-source-button';
 import { useSecurity } from '@/components/security-provider';
@@ -835,7 +836,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const dirty = JSON.stringify(draft) !== JSON.stringify(document.record);
     const record = document.record;
     const handledSections = handledDossierSections(record, acquisition?.state === 'read' ? acquisition.receipt : null);
-    const visibleFact = (fact: DossierFact) => !fact.cdaEvidence || !handledSections.has(fact.cdaEvidence.sectionId);
+    const visibleFact = (fact: DossierFact) => dossierFactVisible(fact, handledSections);
     const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
         setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? change(fact) : fact) }));

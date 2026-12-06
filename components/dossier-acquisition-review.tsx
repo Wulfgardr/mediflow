@@ -1,41 +1,14 @@
 'use client';
 
 import { readDossierRecordPrescription, type DossierDocumentView, type DossierPorts } from '@/lib/document-dossier-session';
-import type { DossierAcquisitionItem, DossierAcquisitionReceipt } from '@/lib/dossier-acquisition-receipt';
-import { evaluateDossierCoverage, type DossierRecord } from '@/lib/domain/documents/dossier-import';
-import { cdaPassageId } from '@/lib/domain/documents/pdf-cda-source';
+import type { DossierAcquisitionItem } from '@/lib/dossier-acquisition-receipt';
 import { readDossierStepMap } from '@/lib/domain/documents/dossier-step-map';
 import { acquisitionEvidence, acquisitionReason, ACQUISITION_STATUS } from './dossier-acquisition-presentation';
 import { DossierSourceButton } from './dossier-source-button';
 import PrivacyBlur from './privacy-blur';
 import styles from './patient-bulk-import-panel.module.css';
 
-export type DossierReceiptRead =
-    | { state: 'read'; receipt: DossierAcquisitionReceipt | null }
-    | { state: 'failed' };
-
-export function handledDossierSections(record: DossierRecord, receipt: DossierAcquisitionReceipt | null) {
-    const cda = record.cda;
-    if (cda?.status !== 'structured' || !receipt) return new Set<string>();
-    const paths = new Set(receipt.items.flatMap(item => {
-        const xml = item.source?.xml;
-        return xml && xml.attachmentSha256 === cda.attachmentSha256 && item.status !== 'review' ? [xml.path] : [];
-    }));
-    return new Set(cda.sections.filter(section => paths.has(section.path)).map(section => cdaPassageId(cda, section)));
-}
-
-export function dossierReviewCoverage(document: DossierDocumentView, receipt: DossierAcquisitionReceipt | null, readFailed: boolean) {
-    const { record, textVerified, attachment } = document;
-    const settled = handledDossierSections(record, receipt);
-    const gaps = settled.size ? evaluateDossierCoverage({
-        ...record, facts: record.facts.filter(fact => !fact.cdaEvidence || !settled.has(fact.cdaEvidence.sectionId)),
-    }, textVerified, attachment.currentness?.sourceRef ?? '').gaps.filter(gap => gap !== 'identity_conflict') : [...document.coverage.gaps];
-    if (settled.size && document.coverage.gaps.includes('identity_conflict')) gaps.push('identity_conflict');
-    return {
-        gaps,
-        complete: gaps.length === 0 && !readFailed && !receipt?.items.some(item => item.status === 'review' || item.status === 'withdrawal_blocked'),
-    };
-}
+import type { DossierReceiptRead } from './dossier-acquisition-coverage';
 
 export function DossierAcquisitionReview({ document, ports, read, busy, onWithdraw, onReload }: {
     document: DossierDocumentView; ports: DossierPorts; read?: DossierReceiptRead; busy: boolean;
