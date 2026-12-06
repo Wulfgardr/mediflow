@@ -542,3 +542,15 @@ test('a dotted service code may carry a letter after the second group of digits'
         ['service', '89.7A.3'], ['service', '89.7'], [undefined, undefined], [undefined, undefined],
     ]);
 });
+
+test('a dash closing a physical line of a wrapped description separates it like a dash at its edge', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const wrapped = (first: string) => [...base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: first } : step),
+        { ...base.find((step) => step.y === 0.41 && step.x === 0.12)!, text: 'di prova', y: 0.422 }];
+    const { map } = await read(wrapped('Prodotto Alfa [AIC: 000000011] soluzione -'), wrapped('Prodotto Alfa [AIC: 000000011] soluzione - x'));
+    const profile = { ...typedPrescriptionProfile, table: { ...typedPrescriptionProfile.table!, maxLineGap: 0.015 } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => fields.description?.value),
+        ['Prodotto Alfa soluzione di prova', 'Prodotto Alfa soluzione - x di prova']);
+    assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), result.rows[0]);
+});
