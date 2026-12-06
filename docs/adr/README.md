@@ -14,6 +14,8 @@ verifica dello stato successivo.
 
 ## Decisioni richiamate
 
+- L’[ADR 0212](0212-acquisizione-documentale-verificata.md), **accettato** il 06/12/2026, definisce quali voci il Dossier può acquisire automaticamente, quando coinvolgere il medico e come consultare la fonte o annullare una registrazione.
+
 - L’[ADR 0211](0211-mappa-dei-passi-ed-estrazione-con-provenienza.md), **accettato** il 05/12/2026, lega i passi ai byte dell’originale e fissa le prove di copertura delle pagine PDF e delle sezioni CDA2.
 
 - L’[ADR 0210](0210-snapshot-locale-cifrato-mobile-e-riconciliazione.md), **accettato** il 03/12/2026 per il filone post-0.9.1, definisce la copia locale dei pazienti su iPhone e la scelta del medico quando una bozza incontra una modifica sul Mac.
