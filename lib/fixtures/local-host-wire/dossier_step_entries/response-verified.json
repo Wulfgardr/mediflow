@@ -1,0 +1,158 @@
+{
+  "receipt": {
+    "schemaVersion": "mediflow.ai.fabric-resolution.v1",
+    "capability": "dossier_step_entries",
+    "class": "generative",
+    "venue": "local_process",
+    "egressProfile": {
+      "id": "local_only",
+      "version": "mediflow.ai.egress-profile.v1",
+      "egress": "none"
+    },
+    "provider": "ollama",
+    "model": "synthetic-step-entries:1",
+    "providerReceipt": {
+      "schemaVersion": "mediflow.ai.provider-selection.v1",
+      "authorityPlane": "clinical_application",
+      "task": "clinical",
+      "provider": "ollama",
+      "model": "synthetic-step-entries:1",
+      "execution": "local",
+      "endpointClass": "loopback",
+      "egress": "none",
+      "runtimeReadiness": "required",
+      "fallbackCount": 0
+    },
+    "fallbackCount": 0
+  },
+  "provenance": {
+    "schemaVersion": "mediflow.ai.fabric-provenance.v1",
+    "capability": "dossier_step_entries",
+    "venue": "local_process",
+    "provider": "ollama",
+    "model": "synthetic-step-entries:1",
+    "preprocessing": [
+      "context_minimization",
+      "envelope_validation"
+    ],
+    "receipt": {
+      "schemaVersion": "mediflow.ai.fabric-resolution.v1",
+      "capability": "dossier_step_entries",
+      "class": "generative",
+      "venue": "local_process",
+      "egressProfile": {
+        "id": "local_only",
+        "version": "mediflow.ai.egress-profile.v1",
+        "egress": "none"
+      },
+      "provider": "ollama",
+      "model": "synthetic-step-entries:1",
+      "providerReceipt": {
+        "schemaVersion": "mediflow.ai.provider-selection.v1",
+        "authorityPlane": "clinical_application",
+        "task": "clinical",
+        "provider": "ollama",
+        "model": "synthetic-step-entries:1",
+        "execution": "local",
+        "endpointClass": "loopback",
+        "egress": "none",
+        "runtimeReadiness": "required",
+        "fallbackCount": 0
+      },
+      "fallbackCount": 0
+    }
+  },
+  "documentDate": {
+    "value": "2026-02-08",
+    "doubt": null
+  },
+  "counts": {
+    "presentable": 3,
+    "presentableWithDoubts": 2,
+    "discarded": 2
+  },
+  "entries": [
+    {
+      "index": 0,
+      "outcome": "presentable",
+      "doubts": [],
+      "discard": null,
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:1:3"
+      ]
+    },
+    {
+      "index": 1,
+      "outcome": "discarded",
+      "doubts": [],
+      "discard": {
+        "code": "subject_conflict"
+      },
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:1:4"
+      ]
+    },
+    {
+      "index": 2,
+      "outcome": "presentable",
+      "doubts": [],
+      "discard": null,
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:2:2"
+      ]
+    },
+    {
+      "index": 3,
+      "outcome": "presentable_with_doubts",
+      "doubts": [
+        {
+          "code": "conflicting_status",
+          "message": "Un’altra voce sullo stesso dato ha uno stato diverso."
+        }
+      ],
+      "discard": null,
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:3:2"
+      ]
+    },
+    {
+      "index": 4,
+      "outcome": "presentable_with_doubts",
+      "doubts": [
+        {
+          "code": "suspension_not_in_source",
+          "message": "La fonte non dichiara la sospensione."
+        },
+        {
+          "code": "conflicting_status",
+          "message": "Un’altra voce sullo stesso dato ha uno stato diverso."
+        }
+      ],
+      "discard": null,
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:2:4",
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:3:2"
+      ]
+    },
+    {
+      "index": 5,
+      "outcome": "presentable",
+      "doubts": [],
+      "discard": null,
+      "steps": [
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:2:5",
+        "v1:250b0f3467e2413fd7f70c1d6a094d50ca4ad0fac130fdbad8078a42d93a8f3d:3:3"
+      ]
+    },
+    {
+      "index": 6,
+      "outcome": "discarded",
+      "doubts": [],
+      "discard": {
+        "code": "step_unresolved",
+        "reference": "2.9"
+      },
+      "steps": []
+    }
+  ]
+}

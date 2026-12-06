@@ -3,7 +3,7 @@
   "release": "0.9.1",
   "integrationStatus": "local_source_integrated",
   "applyPolicy": "none",
-  "claimCeiling": "local source runtime crosswalk for three review-only proposals; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply",
+  "claimCeiling": "local source runtime crosswalk for three review-only proposals and one review-only proposal without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply",
   "catalogPath": "lib/ai-providers/fabric/generative-catalog.ts",
   "historicalArtifacts": [
     {
@@ -137,6 +137,26 @@
       "productionRootLiterals": null,
       "requestPath": null,
       "wireEvidence": null,
+      "uiEvidence": null
+    },
+    {
+      "id": "dossier_step_entries",
+      "disposition": "proposal_only",
+      "descriptorEntryPoint": "lib/ai-providers/fabric/dossier-step-entries-operation.ts",
+      "productionRoot": "lib/ai-providers/fabric/dossier-step-entries-operation.ts",
+      "productionRootLiterals": [
+        "resolveFabricCapabilityWithHostResolution",
+        "buildProvenanceRecord",
+        "verifyDossierStepEntries"
+      ],
+      "requestPath": null,
+      "wireEvidence": {
+        "path": "lib/fixtures/local-host-wire/dossier_step_entries/response-verified.json",
+        "requiredLiterals": [
+          "mediflow.ai.fabric-resolution.v1",
+          "mediflow.ai.fabric-provenance.v1"
+        ]
+      },
       "uiEvidence": null
     }
   ],
