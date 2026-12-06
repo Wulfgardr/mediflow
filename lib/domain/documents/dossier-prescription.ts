@@ -438,7 +438,7 @@ function indicatedCode(text: string, kind: PrescriptionKind | null): string | nu
 function formatKind(text: string, format: z.infer<typeof codeFormatSchema>): PrescriptionKind | null {
     if (format === 'aic') return /^\d{9}$/u.test(text) ? 'medication' : null;
     if (format === 'equivalence_group') return /^[0-9A-Z]{3}$/u.test(text) ? 'medication' : null;
-    if (format === 'service_dotted') return /^\d{2}\.\d{1,2}(?:\.[A-Z0-9]{1,4}){0,2}$/iu.test(text) ? 'service' : null;
+    if (format === 'service_dotted') return /^\d{2}\.\d{1,2}[A-Z]?(?:\.[A-Z0-9]{1,4}){0,2}$/iu.test(text) ? 'service' : null;
     return indicatedCode(text, 'service') ? 'service' : null;
 }
 
