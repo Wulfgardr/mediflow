@@ -13,6 +13,7 @@
  */
 
 import { readDossierStepMap, type DossierStepMap } from './dossier-step-map';
+import { readDossierPrescriptionProfiles, type DossierPrescriptionProfile } from './dossier-prescription';
 import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
@@ -118,7 +119,7 @@ export type DossierExtractionFailureDetail =
 /** Esito dell'estrazione host (route in sola lettura). */
 export type DossierHostExtraction = (
     | { status: 'extracted'; markdown: string; ocr: { pageCount: number; ocrPageCount: number } | null }
-    | { status: 'failed'; detail: DossierExtractionFailureDetail }) & { cda?: DossierCda; stepMap?: DossierStepMap };
+    | { status: 'failed'; detail: DossierExtractionFailureDetail }) & { cda?: DossierCda; stepMap?: DossierStepMap; prescriptionProfiles?: readonly DossierPrescriptionProfile[] | 'invalid' };
 
 export interface DossierUnit { index: number; kind: 'page' | 'document'; start: number; end: number }
 
@@ -134,7 +135,7 @@ export type DossierExtraction = (
         text: { location: 'parse_bundle' | 'inline'; sha256: string; chars: number; inline?: string };
     }
     | { state: 'failed'; detail: DossierExtractionFailureDetail }
-    | { state: 'not_extracted'; reason: DossierSourceKind | 'too_large' }) & { stepMap?: DossierStepMap };
+    | { state: 'not_extracted'; reason: DossierSourceKind | 'too_large' }) & { stepMap?: DossierStepMap; prescriptionProfiles?: readonly DossierPrescriptionProfile[] | 'invalid' };
 
 const PAGE_MARKER = /^## Pagina (\d+)$/gmu;
 
@@ -1336,9 +1337,11 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
         if (!cda.success || (cda.data.status === 'structured' && cda.data.sourceSha256 !== record.source.sha256)
             || record.source.kind !== 'pdf') return { status: 'invalid' };
     }
-    const { stepMap: rawStepMap, ...extraction } = record.extraction;
+    const { stepMap: rawStepMap, prescriptionProfiles: rawProfiles, ...extraction } = record.extraction;
     const stepMap = readDossierStepMap(rawStepMap, record.source.sha256);
-    return { status: 'present', record: { ...record, extraction: { ...extraction, ...(stepMap ? { stepMap } : {}) } } as unknown as DossierRecord };
+    const prescriptionProfiles = rawProfiles === undefined ? undefined : readDossierPrescriptionProfiles(rawProfiles) ?? 'invalid';
+    return { status: 'present', record: { ...record, extraction: { ...extraction, ...(stepMap ? { stepMap } : {}),
+        ...(prescriptionProfiles ? { prescriptionProfiles } : {}) } } as unknown as DossierRecord };
 }
 
 /** Testo completo del record, dove è conservato. Il chiamante ne verifica lo sha256. */

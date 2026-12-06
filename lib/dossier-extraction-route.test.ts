@@ -12,7 +12,8 @@ import { degrees, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 import { DOSSIER_MAP_MAX_STEPS, dossierStepId, readDossierStepMap, type DossierStepBounds } from './domain/documents/dossier-step-map';
 import { createDossierPorts } from './document-dossier-ports';
-import { acquireDossierGroup, buildDossierInventory, type DossierInputFile } from './document-dossier-session';
+import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
+import { acquireDossierGroup, buildDossierInventory, verifyDossierPrescriptionRowFromBytes, type DossierInputFile } from './document-dossier-session';
 
 // Archivio sintetico migrato: la route non deve scrivervi nulla.
 const root = process.cwd();
@@ -719,4 +720,41 @@ test('CDA2 honors an explicit ISO-8859-1 declaration and declines a conflicting 
     assert.equal(result.title, 'Relazione con caffè');
     const conflicting = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), encoded]);
     assert.deepEqual(await extractPdfCda(await syntheticCdaPdf([conflicting])), { status: 'abstained', reason: 'invalid_xml_or_cda' });
+});
+
+test('the Dossier producer carries prescription fields through the authenticated route without clinical writes', async () => {
+    const before = rowCounts();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+        assert.equal(input, '/api/documents/dossier-extraction');
+        return invoke(local(init!.body!));
+    };
+    try {
+        const ports = { ...createDossierPorts(), exemptionCodes: async () => new Set<string>(), physicianTaxCode: async () => null };
+        const signal = new AbortController().signal;
+        const service = prescriptionSheet('service');
+        const pdfs = await Promise.all([
+            syntheticPrescriptionPdf([prescriptionSheet('medication')]),
+            syntheticPrescriptionPdf([service]),
+            syntheticPrescriptionPdf([[...service, { text: 'Conferma di prenotazione', x: 0.11, y: 0.16 }]]),
+        ]);
+        const [group] = await buildDossierInventory(ports, pdfs.map((bytes, index) => {
+            const name = `sintetico-${index}.pdf`;
+            return { name, relativePath: name, size: bytes.length, type: 'application/pdf', lastModified: 0, read: async () => new Uint8Array(bytes) };
+        }), { signal, isCurrent: () => true });
+        assert.deepEqual(group.sources.map(({ prescription }) => prescription?.status), ['recognized', 'recognized', 'excluded']);
+        const selected = group.sources.slice(0, 2);
+        for (const [index, source] of selected.entries()) {
+            const rows = source.prescription!.rows;
+            assert.equal(rows.length, 2);
+            assert.deepEqual(rows.map(({ role }) => role), Array(2).fill(index === 0 ? 'prescribed_medication' : 'requested_service'));
+            assert.ok(rows.every(({ sourceSha256 }) => sourceSha256 === source.sha256));
+            assert.ok(rows.every(({ fields }) => Object.values(fields).every((field) => field?.citations.length)));
+            const [row] = rows;
+            assert.equal((await verifyDossierPrescriptionRowFromBytes(ports, { bytes: pdfs[index], row, signal })).status, 'verified');
+        }
+        assert.deepEqual(group.sources[2].prescription?.rows, []);
+        assert.ok(group.sources.every(({ facts }) => facts.every(({ kind }) => kind !== 'therapy' && kind !== 'service_prescription')));
+        assert.deepEqual(rowCounts(), before);
+    } finally { globalThis.fetch = originalFetch; }
 });
