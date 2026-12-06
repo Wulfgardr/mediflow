@@ -270,7 +270,8 @@ function describesOwnCode(steps: readonly LocatedStep[], profile: DossierPrescri
     if (!steps.length) return false;
     const printed = printedLine(steps);
     const mentions = interleavedCodes(printed.text, profile);
-    return mentions.some(({ value }) => value) || (profile.inlineCode === 'aic' && inlineAicMentions(printed, mentions).length > 0);
+    return mentions.some(({ value, equivalenceGroup }) => value && !equivalenceGroup)
+        || (profile.inlineCode === 'aic' && inlineAicMentions(printed, mentions).length > 0);
 }
 
 function prescriptionBands(context: PageContext, profile: DossierPrescriptionProfile): RowBand[] {

@@ -89,3 +89,19 @@ test('a row split by the page break blocks the last row before the break and the
     assert.deepEqual(result.rows.filter(({ fields }) => fields.code?.value === 'EX-22')[0].issues
         .find(({ code }) => code === 'unresolved_table_text')?.citations?.map(({ page }) => page).filter((page, index, all) => all.indexOf(page) === index), [2]);
 });
+
+test('a continuation line opening with a three-letter word joins the row instead of posing as an equivalence group', async () => {
+    const medication: DossierPrescriptionProfile = { ...profile, inlineCode: 'aic',
+        bareCode: { position: 'prefix', formats: ['service_dotted', 'equivalence_group'] },
+        table: { ...profile.table!, maxLineGap: 0.018 } };
+    const extraction = await extractDossierSourceBytes(await syntheticPrescriptionPdf([sheet(
+        print('1AB Principio 10MG 000000011 Marca', 0.40), print('2', 0.40, 0.75), print('PER USO DI PROVA', 0.4169),
+        print('2CD Principio 000000033 Gamma', 0.46), print('3', 0.46, 0.75),
+    )]));
+    assert.equal(extraction.status, 'extracted');
+    const result = readDossierPrescription(extraction.stepMap, [medication]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.code?.value, fields.description?.value]),
+        [['000000011', '1AB Principio 10MG Marca PER USO DI PROVA'], ['000000033', '2CD Principio Gamma']]);
+    assert.deepEqual(result.rows.map((row) => row.issues.map(({ code, field }) => `${code}:${field}`)), [[], []]);
+    assert.ok(result.rows.every((row) => verifyDossierPrescriptionRow(result, row) === row));
+});
