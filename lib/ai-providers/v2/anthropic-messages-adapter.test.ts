@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfficialProviderSecretBroker, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
+import { officialProviderSeam } from './official-provider-dispatch.test-support.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
 import { poweredByFromProviderReceiptV2 } from './provider-operation-policy.ts';
-import { AnthropicMessagesV2Error, type AnthropicMessagesTransportV2 } from './anthropic-messages-adapter.ts';
+import type { AnthropicMessagesTransportV2 } from './anthropic-messages-adapter.ts';
+
+const { createOfficialProviderSecretBroker, executeOfficialProviderAdapter, AnthropicMessagesV2Error } = officialProviderSeam;
 
 const SECRET = 'sk-ant-api03-SYNTHETIC_ANTHROPIC_SENTINEL_0123456789';
 const BINDING = Object.freeze({
@@ -324,7 +326,7 @@ test('mappa status e failure transport senza body, header o secret negli errori'
         } catch (error) {
             assert.equal(error instanceof AnthropicMessagesV2Error, true);
             assert.equal(JSON.stringify(error).includes(SECRET), false);
-            return (error as AnthropicMessagesV2Error).code;
+            return (error as InstanceType<typeof AnthropicMessagesV2Error>).code;
         }
     };
     for (const [status, code] of [[401, 'auth_rejected'], [403, 'auth_rejected'], [408, 'request_timeout'],

@@ -19,8 +19,8 @@ const { createRecoverySnapshot, restoreRecoveryBackup } = await import('../recov
 const { encryptRecoveryBackup, parseRecoveryKit } = await import('../recovery-backup.ts');
 const { generateMasterKey } = await import('../security/security.ts');
 const { createUnlockWrapping, createRecoveryWrapping, hashAccessVerifier } = await import('../security/unlock-credential.ts');
-const { readProviderEgressSettings, readProviderEgressSettingsFrom, writeProviderEgressSettings } = await import('./provider-egress-settings-store.ts');
-const { PROVIDER_EGRESS_SETTINGS_KEY, PROVIDER_EGRESS_SETTINGS_SCHEMA } = await import('./provider-egress-settings.ts');
+const { readProviderEgressSettings, readProviderEgressSettingsFrom, writeProviderEgressSettings, writeProviderEgressSettingsTo } = await import('./provider-egress-settings-store.ts');
+const { applyProviderEgressSettingsChange, PROVIDER_EGRESS_SETTINGS_KEY, PROVIDER_EGRESS_SETTINGS_SCHEMA, serializeProviderEgressSettings } = await import('./provider-egress-settings.ts');
 
 after(() => {
     if (db.open) db.close();
@@ -166,4 +166,19 @@ test('dopo il ripristino di un backup le impostazioni sono da riconfermare e val
         assert.deepEqual(read.functions, OFF);
         assert.equal(read.controllerDeclaration, null);
     } finally { restored.close(); }
+});
+
+test('l’impronta affermata si registra solo dopo il commit: dopo una scrittura fallita la stessa riga scritta a mano va riconfermata', async () => {
+    db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
+    const before = await readProviderEgressSettings();
+    const change = { ...DECLARATION, legalBasis: `Base giuridica unica ${randomUUID()}` };
+    const expected = applyProviderEgressSettingsChange(before, change);
+    const events = settingsEvents().length;
+    assert.throws(() => writeProviderEgressSettingsTo(db, Object.freeze({}) as never, before.revision, change, actor()));
+    assert.equal(storedValue(), undefined);
+    assert.equal(settingsEvents().length, events);
+    setStored(serializeProviderEgressSettings(expected));
+    const read = await readProviderEgressSettings();
+    assert.equal(read.pending?.revision, expected.revision);
+    assert.deepEqual([read.origin, read.controllerDeclaration], ['to_reconfirm', null]);
 });

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfficialProviderSecretBroker, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
+import { officialProviderSeam } from './official-provider-dispatch.test-support.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
 import { poweredByFromProviderReceiptV2 } from './provider-operation-policy.ts';
-import { OpenAIResponsesV2Error, type OpenAIResponsesTransportV2 } from './openai-responses-adapter.ts';
+import type { OpenAIResponsesTransportV2 } from './openai-responses-adapter.ts';
+
+const { createOfficialProviderSecretBroker, executeOfficialProviderAdapter, OpenAIResponsesV2Error } = officialProviderSeam;
 const SECRET = 'sk-proj-SYNTHETIC_OPENAI_SENTINEL_0123456789';
 const BINDING = Object.freeze({ schemaVersion: 'mediflow.ai.provider-binding.v2', operation: 'document_synthesis',
     providerId: 'openai', kind: 'cloud', venue: 'cloud', model: 'gpt-5.4-mini', dataClass: 'synthetic_nonclinical',
@@ -101,7 +103,7 @@ test('mappa status e failure transport senza body, header o secret negli errori'
         } catch (error) {
             assert.equal(error instanceof OpenAIResponsesV2Error, true);
             assert.equal(JSON.stringify(error).includes(SECRET), false);
-            return (error as OpenAIResponsesV2Error).code;
+            return (error as InstanceType<typeof OpenAIResponsesV2Error>).code;
         }
     };
     for (const [status, code] of [[401, 'auth_rejected'], [429, 'rate_limited'], [500, 'provider_unavailable'],

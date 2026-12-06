@@ -38,19 +38,19 @@ export function isOfficialProviderTitle(value: unknown): boolean {
     return value === TITLE;
 }
 
-export function createOfficialProviderSecretBroker(sources: unknown) {
+function createOfficialProviderSecretBroker(sources: unknown) {
     return createProviderSecretBrokerV2(TITLE, sources);
 }
 
-export function createOfficialProviderTransport(provider: 'openai', factory: unknown): OpenAIResponsesTransportV2;
-export function createOfficialProviderTransport(provider: 'anthropic', factory: unknown): AnthropicMessagesTransportV2;
-export function createOfficialProviderTransport(provider: QualifiedCloudProvider, factory: unknown) {
+function createOfficialProviderTransport(provider: 'openai', factory: unknown): OpenAIResponsesTransportV2;
+function createOfficialProviderTransport(provider: 'anthropic', factory: unknown): AnthropicMessagesTransportV2;
+function createOfficialProviderTransport(provider: QualifiedCloudProvider, factory: unknown) {
     return provider === 'openai' ? createOpenAIResponsesOfficialHttpsTransport(TITLE, factory) : createAnthropicMessagesOfficialHttpsTransport(TITLE, factory);
 }
 
-export function executeOfficialProviderAdapter(provider: 'openai', input: OpenAIResponsesExecutionInputV2): Promise<OfficialProviderExecution>;
-export function executeOfficialProviderAdapter(provider: 'anthropic', input: AnthropicMessagesExecutionInputV2): Promise<OfficialProviderExecution>;
-export function executeOfficialProviderAdapter(provider: QualifiedCloudProvider, input: OpenAIResponsesExecutionInputV2 | AnthropicMessagesExecutionInputV2) {
+function executeOfficialProviderAdapter(provider: 'openai', input: OpenAIResponsesExecutionInputV2): Promise<OfficialProviderExecution>;
+function executeOfficialProviderAdapter(provider: 'anthropic', input: AnthropicMessagesExecutionInputV2): Promise<OfficialProviderExecution>;
+function executeOfficialProviderAdapter(provider: QualifiedCloudProvider, input: OpenAIResponsesExecutionInputV2 | AnthropicMessagesExecutionInputV2) {
     return provider === 'openai' ? executeOpenAIResponsesV2(TITLE, input as OpenAIResponsesExecutionInputV2)
         : executeAnthropicMessagesV2(TITLE, input as AnthropicMessagesExecutionInputV2);
 }

@@ -57,6 +57,7 @@ const { readRedactionReadiness } = await import('../ai-preparation/redaction-rea
 const { redactionIdentityDigest } = await import('../ai-redaction-evidence.ts');
 const { prepareDossierStepEntriesForProvider, runDossierStepEntriesWithProvider } = await import('../ai-providers/fabric/dossier-step-entries-provider-operation.ts');
 const { fixtureStepMap, withStepText } = await import('../domain/documents/fixtures/dossier-step-entries-fixture.ts');
+const { syntheticStepSource } = await import('./synthetic-step-documents.ts');
 const { parseDossierStepEntriesResponse } = await import('../domain/documents/dossier-step-entries-contract.ts');
 const { verifyDossierStepEntries } = await import('../domain/documents/dossier-step-entries-verifier.ts');
 const { evaluateSettingsWrite } = await import('../security/settings-write-policy.ts');
@@ -154,14 +155,14 @@ function harness(options: { settings?: ReturnType<typeof enabled>; readSettings?
     return { boundary, consents, transport };
 }
 
-const syntheticSource = () => { const map = fixtureStepMap('referto-endocrinologia'); return { map, currentSourceSha256: map.sourceSha256 }; };
+const syntheticSource = () => syntheticStepSource('referto-endocrinologia');
 function clinicalSource() {
     const base = fixtureStepMap('referto-endocrinologia');
     const map = withStepText(base, 1, 1, `Referto sintetico per ${FICTIONAL_NAME}. Documento chiuso il 08/02/2026.`);
     return { map, currentSourceSha256: map.sourceSha256 };
 }
 
-async function prepared(source = clinicalSource()) {
+async function prepared(source: Parameters<typeof prepareDossierStepEntriesForProvider>[0] = clinicalSource()) {
     const result = await prepareDossierStepEntriesForProvider(source, { configuration });
     assert.equal(result.kind, 'prepared');
     return result as Extract<typeof result, { kind: 'prepared' }>;
@@ -530,10 +531,43 @@ test('una sorgente che si presenta diversa a letture diverse non cambia la class
     const shifting = { ...fixture };
     Object.defineProperty(shifting, 'pages', { enumerable: true, get: () => (++reads === 1 ? clinical.pages : fixture.pages) });
     const h = harness({ settings: enabled('anthropic') });
-    const ready = await prepared({ map: shifting, currentSourceSha256: sha });
+    const ready = await prepared({ ...syntheticSource(), map: shifting });
     assert.equal(ready.dataClass, 'redacted_clinical');
     assert.match(ready.preview.text, /\[\[MF_P/u);
     assert.deepEqual(await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId), { kind: 'denied', code: 'controller_declaration_missing' });
     assert.equal(h.transport.calls.length, 0);
+    await ready.close();
+});
+
+test('la classe si decide su tutto ciò che esce: un tipo di documento o una data verificata diversi dalla prova rendono clinico anche un documento di prova', async () => {
+    for (const provider of ['anthropic', 'openai'] as const) {
+        for (const extra of [
+            { documentType: `Diabete tipo 2 di ${FICTIONAL_NAME}, HbA1c 9,1%, metformina 1000 mg x2, nefropatia` },
+            { verifiedDocumentDate: '2026-02-08' },
+            { documentType: null },
+            { verifiedDocumentDate: '1948-03-17' },
+        ]) {
+            freshDataDir();
+            const h = harness({ settings: enabled(provider) });
+            const ready = await prepared({ ...syntheticSource(), ...extra });
+            assert.equal(ready.dataClass, 'redacted_clinical', JSON.stringify(extra));
+            assert.doesNotMatch(ready.preview.text, /Bea Riva|\bRiva\b|2026-02-08|1948-03-17/u);
+            assert.deepEqual(await run(h, ready, provider, consent(h, ready, provider).consentId), { kind: 'denied', code: 'controller_declaration_missing' });
+            assert.equal(h.transport.calls.length, 0);
+            await ready.close();
+        }
+        const exact = await prepared(syntheticSource());
+        assert.equal(exact.dataClass, 'synthetic_nonclinical');
+        await exact.close();
+    }
+});
+
+test('la data verificata esce come scostamento relativo, mai in chiaro, e torna nella sua forma', async () => {
+    freshDataDir();
+    const ready = await prepared({ ...clinicalSource(), verifiedDocumentDate: '2026-02-08' });
+    assert.match(ready.preview.text, /Data del documento verificata: \[\[MF_GG[+-][0-9]+_[a-z2-7]{8}\]\]\./u);
+    assert.doesNotMatch(ready.preview.text, /2026-02-08|08\/02\/2026/u);
+    const placeholder = ready.preview.text.match(/verificata: (\[\[MF_GG[^\]]+\]\])/u)![1];
+    assert.equal(readPreparedContent(ready.handle).restoreText(placeholder), '2026-02-08');
     await ready.close();
 });

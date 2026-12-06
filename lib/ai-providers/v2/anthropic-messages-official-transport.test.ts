@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
-import { AnthropicMessagesV2Error } from './anthropic-messages-adapter.ts';
+import { officialProviderSeam } from './official-provider-dispatch.test-support.ts';
 import {
     ANTHROPIC_MESSAGES_OFFICIAL_MAX_REQUEST_BYTES,
     ANTHROPIC_MESSAGES_OFFICIAL_URL,
 } from './anthropic-messages-official-transport.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
+
+const { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter, AnthropicMessagesV2Error } = officialProviderSeam;
 
 const SECRET = 'sk-ant-api03-SYNTHETIC_ANTHROPIC_SENTINEL_0123456789';
 const INSTANCE_REF = 'pvi_0123456789abcdef0123456789abcdef';

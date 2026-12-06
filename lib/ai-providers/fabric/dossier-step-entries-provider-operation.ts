@@ -16,7 +16,7 @@ import type { DossierStepMap } from '../../domain/documents/dossier-step-map';
 import type { ProviderEgressBoundary, ProviderEgressDenial } from '../../ai-provider-egress/provider-egress-boundary';
 import type { ProviderEgressDataClass } from '../../ai-provider-egress/provider-egress-consent';
 import type { ProviderEgressProvider } from '../../ai-provider-egress/provider-egress-settings';
-import { isSyntheticStepSource } from '../../ai-provider-egress/synthetic-step-documents';
+import { isSyntheticStepRequest } from '../../ai-provider-egress/synthetic-step-documents';
 import type { ProviderOperationReceiptV2 } from '../v2/provider-operation-policy';
 
 export const PROVIDER_STEP_ENTRIES_RECEIPT_SCHEMA = 'mediflow.ai.provider-step-entries-receipt.v1' as const;
@@ -99,7 +99,7 @@ export async function prepareDossierStepEntriesForProvider(input: ProviderStepEn
         return { kind: 'abstained', reason: 'preparation_failed' };
     }
     const read = readPreparedContent(handle);
-    const dataClass: ProviderEgressDataClass = isSyntheticStepSource(source.map) ? 'synthetic_nonclinical' : 'redacted_clinical';
+    const dataClass: ProviderEgressDataClass = isSyntheticStepRequest(built.request) ? 'synthetic_nonclinical' : 'redacted_clinical';
     const prepared: PreparedProviderStepEntries = Object.freeze({
         kind: 'prepared', handle, request: built.request, source, dataClass,
         preview: Object.freeze({ text: (read.content as { input: string }).input, payloadSha256: read.payloadSha256,

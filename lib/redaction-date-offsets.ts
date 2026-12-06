@@ -1,6 +1,7 @@
 const DAY_MS = 86_400_000;
 const DAY_MONTH_YEAR = /^(0[1-9]|[12][0-9]|3[01])[/.-](0[1-9]|1[0-2])[/.-]((?:19|20)[0-9]{2})$/u;
 const ISO_DATE = /^((?:19|20)[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/u;
+const YEAR_MONTH_DAY = /^((?:19|20)[0-9]{2})([/.-])(0[1-9]|1[0-2])\2(0[1-9]|[12][0-9]|3[01])$/u;
 const BIRTH_CUE = /(?:\bnat[oaie]\b|\bnascita\b|\bDN\b|\bDOB\b|\bbirth)(?:[^\r\n.!?]|\.(?!\s)){0,64}$/iu;
 const LABEL_ONLY_LINE = /^[\s:.,-]*$/u;
 const FIRST_DAY = Date.UTC(1900, 0, 1) / DAY_MS;
@@ -15,10 +16,12 @@ function calendarDay(year: number, month: number, day: number): number | null {
         ? date.getTime() / DAY_MS : null;
 }
 
-/** Epoch day of a whole day/month/year date in the Layer 1 grammar, or null. */
+/** Epoch day of a whole date in the Layer 1 grammar (day/month/year or year/month/day, with - / or .), or null. */
 export function clinicalDateDay(text: string): number | null {
     const match = DAY_MONTH_YEAR.exec(text);
-    return match ? calendarDay(Number(match[3]), Number(match[2]), Number(match[1])) : null;
+    if (match) return calendarDay(Number(match[3]), Number(match[2]), Number(match[1]));
+    const yearFirst = YEAR_MONTH_DAY.exec(text);
+    return yearFirst ? calendarDay(Number(yearFirst[1]), Number(yearFirst[3]), Number(yearFirst[4])) : null;
 }
 
 const months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];

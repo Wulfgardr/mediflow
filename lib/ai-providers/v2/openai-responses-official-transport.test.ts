@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
+import { officialProviderSeam } from './official-provider-dispatch.test-support.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
-import { OpenAIResponsesV2Error } from './openai-responses-adapter.ts';
 import {
     OPENAI_RESPONSES_OFFICIAL_MAX_REQUEST_BYTES,
     OPENAI_RESPONSES_OFFICIAL_URL,
 } from './openai-responses-official-transport.ts';
+
+const { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter, OpenAIResponsesV2Error } = officialProviderSeam;
 
 const SECRET = 'sk-proj-SYNTHETIC_OPENAI_SENTINEL_0123456789';
 const INSTANCE_REF = 'pvi_0123456789abcdef0123456789abcdef';

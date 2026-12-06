@@ -14,15 +14,23 @@ function dossierRoute(options: { redaction?: boolean } = {}) {
     let now = 0;
     let session: Session = OWNER;
     const audits: unknown[][] = [], runs: Record<string, unknown>[] = [], sources: unknown[] = [];
-    const host = { consents: consentModule.createProviderEgressConsentRegistry(() => now, () => 1_000_000 + now), boundary: {} };
+    const consents = consentModule.createProviderEgressConsentRegistry(() => now, () => 1_000_000 + now);
+    type Proof = { ref: string };
     const route = loadModuleWith<Route>('app/api/settings/ai/provider-egress/dossier-step-entries/route.ts', {
         'next/server': { NextResponse: TestNextResponse },
         '@/lib/api-error-response': { apiFailure: testApiFailure },
-        '@/lib/ai-provider-egress/provider-egress-host': { providerEgressHost: () => host,
+        '@/lib/ai-provider-egress/provider-egress-host': {
+            discloseProviderEgress: (proof: Proof, terms: Omit<consentModule.ProviderEgressConsentBinding, 'sessionRef'>) => consents.disclose({ ...terms, sessionRef: proof.ref }),
+            sendConfirmedProviderEgress: async (proof: Proof, request: Record<string, unknown> & { consentId: string; revision: string }) => {
+                consents.grant(request.consentId, request.revision, proof.ref);
+                runs.push({ ...request, sessionRef: proof.ref });
+                return { kind: 'denied', code: 'credential_missing' };
+            },
+            withdrawProviderEgress: (consentId: string) => consents.withdraw(consentId),
             providerEgressRedactionConfiguration: () => { if (options.redaction === false) throw new Error('redaction_installation_missing'); return { kind: 'synthetic' }; } },
         '@/lib/ai-provider-egress/provider-egress-http': {
             auditProviderEgress: async (...args: unknown[]) => { audits.push(args.slice(2)); },
-            guardProviderEgressMutation: async (request: Request) => ({ session, body: await request.json() }),
+            guardProviderEgressMutation: async (request: Request) => ({ session, proof: { ref: `ref-${session.id}` }, body: await request.json() }),
             noStore: (value: unknown, status = 200) => TestNextResponse.json(value, { status }),
             PROVIDER_EGRESS_FAILURE: 'Operazione non disponibile.', sessionRef: (value: Session) => `ref-${value.id}`,
         },
@@ -32,7 +40,6 @@ function dossierRoute(options: { redaction?: boolean } = {}) {
         '@/lib/ai-providers/fabric/dossier-step-entries-provider-operation': {
             prepareDossierStepEntriesForProvider: async (source: unknown) => { sources.push(source); return { kind: 'prepared', dataClass: 'synthetic_nonclinical',
                 preview: { text: 'anteprima sintetica', payloadSha256: 'a'.repeat(64), payloadBytes: 19 }, close: async () => undefined }; },
-            runDossierStepEntriesWithProvider: async (_prepared: unknown, request: Record<string, unknown>) => { runs.push(request); return { kind: 'denied', code: 'credential_missing' }; },
         },
         '@/lib/ai-providers/v2/provider-qualified-models': qualifiedModels,
     });

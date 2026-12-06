@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfficialProviderSecretBroker } from './official-provider-dispatch.ts';
-import { ProviderSecretBrokerV2Error } from './provider-secret-broker.ts';
+import { officialProviderSeam } from './official-provider-dispatch.test-support.ts';
+
+const { createOfficialProviderSecretBroker, ProviderSecretBrokerV2Error } = officialProviderSeam;
+
 
 const SENTINEL = 'sk-proj-SYNTHETIC_SECRET_SENTINEL_0123456789';
 const CLAIM = Object.freeze({ providerId: 'openai', operation: 'document_synthesis', generation: 4 });

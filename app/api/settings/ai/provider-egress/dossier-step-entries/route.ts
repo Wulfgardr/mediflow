@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
 import { apiFailure } from '@/lib/api-error-response';
-import { providerEgressHost, providerEgressRedactionConfiguration } from '@/lib/ai-provider-egress/provider-egress-host';
 import {
-    auditProviderEgress, guardProviderEgressMutation, noStore, PROVIDER_EGRESS_FAILURE, sessionRef,
+    discloseProviderEgress, providerEgressRedactionConfiguration, sendConfirmedProviderEgress, withdrawProviderEgress,
+} from '@/lib/ai-provider-egress/provider-egress-host';
+import {
+    auditProviderEgress, guardProviderEgressMutation, noStore, PROVIDER_EGRESS_FAILURE, sessionRef, type ProviderEgressSessionProof,
 } from '@/lib/ai-provider-egress/provider-egress-http';
 import { ProviderEgressConsentError, type ProviderEgressConsentDenial } from '@/lib/ai-provider-egress/provider-egress-consent';
 import { isProviderEgressProvider, type ProviderEgressProvider } from '@/lib/ai-provider-egress/provider-egress-settings';
 import { isSyntheticStepDocument, syntheticStepSource } from '@/lib/ai-provider-egress/synthetic-step-documents';
 import {
-    prepareDossierStepEntriesForProvider, runDossierStepEntriesWithProvider, type PreparedProviderStepEntries, type ProviderStepEntriesOutcome,
+    prepareDossierStepEntriesForProvider, type PreparedProviderStepEntries, type ProviderStepEntriesOutcome,
 } from '@/lib/ai-providers/fabric/dossier-step-entries-provider-operation';
 import { qualifiedOperationModel } from '@/lib/ai-providers/v2/provider-qualified-models';
 
@@ -30,7 +32,7 @@ function release(consentId: string): Pending | undefined {
     if (!entry) return undefined;
     pending.delete(consentId);
     clearTimeout(entry.timer);
-    providerEgressHost().consents.withdraw(consentId);
+    withdrawProviderEgress(consentId);
     void entry.prepared.close().catch(() => undefined);
     return entry;
 }
@@ -46,7 +48,9 @@ function summary(outcome: ProviderStepEntriesOutcome) {
             result: item.outcome, doubts: item.doubts.map((doubt) => doubt.message) })) };
 }
 
-async function prepare(request: Request, session: Parameters<typeof sessionRef>[0], body: Record<string, unknown>): Promise<NextResponse> {
+type Guarded = Readonly<{ session: Parameters<typeof sessionRef>[0]; proof: ProviderEgressSessionProof }>;
+
+async function prepare(request: Request, { session, proof }: Guarded, body: Record<string, unknown>): Promise<NextResponse> {
     const provider = body.provider, document = body.document;
     if (!isProviderEgressProvider(provider) || !isSyntheticStepDocument(document)) return apiFailure('input_invalid', PROVIDER_EGRESS_FAILURE, 400);
     const model = qualifiedOperationModel(provider, 'dossier_step_entries')?.model;
@@ -60,7 +64,7 @@ async function prepare(request: Request, session: Parameters<typeof sessionRef>[
     const prepared = await prepareDossierStepEntriesForProvider(syntheticStepSource(document), { configuration, signal: request.signal });
     if (prepared.kind !== 'prepared') return apiFailure(prepared.reason, 'Il testo da inviare non è stato preparato.', 409);
     const owner = sessionRef(session);
-    const disclosure = providerEgressHost().consents.disclose({ sessionRef: owner, functionId: 'dossier_step_entries', provider, model,
+    const disclosure = discloseProviderEgress(proof, { functionId: 'dossier_step_entries', provider, model,
         dataClass: prepared.dataClass, payloadSha256: prepared.preview.payloadSha256, payloadBytes: prepared.preview.payloadBytes });
     const timer = setTimeout(() => { release(disclosure.consentId); }, Math.max(0, disclosure.expiresAt - Date.now()));
     timer.unref?.();
@@ -70,25 +74,24 @@ async function prepare(request: Request, session: Parameters<typeof sessionRef>[
         expiresAt: disclosure.expiresAt, preview: prepared.preview.text });
 }
 
-async function confirm(request: Request, session: Parameters<typeof sessionRef>[0], body: Record<string, unknown>): Promise<NextResponse> {
+async function confirm(request: Request, { session, proof }: Guarded, body: Record<string, unknown>): Promise<NextResponse> {
     if (typeof body.consentId !== 'string' || typeof body.revision !== 'string') return apiFailure('input_invalid', PROVIDER_EGRESS_FAILURE, 400);
-    const owner = sessionRef(session);
     const entry = pending.get(body.consentId);
-    if (!entry || entry.sessionRef !== owner) return apiFailure('consent_missing', CONFIRM_DENIALS.consent_missing, 409);
-    const host = providerEgressHost();
-    try { host.consents.grant(body.consentId, body.revision, owner); }
-    catch (error) {
-        release(body.consentId);
-        const code = error instanceof ProviderEgressConsentError ? error.code : 'consent_missing';
-        await auditProviderEgress(request, session, 'denied', code, ['dossier_step_entries', `provider_${entry.provider}`, entry.prepared.dataClass]);
-        return apiFailure(code, CONFIRM_DENIALS[code], 409);
-    }
+    if (!entry || entry.sessionRef !== sessionRef(session)) return apiFailure('consent_missing', CONFIRM_DENIALS.consent_missing, 409);
+    const flags = ['dossier_step_entries', `provider_${entry.provider}`, entry.prepared.dataClass];
     try {
-        const outcome = await runDossierStepEntriesWithProvider(entry.prepared, { boundary: host.boundary, provider: entry.provider,
-            consentId: body.consentId, sessionRef: owner, signal: request.signal });
+        let outcome: ProviderStepEntriesOutcome;
+        try {
+            outcome = await sendConfirmedProviderEgress(proof, { consentId: body.consentId, revision: body.revision,
+                prepared: entry.prepared, provider: entry.provider, signal: request.signal });
+        } catch (error) {
+            if (!(error instanceof ProviderEgressConsentError)) throw error;
+            await auditProviderEgress(request, session, 'denied', error.code, flags);
+            return apiFailure(error.code, CONFIRM_DENIALS[error.code], 409);
+        }
         const result = summary(outcome);
         await auditProviderEgress(request, session, outcome.kind === 'verified' ? 'success' : outcome.kind === 'denied' ? 'denied' : 'failure',
-            outcome.kind === 'denied' ? outcome.code : outcome.kind, ['dossier_step_entries', `provider_${entry.provider}`, entry.prepared.dataClass]);
+            outcome.kind === 'denied' ? outcome.code : outcome.kind, flags);
         return noStore({ schemaVersion: 'mediflow.provider-egress-result.v1', ...result });
     } finally { release(body.consentId); }
 }
@@ -97,8 +100,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const guarded = await guardProviderEgressMutation(request);
     if (guarded instanceof NextResponse) return guarded;
     const { session, body } = guarded;
-    if (body.action === 'prepare') return prepare(request, session, body);
-    if (body.action === 'confirm') return confirm(request, session, body);
+    if (body.action === 'prepare') return prepare(request, guarded, body);
+    if (body.action === 'confirm') return confirm(request, guarded, body);
     if (body.action === 'cancel' && typeof body.consentId === 'string') {
         const entry = pending.get(body.consentId);
         if (entry && entry.sessionRef === sessionRef(session)) release(body.consentId);
