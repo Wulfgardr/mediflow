@@ -1,0 +1,138 @@
+{
+  "receipt": {
+    "schemaVersion": "mediflow.ai.fabric-resolution.v1",
+    "capability": "patient_summary_synthesis",
+    "class": "generative",
+    "venue": "local_process",
+    "egressProfile": {
+      "id": "local_only",
+      "version": "mediflow.ai.egress-profile.v1",
+      "egress": "none"
+    },
+    "provider": "ollama",
+    "model": "synthetic-summary-synthesis:1",
+    "providerReceipt": {
+      "schemaVersion": "mediflow.ai.provider-selection.v1",
+      "authorityPlane": "clinical_application",
+      "task": "clinical",
+      "provider": "ollama",
+      "model": "synthetic-summary-synthesis:1",
+      "execution": "local",
+      "endpointClass": "loopback",
+      "egress": "none",
+      "runtimeReadiness": "required",
+      "fallbackCount": 0
+    },
+    "fallbackCount": 0
+  },
+  "provenance": {
+    "schemaVersion": "mediflow.ai.fabric-provenance.v1",
+    "capability": "patient_summary_synthesis",
+    "venue": "local_process",
+    "provider": "ollama",
+    "model": "synthetic-summary-synthesis:1",
+    "preprocessing": [
+      "context_minimization",
+      "envelope_validation"
+    ],
+    "receipt": {
+      "schemaVersion": "mediflow.ai.fabric-resolution.v1",
+      "capability": "patient_summary_synthesis",
+      "class": "generative",
+      "venue": "local_process",
+      "egressProfile": {
+        "id": "local_only",
+        "version": "mediflow.ai.egress-profile.v1",
+        "egress": "none"
+      },
+      "provider": "ollama",
+      "model": "synthetic-summary-synthesis:1",
+      "providerReceipt": {
+        "schemaVersion": "mediflow.ai.provider-selection.v1",
+        "authorityPlane": "clinical_application",
+        "task": "clinical",
+        "provider": "ollama",
+        "model": "synthetic-summary-synthesis:1",
+        "execution": "local",
+        "endpointClass": "loopback",
+        "egress": "none",
+        "runtimeReadiness": "required",
+        "fallbackCount": 0
+      },
+      "fallbackCount": 0
+    }
+  },
+  "sourceSignature": "4d3117c3de43b330ed9c326ceb70196c31cc2c0ef659ce4cfb189b85d788dc33",
+  "status": "current",
+  "counts": {
+    "shown": 4,
+    "discarded": 2
+  },
+  "sentences": [
+    {
+      "index": 0,
+      "lines": [
+        1,
+        2,
+        3
+      ],
+      "outcome": "shown",
+      "discard": null
+    },
+    {
+      "index": 1,
+      "lines": [
+        4,
+        5
+      ],
+      "outcome": "shown",
+      "discard": null
+    },
+    {
+      "index": 2,
+      "lines": [
+        6,
+        7
+      ],
+      "outcome": "shown",
+      "discard": null
+    },
+    {
+      "index": 3,
+      "lines": [
+        8
+      ],
+      "outcome": "shown",
+      "discard": null
+    },
+    {
+      "index": 4,
+      "lines": [
+        8
+      ],
+      "outcome": "discarded",
+      "discard": {
+        "code": "absence_as_negative",
+        "detail": "8"
+      }
+    },
+    {
+      "index": 5,
+      "lines": [
+        2
+      ],
+      "outcome": "discarded",
+      "discard": {
+        "code": "number_not_in_lines",
+        "detail": "50"
+      }
+    }
+  ],
+  "declaredMissing": [
+    {
+      "line": 8,
+      "outcome": "accepted",
+      "discard": null
+    }
+  ]
+}
