@@ -81,8 +81,11 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         return openSource && extra?.length ? <SummarySourceButtons sources={extra} open={openSource} /> : null;
     };
     const summaryRegisters = summary && openSource ? <>
+        <SummaryRegister name="Da chiarire" rows={summarySection(summary, 'da_chiarire').rows} open={openSource} />
         <SummaryRegister name="Dati mancanti" rows={summarySection(summary, 'mancanti').rows} open={openSource} />
         <SummaryRegister name="Allergie" rows={known.filter(row => row.kind === 'allergy')} open={openSource} />
+        <SummaryRegister name="Esenzioni" rows={known.filter(row => row.kind === 'exemption')} open={openSource} />
+        <SummaryRegister name="Ausili" rows={known.filter(row => row.kind === 'prosthetic')} open={openSource} />
     </> : null;
     const pendingRegister = summary && openSource
         ? <SummaryRegister name="In sospeso" rows={summarySection(summary, 'in_sospeso').rows.filter(row => row.kind !== 'checkup')} open={openSource} /> : null;

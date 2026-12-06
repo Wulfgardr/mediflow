@@ -42,6 +42,7 @@ function dossierSnapshot(therapyId: string, observationId: string) {
             fact('f-terapia', 'therapy', therapyId, { drugName: derivedDrug }),
             fact('f-valore', 'observation', observationId, { display: derivedValue }),
             fact('f-dubbio', 'diagnosis', null, { description: 'Voce sintetica da decidere' }),
+            fact('f-dose', 'therapy', null, { drugName: 'Terapia sintetica di lungo corso', atc: 'C09AA05', dosage: '2 al mattino' }),
         ],
     } });
 }
@@ -55,10 +56,11 @@ async function seed(page: Page) {
         }
         const suffix = crypto.randomUUID().slice(0, 6);
         const person = { firstName: 'Sintesi', lastName: `Sintetica S ${suffix}`, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1950,
-            diagnoses: [{ code: 'I10', description: 'Problema sintetico noto', system: 'ICD-10', date: '2025-06-01' }] };
+            diagnoses: [{ code: 'I10', description: 'Problema sintetico noto', system: 'ICD-10', date: '2025-06-01' }], exemptions: ['048'] };
         const patient = await post('patients', person);
         const visit = await post('entries', { patientId: patient.id, type: 'visit', date: '2026-02-05T10:00:00Z', title: 'Visita sintetica di riferimento', content: 'Resoconto sintetico.' });
-        const older = await post('therapies', { patientId: patient.id, drugName: 'Terapia sintetica di lungo corso', dosage: '1 al mattino', status: 'active', startDate: '2025-06-01T12:00:00Z' });
+        const older = await post('therapies', { patientId: patient.id, drugName: 'Terapia sintetica di lungo corso', atc: 'C09AA05', dosage: '1 al mattino', status: 'active', startDate: '2025-06-01T12:00:00Z' });
+        await post('prosthetic-prescriptions', { id: crypto.randomUUID(), patientId: patient.id, prescribedAt: '2026-02-10T12:00:00Z', status: 'delivered', description: 'Deambulatore sintetico' });
         const derived = await post('therapies', { patientId: patient.id, drugName: derivedDrug, dosage: '1 la sera', status: 'active', startDate: '2026-02-18T12:00:00Z' });
         const fromDocument = await post('observations', { patientId: patient.id, codeSystem: 'LOINC', code: '99990-1', display: derivedValue,
             unitSystem: 'UCUM', unitCode: 'mg/dL', value: 4, refLow: '1', refHigh: '6', observedAt: '2026-02-18T12:00:00Z', source: 'manual' });
@@ -125,7 +127,27 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
 
     const pending = sheet.getByRole('region', { name: 'In sospeso', exact: true });
     await expect(pending).toContainText('Esame sintetico in attesa');
-    await expect(pending).toContainText('1 voce');
+    await expect(pending).toContainText('2 voci');
+    await expect(pending).toContainText('prescritta il 18/02/2026');
+
+    const unclear = sheet.getByRole('region', { name: 'Da chiarire', exact: true });
+    await expect(unclear).toContainText('Terapia sintetica di lungo corso');
+    await expect(unclear).toContainText('in scheda: 1 al mattino, in corso');
+    await expect(unclear).toContainText(`nel documento «${sourceName}»: 2 al mattino`);
+    await expect(sheet.getByRole('region', { name: 'Esenzioni', exact: true })).toContainText('scadenza non registrata');
+    const aids = sheet.getByRole('region', { name: 'Ausili', exact: true });
+    await expect(aids).toContainText('Deambulatore sintetico');
+    await expect(aids).toContainText('prescritta il 10/02/2026');
+    await expect(aids).toContainText('collaudo non registrato');
+    const top = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y;
+    const problems = await top(page.getByRole('table', { name: 'Problemi', exact: true }));
+    const therapies = await top(page.getByRole('table', { name: 'Terapie attive', exact: true }));
+    expect(problems).toBeLessThan(therapies);
+    expect(therapies).toBeLessThan(await top(unclear));
+    await unclear.scrollIntoViewIfNeeded();
+    await shot(page, 'dopo-registri-1440');
+    await aids.scrollIntoViewIfNeeded();
+    await shot(page, 'dopo-esenzioni-ausili-1440');
 
     await document.getByRole('button', { name: new RegExp(`${derivedDrug}.*pagina 1`) }).click();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
