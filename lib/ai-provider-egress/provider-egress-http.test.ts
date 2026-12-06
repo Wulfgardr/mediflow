@@ -34,7 +34,7 @@ test('le rotte dei provider esterni chiedono una sessione amministrativa web', a
 
 test('le rotte dei provider esterni chiedono una richiesta web fidata con corpo JSON', async () => {
     assert.equal(await status(guard([ADMIN])(trusted(undefined, { 'sec-fetch-site': 'cross-site' }))), 403);
-    assert.equal(await status(guard([ADMIN])(trusted(undefined, { origin: 'http://attaccante.invalid' }))), 403);
+    assert.equal(await status(guard([ADMIN])(trusted(undefined, { origin: 'http://127.0.0.1:4000' }))), 403);
     assert.equal(await status(guard([ADMIN])(trusted('[1]'))), 400);
 });
 

@@ -1,6 +1,5 @@
 import 'server-only';
 import type Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { readSqliteArchiveGeneration } from '../archive-generation';
 import { buildAuditWriteInputFromRequest, writeAuditEventInTransaction } from '../security/audit';
 import {
@@ -36,13 +35,14 @@ export function readProviderEgressSettingsFrom(connection: Database.Database): P
     return stored.settings;
 }
 
-export function writeProviderEgressSettingsTo(connection: Database.Database, expectedRevision: string,
+type AuditTransaction = Parameters<typeof writeAuditEventInTransaction>[0];
+export function writeProviderEgressSettingsTo(connection: Database.Database, audit: AuditTransaction, expectedRevision: string,
     change: ProviderEgressSettingsChange, actor: ProviderEgressSettingsActor): ProviderEgressSettings {
     return connection.transaction(() => {
         const before = readProviderEgressSettingsFrom(connection);
         if (before.revision !== expectedRevision) throw new ProviderEgressSettingsError('revision_conflict');
         const after = applyProviderEgressSettingsChange(before, change);
-        writeAuditEventInTransaction(drizzle({ client: connection }), buildAuditWriteInputFromRequest(actor.request, actor.session, {
+        writeAuditEventInTransaction(audit, buildAuditWriteInputFromRequest(actor.request, actor.session, {
             eventType: PROVIDER_EGRESS_SETTINGS_EVENT, outcome: 'success', subjectType: 'settings',
             redactedMetadata: { reasonCode: 'settings_updated', flags: [after.revision, ...providerEgressChangeFlags(change)] } }));
         const value = serializeProviderEgressSettings(after, { archiveGeneration: readSqliteArchiveGeneration(connection) });
@@ -52,14 +52,12 @@ export function writeProviderEgressSettingsTo(connection: Database.Database, exp
     }).immediate();
 }
 
-async function connection(): Promise<Database.Database> {
-    const { openDbServer } = await import('../db-server');
-    return openDbServer();
-}
+const database = () => import('../db-server');
 export async function readProviderEgressSettings(): Promise<ProviderEgressSettings> {
-    return readProviderEgressSettingsFrom(await connection());
+    return readProviderEgressSettingsFrom((await database()).openDbServer());
 }
 export async function writeProviderEgressSettings(expectedRevision: string, change: ProviderEgressSettingsChange,
     actor: ProviderEgressSettingsActor): Promise<ProviderEgressSettings> {
-    return writeProviderEgressSettingsTo(await connection(), expectedRevision, change, actor);
+    const { dbServer, openDbServer } = await database();
+    return writeProviderEgressSettingsTo(openDbServer(), dbServer, expectedRevision, change, actor);
 }

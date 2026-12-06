@@ -23,12 +23,13 @@ const { readProviderEgressSettings, readProviderEgressSettingsFrom, writeProvide
 const { PROVIDER_EGRESS_SETTINGS_KEY, PROVIDER_EGRESS_SETTINGS_SCHEMA } = await import('./provider-egress-settings.ts');
 
 after(() => {
-    try { openDbServer().close(); } catch { /* already closed */ }
+    if (db.open) db.close();
     if (previous === undefined) delete process.env.MEDIFLOW_DATA_DIR; else process.env.MEDIFLOW_DATA_DIR = previous;
     fs.rmSync(root, { recursive: true, force: true });
 });
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
+const RECOVERY_ACCOUNT = 'amministratore-sintetico';
 const session = { id: 'sessione-sintetica-provider', userId: ACTOR, role: 'admin', authChannel: 'web', expiresAt: Date.now() + 3_600_000 };
 const actor = () => ({ request: new Request('http://127.0.0.1/api/settings/ai/provider-egress', { method: 'PUT' }), session: session as never });
 const DECLARATION = { kind: 'declare' as const, legalBasis: 'Base giuridica sintetica', processorAgreement: 'Accordo sintetico',
@@ -123,7 +124,7 @@ test('dopo il ripristino di un backup le impostazioni valgono come spente e senz
     const key = await generateMasterKey();
     const wrapping = await createUnlockWrapping(key, 'passphrase sintetica di recupero');
     const recovery = await createRecoveryWrapping(key);
-    const kit = parseRecoveryKit(JSON.stringify({ schemaVersion: 'mediflow.recovery-kit.v1', username: 'amministratore-sintetico',
+    const kit = parseRecoveryKit(JSON.stringify({ schemaVersion: 'mediflow.recovery-kit.v1', username: RECOVERY_ACCOUNT,
         wrappedMasterKey: recovery.wrappedMasterKey, salt: recovery.salt }));
     db.prepare(`INSERT INTO users(id, username, role, password_hash, encrypted_master_key, salt, unlock_verifier_hash,
         recovery_wrapped_master_key, recovery_salt, recovery_verifier_hash) VALUES (?, ?, 'admin', 'synthetic-confirmation-hash', ?, ?, ?, ?, ?, ?)`)
