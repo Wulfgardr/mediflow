@@ -405,7 +405,7 @@ test('the local host reads seven cited fields from a native reminder with typed 
             map.pages[index].steps.find(({ id }) => id === stepId)?.text);
         assert.deepEqual(cited('subject'), [`*${SYNTHETIC_SUBJECT}*`]);
         assert.deepEqual(cited('nre'), ['*000ZZ*', index === 0 ? '*0000000001*' : '*0000000002*']);
-        assert.equal(cited('date')?.join(' '), `Giorno di emissione ${SYNTHETIC_DATE}`);
+        assert.deepEqual(cited('date'), [SYNTHETIC_DATE]);
         assert.equal(verifyDossierPrescriptionRow(result, row), row);
     }
     const [service] = result.rows;
@@ -455,7 +455,14 @@ test('a positioned date label printed with a trailing colon still names the emis
     const { map } = await read(relabel('Giorno di emissione:'), relabel('Giorno di emissione :'), relabel('Giorno di emissione:9'));
     const result = readDossierPrescription(map, [typedPrescriptionProfile]);
     assert.deepEqual(result.rows.map((row) => row.fields.date?.value ?? null), ['2025-04-03', '2025-04-03', null]);
-    assert.ok((result.rows[0].fields.date?.citations.length ?? 0) > 1);
+    assert.equal(result.rows[0].fields.date?.citations.length, 1);
+});
+
+test('the positioned date label locates the value but is not cited as a passage of the date', async () => {
+    const { map } = await read(typedPrescriptionSheet('service'));
+    const [row] = readDossierPrescription(map, [typedPrescriptionProfile]).rows;
+    const texts = row.fields.date?.citations.map(({ stepId }) => map.pages[0].steps.find(({ id }) => id === stepId)?.text);
+    assert.deepEqual(texts, [SYNTHETIC_DATE]);
 });
 
 test('a dash that only separates the description from a removed code is not part of the description', async () => {

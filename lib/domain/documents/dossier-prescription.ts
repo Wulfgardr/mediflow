@@ -417,8 +417,7 @@ function readPositionedDate(context: PageContext, box: Box, label: z.infer<typeo
     }
     const [line] = matches;
     const sameLine = { ...context, steps: context.steps.filter((step) => !line.includes(step) && isSameLine(line[0], step)) };
-    const value = readScalar(context, 'date', cell(sameLine, box), prescriptionDate, issues);
-    return value && { ...value, citations: [...citations(context, 'date', line), ...value.citations] };
+    return readScalar(context, 'date', cell(sameLine, box), prescriptionDate, issues);
 }
 
 const uncertainStatus = /^(?:(?:PRESCRIZIONE|RICETTA)\s+)?(?:BOZZA|ANNULLAT[AO]|REVOCAT[AO]|SOSPES[AO])\b/u;
