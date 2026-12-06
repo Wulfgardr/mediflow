@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { dossierReviewCoverage } from './dossier-acquisition-coverage';
 import { DossierEvidenceText, splitDossierPassage } from './dossier-evidence';
 import { PrivacyProvider } from './privacy-provider';
 import { DOSSIER_SCHEMA_VERSION, extractDossierCandidates, splitDossierUnits, unitText, type DossierRecord } from '../lib/domain/documents/dossier-import';
@@ -68,7 +69,7 @@ async function renderStoredDocument(source: string, updateRecord: (record: Dossi
         '@/components/patient-document-create', '@/components/first-visit-recorder', '@/components/dossier-backup-proposal', '@/components/kree8/kree8-workspace-shell', './patient-bulk-import-panel.module.css']);
     const hooks = registerHooks({
         resolve(specifier, context, next) {
-            if (context.parentURL?.endsWith(panelPath) && unrelated.has(specifier)) return { url: stub, shortCircuit: true };
+            if (specifier.endsWith('.module.css') || (context.parentURL?.endsWith(panelPath) && unrelated.has(specifier))) return { url: stub, shortCircuit: true };
             return next(specifier, context);
         },
         load(url, context, next) {
@@ -78,7 +79,7 @@ async function renderStoredDocument(source: string, updateRecord: (record: Dossi
             return loaded;
         },
     });
-    let DossierDocument: (props: { document: DossierDocumentView; view: DossierPatientView; busy: boolean }) => ReactElement;
+    let DossierDocument: (props: { document: DossierDocumentView; view: DossierPatientView; busy: boolean; coverage: ReturnType<typeof dossierReviewCoverage> }) => ReactElement;
     try {
         ({ DossierDocument } = nodeModule.createRequire(import.meta.url)('./dossier-import-panel.tsx'));
     } finally {
@@ -115,7 +116,7 @@ async function renderStoredDocument(source: string, updateRecord: (record: Dossi
     assert.equal(view?.documents.length, 1);
     const [document] = view.documents;
     assert.equal(document.textVerified, true);
-    return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(DossierDocument, { document, view, busy: false })));
+    return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(DossierDocument, { document, view, busy: false, coverage: dossierReviewCoverage(document, null, false) })));
 }
 
 test('indici ripetuti nel record riletto conservano entrambe le pagine e bloccano il passo ambiguo', async () => {
