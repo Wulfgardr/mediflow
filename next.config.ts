@@ -77,6 +77,7 @@ const nextConfig: NextConfig = {
       "./CREDITS.md",
       "./app/fonts/*-OFL.txt",
       "./licenses/sharp-libvips/*.txt",
+      "./licenses/saxes/LICENSE.txt",
       "./licenses/who-icd11/*.md",
       // Raw scheduler closure; checked against the canonical runtime roster in tests.
       "./scripts/windows-private-directory.mjs",
@@ -141,6 +142,9 @@ const nextConfig: NextConfig = {
       "./scripts/document-child-network-guard.mjs",
       "./scripts/anydoc-local-extraction-worker.mjs",
       "./scripts/anydoc-pdf-page-worker.mjs",
+      "./scripts/pdf-cda-reader.mjs",
+      "./node_modules/saxes/**/*",
+      "./node_modules/xmlchars/**/*",
       "./lib/pdf-raster-preflight.mjs",
       "./scripts/anydoc-tesseract-artifacts.json", // @Codex
       "./scripts/anydoc-pdf-renderer-profiles.json", // @Codex

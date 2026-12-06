@@ -16,6 +16,7 @@ import { readEncryptedList } from './encrypted-list';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
     type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
+import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 
@@ -75,14 +76,17 @@ export function createDossierPorts(): DossierPorts {
                 if (response.status === 503) return { status: 'busy' };
                 if (!response.ok) return { status: 'failed', detail: 'unavailable' };
                 const value = await response.json() as DossierHostExtraction;
+                const cda = value?.cda === undefined ? undefined : dossierCdaSchema.safeParse(value.cda);
                 const stepMap = readDossierStepMap(value?.stepMap);
-                const map = stepMap ? { stepMap } : {};
+                const provenance = {
+                    ...(cda ? { cda: cda.success ? cda.data : { status: 'abstained', reason: 'unavailable' } as const } : {}),
+                    ...(stepMap ? { stepMap } : {}),
+                };
                 if (value?.status === 'extracted' && typeof value.markdown === 'string') {
                     const ocr = value.ocr && Number.isSafeInteger(value.ocr.pageCount) && Number.isSafeInteger(value.ocr.ocrPageCount) ? value.ocr : null;
-                    return { status: 'extracted', markdown: value.markdown, ocr, ...map };
+                    return { status: 'extracted', markdown: value.markdown, ocr, ...provenance };
                 }
-                return value?.status === 'failed' && typeof value.detail === 'string'
-                    ? { status: 'failed', detail: value.detail, ...map } : { status: 'failed', detail: 'unavailable' };
+                return value?.status === 'failed' && typeof value.detail === 'string' ? { status: 'failed', detail: value.detail, ...provenance } : { status: 'failed', detail: 'unavailable' };
             } catch (error) {
                 if (signal.aborted) throw error;
                 return { status: 'failed', detail: 'unavailable' };
