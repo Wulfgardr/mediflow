@@ -406,7 +406,7 @@ function readSplitNre(context: PageContext, profile: DossierPrescriptionProfile,
 function readPositionedDate(context: PageContext, box: Box, label: z.infer<typeof positionedLabelSchema>,
     issues: DossierPrescriptionIssue[]): CitedValue<string> | null {
     const contents = cell(context, label.box);
-    const matches = contents.lines.filter((line) => anchorText(lineText(line)) === anchorText(label.text));
+    const matches = contents.lines.filter((line) => anchorText(lineText(line)).replace(/\s*:$/u, '') === anchorText(label.text));
     if (matches.length !== 1 || contents.crossing.some((step) => matches.some(([first]) => isSameLine(first, step)))) {
         issues.push(issue(context, 'date', matches.length > 1 ? 'conflict'
             : contents.steps.length ? 'unreadable' : contents.crossing.length ? 'outside_cell' : 'missing',

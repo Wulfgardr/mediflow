@@ -449,6 +449,15 @@ test('a date on a different physical line or beside a different label cannot fil
         ['missing', 'unreadable', 'unreadable']);
 });
 
+test('a positioned date label printed with a trailing colon still names the emission date', async () => {
+    const base = typedPrescriptionSheet('service');
+    const relabel = (text: string) => base.map((step) => step.text === 'Giorno di emissione' ? { ...step, text, x: 0.25 } : step);
+    const { map } = await read(relabel('Giorno di emissione:'), relabel('Giorno di emissione :'), relabel('Giorno di emissione:9'));
+    const result = readDossierPrescription(map, [typedPrescriptionProfile]);
+    assert.deepEqual(result.rows.map((row) => row.fields.date?.value ?? null), ['2025-04-03', '2025-04-03', null]);
+    assert.ok((result.rows[0].fields.date?.citations.length ?? 0) > 1);
+});
+
 test('a unique number interleaved by a qualified profile is cited without granting the medication role', async () => {
     const base = typedPrescriptionSheet('medication');
     const rows = [
