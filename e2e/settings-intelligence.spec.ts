@@ -9,9 +9,13 @@ type Scenario = Readonly<{
     chatgpt: 'disconnected' | 'connected';
     network: 'local-only' | 'network-home-base' | 'failed';
     mandates: 'none' | 'sending' | 'renewed' | 'failed' | 'registrations-failed';
+    providers: 'off' | 'failed';
 }>;
 
-const ALL_LOCAL: Scenario = { chatgpt: 'disconnected', network: 'local-only', mandates: 'none' };
+const ALL_LOCAL: Scenario = { chatgpt: 'disconnected', network: 'local-only', mandates: 'none', providers: 'off' };
+const PROVIDERS_OFF = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default',
+    controllerDeclaration: null, functions: [{ functionId: 'dossier_step_entries', documents: 'synthetic_only', providers: (['openai', 'anthropic'] as const)
+        .map(provider => ({ provider, enabled: false, model: null, patientDocuments: false, credentialConfigured: false })) }] };
 const status = buildFabricStatusSnapshot({ ollama: () => ({ status: 'denied', reason: 'missing' }) });
 const observability = { schemaVersion: 'mediflow.ai.fabric-observability.v1', fallback: 'denied_by_contract',
     observations: FABRIC_VENUES.map(venue => ({ venue, state: 'unknown', reason: 'not_probed' })) };
@@ -32,6 +36,9 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
         if (path === '/api/settings/ai/chatgpt/status') return route.fulfill({ json: {
             state: value.chatgpt, notice: null, plan: null, loginExpiresAt: null, actions: [value.chatgpt === 'connected' ? 'logout' : 'connect'],
             inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
+        if (path === '/api/settings/ai/provider-egress') return value.providers === 'failed'
+            ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
+            : route.fulfill({ json: PROVIDERS_OFF });
         if (path === '/api/local-voice/model') return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/network-overview') return value.network === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
@@ -136,7 +143,7 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
     requireSynthetic(baseURL);
     await page.setViewportSize({ width: 1440, height: 1000 });
     const mock = await installFunctionsMocks(page, baseURL, 'configured');
-    await installReadings(page, { current: { chatgpt: 'connected', network: 'network-home-base', mandates: 'sending' } });
+    await installReadings(page, { current: { chatgpt: 'connected', network: 'network-home-base', mandates: 'sending', providers: 'off' } });
     try {
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
@@ -160,14 +167,14 @@ test('Intelligenza: una lettura fallita dice «Non letto» e mai «No» finché 
     requireSynthetic(baseURL);
     await page.setViewportSize({ width: 1440, height: 1000 });
     const mock = await installFunctionsMocks(page, baseURL, 'configured');
-    const scenario = { current: { ...ALL_LOCAL, network: 'failed', mandates: 'failed' } as Scenario };
+    const scenario = { current: { ...ALL_LOCAL, network: 'failed', mandates: 'failed', providers: 'failed' } as Scenario };
     await installReadings(page, scenario);
     try {
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
         await expect(egress).toContainText('Non letto.');
-        await expect(egress).toContainText('assistenti collegati, iPhone e iPad in rete locale');
+        await expect(egress).toContainText('assistenti collegati, iPhone e iPad in rete locale, OpenAI e Anthropic');
         await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('Non letto');
         await expect(page.getByTestId('intelligence-who-answer')).toContainText('Servizi esterni in uso: non letto');

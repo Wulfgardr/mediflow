@@ -26,6 +26,9 @@ const readiness = { lanes: ['patient_insight', 'smart_import', 'redaction', 'cli
 const parliament = { updatedAt: '2026-10-27T00:00:00.000Z', jsonPath: '/synthetic/parliament.json',
     markdownPath: '/synthetic/parliament.md', report: { parliament: { readiness: 'hold', baselineModel: 'synthetic-model',
         rationale: 'Report sintetico in attesa di verifica.', protectedModels: [], recommendedPruneModels: [] } } };
+const providersOff = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default',
+    controllerDeclaration: null, functions: [{ functionId: 'dossier_step_entries', documents: 'synthetic_only', providers: (['openai', 'anthropic'] as const)
+        .map(provider => ({ provider, enabled: false, model: null, patientDocuments: false, credentialConfigured: false })) }] };
 const preferences = readFunctionModelPreferences({ settings: {}, ollamaLifecycle: { status: 'denied', reason: 'missing' } }, 'v2');
 const ROUTES = {
     fabric: { path: '/settings/intelligenza', surface: 'settings-intelligence-section' },
@@ -85,7 +88,7 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
     page.on('pageerror', error => errors.push(error.message));
     const mocked = new Set(['/api/ai/fabric/status', '/api/ai/fabric/observability', '/api/system/function-status',
         '/api/system/ai-parliament', '/api/system/ai-rollout-readiness', '/api/settings/ai/chatgpt/status',
-        '/api/settings/ai/functions', '/api/agent-mandates', '/api/system/network-overview']);
+        '/api/settings/ai/functions', '/api/agent-mandates', '/api/system/network-overview', '/api/settings/ai/provider-egress']);
     await page.route('**/api/**', async request => {
         const req = request.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
         if (url.origin !== new URL(baseURL).origin || !mocked.has(path) || method !== 'GET') return request.fallback();
@@ -95,6 +98,7 @@ for (const [route, scenario] of cases) test(`${route} read state: ${scenario}`, 
         if (path === '/api/system/function-status') return request.fulfill({ json: functions });
         if (path === '/api/settings/ai/functions') return request.fulfill({ json: preferences });
         if (path === '/api/agent-mandates') return request.fulfill({ json: [] });
+        if (path === '/api/settings/ai/provider-egress') return request.fulfill({ json: providersOff });
         if (path === '/api/system/network-overview') return request.fulfill({ json: { session: { operatingMode: 'local-only' } } });
         if (path === '/api/system/ai-rollout-readiness') return request.fulfill({ json: readiness });
         if (path === '/api/system/ai-parliament') {
