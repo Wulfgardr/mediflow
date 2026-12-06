@@ -5,7 +5,7 @@ import {
     auditProviderEgress, guardProviderEgressMutation, noStore, PROVIDER_EGRESS_FAILURE,
 } from '@/lib/ai-provider-egress/provider-egress-http';
 import {
-    isProviderEgressFunction, isProviderEgressProvider, PROVIDER_EGRESS_FUNCTIONS, PROVIDER_EGRESS_PROVIDERS,
+    isProviderEgressFunction, isProviderEgressProvider, PROVIDER_EGRESS_FUNCTIONS, PROVIDER_EGRESS_PROVIDERS, providerEgressChangeFlags,
     ProviderEgressSettingsError, type ProviderEgressSettings, type ProviderEgressSettingsChange,
 } from '@/lib/ai-provider-egress/provider-egress-settings';
 import { readProviderEgressSettings, writeProviderEgressSettings } from '@/lib/ai-provider-egress/provider-egress-settings-store';
@@ -17,17 +17,23 @@ export const dynamic = 'force-dynamic';
 
 function view(settings: ProviderEgressSettings) {
     return {
-        schemaVersion: 'mediflow.provider-egress-status.v1',
+        schemaVersion: 'mediflow.provider-egress-status.v2',
         revision: settings.revision,
+        origin: settings.origin,
         controllerDeclaration: settings.controllerDeclaration,
         functions: PROVIDER_EGRESS_FUNCTIONS.map((functionId) => ({
             functionId,
-            providers: PROVIDER_EGRESS_PROVIDERS.map((provider) => ({
-                provider,
-                enabled: settings.functions[functionId][provider],
-                model: qualifiedOperationModel(provider, functionId)?.model ?? null,
-                credentialConfigured: providerCredentialConfigured(provider),
-            })),
+            documents: 'synthetic_only',
+            providers: PROVIDER_EGRESS_PROVIDERS.map((provider) => {
+                const qualified = qualifiedOperationModel(provider, functionId);
+                return {
+                    provider,
+                    enabled: settings.functions[functionId][provider],
+                    model: qualified?.model ?? null,
+                    patientDocuments: qualified?.dataUses.includes('redacted_clinical') ?? false,
+                    credentialConfigured: providerCredentialConfigured(provider),
+                };
+            }),
         })),
     };
 }
@@ -58,15 +64,13 @@ export async function PUT(request: Request): Promise<NextResponse> {
     const { session, body } = guarded;
     const requested = change(body);
     if (!requested || typeof body.expectedRevision !== 'string') return apiFailure('input_invalid', PROVIDER_EGRESS_FAILURE, 400);
-    const flags = requested.kind === 'function' ? [requested.functionId, `provider_${requested.provider}`, requested.enabled ? 'enabled' : 'disabled'] : [requested.kind];
     try {
-        const after = await writeProviderEgressSettings(body.expectedRevision, requested);
-        await auditProviderEgress(request, session, 'success', 'settings_updated', flags);
-        return noStore(view(after));
+        return noStore(view(await writeProviderEgressSettings(body.expectedRevision, requested, { request, session })));
     } catch (error) {
         const code = error instanceof ProviderEgressSettingsError ? error.code : 'settings_unavailable';
-        await auditProviderEgress(request, session, 'denied', code, flags);
-        return apiFailure(code, code === 'revision_conflict' ? 'Le impostazioni sono cambiate: rileggi e riprova.' : PROVIDER_EGRESS_FAILURE,
-            code === 'revision_conflict' ? 409 : code === 'settings_invalid' ? 400 : 503);
+        await auditProviderEgress(request, session, 'denied', code, providerEgressChangeFlags(requested), 'ai.provider_egress.settings_changed');
+        return apiFailure(code, code === 'revision_conflict' ? 'Le impostazioni sono cambiate: rileggi e riprova.'
+            : code === 'settings_invalid' ? 'Ogni voce della dichiarazione deve avere da 3 a 240 caratteri.' : PROVIDER_EGRESS_FAILURE,
+        code === 'revision_conflict' ? 409 : code === 'settings_invalid' ? 400 : 503);
     }
 }

@@ -90,6 +90,7 @@ export const AUDIT_EVENT_TYPES = [
     /* terminal PHI-safe outcome for the fixed synthetic cloud-provider probe. */
     'ai.provider_probe.executed',
     'ai.provider_egress.executed',
+    'ai.provider_egress.settings_changed',
     /* terminal PHI-safe audit for the bounded semantic-query operation. */
     'agent.cassette.opened',
     'agent.cassette.correction.opened',

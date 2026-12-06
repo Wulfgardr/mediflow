@@ -8,9 +8,11 @@ import { clinicalExpressionRanges, insideClinicalExpression } from '../redaction
 import { egressIdentifierSpans } from '../ai-egress-gate';
 import { createRedactionSession, hasPlaceholderSyntax, PLACEHOLDER_PATTERN, RESERVED_PLACEHOLDER_NAMESPACE, type PlaceholderRole, type RedactionSessionInput } from '../ai-redaction-session';
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
+import { createSyntheticBenchRunner, isSyntheticBenchRecognizer, type SyntheticBenchRecognizer } from './synthetic-bench-recognizer';
 import { renderEmissionPlan, type EmissionUnit, type EmissionPlan } from './emission-plan';
 
 export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedactionRunner>[0];
+export type PreparationRecognizer = PreparationRunnerConfiguration | SyntheticBenchRecognizer;
 export type PreparedContent = object;
 export type PlaceholderFieldPolicy = Readonly<{ roles: ReadonlySet<PlaceholderRole>; singleValue: boolean }>;
 export type PreparedContentRead = Readonly<{
@@ -18,6 +20,7 @@ export type PreparedContentRead = Readonly<{
     content: Readonly<Record<string, unknown>>;
     entityCounts: Readonly<Record<string, number>>;
     redactionIdentity: RedactionRuntimeIdentity | null;
+    recognizer: 'installed' | 'synthetic_bench';
     assertNoClearIdentifiers(text: string): void;
     restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
 }>;
@@ -79,7 +82,7 @@ function freezeContent(value: Record<string, unknown>): Readonly<Record<string, 
 }
 
 /** close is available synchronously, before the first neural await. */
-export function createContentPreparation(plan: EmissionPlan, configuration: PreparationRunnerConfiguration,
+export function createContentPreparation(plan: EmissionPlan, configuration: PreparationRecognizer,
     buildContent: (text: string, expansion: number) => Readonly<Record<string, unknown>>,
     signal?: AbortSignal, knownIdentifiers?: RedactionSessionInput['knownIdentifiers']): Readonly<{ ready: Promise<PreparedContent>; close(): Promise<void> }> {
     const known = snapshotKnown(knownIdentifiers);
@@ -87,7 +90,8 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const original = renderEmissionPlan(plan);
     if (original.match(RESERVED) || !original.isWellFormed()) return fail();
     const work = batches(units);
-    const runner = createGlinerRedactionRunner(configuration);
+    const bench = isSyntheticBenchRecognizer(configuration) ? createSyntheticBenchRunner() : null;
+    const runner = bench ?? createGlinerRedactionRunner(configuration as PreparationRunnerConfiguration);
     const session = createRedactionSession();
     const token = Object.freeze(Object.create(null));
     const sensitiveValues = new Map<string, RedactionEntityType>();
@@ -180,7 +184,8 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
                 return value;
             }));
             const metadata = Object.freeze({ payloadSha256: sha256(payload), payloadBytes: Buffer.byteLength(payload, 'utf8'),
-                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: readGlinerRuntimeObservation(runner), assertNoClearIdentifiers, restoreText });
+                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: bench ? null : readGlinerRuntimeObservation(runner),
+                recognizer: bench ? 'synthetic_bench' as const : 'installed' as const, assertNoClearIdentifiers, restoreText });
             await runner.close();
             guard();
             records.set(token, { read: metadata, close });

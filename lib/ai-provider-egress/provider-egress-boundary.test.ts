@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { mockOrdinaryModule } from '../chatgpt-execution/ordinary-module.test-support.ts';
+import * as realQualifiedModels from '../ai-providers/v2/provider-qualified-models.ts';
 import {
     REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_MODEL, REDACTION_RUNTIME_PACKAGES,
     REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, REDACTION_WORKER_SHA256,
@@ -28,9 +29,28 @@ mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports
     }),
 } });
 
+const MEASURE = { bench: 'dossier-step-entries.banco-v1', measuredOn: '2026-12-06', totalFacts: 210, completeFacts: 170, wrongWithoutDoubt: 0, readableNames: 0 };
+const measuredRows = realQualifiedModels.qualifyProviderModels([
+    { providerId: 'openai', operation: 'dossier_step_entries', model: 'gpt-6.2-astra', dataUses: ['synthetic_nonclinical', 'redacted_clinical'],
+        maxOutputTokens: 16_000, effort: null, structuredOutput: true, timeoutMs: 120_000,
+        qualification: { documentedOn: '2026-12-06', source: 'misura sintetica di prova', measure: MEASURE } },
+    { providerId: 'anthropic', operation: 'dossier_step_entries', model: 'claude-opus-5-5', dataUses: ['synthetic_nonclinical', 'redacted_clinical'],
+        maxOutputTokens: 16_000, effort: 'medium', structuredOutput: true, timeoutMs: 120_000,
+        qualification: { documentedOn: '2026-12-06', source: 'misura sintetica di prova', measure: MEASURE } },
+]);
+const qualifiedTable = { rows: measuredRows };
+mockOrdinaryModule(import.meta.url, '../ai-providers/v2/provider-qualified-models', { namedExports: {
+    ...realQualifiedModels,
+    get QUALIFIED_PROVIDER_MODELS() { return qualifiedTable.rows; },
+    qualifiedProviderModel: (...args: Parameters<typeof realQualifiedModels.qualifiedProviderModel>) => realQualifiedModels.qualifiedModelsFrom(qualifiedTable.rows).qualifiedProviderModel(...args),
+    qualifiedOperationModel: (...args: Parameters<typeof realQualifiedModels.qualifiedOperationModel>) => realQualifiedModels.qualifiedModelsFrom(qualifiedTable.rows).qualifiedOperationModel(...args),
+} });
+
 const { createProviderEgressBoundary } = await import('./provider-egress-boundary.ts');
 const { createProviderEgressConsentRegistry } = await import('./provider-egress-consent.ts');
-const { applyProviderEgressSettingsChange, parseProviderEgressSettings } = await import('./provider-egress-settings.ts');
+const { applyProviderEgressSettingsChange, defaultProviderEgressSettings } = await import('./provider-egress-settings.ts');
+const { createContentPreparation, readPreparedContent } = await import('../ai-preparation/preparation-core.ts');
+const { emissionPlan, emissionUnit } = await import('../ai-preparation/emission-plan.ts');
 const { appendProviderEgressAudit, getEgressGateAuditPath } = await import('../ai-egress-audit.ts');
 const { readRedactionReadiness } = await import('../ai-preparation/redaction-readiness.ts');
 const { redactionIdentityDigest } = await import('../ai-redaction-evidence.ts');
@@ -42,6 +62,7 @@ const { evaluateSettingsWrite } = await import('../security/settings-write-polic
 const { ANTHROPIC_MESSAGES_OFFICIAL_URL } = await import('../ai-providers/v2/anthropic-messages-official-transport.ts');
 const { OPENAI_RESPONSES_OFFICIAL_URL } = await import('../ai-providers/v2/openai-responses-official-transport.ts');
 
+for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'MEDIFLOW_ANTHROPIC_KEY_SCOPE', 'MEDIFLOW_ANTHROPIC_WORKSPACE_ID']) delete process.env[name];
 const root = mkdtempSync(path.join(os.tmpdir(), 'mediflow-provider-egress-'));
 const previousDataDir = process.env.MEDIFLOW_DATA_DIR;
 after(() => {
@@ -64,12 +85,14 @@ const DECLARATION = { kind: 'declare' as const, legalBasis: 'Base giuridica sint
     retention: 'Ritenzione sintetica di prova', declaredAt: '2026-12-06T10:00:00.000Z' };
 
 function enabled(provider: 'openai' | 'anthropic', declared = false) {
-    let settings = applyProviderEgressSettingsChange(parseProviderEgressSettings(undefined), { kind: 'function', functionId: 'dossier_step_entries', provider, enabled: true });
+    let settings = applyProviderEgressSettingsChange(defaultProviderEgressSettings(), { kind: 'function', functionId: 'dossier_step_entries', provider, enabled: true });
     if (declared) settings = applyProviderEgressSettingsChange(settings, DECLARATION);
     return settings;
 }
 
-const qualifiedReadiness = (observed: unknown) => {
+type ReadinessRequest = Readonly<{ observed: unknown; recognizer: string; dataClass: string }>;
+type Readiness = { evidenceDigest: string; assertUnchanged(): void };
+const qualifiedReadiness = ({ observed }: ReadinessRequest): Readiness => {
     if (!observed || redactionIdentityDigest(observed as typeof QUALIFIED) !== redactionIdentityDigest(QUALIFIED)) throw new Error('redaction_observation_mismatch');
     return { evidenceDigest: 'e'.repeat(64), assertUnchanged() {} };
 };
@@ -112,17 +135,20 @@ function counting(reply: ProviderReply = modelOutputFrom) {
     return { calls, fetch };
 }
 
-function harness(options: { settings?: ReturnType<typeof enabled>; readiness?: (observed: unknown) => { evidenceDigest: string; assertUnchanged(): void };
-    reply?: ProviderReply; clock?: () => number } = {}) {
+function harness(options: { settings?: ReturnType<typeof enabled>; readSettings?: () => Promise<ReturnType<typeof enabled>>;
+    readiness?: (request: ReadinessRequest) => Readiness; reply?: ProviderReply; clock?: () => number; env?: Record<string, string>;
+    fetch?: (url: string, init: RequestInit) => Promise<Response> } = {}) {
     const transport = counting(options.reply);
     const consents = createProviderEgressConsentRegistry(options.clock ?? (() => performance.now()));
-    const settings = options.settings ?? parseProviderEgressSettings(undefined);
+    const settings = options.settings ?? defaultProviderEgressSettings();
+    const env = options.env ?? ENV;
     const boundary = createProviderEgressBoundary({
-        readSettings: async () => settings,
-        readReadiness: (observed) => (options.readiness ?? qualifiedReadiness)(observed),
+        readSettings: options.readSettings ?? (async () => settings),
+        readReadiness: (request) => (options.readiness ?? qualifiedReadiness)(request),
         appendAudit: (record) => appendProviderEgressAudit(record),
         consents,
-        sources: { now: () => Date.now(), readEnv: (name: string) => ENV[name], fetch: transport.fetch },
+        sources: { now: () => Date.now(), readEnv: (name: string) => env[name],
+            fetch: async (url: string, init: RequestInit) => { if (options.fetch) { transport.calls.push({ url, body: String(init.body), headers: {} }); return options.fetch(url, init); } return transport.fetch(url, init); } },
     });
     return { boundary, consents, transport };
 }
@@ -229,13 +255,13 @@ test('dati dei pazienti negati senza dichiarazione del titolare, anche con tutto
     await ready.close();
     const withdrawn = applyProviderEgressSettingsChange(enabled('anthropic', true), { kind: 'withdraw_declaration' });
     assert.equal(withdrawn.controllerDeclaration, null);
-    assert.equal(parseProviderEgressSettings(undefined).controllerDeclaration, null);
-    assert.deepEqual(parseProviderEgressSettings(undefined).functions, { dossier_step_entries: { openai: false, anthropic: false } });
+    assert.equal(defaultProviderEgressSettings().controllerDeclaration, null);
+    assert.deepEqual(defaultProviderEgressSettings().functions, { dossier_step_entries: { openai: false, anthropic: false } });
 });
 
 test('evidenza di pseudonimizzazione assente o riconoscitore diverso: nessuna chiamata, nessun ripiego sulle regole', async () => {
     freshDataDir();
-    const real = harness({ settings: enabled('anthropic', true), readiness: (observed) => readRedactionReadiness(observed as never) });
+    const real = harness({ settings: enabled('anthropic', true), readiness: ({ observed }) => readRedactionReadiness(observed as never) });
     let ready = await prepared();
     assert.deepEqual(await run(real, ready, 'anthropic', consent(real, ready, 'anthropic').consentId), { kind: 'denied', code: 'redaction_evidence_denied' });
     assert.equal(real.transport.calls.length, 0);
@@ -323,4 +349,125 @@ test('un segnaposto alterato nella risposta fa scartare la risposta', async () =
 test('la chiave delle impostazioni non si scrive dalla rotta generica', () => {
     const decision = evaluateSettingsWrite('ai.providerEgress', { kind: 'web' } as never);
     assert.equal(decision.allowed, false);
+});
+
+function preparedWith(content: (text: string) => Readonly<Record<string, unknown>>) {
+    const job = createContentPreparation(emissionPlan([emissionUnit('Testo sintetico senza identificativi.')]), configuration, content);
+    return job;
+}
+
+test('un contenuto preparato con un campo in più del solo testo in uscita non esce', async () => {
+    freshDataDir();
+    const h = harness({ settings: enabled('anthropic', true) });
+    const job = preparedWith((text) => ({ input: text, extra: 'campo non previsto' }));
+    const handle = await job.ready;
+    const read = readPreparedContent(handle);
+    const disclosure = h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider: 'anthropic', model: 'claude-opus-5-5',
+        dataClass: 'synthetic_nonclinical', payloadSha256: read.payloadSha256, payloadBytes: read.payloadBytes });
+    h.consents.grant(disclosure.consentId, disclosure.revision, SESSION);
+    const outcome = await h.boundary.send({ prepared: handle, consentId: disclosure.consentId, sessionRef: SESSION, functionId: 'dossier_step_entries',
+        provider: 'anthropic', dataClass: 'synthetic_nonclinical', outputSchema: {} });
+    assert.deepEqual(outcome, { kind: 'denied', code: 'preparation_invalid' });
+    assert.equal(h.transport.calls.length, 0);
+    await job.close();
+});
+
+test('una classe dei dati fuori elenco non esce, anche senza dichiarazione richiesta', async () => {
+    freshDataDir();
+    const h = harness({ settings: enabled('anthropic') });
+    const ready = await prepared(syntheticSource());
+    const disclosure = consent(h, ready, 'anthropic');
+    const outcome = await h.boundary.send({ prepared: ready.handle, consentId: disclosure.consentId, sessionRef: SESSION, functionId: 'dossier_step_entries',
+        provider: 'anthropic', dataClass: 'clinical_identifiable' as never, outputSchema: {} });
+    assert.deepEqual(outcome, { kind: 'denied', code: 'model_unqualified' });
+    assert.equal(h.transport.calls.length, 0);
+    await ready.close();
+});
+
+test('il confine nega il modello senza misura per i dati clinici prima di leggere l’evidenza o consumare la conferma', async () => {
+    freshDataDir();
+    qualifiedTable.rows = realQualifiedModels.QUALIFIED_PROVIDER_MODELS;
+    try {
+        const h = harness({ settings: enabled('openai', true), readiness: () => { throw new Error('redaction_evidence_denied'); } });
+        const ready = await prepared();
+        assert.equal(ready.dataClass, 'redacted_clinical');
+        const disclosure = consent(h, ready, 'openai');
+        assert.deepEqual(await run(h, ready, 'openai', disclosure.consentId), { kind: 'denied', code: 'model_unqualified' });
+        assert.equal(h.transport.calls.length, 0);
+        assert.equal(h.consents.claim(disclosure.consentId, { sessionRef: SESSION, functionId: 'dossier_step_entries', provider: 'openai', model: 'gpt-6.2-astra',
+            dataClass: 'redacted_clinical', payloadSha256: ready.preview.payloadSha256, payloadBytes: ready.preview.payloadBytes }), `consent.${disclosure.consentId}`);
+        await ready.close();
+    } finally { qualifiedTable.rows = measuredRows; }
+});
+
+test('senza chiave API la richiesta non parte e il registro scrive un diniego con il motivo, mai un invio consentito', async () => {
+    freshDataDir();
+    for (const provider of ['openai', 'anthropic'] as const) {
+        const h = harness({ settings: enabled(provider, true), env: {} });
+        const ready = await prepared();
+        assert.deepEqual(await run(h, ready, provider, consent(h, ready, provider).consentId), { kind: 'denied', code: 'credential_missing' });
+        assert.equal(h.transport.calls.length, 0);
+        await ready.close();
+    }
+    assert.deepEqual(auditRows().map((row) => [row.provider, row.status, row.reason]),
+        [['openai', 'denied', 'credential_missing'], ['anthropic', 'denied', 'credential_missing']]);
+});
+
+test('testo, impostazioni ed evidenza devono restare gli stessi fino all’invio', async () => {
+    freshDataDir();
+    const closing = harness({ settings: enabled('anthropic', true), readiness: (request) => ({ ...qualifiedReadiness(request) }) });
+    const closed = await prepared();
+    const forClosed = consent(closing, closed, 'anthropic');
+    const originalClaim = closing.consents.claim;
+    const consents = { ...closing.consents, claim: (id: string, binding: Parameters<typeof originalClaim>[1]) => { const ref = originalClaim(id, binding); void closed.close(); return ref; } };
+    const closingBoundary = createProviderEgressBoundary({ readSettings: async () => enabled('anthropic', true), readReadiness: qualifiedReadiness,
+        appendAudit: (record) => appendProviderEgressAudit(record), consents, sources: { now: () => Date.now(), readEnv: (name: string) => ENV[name], fetch: closing.transport.fetch } });
+    assert.deepEqual(await runDossierStepEntriesWithProvider(closed, { boundary: closingBoundary, provider: 'anthropic', consentId: forClosed.consentId, sessionRef: SESSION }),
+        { kind: 'denied', code: 'payload_changed' });
+    assert.equal(closing.transport.calls.length, 0);
+
+    let reads = 0;
+    const changing = harness({ readSettings: async () => (++reads === 1 ? enabled('anthropic', true) : applyProviderEgressSettingsChange(enabled('anthropic', true), { kind: 'withdraw_declaration' })) });
+    const ready = await prepared();
+    assert.deepEqual(await run(changing, ready, 'anthropic', consent(changing, ready, 'anthropic').consentId), { kind: 'denied', code: 'settings_changed' });
+    assert.equal(changing.transport.calls.length, 0);
+
+    const evidence = harness({ settings: enabled('anthropic', true), readiness: (request) => ({ ...qualifiedReadiness(request), assertUnchanged() { throw new Error('readiness_changed'); } }) });
+    assert.deepEqual(await run(evidence, ready, 'anthropic', consent(evidence, ready, 'anthropic').consentId), { kind: 'denied', code: 'redaction_evidence_changed' });
+    assert.equal(evidence.transport.calls.length, 0);
+
+    const unreadable = harness({ readSettings: async () => { throw new Error('settings_unavailable'); } });
+    assert.deepEqual(await run(unreadable, ready, 'anthropic', consent(unreadable, ready, 'anthropic').consentId), { kind: 'denied', code: 'settings_unavailable' });
+    await ready.close();
+});
+
+test('un fallimento prima della rete dice che nulla è partito, uno dopo la rete dice che la richiesta è partita', async () => {
+    freshDataDir();
+    const incomplete = harness({ settings: enabled('anthropic', true), env: { ANTHROPIC_API_KEY: ENV.ANTHROPIC_API_KEY } });
+    const ready = await prepared();
+    const notSent = await run(incomplete, ready, 'anthropic', consent(incomplete, ready, 'anthropic').consentId);
+    assert.equal(notSent.kind, 'provider_failed');
+    assert.equal((notSent as Extract<typeof notSent, { kind: 'provider_failed' }>).sent, false);
+    assert.equal(incomplete.transport.calls.length, 0);
+
+    const broken = harness({ settings: enabled('anthropic', true), fetch: async () => { throw new Error('network_down'); } });
+    const sent = await run(broken, ready, 'anthropic', consent(broken, ready, 'anthropic').consentId);
+    assert.equal(sent.kind, 'provider_failed');
+    assert.equal((sent as Extract<typeof sent, { kind: 'provider_failed' }>).sent, true);
+    assert.equal(broken.transport.calls.length, 1);
+    await ready.close();
+});
+
+test('nella risposta un nome in chiaro in un campo semplice o un segnaposto in un campo non ammesso fanno scartare la risposta', async () => {
+    freshDataDir();
+    const replies: ProviderReply[] = [
+        (input) => { const value = JSON.parse(modelOutputFrom(input)); value.abstention = FICTIONAL_NAME; return JSON.stringify(value); },
+        (input) => { const value = JSON.parse(modelOutputFrom(input)); value.entries[0].steps = [value.documentDate]; return JSON.stringify(value); },
+    ];
+    for (const reply of replies) {
+        const h = harness({ settings: enabled('anthropic', true), reply });
+        const ready = await prepared();
+        assert.equal((await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId)).kind, 'response_discarded');
+        await ready.close();
+    }
 });

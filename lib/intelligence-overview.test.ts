@@ -38,7 +38,7 @@ const allLocal: IntelligenceReadings = {
     mandates: { kind: 'read', value: [] },
     network: { kind: 'read', value: 'local-only' },
     chatgpt: { kind: 'read', value: 'disconnected' },
-    providers: { kind: 'read', value: { patientEgressEnabled: false } },
+    providers: { kind: 'read', value: { enabledProviders: 0, patientEgressEnabled: false } },
     preferences: { kind: 'read', value: preferences(true) },
     now: NOW,
 };
@@ -148,7 +148,7 @@ test('proprietà: «No» richiede tutte e cinque le letture riuscite e nessun pe
             expiresAt: fc.integer({ min: NOW - 5 * HOUR, max: NOW + 5 * HOUR }), revokedAt: fc.constantFrom(null, NOW - HOUR) }), { maxLength: 4 })),
         reading(fc.constantFrom('local-only', 'network-home-base')),
         reading(fc.constantFrom('unavailable', 'disconnected', 'connected', 'error')),
-        reading(fc.record({ patientEgressEnabled: fc.boolean() })),
+        reading(fc.record({ enabledProviders: fc.integer({ min: 0, max: 2 }), patientEgressEnabled: fc.boolean() })),
         (fabricReading, mandates, network, chatgpt, providers) => {
             const readings = { ...allLocal, fabric: fabricReading, mandates, network, chatgpt, providers } as IntelligenceReadings;
             const answer = deriveEgressAnswer(readings);
@@ -210,12 +210,31 @@ test('le modifiche in attesa confrontano proposta e configurazione letta', () =>
     assert.deepEqual([...pendingSwitches(preferences(true), changed)], [['smart_import', false]]);
 });
 
-test('OpenAI e Anthropic compaiono fra le uscite solo con funzione accesa e dichiarazione del titolare', () => {
-    const status = (enabled: boolean, declared: boolean) => parseProviderEgressSummary({ controllerDeclaration: declared ? { legalBasis: 'x' } : null,
-        functions: [{ providers: [{ enabled }, { enabled: false }] }] });
-    assert.deepEqual([status(true, false), status(false, true), status(true, true)].map(value => value.patientEgressEnabled), [false, false, true]);
-    const answer = deriveEgressAnswer({ ...allLocal, providers: { kind: 'read', value: status(true, true) } });
-    assert.equal(answer.kind, 'yes');
-    assert.deepEqual(answer.paths.map(path => path.id), ['providers']);
+const providerStatus = (enabled: boolean, declared: boolean, documents: string, patientDocuments: boolean) => ({
+    controllerDeclaration: declared ? { legalBasis: 'x' } : null,
+    functions: [{ documents, providers: [{ enabled, patientDocuments }, { enabled: false, patientDocuments }] }],
+});
+
+test('con OpenAI o Anthropic accesi e la dichiarazione registrata la panoramica dice che oggi esce solo un documento di prova', () => {
+    const summary = parseProviderEgressSummary(providerStatus(true, true, 'synthetic_only', false));
+    assert.deepEqual(summary, { enabledProviders: 1, patientEgressEnabled: false });
+    const overview = deriveIntelligenceOverview({ ...allLocal, providers: { kind: 'read', value: summary } });
+    assert.deepEqual(overview.egress, { kind: 'no', paths: [] });
+    assert.equal(overview.providerTrial, true);
+    assert.equal(overview.counts.external, 1);
+    assert.equal(deriveIntelligenceOverview(allLocal).providerTrial, false);
+    assert.equal(deriveIntelligenceOverview({ ...allLocal, providers: { kind: 'unread' } }).counts.external, null);
+});
+
+test('OpenAI e Anthropic compaiono fra le uscite dei pazienti solo con documenti dei pazienti ammessi, funzione accesa e dichiarazione', () => {
+    const cases = [providerStatus(true, false, 'patient', true), providerStatus(false, true, 'patient', true),
+        providerStatus(true, true, 'synthetic_only', true), providerStatus(true, true, 'patient', false), providerStatus(true, true, 'patient', true)];
+    assert.deepEqual(cases.map(value => parseProviderEgressSummary(value).patientEgressEnabled), [false, false, false, false, true]);
+    const summary = parseProviderEgressSummary(providerStatus(true, true, 'patient', true));
+    const overview = deriveIntelligenceOverview({ ...allLocal, providers: { kind: 'read', value: summary } });
+    assert.equal(overview.egress.kind, 'yes');
+    assert.deepEqual(overview.egress.paths.map(path => path.id), ['providers']);
+    assert.equal(overview.providerTrial, false);
     assert.throws(() => parseProviderEgressSummary(null));
+    assert.throws(() => parseProviderEgressSummary({ functions: [null] }));
 });

@@ -9,13 +9,16 @@ export type Reading<T> = Readonly<{ kind: 'read'; value: T }> | Readonly<{ kind:
 
 export type MandateSummary = Readonly<Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
 
-export type ProviderEgressSummary = Readonly<{ patientEgressEnabled: boolean }>;
+export type ProviderEgressSummary = Readonly<{ enabledProviders: number; patientEgressEnabled: boolean }>;
 
 export function parseProviderEgressSummary(value: unknown): ProviderEgressSummary {
-    const status = value as { controllerDeclaration?: unknown; functions?: { providers?: { enabled?: unknown }[] }[] } | null;
-    if (!status || typeof status !== 'object' || !Array.isArray(status.functions)) throw new Error('provider_egress_unread');
-    const enabled = status.functions.some((entry) => Array.isArray(entry.providers) && entry.providers.some((item) => item.enabled === true));
-    return { patientEgressEnabled: enabled && status.controllerDeclaration !== null && status.controllerDeclaration !== undefined };
+    const status = value as { controllerDeclaration?: unknown; functions?: { documents?: unknown; providers?: { enabled?: unknown; patientDocuments?: unknown }[] }[] } | null;
+    if (!status || typeof status !== 'object' || !Array.isArray(status.functions)
+        || status.functions.some((entry) => !entry || !Array.isArray(entry.providers))) throw new Error('provider_egress_unread');
+    const enabled = status.functions.flatMap((entry) => (entry.providers ?? []).filter((item) => item.enabled === true)
+        .map((item) => ({ ...item, patientDocuments: entry.documents !== 'synthetic_only' && item.patientDocuments === true })));
+    const declared = status.controllerDeclaration !== null && status.controllerDeclaration !== undefined;
+    return { enabledProviders: enabled.length, patientEgressEnabled: declared && enabled.some((item) => item.patientDocuments) };
 }
 
 export type IntelligenceReadings = Readonly<{
@@ -86,6 +89,7 @@ export type IntelligenceCounts = Readonly<{
 
 export type IntelligenceOverview = Readonly<{
     egress: EgressAnswer;
+    providerTrial: boolean;
     counts: IntelligenceCounts;
     rows: readonly OverviewRow[];
     fixedRules: readonly string[] | null;
@@ -229,10 +233,13 @@ export function deriveIntelligenceOverview(readings: IntelligenceReadings): Inte
     ];
     const deterministic = fabric?.capabilities.filter(capability => capability.class === 'deterministic') ?? null;
     const mandates = read(readings.mandates);
-    const external = chatgpt === null || mandates === null ? null
-        : (chatgpt === 'connected' ? 1 : 0) + (activeMandates(mandates, readings.now).some(mandate => mandate.provider !== 'local') ? 1 : 0);
+    const providers = read(readings.providers);
+    const external = chatgpt === null || mandates === null || providers === null ? null
+        : (chatgpt === 'connected' ? 1 : 0) + (activeMandates(mandates, readings.now).some(mandate => mandate.provider !== 'local') ? 1 : 0)
+            + providers.enabledProviders;
     return {
         egress: deriveEgressAnswer(readings),
+        providerTrial: providers !== null && providers.enabledProviders > 0 && !providers.patientEgressEnabled,
         counts: {
             fixedRules: deterministic?.length ?? null,
             onMac: rows.filter(row => row.executor === 'on_mac').length,

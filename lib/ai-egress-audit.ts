@@ -25,8 +25,9 @@ export const PROVIDER_EGRESS_AUDIT_STATUSES = ['allowed', 'closed_pending_redact
 export type ProviderEgressAuditRecord = Readonly<{
     timestamp: string; payloadSha256: string;
     provider: typeof PROVIDER_EGRESS_AUDIT_PROVIDERS[number]; lane: typeof PROVIDER_EGRESS_AUDIT_LANES[number];
-    status: typeof PROVIDER_EGRESS_AUDIT_STATUSES[number]; entityCounts: EgressEntityCounts;
+    status: typeof PROVIDER_EGRESS_AUDIT_STATUSES[number]; entityCounts: EgressEntityCounts; reason?: string;
 }>;
+const AUDIT_REASON = /^[a-z][a-z_]{0,47}$/u;
 
 function appendRecord(record: EgressGateAuditRecord | ProviderEgressAuditRecord): void {
     const auditPath = getEgressGateAuditPath();
@@ -67,14 +68,16 @@ export function appendProviderEgressAudit(input: {
     lane: ProviderEgressAuditRecord['lane'];
     status: ProviderEgressAuditRecord['status'];
     entityCounts: EgressEntityCounts;
+    reason?: string;
     timestamp?: Date;
 }): ProviderEgressAuditRecord {
-    const { payload, provider, lane, status } = input;
+    const { payload, provider, lane, status, reason } = input;
     const timestamp = input.timestamp === undefined ? new Date().toISOString() : new Date(Date.prototype.getTime.call(input.timestamp)).toISOString();
     const entities = ['person', 'date', 'phone', 'address', 'tax_id', 'email', 'organization', 'identifier', 'other'];
     if (typeof payload !== 'string' || !payload || !(PROVIDER_EGRESS_AUDIT_PROVIDERS as readonly string[]).includes(provider)
         || !(PROVIDER_EGRESS_AUDIT_LANES as readonly string[]).includes(lane)
-        || !(PROVIDER_EGRESS_AUDIT_STATUSES as readonly string[]).includes(status)) throw new Error('Invalid egress audit');
+        || !(PROVIDER_EGRESS_AUDIT_STATUSES as readonly string[]).includes(status)
+        || (reason !== undefined && (status !== 'denied' || typeof reason !== 'string' || !AUDIT_REASON.test(reason)))) throw new Error('Invalid egress audit');
     const entityCounts: EgressEntityCounts = {};
     for (const [type, count] of Object.entries(input.entityCounts)) {
         if (!entities.includes(type) || !Number.isSafeInteger(count) || count < 0 || count > 4096) throw new Error('Invalid egress audit');
@@ -83,7 +86,7 @@ export function appendProviderEgressAudit(input: {
     const record: ProviderEgressAuditRecord = Object.freeze({
         timestamp,
         payloadSha256: createHash('sha256').update(payload, 'utf8').digest('hex'),
-        provider, lane, status, entityCounts,
+        provider, lane, status, entityCounts, ...(reason === undefined ? {} : { reason }),
     });
     appendRecord(record);
     return record;

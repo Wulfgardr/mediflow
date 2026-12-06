@@ -45,9 +45,9 @@ export async function guardProviderEgressMutation(request: Request): Promise<Rea
 }
 
 export async function auditProviderEgress(request: Request, session: ProviderEgressSession, outcome: 'success' | 'failure' | 'denied',
-    reasonCode: string, flags: readonly string[]): Promise<void> {
+    reasonCode: string, flags: readonly string[], eventType: 'ai.provider_egress.executed' | 'ai.provider_egress.settings_changed' = 'ai.provider_egress.executed'): Promise<void> {
     await safeWriteAuditEventFromRequest(request, session, {
-        eventType: 'ai.provider_egress.executed', outcome, subjectType: 'ai_review', subjectRef: null,
+        eventType, outcome, subjectType: eventType === 'ai.provider_egress.executed' ? 'ai_review' : 'settings', subjectRef: null,
         redactedMetadata: { flags: [...flags], reasonCode },
     }, '[MediFlow] Provider egress audit write failed:');
 }

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useSyncExternalStore } from 'react';
-import { createProviderEgressBrowser } from '@/lib/ai-provider-egress/provider-egress-browser';
+import { createProviderEgressBrowser, type ProviderEgressResultView, type ProviderEgressStatus } from '@/lib/ai-provider-egress/provider-egress-browser';
+import type { ProviderEgressDenial } from '@/lib/ai-provider-egress/provider-egress-denials';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from './settings-ui';
 import styles from './provider-egress-panel.module.css';
 
@@ -13,13 +14,41 @@ const DOCUMENTS = [
 const RESULT_LABELS: Readonly<Record<string, string>> = {
     presentable: 'Presentabile', presentable_with_doubts: 'Con dubbi', discarded: 'Scartata',
 };
-const DENIAL_LABELS: Readonly<Record<string, string>> = {
-    function_disabled: 'La funzione è spenta per questo provider.',
-    controller_declaration_missing: 'Manca la dichiarazione del titolare.',
-    model_unqualified: 'Nessun modello qualificato per questo compito.',
+const NEW_PREVIEW = 'Prepara una nuova anteprima.';
+export const DENIAL_LABELS: Readonly<Record<ProviderEgressDenial, string>> = {
+    preparation_invalid: `Il testo preparato non è più valido. ${NEW_PREVIEW}`,
+    settings_unavailable: 'Le impostazioni non sono leggibili. Ricarica la pagina.',
+    function_disabled: 'La funzione è spenta per questo provider. Accendila e prepara una nuova anteprima.',
+    controller_declaration_missing: 'Per i documenti dei pazienti manca la dichiarazione del titolare.',
+    model_unqualified: 'Il modello non è ammesso per questo documento.',
+    credential_missing: 'Su questo Mac manca la chiave API del provider. Aggiungila e prepara una nuova anteprima.',
     redaction_evidence_denied: 'La pseudonimizzazione locale non ha un’evidenza valida.',
-    audit_unavailable: 'Il registro delle uscite non è scrivibile: nulla è stato inviato.',
+    redaction_evidence_changed: `La pseudonimizzazione locale è cambiata dopo l’anteprima. ${NEW_PREVIEW}`,
+    consent_missing: `La conferma non è valida. ${NEW_PREVIEW}`,
+    consent_expired: `Il tempo per confermare è scaduto. ${NEW_PREVIEW}`,
+    consent_mismatch: `Il testo non corrisponde all’anteprima confermata. ${NEW_PREVIEW}`,
+    consent_used: `Questa anteprima è già stata usata. ${NEW_PREVIEW}`,
+    payload_changed: `Il testo è cambiato dopo la conferma. ${NEW_PREVIEW}`,
+    settings_changed: 'Le impostazioni sono cambiate dopo la conferma. Controllale e prepara una nuova anteprima.',
+    audit_unavailable: 'Il registro delle uscite non è scrivibile.',
 };
+const ORIGIN_NOTICES: Readonly<Record<ProviderEgressStatus['origin'], string | null>> = {
+    default: null,
+    authentic: null,
+    unattested: 'Le impostazioni salvate non risultano registrate da questa pagina: valgono come spente e senza dichiarazione.',
+    restored: 'Le impostazioni arrivano da un altro archivio o da un ripristino: valgono come spente e senza dichiarazione.',
+};
+
+function isDenial(code: string | undefined): code is ProviderEgressDenial {
+    return code !== undefined && Object.hasOwn(DENIAL_LABELS, code);
+}
+export function resultMessage(result: ProviderEgressResultView): string | null {
+    if (result.outcome === 'denied') return `Nulla è stato inviato. ${isDenial(result.code) ? DENIAL_LABELS[result.code] : 'Invio non consentito.'}`;
+    if (result.outcome === 'provider_failed') return result.sent ? 'Il provider non ha dato una risposta valida.'
+        : 'Nulla è stato inviato: la configurazione del provider su questo Mac è incompleta.';
+    if (result.outcome === 'response_discarded' || result.outcome === 'response_invalid') return 'Risposta scartata.';
+    return null;
+}
 
 export function ProviderEgressPanel() {
     const [client] = useState(() => createProviderEgressBrowser());
@@ -30,10 +59,14 @@ export function ProviderEgressPanel() {
     const providers = view.status?.functions[0]?.providers ?? [];
     const declared = view.status?.controllerDeclaration ?? null;
     const result = view.result;
+    const originNotice = view.status ? ORIGIN_NOTICES[view.status.origin] : null;
+    const message = result ? resultMessage(result) : null;
 
     return <div className={styles.panel}>
         <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-function">
             <h2 id="provider-egress-function">Voci proposte dai documenti</h2>
+            {originNotice ? <p role="status" data-testid="provider-egress-origin">{originNotice}</p> : null}
+            {view.status?.functions[0]?.documents === 'synthetic_only' ? <p>Oggi esce solo un documento di prova: i documenti dei pazienti restano sul Mac.</p> : null}
             {view.status ? <ul className={styles.rows}>
                 {providers.map((item) => <li key={item.provider} className={styles.row} data-testid={`provider-egress-${item.provider}`}>
                     <span><strong>{PROVIDER_NAMES[item.provider]}</strong> · {item.model ?? 'nessun modello qualificato'} · {item.enabled ? 'acceso' : 'spento'}
@@ -52,7 +85,6 @@ export function ProviderEgressPanel() {
                     <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void client.withdraw()}>Ritira la dichiarazione</button>
                 </div>
             </> : <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void client.declare(declaration); }}>
-                <p>Senza dichiarazione i documenti dei pazienti non escono.</p>
                 {([['legalBasis', 'Base giuridica'], ['processorAgreement', 'Accordo con il fornitore'], ['retention', 'Ritenzione presso il fornitore']] as const).map(([key, label]) =>
                     <label key={key} className={SETTINGS_LABEL_CLASS}>{label}
                         <input className={SETTINGS_INPUT_CLASS} value={declaration[key]} required minLength={3} maxLength={240}
@@ -91,9 +123,7 @@ export function ProviderEgressPanel() {
                 </div>
             </div>}
             {result ? <div role="status" data-testid="provider-egress-result">
-                {result.outcome === 'denied' ? <p>{DENIAL_LABELS[result.code ?? ''] ?? 'Invio non consentito.'}</p> : null}
-                {result.outcome === 'provider_failed' ? <p>Il provider non ha risposto.</p> : null}
-                {result.outcome === 'response_discarded' || result.outcome === 'response_invalid' ? <p>Risposta scartata.</p> : null}
+                {message ? <p>{message}</p> : null}
                 {result.counts ? <p>{result.counts.presentable} presentabili, {result.counts.presentableWithDoubts} con dubbi, {result.counts.discarded} scartate.</p> : null}
                 {result.entries?.length ? <ul>{result.entries.map((entry, index) => <li key={index}>
                     <strong>{entry.concept}</strong> · {RESULT_LABELS[entry.result] ?? entry.result}{entry.doubts.length ? `: ${entry.doubts.join(' ')}` : ''}
