@@ -10,6 +10,7 @@ import {
     snapshotProviderInstanceProfileV2,
 } from './provider-instance-profile';
 import { PROVIDER_BINDING_V2_LIMITS, snapshotProviderLifecycleV2 } from './provider-lifecycle';
+import { qualifiedProviderModel, type QualifiedProviderModel } from './provider-qualified-models';
 
 export const ANTHROPIC_MESSAGES_OFFICIAL_URL = 'https://api.anthropic.com/v1/messages' as const;
 export const ANTHROPIC_MESSAGES_OFFICIAL_MAX_REQUEST_BYTES = 1_048_576 as const;
@@ -124,16 +125,15 @@ function checkedFactory(value: unknown) {
     const expectedWorkspace = profile.providerInstance.workspaceRef;
     const authority = typeof expectedWorkspace === 'string'
         ? workspaceAuthority(factory.workspaceAuthority, expectedWorkspace) : null;
-    if (!authority || lifecycle.status !== 'enabled'
-        || profile.providerType !== 'anthropic' || profile.model !== 'claude-sonnet-4-6'
+    const qualified = qualifiedProviderModel('anthropic', link.operation, profile.model, link.dataUse);
+    if (!authority || !qualified || lifecycle.status !== 'enabled' || profile.providerType !== 'anthropic'
         || profile.auth.credentialClass !== 'api_key' || profile.auth.authRef === null
         || link.providerType !== 'anthropic' || link.providerInstanceRef !== profile.providerInstance.instanceRef
-        || link.operation !== 'document_synthesis' || link.model !== profile.model
-        || link.venue !== 'cloud' || link.egress !== 'official_provider_api'
-        || link.dataUse !== 'synthetic_nonclinical' || link.functionAllowlist.length !== 0) {
+        || link.model !== profile.model || link.venue !== 'cloud' || link.egress !== 'official_provider_api'
+        || link.functionAllowlist.length !== 0) {
         throw new AnthropicMessagesOfficialHttpsTransportError('input_invalid');
     }
-    return Object.freeze({ fetch: factory.fetch, authority });
+    return Object.freeze({ fetch: factory.fetch, authority, qualified });
 }
 
 function checkedHeaders(value: unknown, authority: WorkspaceAuthority): Headers | null {
@@ -159,12 +159,21 @@ function checkedHeaders(value: unknown, authority: WorkspaceAuthority): Headers 
     return headers;
 }
 
-function checkedBody(value: unknown): string | null {
+function checkedOutputConfig(value: unknown, qualified: QualifiedProviderModel): boolean {
+    const config = exact(value, qualified.effort ? ['format', 'effort'] : ['format']);
+    const format = exact(config?.format, ['type', 'schema']);
+    return !!config && !!format && format.type === 'json_schema' && (config.effort ?? null) === qualified.effort
+        && !!format.schema && typeof format.schema === 'object' && !Array.isArray(format.schema)
+        && (format.schema as Record<string, unknown>).type === 'object';
+}
+
+function checkedBody(value: unknown, qualified: QualifiedProviderModel): string | null {
     if (typeof value !== 'string' || ENCODER.encode(value).byteLength > ANTHROPIC_MESSAGES_OFFICIAL_MAX_REQUEST_BYTES) return null;
     let parsed: unknown;
     try { parsed = JSON.parse(value); } catch { return null; }
-    const body = exact(parsed, BODY_KEYS);
-    if (!body || body.model !== 'claude-sonnet-4-6' || body.max_tokens !== ANTHROPIC_MESSAGES_V2_MAX_TOKENS
+    const body = exact(parsed, qualified.structuredOutput ? [...BODY_KEYS, 'output_config'] : BODY_KEYS);
+    if (!body || body.model !== qualified.model || body.max_tokens !== (qualified.maxOutputTokens ?? ANTHROPIC_MESSAGES_V2_MAX_TOKENS)
+        || (qualified.structuredOutput && !checkedOutputConfig(body.output_config, qualified))
         || !Array.isArray(body.messages) || body.messages.length !== 1) return null;
     const message = exact(body.messages[0], MESSAGE_KEYS);
     if (!message || message.role !== 'user' || typeof message.content !== 'string' || !message.content
@@ -172,10 +181,10 @@ function checkedBody(value: unknown): string | null {
     return value;
 }
 
-function checkedRequest(value: unknown, authority: WorkspaceAuthority) {
+function checkedRequest(value: unknown, authority: WorkspaceAuthority, qualified: QualifiedProviderModel) {
     const request = exact(value, REQUEST_KEYS, true);
     const headers = checkedHeaders(request?.headers, authority);
-    const body = checkedBody(request?.body);
+    const body = checkedBody(request?.body, qualified);
     const signal = checkedSignal(request?.signal);
     if (!request || request.target !== ANTHROPIC_MESSAGES_V2_TARGET || request.method !== 'POST' || !headers || !body
         || !signal || !Number.isSafeInteger(request.maxResponseBytes) || (request.maxResponseBytes as number) <= 0
@@ -255,7 +264,7 @@ function clearHeaders(headers: Headers): void {
 export function createAnthropicMessagesOfficialHttpsTransport(factoryValue: unknown): AnthropicMessagesTransportV2 {
     const factory = checkedFactory(factoryValue);
     return async (requestValue) => {
-        const request = checkedRequest(requestValue, factory.authority);
+        const request = checkedRequest(requestValue, factory.authority, factory.qualified);
         let retired = false;
         const retire = () => { if (!retired) { retired = true; clearHeaders(request.headers); } };
         try { Reflect.apply(ADD_EVENT_LISTENER, request.signal, ['abort', retire, { once: true }]); }

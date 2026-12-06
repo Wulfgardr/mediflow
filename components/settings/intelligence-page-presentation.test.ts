@@ -51,7 +51,7 @@ function mountPage(view: View, voiceState: unknown = null) {
                 usePreferencesRead: () => {},
                 useIntelligenceReadings: () => ({ kind: 'ready', readAt: NOW,
                     fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: {} } },
-                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' } }),
+                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' }, providers: { kind: 'read', value: { patientEgressEnabled: false } } }),
             },
             '@/lib/hooks/effects/use-local-voice-model-install': { useLocalVoiceModelInstall: () => ({ state: voiceState, busy: false, command: () => Promise.resolve() }) },
             '@/lib/hooks/use-hash-target': { useHashTarget: () => false },

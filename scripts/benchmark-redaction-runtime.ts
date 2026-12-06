@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { runRedactionBenchmark } from './benchmark-redaction';
 import { evaluateRolloutReadiness } from './benchmark-rollout-readiness';
-import { readOrdinaryRedactionInstallation } from '../lib/chatgpt-execution/ordinary-governance';
+import { readRedactionInstallation } from '../lib/ai-preparation/redaction-readiness';
 import { createGlinerRedactionRunner, readGlinerRuntimeObservation } from '../lib/gliner-redaction-runner';
 import { createRedactionSession } from '../lib/ai-redaction-session';
 import { REDACTION_RUNTIME_ADAPTER } from '../lib/redaction-runtime-identity';
@@ -30,7 +30,7 @@ function write(file: string, value: unknown) {
 }
 /** Runs the exact local layer1+neural composition. The adapter never reads gold. */
 export async function measureRuntimeRedaction(corpusPath: string, outputPath: string) {
-    const corpus = read(corpusPath), installation = readOrdinaryRedactionInstallation();
+    const corpus = read(corpusPath), installation = readRedactionInstallation();
     const runner = createGlinerRedactionRunner(installation.configuration);
     try {
         const benchmark = await runRedactionBenchmark({ corpusPath, adapterModule: null }, {
@@ -62,7 +62,7 @@ export async function measureRuntimeRedaction(corpusPath: string, outputPath: st
 /** Separate explicit command. A successful measurement alone never writes this record. */
 export function recordRuntimeReadiness(validationPath: string, owner: string, licenseClear: boolean, fallbackWritten: boolean, currentState: string) {
     if (!owner.trim() || owner.length > 160 || !licenseClear || !fallbackWritten || currentState !== 'shadow-ready') throw new Error('explicit_governance_decision_required');
-    const validation = read(validationPath), identity = readOrdinaryRedactionInstallation().identity;
+    const validation = read(validationPath), identity = readRedactionInstallation().identity;
     const corpus = read(path.resolve(validation.value.corpusPath));
     const diagnostic = evaluateRolloutReadiness({ lane: 'redaction', report: validation.value, reportPath: validationPath,
         model: identity.model, currentState: 'shadow-ready', fallbackWritten, owner, licenseClear, maxAgeDays: 30 });
@@ -73,7 +73,7 @@ export function recordRuntimeReadiness(validationPath: string, owner: string, li
     const verdict = evaluateRedactionRuntimeEvidence({ validation: validation.value, validationSha256: validation.sha256,
         corpus: corpus.value, corpusSha256: corpus.sha256, rollout: candidate, observed: identity, now: Date.now() });
     if (verdict.status !== 'valid') throw new Error(`runtime_readiness_denied:${verdict.reasons.join(',')}`);
-    if (read(validationPath).sha256 !== validation.sha256 || redactionIdentityDigest(readOrdinaryRedactionInstallation().identity) !== verdict.identityDigest) throw new Error('evidence_changed');
+    if (read(validationPath).sha256 !== validation.sha256 || redactionIdentityDigest(readRedactionInstallation().identity) !== verdict.identityDigest) throw new Error('evidence_changed');
     return write(getAiRolloutReadinessArtifactPaths('redaction').jsonPath, candidate);
 }
 async function main() {

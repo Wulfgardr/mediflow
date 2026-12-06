@@ -2,7 +2,7 @@
 export const PROVIDER_SECRET_LEASE_SCHEMA = 'mediflow.ai.provider-secret-lease.v2' as const;
 export const PROVIDER_SECRET_LEASE_TTL_MS = 30_000;
 
-const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'ocr', 'treatment_reasoning'] as const;
+const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'ocr', 'treatment_reasoning', 'dossier_step_entries'] as const;
 const SOURCE_KEYS = ['now', 'readEnv'] as const;
 const ISSUE_KEYS = ['providerId', 'operation', 'generation', 'secretRef'] as const;
 const CLAIM_KEYS = ['providerId', 'operation', 'generation'] as const;

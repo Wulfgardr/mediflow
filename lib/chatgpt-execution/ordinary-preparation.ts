@@ -7,6 +7,8 @@ import { locateDocumentSynthesisQuote } from '../ai-providers/fabric/document-sy
 import { readDocumentSynthesisPromptSources } from '../ai-providers/fabric/document-synthesis-multi-source-prompt';
 import { scanJsonObject } from '../ai-json-lexical';
 import { renderEmissionPlan } from '../ai-preparation/emission-plan';
+import { withDateOffsetNote } from '../ai-preparation/date-offset-note';
+export { DATE_OFFSET_NOTE } from '../ai-preparation/date-offset-note';
 import { createContentPreparation, readPreparedContent, isPreparedContentCurrent, type PreparationRunnerConfiguration, type PreparedContent } from '../ai-preparation/preparation-core';
 import { readOrdinaryTaskProfile, ordinaryTextPath, ordinaryPlaceholderPolicy, ordinaryCanonicalTextBounds, type OrdinaryTaskProfile, type OrdinaryTaskOutput } from './ordinary-task-profile';
 
@@ -24,8 +26,6 @@ export type PreparedOrdinaryRead = Readonly<{
 }>;
 const records = new WeakMap<object, { core: PreparedContent; read: PreparedOrdinaryRead; close(): Promise<void> }>();
 const fail = (): never => { throw new Error('ordinary_preparation_invalid'); };
-export const DATE_OFFSET_NOTE = '\n\nNota sulle date: [[MF_GG+n_codice]] e [[MF_GG-n_codice]] indicano una data n giorni dopo o prima di un giorno di riferimento non indicato. Per un\'altra data usa la stessa forma, con lo stesso codice e il numero di giorni ricalcolato; non convertirla in una data di calendario.';
-const withDateOffsetNote = (text: string) => /\[\[MF_GG[+-]/u.test(text) ? text + DATE_OFFSET_NOTE : text;
 function expandSchema(profile: OrdinaryTaskProfile, schema: Readonly<Record<string, unknown>>, expansion: number, path: readonly (string | number)[] = []): Readonly<Record<string, unknown>> {
     const result = { ...schema };
     if (schema.type === 'object') result.properties = Object.freeze(Object.fromEntries(Object.entries(schema.properties as Record<string, Readonly<Record<string, unknown>>>).map(([key, child]) => [key, expandSchema(profile, child, expansion, [...path, key])])));

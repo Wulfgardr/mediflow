@@ -3,8 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
     INPUT_KEYS, INPUT_REQUIRED_KEYS, EVIDENCE_KEYS, SECRET_REF_KEYS, IS_PROXY, type ProviderSecretBroker,
     dataRecord, lifecycleRecord, currentAuthorization, brokerFacade, readClock, httpStatusDenial,
-    nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener,
+    nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener, snapshotOutputSchema,
 } from './provider-adapter-guards';
+import { qualifiedProviderModel } from './provider-qualified-models';
 import { snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import { authorizeProviderOperationV2, createProviderOperationReceiptV2, type ProviderOperationReceiptV2,
     type ProviderPolicyDenialCode } from './provider-operation-policy';
@@ -43,6 +44,7 @@ export type OpenAIResponsesExecutionV2 = Readonly<{ outputText: string; receipt:
 export type OpenAIResponsesExecutionInputV2 = Readonly<{
     lifecycle: unknown; evidence: unknown; secretRef: unknown; broker: ProviderSecretBroker; input: string;
     now: () => unknown; transport: OpenAIResponsesTransportV2; signal?: AbortSignal;
+    outputSchema?: Readonly<Record<string, unknown>>;
 }>;
 function read(source: Record<string, unknown>, keys: readonly string[]): unknown[] | null {
     try { return keys.map((key) => source[key]); } catch { return null; }
@@ -136,6 +138,10 @@ async function executeOpenAIResponsesV2Internal(
     catch { throw new OpenAIResponsesV2Error('input_invalid'); }
     const binding = lifecycle.binding;
     if (!binding || binding.providerId !== 'openai') throw new OpenAIResponsesV2Error('provider_disabled');
+    const qualified = qualifiedProviderModel('openai', binding.operation, binding.model, binding.dataClass);
+    if (!qualified) throw new OpenAIResponsesV2Error(binding.dataClass === 'clinical_identifiable' ? 'data_class_forbidden' : 'provider_disabled');
+    const outputSchema = snapshotOutputSchema(inputRecord.outputSchema, qualified.structuredOutput);
+    if (outputSchema === undefined) throw new OpenAIResponsesV2Error('input_invalid');
     if (typeof input !== 'string' || typeof transport !== 'function' || IS_PROXY(transport)
         || typeof now !== 'function' || IS_PROXY(now)) throw new OpenAIResponsesV2Error('input_invalid');
     if (new TextEncoder().encode(input).byteLength > binding.maxInputBytes) throw new OpenAIResponsesV2Error('input_invalid');
@@ -156,7 +162,9 @@ async function executeOpenAIResponsesV2Internal(
     if (signal && isAborted(signal)) {
         broker.revoke(authorization.secretLease); throw new OpenAIResponsesV2Error('request_cancelled');
     }
-    const body = JSON.stringify({ model: binding.model, input, store: false, background: false });
+    const body = JSON.stringify({ model: binding.model, input, store: false, background: false,
+        ...(qualified.maxOutputTokens === null ? {} : { max_output_tokens: qualified.maxOutputTokens }),
+        ...(outputSchema ? { text: { format: { type: 'json_schema', name: binding.operation, schema: outputSchema, strict: true } } } : {}) });
     const controller = new AbortController(); let abortCode: 'request_timeout' | 'request_cancelled' | null = null;
     const cancel = () => { if (!abortCode) { abortCode = 'request_cancelled'; controller.abort(); } };
     if (signal) addAbortListener(signal, cancel);

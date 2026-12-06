@@ -19,11 +19,16 @@ export interface EgressGateAuditRecord {
     entityCounts: EgressEntityCounts;
 }
 
-export type ChatGptEgressAuditRecord = EgressGateAuditRecord & {
-    provider: 'chatgpt_subscription';
-};
+export const PROVIDER_EGRESS_AUDIT_PROVIDERS = ['chatgpt_subscription', 'openai', 'anthropic'] as const;
+export const PROVIDER_EGRESS_AUDIT_LANES = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning', 'dossier_step_entries'] as const;
+export const PROVIDER_EGRESS_AUDIT_STATUSES = ['allowed', 'closed_pending_redaction_lane', 'blocked_residual_entities', 'denied', 'completed', 'failed', 'discarded'] as const;
+export type ProviderEgressAuditRecord = Readonly<{
+    timestamp: string; payloadSha256: string;
+    provider: typeof PROVIDER_EGRESS_AUDIT_PROVIDERS[number]; lane: typeof PROVIDER_EGRESS_AUDIT_LANES[number];
+    status: typeof PROVIDER_EGRESS_AUDIT_STATUSES[number]; entityCounts: EgressEntityCounts;
+}>;
 
-function appendRecord(record: EgressGateAuditRecord): void {
+function appendRecord(record: EgressGateAuditRecord | ProviderEgressAuditRecord): void {
     const auditPath = getEgressGateAuditPath();
     mkdirSync(path.dirname(auditPath), { recursive: true });
     appendFileSync(auditPath, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 });
@@ -55,31 +60,31 @@ export function appendEgressGateAudit(input: {
     return record;
 }
 
-/** The caller supplies the exact prepared wire bytes, never the original text.
- * This records a gate decision; it does not attest transmission or grant it. */
-export function appendChatGptEgressAudit(input: {
+/** Records a decision or an outcome for the exact prepared wire bytes, never the original text. */
+export function appendProviderEgressAudit(input: {
     payload: string;
-    lane: 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
-    status: EgressGateStatus;
+    provider: ProviderEgressAuditRecord['provider'];
+    lane: ProviderEgressAuditRecord['lane'];
+    status: ProviderEgressAuditRecord['status'];
     entityCounts: EgressEntityCounts;
     timestamp?: Date;
-}): ChatGptEgressAuditRecord {
-    const { payload, lane, status } = input;
+}): ProviderEgressAuditRecord {
+    const { payload, provider, lane, status } = input;
     const timestamp = input.timestamp === undefined ? new Date().toISOString() : new Date(Date.prototype.getTime.call(input.timestamp)).toISOString();
-    const lanes = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'];
     const entities = ['person', 'date', 'phone', 'address', 'tax_id', 'email', 'organization', 'identifier', 'other'];
-    if (typeof payload !== 'string' || !payload || !lanes.includes(lane)
-        || !['allowed', 'closed_pending_redaction_lane', 'blocked_residual_entities'].includes(status)) throw new Error('Invalid egress audit');
+    if (typeof payload !== 'string' || !payload || !(PROVIDER_EGRESS_AUDIT_PROVIDERS as readonly string[]).includes(provider)
+        || !(PROVIDER_EGRESS_AUDIT_LANES as readonly string[]).includes(lane)
+        || !(PROVIDER_EGRESS_AUDIT_STATUSES as readonly string[]).includes(status)) throw new Error('Invalid egress audit');
     const entityCounts: EgressEntityCounts = {};
     for (const [type, count] of Object.entries(input.entityCounts)) {
         if (!entities.includes(type) || !Number.isSafeInteger(count) || count < 0 || count > 4096) throw new Error('Invalid egress audit');
         entityCounts[type] = count;
     }
-    const record: ChatGptEgressAuditRecord = {
+    const record: ProviderEgressAuditRecord = Object.freeze({
         timestamp,
         payloadSha256: createHash('sha256').update(payload, 'utf8').digest('hex'),
-        provider: 'chatgpt_subscription', lane, status, entityCounts,
-    };
+        provider, lane, status, entityCounts,
+    });
     appendRecord(record);
     return record;
 }

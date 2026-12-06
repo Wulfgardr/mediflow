@@ -1,0 +1,2 @@
+export const DATE_OFFSET_NOTE = '\n\nNota sulle date: [[MF_GG+n_codice]] e [[MF_GG-n_codice]] indicano una data n giorni dopo o prima di un giorno di riferimento non indicato. Per un\'altra data usa la stessa forma, con lo stesso codice e il numero di giorni ricalcolato; non convertirla in una data di calendario.';
+export const withDateOffsetNote = (text: string) => /\[\[MF_GG[+-]/u.test(text) ? text + DATE_OFFSET_NOTE : text;

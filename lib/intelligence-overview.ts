@@ -9,16 +9,26 @@ export type Reading<T> = Readonly<{ kind: 'read'; value: T }> | Readonly<{ kind:
 
 export type MandateSummary = Readonly<Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
 
+export type ProviderEgressSummary = Readonly<{ patientEgressEnabled: boolean }>;
+
+export function parseProviderEgressSummary(value: unknown): ProviderEgressSummary {
+    const status = value as { controllerDeclaration?: unknown; functions?: { providers?: { enabled?: unknown }[] }[] } | null;
+    if (!status || typeof status !== 'object' || !Array.isArray(status.functions)) throw new Error('provider_egress_unread');
+    const enabled = status.functions.some((entry) => Array.isArray(entry.providers) && entry.providers.some((item) => item.enabled === true));
+    return { patientEgressEnabled: enabled && status.controllerDeclaration !== null && status.controllerDeclaration !== undefined };
+}
+
 export type IntelligenceReadings = Readonly<{
     fabric: Reading<FabricStatusSnapshot>;
     mandates: Reading<readonly MandateSummary[]>;
     network: Reading<NetworkOperatingMode>;
     chatgpt: Reading<AccountState>;
+    providers: Reading<ProviderEgressSummary>;
     preferences: Reading<FunctionModelPreferences>;
     now: number;
 }>;
 
-export const EGRESS_READINGS = ['fabric', 'mandates', 'network', 'chatgpt'] as const;
+export const EGRESS_READINGS = ['fabric', 'mandates', 'network', 'chatgpt', 'providers'] as const;
 export type EgressReading = typeof EGRESS_READINGS[number];
 
 export const EGRESS_READING_LABELS: Readonly<Record<EgressReading, string>> = {
@@ -26,9 +36,10 @@ export const EGRESS_READING_LABELS: Readonly<Record<EgressReading, string>> = {
     mandates: 'assistenti collegati',
     network: 'iPhone e iPad in rete locale',
     chatgpt: 'ChatGPT',
+    providers: 'OpenAI e Anthropic',
 };
 
-export type EgressPathId = 'fabric' | 'chatgpt' | 'agents' | 'home_base';
+export type EgressPathId = 'fabric' | 'chatgpt' | 'providers' | 'agents' | 'home_base';
 
 export type EgressPath = Readonly<{
     id: EgressPathId;
@@ -136,6 +147,10 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
     if (read(readings.chatgpt) === 'connected') paths.push({
         id: 'chatgpt', label: 'Sintesi dei documenti con ChatGPT', when: 'Solo dopo che confermi il singolo invio.',
         href: '/settings/ai/chatgpt', action: 'Gestisci', expiresAt: null,
+    });
+    if (read(readings.providers)?.patientEgressEnabled) paths.push({
+        id: 'providers', label: 'Voci proposte dai documenti con OpenAI o Anthropic', when: 'Solo dopo che vedi il testo in uscita e confermi il singolo invio.',
+        href: '/settings/ai/provider-esterni', action: 'Gestisci', expiresAt: null,
     });
     const mandates = read(readings.mandates);
     if (mandates) {

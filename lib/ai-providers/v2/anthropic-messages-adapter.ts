@@ -3,8 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
     INPUT_KEYS, INPUT_REQUIRED_KEYS, EVIDENCE_KEYS, SECRET_REF_KEYS, IS_PROXY, type ProviderSecretBroker,
     dataRecord, lifecycleRecord, currentAuthorization, brokerFacade, readClock, httpStatusDenial,
-    nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener,
+    nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener, snapshotOutputSchema,
 } from './provider-adapter-guards';
+import { qualifiedProviderModel } from './provider-qualified-models';
 import { snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import {
     authorizeProviderOperationV2, createProviderOperationReceiptV2,
@@ -20,8 +21,12 @@ export const ANTHROPIC_MESSAGES_V2_VERSION = '2023-06-01' as const;
 export const ANTHROPIC_MESSAGES_V2_MAX_TOKENS = 1_024 as const;
 
 const RESPONSE_KEYS = ['id', 'type', 'role', 'model', 'content', 'stop_reason', 'stop_sequence', 'usage'] as const;
+const OPTIONAL_RESPONSE_KEYS = ['stop_details', 'container', 'context_management'] as const;
 const CONTENT_KEYS = ['type', 'text'] as const;
+const THINKING_KEYS = ['type', 'thinking', 'signature'] as const;
 const USAGE_KEYS = ['input_tokens', 'output_tokens'] as const;
+const OPTIONAL_USAGE_KEYS = ['cache_creation_input_tokens', 'cache_read_input_tokens', 'cache_creation', 'server_tool_use',
+    'service_tier', 'inference_geo', 'speed', 'iterations'] as const;
 const EXECUTION_CONTEXT = new AsyncLocalStorage<true>();
 export type AnthropicMessagesV2ErrorCode = ProviderPolicyDenialCode | ProviderSecretBrokerV2ErrorCode
     | 'request_timeout' | 'request_cancelled' | 'response_too_large' | 'auth_rejected'
@@ -41,6 +46,7 @@ export type AnthropicMessagesExecutionV2 = Readonly<{ outputText: string; receip
 export type AnthropicMessagesExecutionInputV2 = Readonly<{
     lifecycle: unknown; evidence: unknown; secretRef: unknown; broker: ProviderSecretBroker; input: string;
     now: () => unknown; transport: AnthropicMessagesTransportV2; signal?: AbortSignal;
+    outputSchema?: Readonly<Record<string, unknown>>;
 }>;
 function clock(now: () => unknown, minimum = 0): number {
     return readClock(now, minimum, () => new AnthropicMessagesV2Error('response_invalid'));
@@ -54,13 +60,19 @@ function parseResponse(body: string, model: string): Readonly<{
 }> | null {
     let value: unknown;
     try { value = JSON.parse(body); } catch { return null; }
-    const response = dataRecord(value, RESPONSE_KEYS); if (!response) return null;
+    const response = dataRecord(value, [...RESPONSE_KEYS, ...OPTIONAL_RESPONSE_KEYS], RESPONSE_KEYS); if (!response) return null;
     const { id, type, role, model: responseModel, content, stop_reason: stopReason,
         stop_sequence: stopSequence, usage: usageValue } = response;
     if (typeof id !== 'string' || !/^msg_[a-zA-Z0-9._:-]{1,123}$/.test(id) || type !== 'message'
         || role !== 'assistant' || responseModel !== model || stopReason !== 'end_turn' || stopSequence !== null
-        || !Array.isArray(content) || content.length !== 1) return null;
-    const part = dataRecord(content[0], CONTENT_KEYS); const usage = dataRecord(usageValue, USAGE_KEYS);
+        || (response.stop_details !== undefined && response.stop_details !== null)
+        || !Array.isArray(content) || content.length < 1 || content.length > 16) return null;
+    for (const block of content.slice(0, -1)) {
+        const thinking = dataRecord(block, THINKING_KEYS);
+        if (!thinking || thinking.type !== 'thinking' || typeof thinking.thinking !== 'string' || typeof thinking.signature !== 'string') return null;
+    }
+    const part = dataRecord(content[content.length - 1], CONTENT_KEYS);
+    const usage = dataRecord(usageValue, [...USAGE_KEYS, ...OPTIONAL_USAGE_KEYS], USAGE_KEYS);
     if (!part || part.type !== 'text' || typeof part.text !== 'string' || part.text.length === 0 || !usage
         || !Number.isSafeInteger(usage.input_tokens) || (usage.input_tokens as number) < 0
         || !Number.isSafeInteger(usage.output_tokens) || (usage.output_tokens as number) < 0) return null;
@@ -105,6 +117,10 @@ async function executeAnthropicMessagesV2Internal(
     catch { throw new AnthropicMessagesV2Error('input_invalid'); }
     const binding = lifecycle.binding;
     if (!binding || binding.providerId !== 'anthropic') throw new AnthropicMessagesV2Error('provider_disabled');
+    const qualified = qualifiedProviderModel('anthropic', binding.operation, binding.model, binding.dataClass);
+    if (!qualified) throw new AnthropicMessagesV2Error(binding.dataClass === 'clinical_identifiable' ? 'data_class_forbidden' : 'provider_disabled');
+    const outputSchema = snapshotOutputSchema(inputRecord.outputSchema, qualified.structuredOutput);
+    if (outputSchema === undefined) throw new AnthropicMessagesV2Error('input_invalid');
     if (typeof input !== 'string' || typeof transport !== 'function' || IS_PROXY(transport)
         || typeof now !== 'function' || IS_PROXY(now)) {
         throw new AnthropicMessagesV2Error('input_invalid');
@@ -129,8 +145,10 @@ async function executeAnthropicMessagesV2Internal(
     if (signal && isAborted(signal)) {
         broker.revoke(authorization.secretLease); throw new AnthropicMessagesV2Error('request_cancelled');
     }
-    const body = JSON.stringify({ model: binding.model, max_tokens: ANTHROPIC_MESSAGES_V2_MAX_TOKENS,
-        messages: [{ role: 'user', content: input }] });
+    const body = JSON.stringify({ model: binding.model, max_tokens: qualified.maxOutputTokens ?? ANTHROPIC_MESSAGES_V2_MAX_TOKENS,
+        messages: [{ role: 'user', content: input }],
+        ...(outputSchema ? { output_config: { format: { type: 'json_schema', schema: outputSchema },
+            ...(qualified.effort ? { effort: qualified.effort } : {}) } } : {}) });
     const controller = new AbortController(); let abortCode: 'request_timeout' | 'request_cancelled' | null = null;
     const cancel = () => { if (!abortCode) { abortCode = 'request_cancelled'; controller.abort(); } };
     if (signal) addAbortListener(signal, cancel);

@@ -1,0 +1,326 @@
+void import.meta.url;
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { mockOrdinaryModule } from '../chatgpt-execution/ordinary-module.test-support.ts';
+import {
+    REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_MODEL, REDACTION_RUNTIME_PACKAGES,
+    REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, REDACTION_WORKER_SHA256,
+} from '../redaction-runtime-identity.ts';
+
+const FICTIONAL_NAME = 'Bea Riva';
+const QUALIFIED = Object.freeze({ schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER, model: REDACTION_RUNTIME_MODEL,
+    revision: REDACTION_RUNTIME_REVISION, workerSha256: REDACTION_WORKER_SHA256, pythonSha256: 'a'.repeat(64),
+    packages: REDACTION_RUNTIME_PACKAGES, files: REDACTION_RUNTIME_FILES });
+const recognizer = { observed: QUALIFIED as unknown, fails: false, firstOnly: false };
+mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports: {
+    readGlinerRuntimeObservation: () => recognizer.observed,
+    createGlinerRedactionRunner: () => ({
+        async extract(text: string) {
+            if (recognizer.fails) throw new Error('recognizer_unavailable');
+            const found = [...text.matchAll(new RegExp(FICTIONAL_NAME, 'gu'))].map((match) => ({
+                type: 'person', start: match.index, end: match.index + FICTIONAL_NAME.length, text: FICTIONAL_NAME, confidence: 1 }));
+            return recognizer.firstOnly ? found.slice(0, 1) : found;
+        },
+        async close() {},
+    }),
+} });
+
+const { createProviderEgressBoundary } = await import('./provider-egress-boundary.ts');
+const { createProviderEgressConsentRegistry } = await import('./provider-egress-consent.ts');
+const { applyProviderEgressSettingsChange, parseProviderEgressSettings } = await import('./provider-egress-settings.ts');
+const { appendProviderEgressAudit, getEgressGateAuditPath } = await import('../ai-egress-audit.ts');
+const { readRedactionReadiness } = await import('../ai-preparation/redaction-readiness.ts');
+const { redactionIdentityDigest } = await import('../ai-redaction-evidence.ts');
+const { prepareDossierStepEntriesForProvider, runDossierStepEntriesWithProvider } = await import('../ai-providers/fabric/dossier-step-entries-provider-operation.ts');
+const { fixtureStepMap, withStepText } = await import('../domain/documents/fixtures/dossier-step-entries-fixture.ts');
+const { parseDossierStepEntriesResponse } = await import('../domain/documents/dossier-step-entries-contract.ts');
+const { verifyDossierStepEntries } = await import('../domain/documents/dossier-step-entries-verifier.ts');
+const { evaluateSettingsWrite } = await import('../security/settings-write-policy.ts');
+const { ANTHROPIC_MESSAGES_OFFICIAL_URL } = await import('../ai-providers/v2/anthropic-messages-official-transport.ts');
+const { OPENAI_RESPONSES_OFFICIAL_URL } = await import('../ai-providers/v2/openai-responses-official-transport.ts');
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'mediflow-provider-egress-'));
+const previousDataDir = process.env.MEDIFLOW_DATA_DIR;
+after(() => {
+    if (previousDataDir === undefined) delete process.env.MEDIFLOW_DATA_DIR; else process.env.MEDIFLOW_DATA_DIR = previousDataDir;
+    rmSync(root, { recursive: true, force: true });
+});
+let dataDirs = 0;
+function freshDataDir(): string {
+    const directory = path.join(root, `data-${++dataDirs}`);
+    process.env.MEDIFLOW_DATA_DIR = directory;
+    return directory;
+}
+
+const configuration = { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' };
+const SESSION = 'session_synthetic';
+const ENV: Record<string, string> = { ANTHROPIC_API_KEY: 'sk-ant-api03-SYNTHETIC_SENTINEL_KEY_0123456789',
+    OPENAI_API_KEY: 'sk-proj-SYNTHETIC_OPENAI_SENTINEL_0123456789', MEDIFLOW_ANTHROPIC_KEY_SCOPE: 'workspace_scoped',
+    MEDIFLOW_ANTHROPIC_WORKSPACE_ID: 'wrkspc_SyntheticWorkspace0123456789' };
+const DECLARATION = { kind: 'declare' as const, legalBasis: 'Base giuridica sintetica di prova', processorAgreement: 'Accordo sintetico di prova',
+    retention: 'Ritenzione sintetica di prova', declaredAt: '2026-12-06T10:00:00.000Z' };
+
+function enabled(provider: 'openai' | 'anthropic', declared = false) {
+    let settings = applyProviderEgressSettingsChange(parseProviderEgressSettings(undefined), { kind: 'function', functionId: 'dossier_step_entries', provider, enabled: true });
+    if (declared) settings = applyProviderEgressSettingsChange(settings, DECLARATION);
+    return settings;
+}
+
+const qualifiedReadiness = (observed: unknown) => {
+    if (!observed || redactionIdentityDigest(observed as typeof QUALIFIED) !== redactionIdentityDigest(QUALIFIED)) throw new Error('redaction_observation_mismatch');
+    return { evidenceDigest: 'e'.repeat(64), assertUnchanged() {} };
+};
+
+type ProviderReply = (input: string) => string;
+function modelOutputFrom(input: string): string {
+    const placeholder = (step: string, role: string) => {
+        const line = input.split('\n').find((candidate) => candidate.startsWith(`[${step}] `)) ?? '';
+        return line.match(new RegExp(`\\[\\[MF_${role}[^\\]]*\\]\\]`, 'u'))?.[0] ?? '';
+    };
+    return JSON.stringify({ abstention: 'none', documentDate: placeholder('1.1', 'GG'), entries: [
+        { kind: 'diagnosis', concept: 'ipotiroidismo', subject: 'patient', reportedBy: 'physician', status: 'present',
+            eventDate: placeholder('2.2', 'GG'), dose: '', steps: ['2.2'] },
+        { kind: 'anamnesis', concept: `stanchezza riferita da ${placeholder('1.1', 'P[A-Z]{2}[0-9]+')}`, subject: 'patient', reportedBy: 'sister',
+            status: 'present', eventDate: '', dose: '', steps: ['1.3'] },
+    ] });
+}
+
+function counting(reply: ProviderReply = modelOutputFrom) {
+    const calls: { url: string; body: string; headers: Record<string, string> }[] = [];
+    const fetch = async (url: string, init: RequestInit) => {
+        const body = String(init.body);
+        calls.push({ url, body, headers: Object.fromEntries(new Headers(init.headers).entries()) });
+        const request = JSON.parse(body) as { model: string; input?: string; messages?: { content: string }[] };
+        const input = request.input ?? request.messages?.[0].content ?? '';
+        const text = reply(input);
+        if (url.includes('anthropic')) {
+            return new Response(JSON.stringify({ id: 'msg_synthetic_1', type: 'message', role: 'assistant', model: request.model,
+                content: [{ type: 'thinking', thinking: '', signature: 'synthetic-signature' }, { type: 'text', text }],
+                stop_reason: 'end_turn', stop_sequence: null, stop_details: null,
+                usage: { input_tokens: 10, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }),
+            { status: 200, headers: { 'anthropic-workspace-id': ENV.MEDIFLOW_ANTHROPIC_WORKSPACE_ID } });
+        }
+        return new Response(JSON.stringify({ id: 'resp_synthetic_1', object: 'response', status: 'completed', model: request.model,
+            output: [{ id: 'msg_synthetic_1', type: 'message', status: 'completed', role: 'assistant',
+                content: [{ type: 'output_text', text, annotations: [] }] }],
+            usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 20,
+                output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 30 } }), { status: 200 });
+    };
+    return { calls, fetch };
+}
+
+function harness(options: { settings?: ReturnType<typeof enabled>; readiness?: (observed: unknown) => { evidenceDigest: string; assertUnchanged(): void };
+    reply?: ProviderReply; clock?: () => number } = {}) {
+    const transport = counting(options.reply);
+    const consents = createProviderEgressConsentRegistry(options.clock ?? (() => performance.now()));
+    const settings = options.settings ?? parseProviderEgressSettings(undefined);
+    const boundary = createProviderEgressBoundary({
+        readSettings: async () => settings,
+        readReadiness: (observed) => (options.readiness ?? qualifiedReadiness)(observed),
+        appendAudit: (record) => appendProviderEgressAudit(record),
+        consents,
+        sources: { now: () => Date.now(), readEnv: (name: string) => ENV[name], fetch: transport.fetch },
+    });
+    return { boundary, consents, transport };
+}
+
+const syntheticSource = () => { const map = fixtureStepMap('referto-endocrinologia'); return { map, currentSourceSha256: map.sourceSha256 }; };
+function clinicalSource() {
+    const base = fixtureStepMap('referto-endocrinologia');
+    const map = withStepText(base, 1, 1, `Referto sintetico per ${FICTIONAL_NAME}. Documento chiuso il 08/02/2026.`);
+    return { map, currentSourceSha256: map.sourceSha256 };
+}
+
+async function prepared(source = clinicalSource()) {
+    const result = await prepareDossierStepEntriesForProvider(source, { configuration });
+    assert.equal(result.kind, 'prepared');
+    return result as Extract<typeof result, { kind: 'prepared' }>;
+}
+
+function consent(h: ReturnType<typeof harness>, ready: Awaited<ReturnType<typeof prepared>>, provider: 'openai' | 'anthropic', grant = true) {
+    const model = provider === 'openai' ? 'gpt-6.2-astra' : 'claude-opus-5-5';
+    const disclosure = h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider, model,
+        dataClass: ready.dataClass, payloadSha256: ready.preview.payloadSha256, payloadBytes: ready.preview.payloadBytes });
+    if (grant) h.consents.grant(disclosure.consentId, disclosure.revision, SESSION);
+    return disclosure;
+}
+
+const run = (h: ReturnType<typeof harness>, ready: Awaited<ReturnType<typeof prepared>>, provider: 'openai' | 'anthropic', consentId: string) =>
+    runDossierStepEntriesWithProvider(ready, { boundary: h.boundary, provider, consentId, sessionRef: SESSION });
+
+function auditRows(): Record<string, unknown>[] {
+    const file = getEgressGateAuditPath();
+    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+}
+
+for (const provider of ['anthropic', 'openai'] as const) {
+    test(`${provider}: i passi pseudonimizzati escono una volta, la risposta si ripristina in locale e passa dalla stessa verifica`, async () => {
+        freshDataDir();
+        const logs: string[] = [];
+        const originals = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+        for (const key of Object.keys(originals) as (keyof typeof originals)[]) console[key] = (...args: unknown[]) => { logs.push(args.map(String).join(' ')); };
+        try {
+            const h = harness({ settings: enabled(provider, true) });
+            const ready = await prepared();
+            assert.equal(ready.dataClass, 'redacted_clinical');
+            assert.doesNotMatch(ready.preview.text, /Bea Riva|\bRiva\b|08\/02\/2026/u);
+            const outcome = await run(h, ready, provider, consent(h, ready, provider).consentId);
+            assert.equal(outcome.kind, 'verified', JSON.stringify(outcome));
+            const result = outcome as Extract<typeof outcome, { kind: 'verified' }>;
+            assert.equal(h.transport.calls.length, 1);
+            const [call] = h.transport.calls;
+            assert.equal(call.url, provider === 'openai' ? OPENAI_RESPONSES_OFFICIAL_URL : ANTHROPIC_MESSAGES_OFFICIAL_URL);
+            const body = JSON.parse(call.body);
+            assert.equal(body.model, provider === 'openai' ? 'gpt-6.2-astra' : 'claude-opus-5-5');
+            assert.equal(provider === 'openai' ? body.text.format.type : body.output_config.format.type, 'json_schema');
+            assert.equal(provider === 'openai' ? body.input : body.messages[0].content, ready.preview.text);
+            assert.equal(result.receipt.venue, 'cloud');
+            assert.equal(result.receipt.fallbackCount, 0);
+            assert.equal(result.receipt.provider, provider);
+            const concept = result.verification.entries.find((item) => item.entry.kind === 'anamnesis')?.entry.concept ?? '';
+            assert.match(concept, new RegExp(FICTIONAL_NAME, 'u'));
+            const expected = parseDossierStepEntriesResponse({ abstention: 'none', documentDate: '08/02/2026', entries: [
+                { kind: 'diagnosis', concept: 'ipotiroidismo', subject: 'patient', reportedBy: 'physician', status: 'present', eventDate: '30/01/2026', dose: '', steps: ['2.2'] },
+                { kind: 'anamnesis', concept: `stanchezza riferita da ${FICTIONAL_NAME}`, subject: 'patient', reportedBy: 'sister', status: 'present', eventDate: '', dose: '', steps: ['1.3'] },
+            ] });
+            assert.ok(expected.ok);
+            assert.deepEqual(result.verification, verifyDossierStepEntries({ map: ready.source.map, currentSourceSha256: ready.source.currentSourceSha256,
+                response: expected.response, verifiedDocumentDate: null }));
+            const leaks = [call.body, JSON.stringify(call.headers), JSON.stringify(result.receipt), readFileSync(getEgressGateAuditPath(), 'utf8'), logs.join('\n')];
+            for (const surface of leaks) assert.doesNotMatch(surface, /Bea Riva|\bRiva\b|08\/02\/2026|30\/01\/2026/u);
+            assert.deepEqual(auditRows().map((row) => [row.provider, row.lane, row.status]),
+                [[provider, 'dossier_step_entries', 'allowed'], [provider, 'dossier_step_entries', 'completed']]);
+            assert.ok(auditRows().every((row) => row.payloadSha256 === ready.preview.payloadSha256));
+            await ready.close();
+        } finally { Object.assign(console, originals); }
+    });
+}
+
+test('funzione spenta in origine: nessuna chiamata e diniego osservabile', async () => {
+    freshDataDir();
+    const h = harness();
+    const ready = await prepared(syntheticSource());
+    assert.deepEqual(await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId), { kind: 'denied', code: 'function_disabled' });
+    assert.equal(h.transport.calls.length, 0);
+    const other = harness({ settings: enabled('openai') });
+    assert.deepEqual(await run(other, ready, 'anthropic', consent(other, ready, 'anthropic').consentId), { kind: 'denied', code: 'function_disabled' });
+    assert.equal(other.transport.calls.length, 0);
+    await ready.close();
+});
+
+test('dati dei pazienti negati senza dichiarazione del titolare, anche con tutto il resto in ordine', async () => {
+    freshDataDir();
+    for (const provider of ['openai', 'anthropic'] as const) {
+        const h = harness({ settings: enabled(provider) });
+        const ready = await prepared();
+        assert.equal(ready.dataClass, 'redacted_clinical');
+        assert.deepEqual(await run(h, ready, provider, consent(h, ready, provider).consentId), { kind: 'denied', code: 'controller_declaration_missing' });
+        assert.equal(h.transport.calls.length, 0);
+        await ready.close();
+    }
+    const synthetic = harness({ settings: enabled('anthropic') });
+    const ready = await prepared(syntheticSource());
+    assert.equal(ready.dataClass, 'synthetic_nonclinical');
+    assert.equal((await run(synthetic, ready, 'anthropic', consent(synthetic, ready, 'anthropic').consentId)).kind, 'verified');
+    assert.equal(synthetic.transport.calls.length, 1);
+    await ready.close();
+    const withdrawn = applyProviderEgressSettingsChange(enabled('anthropic', true), { kind: 'withdraw_declaration' });
+    assert.equal(withdrawn.controllerDeclaration, null);
+    assert.equal(parseProviderEgressSettings(undefined).controllerDeclaration, null);
+    assert.deepEqual(parseProviderEgressSettings(undefined).functions, { dossier_step_entries: { openai: false, anthropic: false } });
+});
+
+test('evidenza di pseudonimizzazione assente o riconoscitore diverso: nessuna chiamata, nessun ripiego sulle regole', async () => {
+    freshDataDir();
+    const real = harness({ settings: enabled('anthropic', true), readiness: (observed) => readRedactionReadiness(observed as never) });
+    let ready = await prepared();
+    assert.deepEqual(await run(real, ready, 'anthropic', consent(real, ready, 'anthropic').consentId), { kind: 'denied', code: 'redaction_evidence_denied' });
+    assert.equal(real.transport.calls.length, 0);
+    await ready.close();
+
+    for (const observed of [null, { ...QUALIFIED, revision: '0'.repeat(40) }]) {
+        recognizer.observed = observed;
+        const h = harness({ settings: enabled('anthropic', true) });
+        ready = await prepared();
+        assert.deepEqual(await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId), { kind: 'denied', code: 'redaction_evidence_denied' });
+        assert.equal(h.transport.calls.length, 0);
+        await ready.close();
+    }
+    recognizer.observed = QUALIFIED;
+
+    recognizer.fails = true;
+    try {
+        assert.deepEqual(await prepareDossierStepEntriesForProvider(clinicalSource(), { configuration }), { kind: 'abstained', reason: 'preparation_failed' });
+    } finally { recognizer.fails = false; }
+});
+
+test('un identificativo rimasto in chiaro blocca la preparazione e quindi l\'invio', async () => {
+    freshDataDir();
+    const base = fixtureStepMap('referto-endocrinologia');
+    const map = withStepText(withStepText(base, 1, 1, `Referto sintetico per ${FICTIONAL_NAME}.`), 1, 2, `Colloquio con ${FICTIONAL_NAME}.`);
+    recognizer.firstOnly = true;
+    try {
+        const outcome = await prepareDossierStepEntriesForProvider({ map, currentSourceSha256: map.sourceSha256 }, { configuration });
+        assert.deepEqual(outcome, { kind: 'abstained', reason: 'preparation_failed' });
+    } finally { recognizer.firstOnly = false; }
+});
+
+test('consenso scaduto, testo cambiato dopo il consenso, richiesta duplicata e consenso non confermato: nessuna chiamata in più', async () => {
+    freshDataDir();
+    let now = 0;
+    const h = harness({ settings: enabled('anthropic', true), clock: () => now });
+    const first = await prepared();
+    const expired = consent(h, first, 'anthropic');
+    now = 300_001;
+    assert.deepEqual(await run(h, first, 'anthropic', expired.consentId), { kind: 'denied', code: 'consent_expired' });
+
+    now = 0;
+    const changedSource = clinicalSource();
+    const changed = await prepared({ ...changedSource, map: withStepText(changedSource.map, 2, 1, 'Testo cambiato dopo il consenso.') });
+    const forFirst = consent(h, first, 'anthropic');
+    assert.deepEqual(await run(h, changed, 'anthropic', forFirst.consentId), { kind: 'denied', code: 'consent_mismatch' });
+
+    const notGranted = consent(h, first, 'anthropic', false);
+    assert.deepEqual(await run(h, first, 'anthropic', notGranted.consentId), { kind: 'denied', code: 'consent_missing' });
+    assert.equal(h.transport.calls.length, 0);
+
+    const once = consent(h, first, 'anthropic');
+    assert.equal((await run(h, first, 'anthropic', once.consentId)).kind, 'verified');
+    assert.deepEqual(await run(h, first, 'anthropic', once.consentId), { kind: 'denied', code: 'consent_used' });
+    assert.equal(h.transport.calls.length, 1);
+    assert.throws(() => h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider: 'anthropic', model: 'claude-opus-5-5',
+        dataClass: 'redacted_clinical', payloadSha256: 'not-a-digest', payloadBytes: 1 }), /consent_missing/u);
+    await first.close(); await changed.close();
+});
+
+test('audit non scrivibile: la richiesta non parte', async () => {
+    const directory = freshDataDir();
+    writeFileSync(directory, 'non una cartella');
+    const h = harness({ settings: enabled('openai', true) });
+    const ready = await prepared();
+    assert.deepEqual(await run(h, ready, 'openai', consent(h, ready, 'openai').consentId), { kind: 'denied', code: 'audit_unavailable' });
+    assert.equal(h.transport.calls.length, 0);
+    await ready.close();
+});
+
+test('un segnaposto alterato nella risposta fa scartare la risposta', async () => {
+    freshDataDir();
+    const tamper = (input: string) => modelOutputFrom(input).replace(/(\[\[MF_GG[+-][0-9]+_)[a-z2-7]{8}/u, '$1aaaaaaaa');
+    const h = harness({ settings: enabled('anthropic', true), reply: tamper });
+    const ready = await prepared();
+    const outcome = await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId);
+    assert.equal(outcome.kind, 'response_discarded');
+    assert.equal(h.transport.calls.length, 1);
+    const leaked = harness({ settings: enabled('anthropic', true), reply: (input) => modelOutputFrom(input).replace('ipotiroidismo', `ipotiroidismo di ${FICTIONAL_NAME}`) });
+    const again = await prepared();
+    assert.equal((await run(leaked, again, 'anthropic', consent(leaked, again, 'anthropic').consentId)).kind, 'response_discarded');
+    await ready.close(); await again.close();
+});
+
+test('la chiave delle impostazioni non si scrive dalla rotta generica', () => {
+    const decision = evaluateSettingsWrite('ai.providerEgress', { kind: 'web' } as never);
+    assert.equal(decision.allowed, false);
+});

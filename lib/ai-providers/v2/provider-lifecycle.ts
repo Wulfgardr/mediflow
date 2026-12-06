@@ -4,7 +4,7 @@ export const PROVIDER_LIFECYCLE_V2_SCHEMA = 'mediflow.ai.provider-lifecycle.v2' 
 export const PROVIDER_BINDING_V2_LIMITS = Object.freeze({ timeoutMs: 120_000, maxInputBytes: 1_048_576, maxOutputBytes: 262_144 });
 
 const PROVIDERS = ['ollama', 'openai', 'anthropic'] as const;
-const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'ocr', 'treatment_reasoning'] as const;
+const OPERATIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'ocr', 'treatment_reasoning', 'dossier_step_entries'] as const;
 const DATA_CLASSES = ['synthetic_nonclinical', 'redacted_clinical', 'clinical_identifiable'] as const;
 const STATUSES = ['absent', 'configured', 'validated', 'enabled', 'disabled', 'degraded', 'revoked_local'] as const;
 const BINDING_KEYS = ['schemaVersion', 'operation', 'providerId', 'kind', 'venue', 'model', 'dataClass', 'egressProfileRef', 'retentionProfileRef', 'consentRef', 'timeoutMs', 'maxInputBytes', 'maxOutputBytes', 'fallback'] as const;
