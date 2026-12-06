@@ -68,10 +68,7 @@ export function createProviderEgressBoundary(dependencies: ProviderEgressDepende
                     provider: request.provider, model: qualified.model, dataClass: request.dataClass,
                     payloadSha256: read.payloadSha256, payloadBytes: read.payloadBytes });
             } catch (error) { return deny(error instanceof ProviderEgressConsentError ? error.code : 'consent_missing'); }
-            try {
-                const current = readPreparedContent(request.prepared);
-                if (current.payloadSha256 !== read.payloadSha256 || preparedInput(current) !== input) return deny('payload_changed');
-            } catch { return deny('payload_changed'); }
+            try { readPreparedContent(request.prepared); } catch { return deny('payload_changed'); }
             try {
                 const again = await dependencies.readSettings();
                 if (again.revision !== settings.revision) return deny('settings_changed');
