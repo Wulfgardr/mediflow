@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { and, eq, isNull } from 'drizzle-orm';
-import { CDA_CF, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
+import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
 import { DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID, type DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
 import { DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION, dossierPrescriptionProfileSha256 } from './dossier-prescription-qualification';
 import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
@@ -43,7 +43,7 @@ const second = operator('synthetic-operator-b');
 const date = '2024-02-29';
 const primaryText = 'Conclusione sintetica da conservare.';
 const otherText = 'Passo interno & prova.';
-const content = CDA_XML.replace('  <title>', '  <statusCode code="completed"/><effectiveTime value="20240229"/><title>')
+const content = CDA_XML.replace('  <title>', `  ${CDA_SIGNED_FIRST_VERSION}<effectiveTime value="20240229"/><title>`)
     .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primaryText);
 const pdf = await syntheticCdaPdf([content], ['Sezione principale', primaryText, 'Data del referto: 29/02/2024', 'Sezione interna', otherText]);
 
@@ -187,6 +187,19 @@ test('concurrent chart versions trigger review and withdrawal preserves pre-exis
         assert.equal(dbServer.transaction(tx => hasActiveDossierAcquisition(tx, target.patientId, target.attachmentId)), true);
         assert.equal(active(target.patientId).length, 2);
         assert.equal(await open(active(target.patientId).find(row => row.id === id)!.content), 'Correzione del medico');
+    } finally { cleanup(); }
+});
+
+test('a signed CDA2 whose entries conflict with the chart or cannot be compared stays in review and writes nothing', async () => {
+    const { target, prepare, cleanup } = await fixture();
+    try {
+        const { commit, candidates } = await prepare();
+        assert.equal(candidates.length, 2);
+        const reasons = ['conflicting_record', 'comparison_unreadable'] as const;
+        commit.rows = candidates.map((candidate, index) => ({ action: 'review', itemId: candidate.itemId, reason: reasons[index] }));
+        const receipt = writer.commit(first, commit);
+        assert.deepEqual(receipt.items.map(item => [item.status, item.reason]), [['review', 'conflicting_record'], ['review', 'comparison_unreadable']]);
+        assert.equal(active(target.patientId).length, 0);
     } finally { cleanup(); }
 });
 

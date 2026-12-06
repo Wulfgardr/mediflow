@@ -5,7 +5,7 @@ export const cdaAcquisitionDateRoleSchema = z.enum(['document_creation', 'docume
 
 export const dossierAcquisitionReasons = [
     'admitted_document', 'origin_uncertain', 'excluded_origin', 'multiple_subjects', 'identity_unverified',
-    'identity_duplicate', 'identity_mismatch', 'profile_unqualified', 'not_definitive', 'map_unavailable', 'passage_missing',
+    'identity_duplicate', 'identity_mismatch', 'profile_unqualified', 'not_definitive', 'document_revision', 'superseded_version', 'map_unavailable', 'passage_missing',
     'date_unverified', 'no_readable_rows', 'source_values_conflict', 'missing_subject', 'missing_nre', 'missing_date', 'missing_kind', 'missing_description', 'missing_quantity',
     'missing_code', 'model_only', 'conflicting_record', 'comparison_unreadable', 'comparison_changed', 'source_changed',
     'session_changed', 'same_record', 'record_created', 'record_withdrawn', 'record_modified', 'record_has_derivatives', 'write_failed',
