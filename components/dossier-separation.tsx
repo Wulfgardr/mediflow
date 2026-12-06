@@ -5,7 +5,7 @@ import { useState } from 'react';
 import PrivacyBlur from './privacy-blur';
 import { DOSSIER_ADMISSION_LABEL, type DossierAdmission } from '@/lib/domain/documents/dossier-admission';
 
-const DocumentViewer = dynamic(() => import('./document-viewer'));
+const DocumentViewer = dynamic(() => import('./document-viewer'), { loading: () => null });
 
 type ParentPreview = { file: Blob; fileName: string; signal: AbortSignal };
 

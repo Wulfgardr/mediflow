@@ -551,7 +551,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                             </tr>;
                                         })}</tbody>
                                     </table>
-                                    {effectiveGroup.sources.some(source => source.status === 'ready') ? <>
+                                    {effectiveGroup.sources.some(source => !source.admission) ? <>
                                     <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
                                         {identity.message}
                                         {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
