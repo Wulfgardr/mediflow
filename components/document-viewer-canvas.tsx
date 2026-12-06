@@ -7,14 +7,17 @@ import type { DocumentPreview } from './document-viewer-preview.ts';
 import { renderPdfPreview } from './document-viewer-pdf';
 import { renderRasterPreview } from './document-viewer-raster.ts';
 import styles from './clinical-register.module.css';
+import type { DocumentPassage } from './document-viewer-passages';
 
 type CanvasPreview = Exclude<DocumentPreview, { kind: 'text' }>;
 type Job = { source: CanvasPreview; page: number; attempt: number };
 type Snapshot = { job: Job; state: 'ready' } | { job: Job; state: 'error'; error: PreviewFailure };
 
-type CanvasProps = { source: CanvasPreview; signal: AbortSignal; fitWidth?: boolean };
+type CanvasProps = { source: CanvasPreview; signal: AbortSignal; fitWidth?: boolean;
+    passages?: readonly DocumentPassage[]; initialPage?: number; selected?: DocumentPassage };
 
-export default function DocumentPreviewCanvas({ source, signal, fitWidth }: CanvasProps) {
+export default function DocumentPreviewCanvas(props: CanvasProps) {
+    const { source, signal } = props;
     const [owner, setOwner] = useState(() => ({ source, signal, revision: 0 }));
     if (owner.source !== source || owner.signal !== signal) {
         // A new source owns page 1, retry state, canvas and jobs together. Reset
@@ -23,14 +26,17 @@ export default function DocumentPreviewCanvas({ source, signal, fitWidth }: Canv
         setOwner({ source, signal, revision: owner.revision + 1 });
         return null;
     }
-    return <OwnedDocumentPreviewCanvas key={owner.revision} source={source} signal={signal} fitWidth={fitWidth} />;
+    return <OwnedDocumentPreviewCanvas key={owner.revision} {...props} />;
 }
 
-function OwnedDocumentPreviewCanvas({ source, signal, fitWidth }: CanvasProps) {
+function OwnedDocumentPreviewCanvas({ source, signal, fitWidth, selected, passages, initialPage }: CanvasProps) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const scrollport = useRef<HTMLDivElement>(null);
     const active = useRef<AbortController | null>(null);
-    const [page, setPage] = useState(1);
+    const suggestedPage = source.kind === 'pdf' ? selected?.page ?? initialPage ?? 1 : 1;
+    const [navigation, setNavigation] = useState({ selected, page: suggestedPage });
+    if (navigation.selected !== selected) setNavigation({ selected, page: suggestedPage });
+    const page = navigation.selected === selected ? navigation.page : suggestedPage;
     const [zoom, setZoom] = useState(100);
     const [attempt, setAttempt] = useState(0);
     const job = useMemo(() => ({ source, page, attempt, fitWidth }), [source, page, attempt, fitWidth]);
@@ -84,7 +90,7 @@ function OwnedDocumentPreviewCanvas({ source, signal, fitWidth }: CanvasProps) {
             scrollport.current?.scrollTo({ top: 0, left: 0 });
             scrollport.current?.focus({ preventScroll: true });
         }
-        setPage(value => value + step);
+        setNavigation({ selected, page: page + step });
     };
     return (
         <section data-testid={isPdf ? 'document-preview-pdf' : 'document-preview-image'} data-state={status}
@@ -111,10 +117,21 @@ function OwnedDocumentPreviewCanvas({ source, signal, fitWidth }: CanvasProps) {
                 <button type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
             </div>}
             <div ref={scrollport} className="min-h-0 flex-1 overflow-auto p-2" tabIndex={0} aria-label={isPdf ? 'Pagina PDF' : 'Immagine locale'}>
-                <canvas ref={canvas} data-testid={isPdf ? 'document-preview-pdf-page' : 'document-preview-image-canvas'}
-                    role="img" aria-label={isPdf ? `Anteprima grafica, pagina ${page}` : 'Anteprima grafica dell’immagine'}
-                    style={{ display: status === 'ready' ? 'block' : 'none', width: wide ? `${zoom}%` : undefined,
-                        maxWidth: wide ? 'none' : '100%', height: 'auto', margin: 'auto' }} />
+                <div className="relative mx-auto" style={{ width: wide ? `${zoom}%` : 'max-content', maxWidth: wide ? undefined : '100%' }}>
+                    <canvas ref={canvas} data-testid={isPdf ? 'document-preview-pdf-page' : 'document-preview-image-canvas'}
+                        role="img" aria-label={isPdf ? `Anteprima grafica, pagina ${page}` : 'Anteprima grafica dell’immagine'}
+                        style={{ display: status === 'ready' ? 'block' : 'none', width: wide ? '100%' : undefined, maxWidth: '100%', height: 'auto' }} />
+                    {status === 'ready' ? passages?.filter(passage => passage.page === page).map((passage, index) =>
+                        <div key={index} aria-hidden="true" data-testid="document-passage-highlight" data-field={passage.field}
+                            data-selected={passage === selected}
+                            ref={passage === selected ? element => { element?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } : undefined}
+                            className="pointer-events-none absolute box-border"
+                            style={{ left: `${passage.bounds.x * 100}%`, top: `${passage.bounds.y * 100}%`,
+                                width: `${passage.bounds.width * 100}%`, height: `${passage.bounds.height * 100}%`,
+                                outline: passage === selected ? '3px solid var(--lume-accent)' : '1px solid var(--lume-signal-warning)',
+                                background: `color-mix(in srgb, ${passage === selected ? 'var(--lume-accent)' : 'var(--lume-signal-warning)'} 27%, transparent)`,
+                                zIndex: passage === selected ? 1 : undefined }} />) : null}
+                </div>
             </div>
             {isPdf && <p className="px-3 py-2 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>
                 Anteprima grafica locale, senza moduli o collegamenti attivi. Il tipo di carattere può differire dall’originale.

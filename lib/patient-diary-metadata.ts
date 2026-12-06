@@ -33,7 +33,8 @@ export function patientDiaryMoment(date: Date | string, metadata: unknown): Pati
     const value = new Date(date);
     if (Number.isNaN(value.getTime())) return { day: value, dateTime: '', timed: false };
     const read = readPatientDiaryMetadata(metadata);
-    const fromDocument = read.state === 'readable' && typeof read.value.dossier === 'object' && read.value.dossier !== null;
+    const fromDocument = read.state === 'readable' && [read.value.dossier, read.value.dossierAcquisition]
+        .some(value => typeof value === 'object' && value !== null);
     const civilDayOnly = fromDocument && value.getUTCHours() === 0 && value.getUTCMinutes() === 0
         && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0;
     if (!civilDayOnly) return { day: value, dateTime: value.toISOString(), timed: true };

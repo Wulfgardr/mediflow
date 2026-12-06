@@ -22,6 +22,7 @@ function render(recordedBy?: string | null, extra: Record<string, unknown> = {})
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) =>
                 mountContract('components/ui/ink-state.tsx', 'InkState', { props }).render() },
             '@/lib/patient-diary-metadata': metadata,
+            '@/lib/dossier-acquisition-receipt': {}, './dossier-acquisition-presentation': {}, './dossier-source-button': {},
             '@/components/clinical-rich-text-content': { ClinicalRichTextContent: ({ content }: { content: string }) => content },
             '@/components/privacy-blur': { default: ({ children }: { children: unknown }) => children },
             '@/lib/live-query': {}, '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({ proposal: true }) },
