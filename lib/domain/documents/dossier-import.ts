@@ -1294,7 +1294,8 @@ export interface DossierRecord {
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
     cda?: DossierCda;
-    identity: { taxCodes: DossierTaxCodeEvidence[]; patientNames?: string[][]; confirmedUncertainCodes?: string[]; status: DossierIdentityStatus; confirmedAt: string };
+    identity: { taxCodes: DossierTaxCodeEvidence[]; patientNames?: string[][]; confirmedUncertainCodes?: string[]; status: DossierIdentityStatus;
+        verification?: 'physician'; confirmedAt: string };
     documentDate: { value: string; source: 'text' | 'file_name' | 'physician' } | null;
     classification: DocumentDecisionClassification;
     facts: DossierFact[];
@@ -1350,7 +1351,8 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
         || !isRecord(record.source) || typeof record.source.sha256 !== 'string' || !SHA256.test(record.source.sha256)
         || !Number.isSafeInteger(record.source.byteLength) || !isRecord(record.preservation) || !isRecord(record.extraction)
         || !Array.isArray(record.facts) || !record.facts.every(validFact) || !Array.isArray(record.applied)
-        || !isRecord(record.residualReview) || !isRecord(record.identity)) return { status: 'invalid' };
+        || !isRecord(record.residualReview) || !isRecord(record.identity)
+        || (record.identity.verification !== undefined && record.identity.verification !== 'physician')) return { status: 'invalid' };
     if (record.separation !== undefined) {
         const receipt = record.separation;
         if (record.source.kind !== 'pdf' || !isRecord(receipt)

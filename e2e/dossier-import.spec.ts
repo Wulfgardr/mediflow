@@ -369,19 +369,25 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(rossi).toHaveAttribute('data-identity', 'discordant');
         await expect(rossi.getByRole('button', { name: /^Salva .* nella scheda$/u })).toBeDisabled();
         await destination.selectOption(patientB);
+        const unreadable = rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
+        await expect(unreadable).toHaveAttribute('data-source-status', 'ready');
+        await expect(unreadable.getByTestId('dossier-source-unverified')).toHaveText('Identità dell’assistito non leggibile.');
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await rossi.getByRole('button', { name: /^Salva 4 originali nella scheda$/u }).click();
-        await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Originale salvato e riletto identico' })).toHaveCount(4, { timeout: 60_000 });
+        await expect(rossi.getByRole('button', { name: /^Salva 4 originali nella scheda$/u })).toBeEnabled();
+        await unreadable.getByLabel('Appartiene alla scheda scelta').check();
+        await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+        await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
+        await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Originale salvato e riletto identico' })).toHaveCount(5, { timeout: 60_000 });
         expect(await attachmentCount(page, patientA)).toBe(0);
-        expect(await attachmentCount(page, patientB)).toBe(4);
+        expect(await attachmentCount(page, patientB)).toBe(5);
 
         const documents = panel.getByTestId('dossier-document');
-        await expect(documents).toHaveCount(4);
-        await expect(panel.getByTestId('dossier-summary')).toContainText('0 di 4 documenti completi');
-        await expect(documents.filter({ hasText: 'scansione.pdf' })).toHaveCount(0);
-        const unreadable = rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
-        await expect(unreadable).toHaveAttribute('data-source-status', 'blocked');
-        await expect(unreadable).toContainText('Carica un originale leggibile');
+        await expect(documents).toHaveCount(5);
+        await expect(panel.getByTestId('dossier-summary')).toContainText('0 di 5 documenti completi');
+        const savedScan = documents.filter({ hasText: 'scansione.pdf' });
+        await expect(savedScan.getByTestId('dossier-identity-unverified')).toHaveText('Identità confermata da te, non verificata da MediFlow.');
+        await expect(savedScan.getByTestId('dossier-gaps')).toContainText('Estrazione non riuscita');
+        await expect(savedScan.getByRole('button', { name: 'Riprova l’estrazione dall’originale' })).toBeVisible();
         await expect(documents.filter({ hasText: 'firmato.pdf.p7m' }).getByTestId('dossier-gaps')).toContainText('Formato senza estrazione');
         for (const name of ['esami.pdf', 'lettera.pdf']) await expect(documents.filter({ hasText: name }).getByTestId('dossier-storage')).toContainText('misurati all’acquisizione');
 
@@ -460,14 +466,15 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
 
         // Ripresa: la pagina si rilegge dalla scheda; la stessa cartella non duplica gli originali.
         await openUnlockedDocument(page, `/patients/import/dossier?patientId=${encodeURIComponent(patientB)}`);
-        await expect(panel.getByTestId('dossier-document')).toHaveCount(4, { timeout: 30_000 });
-        await expect(panel.getByTestId('dossier-summary')).toContainText('1 di 4 documenti completi');
+        await expect(panel.getByTestId('dossier-document')).toHaveCount(5, { timeout: 30_000 });
+        await expect(panel.getByTestId('dossier-summary')).toContainText('1 di 5 documenti completi');
         await panel.getByTestId('dossier-folder').setInputFiles(path.join(root, 'Dossier'));
         await expect(rossi.getByTestId('dossier-source')).toHaveCount(6, { timeout: 180_000 });
+        await rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' }).getByLabel('Appartiene alla scheda scelta').check();
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await rossi.getByRole('button', { name: /^Salva 4 originali nella scheda$/u }).click();
-        await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Già in MediFlow: riusato, non duplicato' })).toHaveCount(4, { timeout: 60_000 });
-        expect(await attachmentCount(page, patientB)).toBe(4);
+        await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
+        await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Già in MediFlow: riusato, non duplicato' })).toHaveCount(5, { timeout: 60_000 });
+        expect(await attachmentCount(page, patientB)).toBe(5);
         expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(1);
 
         const receipt = await panel.getByTestId('dossier-receipt').textContent();

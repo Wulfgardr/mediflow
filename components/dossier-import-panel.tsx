@@ -111,6 +111,7 @@ const ACQUIRE_LABEL: Record<string, string> = {
     stored: 'Originale salvato e riletto identico', reused: 'Già in MediFlow: riusato, non duplicato',
     duplicate_in_selection: 'Copia identica di un altro file selezionato', already_imported: 'Già importato: saltato', excluded: 'Escluso da te', unreadable: 'Non leggibile dal browser',
     unsupported_format: 'Formato non ammesso', identity_unconfirmed: 'Non salvato: ruolo del codice fiscale da confermare',
+    identity_unverified: 'Non salvato: identità da confermare',
     source_changed: 'Il file è cambiato dopo la lettura: rileggi la cartella', too_large: 'Oltre il limite di dimensione dell’archivio',
     readback_mismatch: 'Rilettura diversa dall’originale', write_failed: 'Salvataggio non confermato', artifact_conflict: 'Artefatto esistente non compatibile o non leggibile',
 };
@@ -201,6 +202,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const [links, setLinks] = useState<Record<string, string>>({});
     const [confirmations, setConfirmations] = useState<Record<string, boolean>>({});
     const [confirmedUncertain, setConfirmedUncertain] = useState<Record<string, Record<string, string[]>>>({});
+    const [confirmedUnverified, setConfirmedUnverified] = useState<Record<string, Record<string, true>>>({});
     const [outcomes, setOutcomes] = useState<Record<string, DossierAcquireOutcome>>({});
     const [measured, setMeasured] = useState<Record<string, { original: number; artifact: number }>>({});
     // Creazione di una scheda da un documento del gruppo: una sola alla volta, nessun dato nell'URL o nello storage.
@@ -284,7 +286,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         lastOrigin.current = origin;
         const op = operation();
         if (newPatient) { setView(null); setDossierPatientId(''); }
-        setGroups([]); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({});
+        setGroups([]); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({});
         setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
             const next = await buildDossierInventory(ports, files, { ...op, prepared: extraction,
@@ -329,7 +331,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         operation();
         lastSelection.current = null;
         setBatchSelection(current => current + 1);
-        setGroups([]); setCreating(null); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setLinks({});
+        setGroups([]); setCreating(null); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({}); setLinks({});
         retireNewPatientDossier();
         newPatient?.onActiveChange(false);
     };
@@ -371,7 +373,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             delete nextGroup[sourceKey];
             return { ...current, [groupKey]: nextGroup };
         });
-        setConfirmations((current) => ({ ...current, [groupKey]: false }));
+        setSourceUnverifiedConfirmed(groupKey, sourceKey, false);
     };
 
     const setSourceUncertainConfirmed = (groupKey: string, sourceKey: string, codes: readonly string[], checked: boolean) => {
@@ -384,14 +386,26 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         setConfirmations((current) => ({ ...current, [groupKey]: false }));
     };
 
+    const setSourceUnverifiedConfirmed = (groupKey: string, sourceKey: string, checked: boolean) => {
+        setConfirmedUnverified((current) => {
+            const nextGroup = { ...(current[groupKey] ?? {}) };
+            if (checked) nextGroup[sourceKey] = true;
+            else delete nextGroup[sourceKey];
+            return { ...current, [groupKey]: nextGroup };
+        });
+        setConfirmations((current) => ({ ...current, [groupKey]: false }));
+    };
+
     const withSourceConfirmations = (group: DossierDraftGroup): DossierDraftGroup => {
-        const confirmed = confirmedUncertain[group.key];
-        if (!confirmed || !Object.keys(confirmed).length) return group;
+        const confirmed = confirmedUncertain[group.key] ?? {};
+        const unverified = confirmedUnverified[group.key] ?? {};
         return {
             ...group,
-            sources: group.sources.map((source) => confirmed[source.key]?.length
-                ? { ...source, confirmedUncertainCodes: confirmed[source.key] }
-                : source),
+            sources: group.sources.map((source) => ({
+                ...source,
+                ...(confirmed[source.key]?.length ? { confirmedUncertainCodes: confirmed[source.key] } : {}),
+                ...(source.unverifiedIdentity && unverified[source.key] ? { unverifiedIdentity: 'confirmed' as const } : {}),
+            })),
         };
     };
 
@@ -499,14 +513,15 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                     .map((doc) => doc.key)
                                     .filter((key): key is string => Boolean(key)),
                             );
-                            const acquirable = effectiveGroup.sources.filter((source) => source.status === 'ready' && !activeUncertainKeys.has(source.key)).length;
+                            const acquirable = effectiveGroup.sources.filter((source) => source.status === 'ready' && !activeUncertainKeys.has(source.key)
+                                && source.unverifiedIdentity !== 'pending').length;
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>
                                     <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>
                                     <table className={styles.table} role="table">
                                         <caption>Inventario: ogni file selezionato ha uno stato.</caption>
                                         <thead><tr><th scope="col">N.</th><th scope="col">File</th><th scope="col">Lettura</th><th scope="col">Esito</th></tr></thead>
-                                        <tbody>{group.sources.map((source, index) => {
+                                        <tbody>{effectiveGroup.sources.map((source, index) => {
                                             const outcome = outcomes[source.key];
                                             const uncertainDoc = source.status === 'ready' ? baseUncertainByKey.get(source.key) : undefined;
                                             const isUncertain = Boolean(uncertainDoc && activeUncertainKeys.has(source.key));
@@ -538,6 +553,14 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                         : source.status === 'unreadable' || source.status === 'unsupported_format' ? ACQUIRE_LABEL[source.status] : null}
                                                     {measured[source.key] ? <small>Spazio misurato: originale {measured[source.key].original} byte cifrati, testo e artefatto {measured[source.key].artifact} byte cifrati</small> : null}
                                                     {isUncertain && uncertainDoc ? <small className={styles.notice} data-testid="dossier-source-uncertain">Codice fiscale incerto (<PrivacyBlur>{uncertainDoc.codes.join(', ')}</PrivacyBlur>): conferma questo documento o escludilo.</small> : null}
+                                                    {source.unverifiedIdentity && source.status === 'ready' ? <>
+                                                        {source.unverifiedIdentity === 'pending' ? <small className={styles.notice} data-testid="dossier-source-unverified">{DOSSIER_ADMISSION_LABEL.identity_unreadable}</small> : null}
+                                                        <label className={styles.consent}>
+                                                            <input type="checkbox" checked={source.unverifiedIdentity === 'confirmed'} disabled={!linked || Boolean(busy)}
+                                                                data-testid="dossier-source-confirm-unverified"
+                                                                onChange={(event) => setSourceUnverifiedConfirmed(group.key, source.key, event.currentTarget.checked)} />
+                                                            <span>Appartiene alla scheda scelta</span></label>
+                                                    </> : null}
                                                     {uncertainDoc ? <label className={styles.consent}>
                                                         <input type="checkbox" checked={!isUncertain} disabled={!linked || Boolean(busy)}
                                                             data-testid="dossier-source-confirm-uncertain"
@@ -565,6 +588,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 setLinks((current) => ({ ...current, [group.key]: value }));
                                                 setConfirmations((current) => ({ ...current, [group.key]: false }));
                                                 setConfirmedUncertain((current) => ({ ...current, [group.key]: {} }));
+                                                setConfirmedUnverified((current) => ({ ...current, [group.key]: {} }));
                                             }}>
                                             <option value="">Scegli una scheda</option>
                                             {patients.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
@@ -592,6 +616,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                             setLinks((current) => ({ ...current, [group.key]: patientId }));
                                             setConfirmations((current) => ({ ...current, [group.key]: false }));
                                             setConfirmedUncertain((current) => ({ ...current, [group.key]: {} }));
+                                                setConfirmedUnverified((current) => ({ ...current, [group.key]: {} }));
                                             setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
                                         }} />
                                     </> : null}
@@ -800,6 +825,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             <p className={styles.muted}>{describeExtraction(record)} · originale {record.preservation.state === 'verified' ? 'riletto identico' : record.preservation.state === 'mismatch' ? 'diverso alla rilettura' : 'da rileggere'}
                 {record.preservation.reusedExisting ? ' · già presente in MediFlow' : ''}</p>
             {record.separation ? <p className={styles.muted}>Separazione confermata · pagine {record.separation.parentPages.join(', ')} del documento iniziale</p> : null}
+            {record.identity.verification === 'physician' ? <p className={styles.notice} data-testid="dossier-identity-unverified">Identità confermata da te, non verificata da MediFlow.</p> : null}
             {document.coverage.gaps.length ? <ul data-testid="dossier-gaps">{document.coverage.gaps.map((gap) => <li key={gap}>{DOSSIER_GAP_LABELS[gap]}</li>)}</ul>
                 : <p data-testid="dossier-gaps"><strong>Completo.</strong></p>}
             <p className={styles.muted} data-testid="dossier-storage">{record.storage

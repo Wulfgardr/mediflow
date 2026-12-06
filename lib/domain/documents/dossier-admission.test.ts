@@ -63,12 +63,12 @@ test('keeps the separate columns of a labelled identity table', () => {
     assert.deepEqual(admit(shared), { status: 'blocked', code: 'shared_page' });
 });
 
-test('scan, resource limit and incomplete visual map remain outside patient charts', () => {
+test('scan, resource limit and incomplete visual map leave the identity to the physician', () => {
     for (const detail of ['image_or_scan', 'resource_limit', 'incomplete_document'] as const) {
-        assert.deepEqual(admit({ status: 'failed', detail }), { status: 'blocked', code: 'identity_unreadable' });
+        assert.deepEqual(admit({ status: 'failed', detail }), { status: 'unverified', code: 'identity_unreadable' });
     }
     const label = `Codice fiscale paziente: ${first}`;
     assert.deepEqual(admit(source(label, [page(1, [[label, 0.1, 0.1]], true)])),
-        { status: 'blocked', code: 'identity_unreadable' });
+        { status: 'unverified', code: 'identity_unreadable' });
     assert.deepEqual(admit(source(label, [page(1, [[label, 0.1, 0.1]])])), { status: 'admitted' });
 });
