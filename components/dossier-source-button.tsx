@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import type { DossierPorts } from '@/lib/document-dossier-session';
 import type { DocumentPassages } from './document-viewer-passages';
 
-const DocumentViewer = dynamic(() => import('./document-viewer'));
+const DocumentViewer = dynamic(() => import('./document-viewer'), { loading: () => null });
 
 type SourceTarget = Readonly<{ patientId: string; attachmentId: string; sourceSha256: string }>;
 type Preview = { signal: AbortSignal; result?: { file: Blob; name: string } | { error: string } };
