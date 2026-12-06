@@ -31,35 +31,41 @@ test('accepts the integrated local 0.9.1 runtime crosswalk', () => {
     'ocr',
     'treatment_reasoning',
     'dossier_step_entries',
+    'patient_summary_synthesis',
   ]);
-  assert.equal(manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length, 4);
+  assert.equal(manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length, 5);
 });
 
-test('keeps the step entries capability without route, interface or missing receipt evidence', () => {
-  const manifest = loadFabricGenerativeRuntimeCrosswalk();
-  const index = manifest.capabilities.findIndex(({ id }) => id === 'dossier_step_entries');
-  const routed = clone(manifest);
-  routed.capabilities[index].requestPath = { caller: 'components/dossier-import-panel.tsx', routes: ['/api/ai/dossier-step-entries'] };
-  assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(routed), /dossier_step_entries.*route o interfaccia/u);
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, {
-      exists: (relativePath) => relativePath === 'app/api/ai/dossier-step-entries/route.ts' || existsSync(relativePath),
-      read: (relativePath) => readFileSync(relativePath),
-    }),
-    /dossier_step_entries.*route runtime non prevista/u,
-  );
-  const row = manifest.capabilities[index];
-  const wire = readFileSync(row.wireEvidence.path, 'utf8').replaceAll('mediflow.ai.fabric-provenance.v1', 'metadata.hidden');
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [row.wireEvidence.path]: wire })),
-    /dossier_step_entries.*wire receipt/u,
-  );
-  const production = readFileSync(row.productionRoot, 'utf8').replaceAll('verifyDossierStepEntries', 'trustModelEntries');
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [row.productionRoot]: production })),
-    /dossier_step_entries.*production root.*verifyDossierStepEntries/u,
-  );
-});
+for (const [id, route, verifier] of [
+  ['dossier_step_entries', 'dossier-step-entries', 'verifyDossierStepEntries'],
+  ['patient_summary_synthesis', 'patient-summary-synthesis', 'verifyPatientSummarySynthesis'],
+]) {
+  test(`keeps ${id} without route, interface or missing receipt evidence`, () => {
+    const manifest = loadFabricGenerativeRuntimeCrosswalk();
+    const index = manifest.capabilities.findIndex((row) => row.id === id);
+    const routed = clone(manifest);
+    routed.capabilities[index].requestPath = { caller: 'components/synthetic-panel.tsx', routes: [`/api/ai/${route}`] };
+    assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(routed), new RegExp(`${id}.*route o interfaccia`, 'u'));
+    assert.throws(
+      () => validateFabricGenerativeRuntimeCrosswalk(manifest, {
+        exists: (relativePath) => relativePath === `app/api/ai/${route}/route.ts` || existsSync(relativePath),
+        read: (relativePath) => readFileSync(relativePath),
+      }),
+      new RegExp(`${id}.*route runtime non prevista`, 'u'),
+    );
+    const row = manifest.capabilities[index];
+    const wire = readFileSync(row.wireEvidence.path, 'utf8').replaceAll('mediflow.ai.fabric-provenance.v1', 'metadata.hidden');
+    assert.throws(
+      () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [row.wireEvidence.path]: wire })),
+      new RegExp(`${id}.*wire receipt`, 'u'),
+    );
+    const production = readFileSync(row.productionRoot, 'utf8').replaceAll(verifier, 'trustModelText');
+    assert.throws(
+      () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [row.productionRoot]: production })),
+      new RegExp(`${id}.*production root.*${verifier}`, 'u'),
+    );
+  });
+}
 
 test('rejects duplicate production roots and an OCR execution path', () => {
   const manifest = loadFabricGenerativeRuntimeCrosswalk();

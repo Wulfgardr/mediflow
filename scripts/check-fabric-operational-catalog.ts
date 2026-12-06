@@ -12,6 +12,7 @@ const roots: Readonly<Record<string, string>> = {
     treatment_reasoning: 'lib/ai-providers/fabric/resolver.ts',
     ocr: 'lib/ai-providers/fabric/resolver.ts',
     dossier_step_entries: 'lib/ai-providers/fabric/dossier-step-entries-operation.ts',
+    patient_summary_synthesis: 'lib/ai-providers/fabric/patient-summary-synthesis-operation.ts',
 };
 const localUiContract = 'packages/mcp/src/local-ui-intents.mjs';
 const localUiWebNavigation = 'components/plugin-local-ui-navigation.tsx';

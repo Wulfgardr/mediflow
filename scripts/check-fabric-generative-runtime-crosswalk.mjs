@@ -15,9 +15,10 @@ const EXPECTED_IDS = Object.freeze([
   'ocr',
   'treatment_reasoning',
   'dossier_step_entries',
+  'patient_summary_synthesis',
 ]);
-const UNWIRED_IDS = Object.freeze(['dossier_step_entries']);
-const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals and one review-only proposal without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
+const UNWIRED_IDS = Object.freeze(['dossier_step_entries', 'patient_summary_synthesis']);
+const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals and two review-only proposals without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
 const HISTORICAL_SHA256 = '74e876832199b39e29e17f33df4a101a0f5cfc9d4f023036870ba6f2952ef7fc';
 const TOP_LEVEL_KEYS = Object.freeze([
   'schema',
@@ -236,9 +237,9 @@ export function validateFabricGenerativeRuntimeCrosswalk(manifest = loadFabricGe
   validateRepositoryWiring(sources);
 
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length !== EXPECTED_IDS.length
-    || JSON.stringify(manifest.capabilities.map(({ id }) => id)) !== JSON.stringify(EXPECTED_IDS)) fail('roster capability deve contenere le sei identità previste');
+    || JSON.stringify(manifest.capabilities.map(({ id }) => id)) !== JSON.stringify(EXPECTED_IDS)) fail('roster capability deve contenere le sette identità previste');
   for (const row of manifest.capabilities) exactKeys(row, CAPABILITY_KEYS, `capability ${row?.id ?? '<unknown>'}`);
-  if (manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length !== 4) fail('quattro capability devono essere proposal_only');
+  if (manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').length !== 5) fail('cinque capability devono essere proposal_only');
 
   const roots = manifest.capabilities.filter(({ disposition }) => disposition === 'proposal_only').map(({ productionRoot }) => productionRoot);
   if (roots.some((root) => typeof root !== 'string') || new Set(roots).size !== roots.length) fail('production root duplicata o non valida');
@@ -257,7 +258,7 @@ export function validateFabricGenerativeRuntimeCrosswalk(manifest = loadFabricGe
     else if (UNWIRED_IDS.includes(row.id)) validateUnwiredCapability(row, block, sources);
     else validateAvailableCapability(row, block, sources);
   });
-  return Object.freeze({ capabilities: 6, proposalOnly: 4, unwired: UNWIRED_IDS.length, unavailable: 2, release: EXPECTED_RELEASE });
+  return Object.freeze({ capabilities: 7, proposalOnly: 5, unwired: UNWIRED_IDS.length, unavailable: 2, release: EXPECTED_RELEASE });
 }
 
 /** Capability-local proposal. The accepted generic v1 manifest is not widened. */
