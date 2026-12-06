@@ -38,4 +38,7 @@ test('è sintetica solo una richiesta che coincide per intero, campo per campo, 
     assert.equal(isSyntheticStepRequest({ ...base, steps: [...base.steps, base.steps[0]] }), false, 'passo in più');
     assert.equal(isSyntheticStepRequest({ ...base, steps: base.steps.slice(1) }), false, 'passo in meno');
     assert.equal(isSyntheticStepRequest({ ...base, extra: 'campo in più' } as DossierStepEntriesRequest), false, 'campo in più');
+    const json = JSON.parse(JSON.stringify(base)) as DossierStepEntriesRequest;
+    assert.equal(isSyntheticStepRequest({ ...base, documentType: 'Diabete tipo 2', toJSON: () => json } as DossierStepEntriesRequest), false, 'toJSON sulla richiesta');
+    assert.equal(isSyntheticStepRequest({ ...base, steps: Object.assign([{ ref: '1', text: 'Bea Riva, 1948-03-17' }], { toJSON: () => json.steps }) }), false, 'toJSON sui passi');
 });
