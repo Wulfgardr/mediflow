@@ -12,6 +12,8 @@ import { sealPatientDocumentFile, openPatientDocumentFile } from './security/att
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
 import type { DossierAcquisitionCommit } from './dossier-acquisition-protocol';
+import { compareDossierCandidate } from './dossier-acquisition-comparison';
+import type { ClinicalEntry } from './db';
 
 process.env.MEDIFLOW_DATA_DIR = mkdtempSync(join(process.env.MEDIFLOW_DATA_DIR!, 'dossier-acquisition-'));
 const { dbServer, openDbServer } = await import('./db-server');
@@ -47,31 +49,42 @@ const content = CDA_XML.replace('  <title>', `  ${CDA_SIGNED_FIRST_VERSION}<effe
     .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primaryText);
 const pdf = await syntheticCdaPdf([content], ['Sezione principale', primaryText, 'Data del referto: 29/02/2024', 'Sezione interna', otherText]);
 
-async function fixture(initial: Uint8Array = pdf, code = CDA_CF) {
-    const patientId = randomUUID();
+async function fixture(initial: Uint8Array = pdf, code = CDA_CF, existingPatientId?: string) {
+    const patientId = existingPatientId ?? randomUUID();
     const attachmentId = randomUUID();
     let bytes = initial;
     let sourceSha256 = createHash('sha256').update(bytes).digest('hex');
     let expected = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 1, freshnessEpoch: 1 };
     const { data, fileKey } = await sealPatientDocumentFile(new Uint8Array(bytes), master);
     fileKey.fill(0);
-    dbServer.insert(patients).values({ id: patientId, firstName: 'Ada', lastName: 'Sintetica', taxCode: code }).run();
+    if (!existingPatientId) dbServer.insert(patients).values({ id: patientId, firstName: 'Ada', lastName: 'Sintetica', taxCode: code }).run();
     dbServer.insert(attachments).values({ id: attachmentId, patientId, data, type: 'application/pdf', size: bytes.length,
         name: await seal('banco.pdf'), path: await seal('uploads/banco.pdf'), documentSourceRef: expected.sourceRef,
         documentRevision: expected.revision, documentFreshnessEpoch: expected.freshnessEpoch }).run();
     const target = { patientId, attachmentId };
+    const probe = (actor = first) => writer.prepare(actor, { action: 'prepare', ...target, sourceSha256, fileName: 'banco.pdf',
+        bytes: Buffer.from(bytes).toString('base64'), expected }, signal);
     return {
         target,
+        probe,
         async prepare(actor = first) {
-            const result = await writer.prepare(actor, { action: 'prepare', ...target, sourceSha256, fileName: 'banco.pdf',
-                bytes: Buffer.from(bytes).toString('base64'), expected }, signal);
+            const result = await probe(actor);
             if (!result.ticket || !result.candidates) throw new Error('Missing preparation ticket');
             const rows: DossierAcquisitionCommit['rows'] = await Promise.all(result.candidates.map(async candidate => ({
                 action: 'create', itemId: candidate.itemId, title: await seal(candidate.title), content: await seal(candidate.text),
                 metadata: await seal({ dossierAcquisition: candidate.source, documentaryPrescription: candidate.prescription }), attachments: await seal([attachmentId]),
             })));
+            const chartEntries = await Promise.all(active(patientId).map(async row => ({ ...row, title: String(await open(row.title)),
+                content: String(await open(row.content)), metadata: row.metadata ? await open(row.metadata) as Record<string, unknown> : undefined,
+            }) as ClinicalEntry));
+            const compared: DossierAcquisitionCommit['rows'] = result.candidates.map((candidate, index) => {
+                const comparison = compareDossierCandidate(candidate, chartEntries, []);
+                if (typeof comparison === 'string') return { action: 'review', itemId: candidate.itemId, reason: comparison };
+                if (comparison) return { action: 'already_present', itemId: candidate.itemId, record: { id: comparison.id, version: comparison.version! } };
+                return rows[index];
+            });
             const observed = active(patientId).map(({ id, version }) => ({ id, version }));
-            const commit: DossierAcquisitionCommit = { action: 'commit', ...target, ticket: result.ticket, observed, rows };
+            const commit: DossierAcquisitionCommit = { action: 'commit', ...target, ticket: result.ticket, observed, rows: compared };
             return { commit, candidates: result.candidates };
         },
         async replace(next: Uint8Array) {
@@ -87,7 +100,7 @@ async function fixture(initial: Uint8Array = pdf, code = CDA_CF) {
         cleanup() {
             dbServer.delete(entries).where(eq(entries.patientId, patientId)).run();
             dbServer.delete(attachments).where(eq(attachments.id, attachmentId)).run();
-            dbServer.delete(patients).where(eq(patients.id, patientId)).run();
+            if (!existingPatientId) dbServer.delete(patients).where(eq(patients.id, patientId)).run();
         },
     };
 }
@@ -491,4 +504,71 @@ test('a source whose identity MediFlow cannot read goes to review with its reaso
     assert.equal(rows.candidates.length, 0);
     assert.deepEqual(rows.items[0], { itemId: 'document', status: 'review', reason: 'identity_unverified' });
     assert.ok(rows.items.slice(1).length > 0 && rows.items.slice(1).every(item => item.status === 'review' && item.source?.passages.length));
+});
+
+test('with a qualified promemoria profile, unsafe sources and chart conflicts write nothing without confirmation', async () => {
+    const profileEnv = 'MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES';
+    const qualificationEnv = 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES';
+    const saved = [process.env[profileEnv], process.env[qualificationEnv]];
+    process.env[profileEnv] = JSON.stringify([privateProfile]);
+    process.env[qualificationEnv] = `${privateProfile.id}@${dossierPrescriptionProfileSha256(privateProfile)}`;
+    const sheet = prescriptionSheet('medication').map(line => line.text === 'PRESCRIZIONE' ? { ...line, text: 'Modulo sintetico' } : line);
+    const stamped = (text: string) => [...sheet, { text, x: 0.6, y: 0.62 }];
+    try {
+        const unsafe = [
+            { bytes: await syntheticPrescriptionPdf([stamped('RICETTA ANNULLATA')]), code: SYNTHETIC_SUBJECT, reason: 'not_definitive' },
+            { bytes: await syntheticPrescriptionPdf([stamped('Prescrizione revocata')]), code: SYNTHETIC_SUBJECT, reason: 'not_definitive' },
+            { bytes: await syntheticPrescriptionPdf([stamped('BOZZA')]), code: SYNTHETIC_SUBJECT, reason: 'not_definitive' },
+            { bytes: await syntheticPrescriptionPdf([sheet]), code: syntheticTaxCode(903), reason: 'identity_mismatch' },
+            { bytes: await syntheticPrescriptionPdf([sheet, []]), code: SYNTHETIC_SUBJECT, reason: 'identity_unverified' },
+        ];
+        for (const { bytes, code, reason } of unsafe) {
+            const { target, prepare, cleanup } = await fixture(bytes, code);
+            try {
+                const { commit, candidates } = await prepare();
+                assert.deepEqual(candidates, [], reason);
+                const receipt = writer.commit(first, commit);
+                assert.ok(receipt.items.length > 0 && receipt.items.every(item => item.status === 'review'), reason);
+                assert.ok(receipt.items.some(item => item.reason === reason), `${reason}: ${JSON.stringify(receipt.items.map(item => item.reason))}`);
+                assert.equal(active(target.patientId).length, 0, reason);
+            } finally { cleanup(); }
+        }
+
+        const bytes = await syntheticPrescriptionPdf([sheet]);
+        const conflicting = await fixture(bytes, SYNTHETIC_SUBJECT);
+        try {
+            const { candidates } = await conflicting.prepare();
+            assert.equal(candidates.length, 2);
+            for (const candidate of candidates) {
+                const quantity = candidate.prescription!.quantity + 1;
+                dbServer.insert(entries).values({ id: randomUUID(), patientId: conflicting.target.patientId, type: 'note', date: new Date(`${candidate.date}T00:00:00Z`),
+                    title: await seal(candidate.title), content: await seal(candidate.text.replace(/^Quantità \d+$/mu, `Quantità ${quantity}`)),
+                    metadata: await seal({ documentaryPrescription: { ...candidate.prescription, quantity } }) }).run();
+            }
+            const before = active(conflicting.target.patientId).map(({ id, version, content }) => ({ id, version, content }));
+            const receipt = writer.commit(first, (await conflicting.prepare()).commit);
+            assert.deepEqual(receipt.items.map(item => [item.status, item.reason]), [['review', 'conflicting_record'], ['review', 'conflicting_record']]);
+            assert.deepEqual(active(conflicting.target.patientId).map(({ id, version, content }) => ({ id, version, content })), before);
+        } finally { conflicting.cleanup(); }
+
+        const original = await fixture(bytes, SYNTHETIC_SUBJECT);
+        try {
+            const acquired = writer.commit(first, (await original.prepare()).commit);
+            assert.deepEqual(acquired.items.map(item => item.status), ['acquired', 'acquired']);
+            assert.deepEqual(await original.probe(), { receipt: acquired });
+            const copy = await fixture(bytes, SYNTHETIC_SUBJECT, original.target.patientId);
+            const reprint = await fixture(await syntheticPrescriptionPdf([[...sheet, { text: 'Copia', x: 0.6, y: 0.9 }]]), SYNTHETIC_SUBJECT, original.target.patientId);
+            try {
+                assert.deepEqual(await copy.probe(), { receipt: acquired });
+                const reprinted = writer.commit(first, (await reprint.prepare()).commit);
+                assert.deepEqual(reprinted.items.map(item => [item.status, item.reason]), [['already_present', 'same_record'], ['already_present', 'same_record']]);
+                assert.equal(active(original.target.patientId).length, 2);
+            } finally { copy.cleanup(); reprint.cleanup(); }
+        } finally { original.cleanup(); }
+    } finally {
+        for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
+            if (saved[index] === undefined) delete process.env[key];
+            else process.env[key] = saved[index];
+        }
+    }
 });
