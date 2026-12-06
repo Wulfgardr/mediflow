@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
 export const PROVIDER_EGRESS_SETTINGS_KEY = 'ai.providerEgress';
-export const PROVIDER_EGRESS_SETTINGS_SCHEMA = 'mediflow.provider-egress-settings.v1' as const;
+export const PROVIDER_EGRESS_SETTINGS_SCHEMA = 'mediflow.provider-egress-settings.v2' as const;
+export const PROVIDER_EGRESS_SETTINGS_EVENT = 'ai.provider_egress.settings_changed' as const;
 export const PROVIDER_EGRESS_FUNCTIONS = ['dossier_step_entries'] as const;
 export const PROVIDER_EGRESS_PROVIDERS = ['openai', 'anthropic'] as const;
 export type ProviderEgressFunction = typeof PROVIDER_EGRESS_FUNCTIONS[number];
@@ -18,7 +19,9 @@ type Stored = Readonly<{
     functions: Readonly<Record<ProviderEgressFunction, Readonly<Record<ProviderEgressProvider, boolean>>>>;
     controllerDeclaration: ControllerDeclaration | null;
 }>;
-export type ProviderEgressSettings = Stored & Readonly<{ revision: string }>;
+export type ProviderEgressSettingsOrigin = 'default' | 'authentic' | 'unattested' | 'restored';
+export type ProviderEgressSettings = Stored & Readonly<{ revision: string; origin: ProviderEgressSettingsOrigin }>;
+export type ProviderEgressAttestation = Readonly<{ archiveGeneration: string; auditEventId: string }>;
 
 export class ProviderEgressSettingsError extends Error {
     constructor(public readonly code: 'settings_invalid' | 'revision_conflict') {
@@ -48,15 +51,14 @@ const allOff = () => Object.freeze(Object.fromEntries(PROVIDER_EGRESS_FUNCTIONS.
     Object.freeze(Object.fromEntries(PROVIDER_EGRESS_PROVIDERS.map((provider) => [provider, false])))]))) as Stored['functions'];
 const revisionOf = (stored: Stored) => `sha256_${createHash('sha256').update(JSON.stringify(stored)).digest('hex')}`;
 
-export function parseProviderEgressSettings(raw: string | undefined): ProviderEgressSettings {
-    if (raw === undefined) {
-        const stored: Stored = Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: allOff(), controllerDeclaration: null });
-        return Object.freeze({ ...stored, revision: revisionOf(stored) });
-    }
-    if (typeof raw !== 'string' || raw.length > 8_192) return invalid();
-    let parsed: unknown;
-    try { parsed = JSON.parse(raw); } catch { return invalid(); }
-    const value = exact(parsed, ['schema', 'functions', 'controllerDeclaration']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+function settingsOf(stored: Stored, origin: ProviderEgressSettingsOrigin): ProviderEgressSettings {
+    return Object.freeze({ ...stored, revision: revisionOf(stored), origin });
+}
+export function defaultProviderEgressSettings(origin: Exclude<ProviderEgressSettingsOrigin, 'authentic'> = 'default'): ProviderEgressSettings {
+    return settingsOf(Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: allOff(), controllerDeclaration: null }), origin);
+}
+function storedContent(value: Record<string, unknown>): Stored {
     if (value.schema !== PROVIDER_EGRESS_SETTINGS_SCHEMA) return invalid();
     const functions = exact(value.functions, PROVIDER_EGRESS_FUNCTIONS);
     const read = Object.freeze(Object.fromEntries(PROVIDER_EGRESS_FUNCTIONS.map((id) => {
@@ -64,9 +66,20 @@ export function parseProviderEgressSettings(raw: string | undefined): ProviderEg
         if (PROVIDER_EGRESS_PROVIDERS.some((provider) => typeof providers[provider] !== 'boolean')) return invalid();
         return [id, Object.freeze({ ...providers })];
     }))) as Stored['functions'];
-    const stored: Stored = Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: read,
-        controllerDeclaration: declaration(value.controllerDeclaration) });
-    return Object.freeze({ ...stored, revision: revisionOf(stored) });
+    return Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: read, controllerDeclaration: declaration(value.controllerDeclaration) });
+}
+
+/** Parses a stored row. The result is a claim: only the store decides whether it is authentic. */
+export function parseStoredProviderEgressSettings(raw: string): Readonly<{ settings: ProviderEgressSettings; attestation: ProviderEgressAttestation }> {
+    if (typeof raw !== 'string' || raw.length > 8_192) return invalid();
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { return invalid(); }
+    const value = exact(parsed, ['schema', 'functions', 'controllerDeclaration', 'attestation']);
+    const attestation = exact(value.attestation, ['archiveGeneration', 'auditEventId']);
+    if (typeof attestation.archiveGeneration !== 'string' || !UUID.test(attestation.archiveGeneration)
+        || typeof attestation.auditEventId !== 'string' || !UUID.test(attestation.auditEventId)) return invalid();
+    return Object.freeze({ settings: settingsOf(storedContent(value), 'authentic'),
+        attestation: Object.freeze({ archiveGeneration: attestation.archiveGeneration, auditEventId: attestation.auditEventId }) });
 }
 
 export type ProviderEgressSettingsChange =
@@ -81,11 +94,16 @@ export function applyProviderEgressSettingsChange(before: ProviderEgressSettings
     const controllerDeclaration = change.kind === 'declare'
         ? { legalBasis: change.legalBasis, processorAgreement: change.processorAgreement, retention: change.retention, declaredAt: change.declaredAt }
         : change.kind === 'withdraw_declaration' ? null : before.controllerDeclaration;
-    return parseProviderEgressSettings(JSON.stringify({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions, controllerDeclaration }));
+    return settingsOf(storedContent(JSON.parse(JSON.stringify({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions, controllerDeclaration }))), 'authentic');
 }
 
-export function serializeProviderEgressSettings(settings: ProviderEgressSettings): string {
-    return JSON.stringify({ schema: settings.schema, functions: settings.functions, controllerDeclaration: settings.controllerDeclaration });
+export function providerEgressChangeFlags(change: ProviderEgressSettingsChange): string[] {
+    return change.kind === 'function' ? [change.functionId, `provider_${change.provider}`, change.enabled ? 'enabled' : 'disabled'] : [change.kind];
+}
+
+export function serializeProviderEgressSettings(settings: ProviderEgressSettings, attestation: ProviderEgressAttestation): string {
+    return JSON.stringify({ schema: settings.schema, functions: settings.functions, controllerDeclaration: settings.controllerDeclaration,
+        attestation: { archiveGeneration: attestation.archiveGeneration, auditEventId: attestation.auditEventId } });
 }
 
 export function isProviderEgressFunction(value: unknown): value is ProviderEgressFunction {

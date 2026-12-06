@@ -3,7 +3,7 @@ import { renderEmissionPlan, emissionPlan, emissionUnit } from '../../ai-prepara
 import { withDateOffsetNote } from '../../ai-preparation/date-offset-note';
 import {
     createContentPreparation, readPreparedContent, closePreparedContent,
-    type PlaceholderFieldPolicy, type PreparationRunnerConfiguration, type PreparedContentRead,
+    type PlaceholderFieldPolicy, type PreparationRecognizer, type PreparedContentRead,
 } from '../../ai-preparation/preparation-core';
 import { hasPlaceholderSyntax, type RedactionSessionInput } from '../../ai-redaction-session';
 import {
@@ -46,7 +46,7 @@ export type ProviderStepEntriesReceipt = Readonly<{
 }>;
 export type ProviderStepEntriesOutcome =
     | Readonly<{ kind: 'denied'; code: ProviderEgressDenial }>
-    | Readonly<{ kind: 'provider_failed'; receipt: ProviderStepEntriesReceipt }>
+    | Readonly<{ kind: 'provider_failed'; sent: boolean; receipt: ProviderStepEntriesReceipt }>
     | Readonly<{ kind: 'response_discarded'; receipt: ProviderStepEntriesReceipt }>
     | Readonly<{ kind: 'response_invalid'; error: DossierStepEntriesParseError; receipt: ProviderStepEntriesReceipt }>
     | Readonly<{ kind: 'verified'; verification: DossierStepEntriesVerification; receipt: ProviderStepEntriesReceipt }>;
@@ -60,7 +60,7 @@ function providerSchema(value: unknown): unknown {
 export const DOSSIER_STEP_ENTRIES_PROVIDER_SCHEMA = Object.freeze(providerSchema(DOSSIER_STEP_ENTRIES_JSON_SCHEMA)) as Readonly<Record<string, unknown>>;
 
 export async function prepareDossierStepEntriesForProvider(source: ProviderStepEntriesSource, dependencies: Readonly<{
-    configuration: PreparationRunnerConfiguration; knownIdentifiers?: RedactionSessionInput['knownIdentifiers']; signal?: AbortSignal;
+    configuration: PreparationRecognizer; knownIdentifiers?: RedactionSessionInput['knownIdentifiers']; signal?: AbortSignal;
 }>): Promise<ProviderStepEntriesPreparation> {
     if (source.map.sourceSha256 !== source.currentSourceSha256) return { kind: 'abstained', reason: 'map_not_current' };
     const built = buildDossierStepEntriesRequest(source.map, {
@@ -130,7 +130,7 @@ export async function runDossierStepEntriesWithProvider(prepared: PreparedProvid
         sourceSha256: prepared.source.currentSourceSha256, fallbackCount: 0, outcome: kind,
         providerReceipt: outcome.kind === 'complete' ? outcome.receipt : null,
     });
-    if (outcome.kind === 'failed') return { kind: 'provider_failed', receipt: receipt('provider_failed') };
+    if (outcome.kind === 'failed') return { kind: 'provider_failed', sent: outcome.sent, receipt: receipt('provider_failed') };
     let json: unknown;
     try { json = JSON.parse(outcome.outputText); } catch {
         return { kind: 'response_invalid', error: 'not_json', receipt: receipt('response_invalid') };

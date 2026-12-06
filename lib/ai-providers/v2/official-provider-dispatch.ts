@@ -44,6 +44,15 @@ export async function executeOfficialProviderComposition(
         : executeAnthropicMessagesV2(common as Parameters<typeof executeAnthropicMessagesV2>[0]);
 }
 
+export function officialProviderCredentialAvailable(provider: QualifiedCloudProvider, operation: QualifiedCloudOperation, sources: OfficialProviderSources): boolean {
+    const broker = createProviderSecretBrokerV2({ now: sources.now, readEnv: sources.readEnv });
+    try {
+        broker.revoke(broker.issue({ providerId: provider, operation, generation: 1,
+            secretRef: Object.freeze({ scheme: 'env', name: OFFICIAL_PROVIDER_IDS[provider].secret }) }));
+        return true;
+    } catch { return false; }
+}
+
 export type OfficialProviderCall = Readonly<{
     provider: QualifiedCloudProvider; operation: QualifiedCloudOperation; dataClass: QualifiedCloudDataUse;
     consentRef: string; redactionReceiptSha256: string;

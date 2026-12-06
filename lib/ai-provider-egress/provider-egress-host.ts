@@ -1,7 +1,8 @@
 import 'server-only';
 import { appendProviderEgressAudit } from '../ai-egress-audit';
 import { readRedactionInstallation, readRedactionReadiness } from '../ai-preparation/redaction-readiness';
-import type { PreparationRunnerConfiguration } from '../ai-preparation/preparation-core';
+import { admitSyntheticBenchRecognizer, syntheticBenchReadiness } from '../ai-preparation/synthetic-bench-recognizer';
+import type { PreparationRecognizer } from '../ai-preparation/preparation-core';
 import { createProviderEgressBoundary, type ProviderEgressBoundary } from './provider-egress-boundary';
 import { createProviderEgressConsentRegistry, type ProviderEgressConsentRegistry } from './provider-egress-consent';
 import { readProviderEgressSettings } from './provider-egress-settings-store';
@@ -14,7 +15,8 @@ export function providerEgressHost(): HostEgress {
     const consents = createProviderEgressConsentRegistry();
     const boundary = createProviderEgressBoundary({
         readSettings: readProviderEgressSettings,
-        readReadiness: (observed) => readRedactionReadiness(observed),
+        readReadiness: ({ observed, recognizer, dataClass }) => recognizer === 'synthetic_bench'
+            ? syntheticBenchReadiness(dataClass) : readRedactionReadiness(observed),
         appendAudit: (record) => appendProviderEgressAudit(record),
         consents,
         sources: Object.freeze({ now: () => Date.now(), readEnv: (name: string) => process.env[name],
@@ -24,8 +26,8 @@ export function providerEgressHost(): HostEgress {
     return host;
 }
 
-export function providerEgressRedactionConfiguration(): PreparationRunnerConfiguration {
-    return readRedactionInstallation().configuration;
+export function providerEgressRedactionConfiguration(): PreparationRecognizer {
+    return admitSyntheticBenchRecognizer() ?? readRedactionInstallation().configuration;
 }
 
 export function providerCredentialConfigured(provider: 'openai' | 'anthropic'): boolean {

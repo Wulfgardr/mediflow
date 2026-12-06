@@ -1,32 +1,10 @@
 /* synthetic evidence diagnostics, never an installed-model admission. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evidenceHash, evaluateRedactionRuntimeEvidence, parseRedactionRuntimeIdentity, redactionIdentityDigest } from './ai-redaction-evidence';
-import { REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_SCHEMA, REDACTION_RUNTIME_MODEL, REDACTION_RUNTIME_REVISION, REDACTION_WORKER_SHA256, REDACTION_RUNTIME_PACKAGES, REDACTION_RUNTIME_FILES } from './redaction-runtime-identity';
+import { evidenceHash, evaluateRedactionRuntimeEvidence, parseRedactionRuntimeIdentity } from './ai-redaction-evidence';
+import { REDACTION_RUNTIME_MODEL } from './redaction-runtime-identity';
+import { syntheticRedactionEvidence as fixture } from './ai-redaction-evidence.test-support.ts';
 
-function fixture() {
-    const generatedAt = '2026-09-12T00:00:00.000Z';
-    const identity = { schema: String(REDACTION_RUNTIME_SCHEMA), adapter: String(REDACTION_RUNTIME_ADAPTER), model: String(REDACTION_RUNTIME_MODEL),
-        revision: String(REDACTION_RUNTIME_REVISION), workerSha256: REDACTION_WORKER_SHA256, pythonSha256: 'a'.repeat(64),
-        packages: { ...REDACTION_RUNTIME_PACKAGES } as Record<string, string>, files: { ...REDACTION_RUNTIME_FILES } as Record<string, string> };
-    const corpus = [{ id: 'synthetic-critical-1', inputText: 'Email: fixture@example.invalid', gold: { redactedText: 'Email: {{EMAIL_1}}',
-        entities: [{ type: 'email', text: 'fixture@example.invalid', critical: true }], forbiddenTokens: ['fixture@example.invalid'] } }];
-    const benchmark = { generatedAt, schemaVersion: 'mediflow.redaction.v1', corpusPath: '/synthetic/corpus.json', corpusSize: 1,
-        adapter: String(REDACTION_RUNTIME_ADAPTER), metrics: { contractValidRate: 1, entityRecall: 1, criticalRecall: 1, forbiddenLeakRate: 0,
-            offsetIntegrityRate: 1, avgLatencyMs: 1, p95LatencyMs: 1, recallByType: { email: { goldCount: 1, matchedCount: 1, recall: 1,
-                criticalGoldCount: 1, criticalMatchedCount: 1, criticalRecall: 1 } } },
-        cases: [{ id: corpus[0].id, latencyMs: 1, contractValid: true, entityRecall: 1, criticalRecall: 1, forbiddenLeakCount: 0,
-            leakedForbiddenTokens: [], missingEntities: [], offsetIntegrityRate: 1 }] };
-    const corpusSha256 = evidenceHash(JSON.stringify(corpus));
-    const validation = { schemaVersion: 'mediflow.redaction-runtime-validation.v1', generatedAt, corpusPath: '/synthetic/corpus.json',
-        adapterModule: String(REDACTION_RUNTIME_ADAPTER), shadowReady: true, failures: [], benchmark,
-        runtimeBinding: { identity, corpusSha256, benchmarkSha256: evidenceHash(JSON.stringify(benchmark)) } };
-    const validationSha256 = evidenceHash(JSON.stringify(validation));
-    const rollout = { generatedAt, lane: 'redaction', status: 'shadow-ready', currentState: 'shadow-ready', selectedModel: String(REDACTION_RUNTIME_MODEL),
-        blockers: [], evidence: { fallbackWritten: true, licenseClear: true, owner: 'synthetic-review-owner', maxAgeDays: 30, reportGeneratedAt: generatedAt },
-        runtimeBinding: { validationSha256, identityDigest: redactionIdentityDigest(parseRedactionRuntimeIdentity(identity)!) } };
-    return { validation, validationSha256, corpus, corpusSha256, rollout, observed: identity, now: Date.parse(generatedAt) + 1000 };
-}
 test('complete synthetic evidence is structurally valid, not a runtime authority', () => {
     const result = evaluateRedactionRuntimeEvidence(fixture());
     assert.equal(result.status, 'valid'); assert.deepEqual(result.reasons, []);

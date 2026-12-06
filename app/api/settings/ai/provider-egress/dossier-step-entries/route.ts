@@ -4,6 +4,7 @@ import { providerEgressHost, providerEgressRedactionConfiguration } from '@/lib/
 import {
     auditProviderEgress, guardProviderEgressMutation, noStore, PROVIDER_EGRESS_FAILURE, sessionRef,
 } from '@/lib/ai-provider-egress/provider-egress-http';
+import { ProviderEgressConsentError, type ProviderEgressConsentDenial } from '@/lib/ai-provider-egress/provider-egress-consent';
 import { isProviderEgressProvider, type ProviderEgressProvider } from '@/lib/ai-provider-egress/provider-egress-settings';
 import { isSyntheticStepDocument, syntheticStepSource } from '@/lib/ai-provider-egress/synthetic-step-documents';
 import {
@@ -13,6 +14,13 @@ import { qualifiedOperationModel } from '@/lib/ai-providers/v2/provider-qualifie
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const CONFIRM_DENIALS: Readonly<Record<ProviderEgressConsentDenial, string>> = {
+    consent_missing: 'L’anteprima non è più valida: preparane una nuova.',
+    consent_expired: 'Il tempo per confermare è scaduto: prepara una nuova anteprima.',
+    consent_mismatch: 'La conferma non corrisponde all’anteprima mostrata: preparane una nuova.',
+    consent_used: 'Questa anteprima è già stata inviata: preparane una nuova.',
+};
 
 type Pending = { prepared: PreparedProviderStepEntries; provider: ProviderEgressProvider; sessionRef: string; timer: ReturnType<typeof setTimeout> };
 const pending = new Map<string, Pending>();
@@ -31,6 +39,7 @@ function summary(outcome: ProviderStepEntriesOutcome) {
     if (outcome.kind === 'denied') return { outcome: 'denied', code: outcome.code };
     const receipt = { provider: outcome.receipt.provider, model: outcome.receipt.model, venue: outcome.receipt.venue,
         dataClass: outcome.receipt.dataClass, fallbackCount: outcome.receipt.fallbackCount };
+    if (outcome.kind === 'provider_failed') return { outcome: outcome.kind, sent: outcome.sent, receipt };
     if (outcome.kind !== 'verified') return { outcome: outcome.kind, receipt };
     return { outcome: 'verified', receipt, counts: outcome.verification.counts,
         entries: outcome.verification.entries.map((item) => ({ kind: item.entry.kind, concept: item.entry.concept, status: item.entry.status,
@@ -65,12 +74,14 @@ async function confirm(request: Request, session: Parameters<typeof sessionRef>[
     if (typeof body.consentId !== 'string' || typeof body.revision !== 'string') return apiFailure('input_invalid', PROVIDER_EGRESS_FAILURE, 400);
     const owner = sessionRef(session);
     const entry = pending.get(body.consentId);
-    if (!entry || entry.sessionRef !== owner) return apiFailure('consent_missing', 'L’anteprima non è più valida: preparane una nuova.', 409);
+    if (!entry || entry.sessionRef !== owner) return apiFailure('consent_missing', CONFIRM_DENIALS.consent_missing, 409);
     const host = providerEgressHost();
     try { host.consents.grant(body.consentId, body.revision, owner); }
-    catch {
+    catch (error) {
         release(body.consentId);
-        return apiFailure('consent_expired', 'L’anteprima non è più valida: preparane una nuova.', 409);
+        const code = error instanceof ProviderEgressConsentError ? error.code : 'consent_missing';
+        await auditProviderEgress(request, session, 'denied', code, ['dossier_step_entries', `provider_${entry.provider}`, entry.prepared.dataClass]);
+        return apiFailure(code, CONFIRM_DENIALS[code], 409);
     }
     try {
         const outcome = await runDossierStepEntriesWithProvider(entry.prepared, { boundary: host.boundary, provider: entry.provider,

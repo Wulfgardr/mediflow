@@ -39,7 +39,9 @@ export function createProviderEgressConsentRegistry(clock: () => number = () => 
         },
         grant(consentId: string, revision: string, sessionRef: string): void {
             const record = records.get(consentId);
-            if (!record || record.used || record.revision !== revision || record.binding.sessionRef !== sessionRef) throw new ProviderEgressConsentError('consent_missing');
+            if (!record) throw new ProviderEgressConsentError('consent_missing');
+            if (record.used) throw new ProviderEgressConsentError('consent_used');
+            if (record.revision !== revision || record.binding.sessionRef !== sessionRef) throw new ProviderEgressConsentError('consent_mismatch');
             if (clock() >= record.deadline) { records.delete(consentId); throw new ProviderEgressConsentError('consent_expired'); }
             record.granted = true;
         },

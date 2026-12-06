@@ -51,7 +51,8 @@ function RereadButton({ onReread, label = 'Rileggi' }: { onReread: () => void; l
     return <button type="button" className="mf-button-text" onClick={onReread}>{label}</button>;
 }
 
-function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now: number; onReread: () => void }) {
+function EgressAnswerView({ answer, providerTrial, now, onReread }: { answer: EgressAnswer; providerTrial: boolean; now: number; onReread: () => void }) {
+    const trial = providerTrial ? <p data-testid="provider-egress-trial">OpenAI o Anthropic sono accesi: oggi può uscire solo un documento di prova.</p> : null;
     const paths = answer.paths.length ? <ul>{answer.paths.map(path => <li key={path.id}>
         <strong>{path.label}</strong>: {path.when}{path.expiresAt !== null ? ` Attivo ${formatMandateExpiry(path.expiresAt, now)}.` : ''}{' '}
         {path.href.startsWith('#') ? <a href={path.href}>{path.action}</a> : <SettingsSectionLink href={path.href}>{path.action}</SettingsSectionLink>}
@@ -60,14 +61,17 @@ function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now
         <p className={styles.answer} data-answer="unread"><span className={styles.mark} aria-hidden="true">?</span> Non letto.</p>
         <p>Lettura non riuscita: {answer.unread.map(name => EGRESS_READING_LABELS[name]).join(', ')}. Senza questa lettura la pagina non può dire che nessun dato esce. <RereadButton onReread={onReread} /></p>
         {paths}
+        {trial}
     </>;
     if (answer.kind === 'yes') return <>
         <p className={styles.answer} data-answer="yes"><span className={styles.mark} aria-hidden="true">▲</span> Sì, {answer.paths.length === 1 ? 'in un caso' : `in ${answer.paths.length} casi`} che hai autorizzato.</p>
         {paths}
+        {trial}
     </>;
     return <>
         <p className={styles.answer} data-answer="no"><span className={styles.mark} aria-hidden="true">✓</span> No. Nessun dato dei pazienti esce da questo Mac.</p>
-        <ul><li>Uscirebbe solo se attivi: ChatGPT con conferma del singolo invio · OpenAI o Anthropic con conferma del singolo invio · un assistente collegato con invio autorizzato · iPhone e iPad in rete locale.</li></ul>
+        <ul><li>Uscirebbe solo se attivi: ChatGPT con conferma del singolo invio · un assistente collegato con invio autorizzato · iPhone e iPad in rete locale.</li></ul>
+        {trial}
     </>;
 }
 
@@ -189,7 +193,7 @@ export default function SettingsIntelligencePage() {
             <div className={styles.answers}>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
                     <h2 id="intelligence-egress-question" className={lume.islandTitle}>Esce qualche dato dal Mac?</h2>
-                    {overview ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
+                    {overview ? <EgressAnswerView answer={overview.egress} providerTrial={overview.providerTrial} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
                     <p className={styles.note}>Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">

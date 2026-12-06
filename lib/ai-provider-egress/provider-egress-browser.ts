@@ -1,8 +1,9 @@
 export type ProviderEgressStatus = Readonly<{
     revision: string;
+    origin: 'default' | 'authentic' | 'unattested' | 'restored';
     controllerDeclaration: Readonly<{ legalBasis: string; processorAgreement: string; retention: string; declaredAt: string }> | null;
-    functions: readonly Readonly<{ functionId: 'dossier_step_entries'; providers: readonly Readonly<{
-        provider: 'openai' | 'anthropic'; enabled: boolean; model: string | null; credentialConfigured: boolean;
+    functions: readonly Readonly<{ functionId: 'dossier_step_entries'; documents: 'synthetic_only'; providers: readonly Readonly<{
+        provider: 'openai' | 'anthropic'; enabled: boolean; model: string | null; patientDocuments: boolean; credentialConfigured: boolean;
     }>[] }>[];
 }>;
 export type ProviderEgressDisclosureView = Readonly<{
@@ -10,7 +11,7 @@ export type ProviderEgressDisclosureView = Readonly<{
     payloadBytes: number; expiresAt: number; preview: string;
 }>;
 export type ProviderEgressResultView = Readonly<{
-    outcome: string; code?: string;
+    outcome: string; code?: string; sent?: boolean;
     counts?: Readonly<{ presentable: number; presentableWithDoubts: number; discarded: number }>;
     entries?: readonly Readonly<{ kind: string; concept: string; status: string; result: string; doubts: readonly string[] }>[];
 }>;

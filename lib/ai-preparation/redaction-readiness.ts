@@ -61,8 +61,10 @@ export type RedactionReadiness = Readonly<{ configuration: PreparationRunnerConf
     evidenceDigest: string; expiresAt: number; assertUnchanged(): void }>;
 /** Positive evidence is technical, never authority to send a payload. With an observed
  * identity, a preparation made by another recognizer, or without one, is denied. */
-export function readRedactionReadiness(observed?: RedactionRuntimeIdentity | null): RedactionReadiness {
-    const installed = readRedactionInstallation();
+export type RedactionReadinessSources = Readonly<{ installation(): ReturnType<typeof readRedactionInstallation>; now(): number }>;
+const INSTALLED_SOURCES: RedactionReadinessSources = Object.freeze({ installation: readRedactionInstallation, now: () => Date.now() });
+export function readRedactionReadiness(observed?: RedactionRuntimeIdentity | null, sources: RedactionReadinessSources = INSTALLED_SOURCES): RedactionReadiness {
+    const installed = sources.installation();
     if (observed !== undefined && (!observed || redactionIdentityDigest(observed) !== redactionIdentityDigest(installed.identity))) throw new Error('redaction_observation_mismatch');
     const paths = getAiRolloutReadinessArtifactPaths('redaction');
     const rollout = json(paths.jsonPath);
@@ -73,15 +75,16 @@ export function readRedactionReadiness(observed?: RedactionRuntimeIdentity | nul
     const corpus = json(corpusPath);
     const evaluated = evaluateRedactionRuntimeEvidence({ validation: validation.value, validationSha256: validation.sha256,
         corpus: corpus.value, corpusSha256: corpus.sha256, rollout: rollout.value,
-        observed: observed ?? installed.identity, now: Date.now() });
+        observed: observed ?? installed.identity, now: sources.now() });
     if (evaluated.status !== 'valid' || !evaluated.expiresAt) throw new Error('redaction_evidence_denied');
     const expiresAt = evaluated.expiresAt;
     if (json(paths.jsonPath).sha256 !== rollout.sha256 || json(reportPath).sha256 !== validation.sha256) throw new Error('readiness_changed');
     const assertUnchanged = () => {
         if (json(paths.jsonPath).sha256 !== rollout.sha256 || json(reportPath).sha256 !== validation.sha256
-            || json(corpusPath).sha256 !== corpus.sha256 || readRedactionInstallation().descriptorSha256 !== installed.descriptorSha256
-            || redactionIdentityDigest(readRedactionInstallation().identity) !== redactionIdentityDigest(installed.identity)
-            || Date.now() >= expiresAt) throw new Error('readiness_changed');
+            || json(corpusPath).sha256 !== corpus.sha256) throw new Error('readiness_changed');
+        const current = sources.installation();
+        if (current.descriptorSha256 !== installed.descriptorSha256 || redactionIdentityDigest(current.identity) !== redactionIdentityDigest(installed.identity)
+            || sources.now() >= expiresAt) throw new Error('readiness_changed');
     };
     return Object.freeze({ configuration: installed.configuration, identity: installed.identity, expiresAt, assertUnchanged,
         evidenceDigest: evidenceHash(JSON.stringify([rollout.sha256, validation.sha256, corpus.sha256, installed.descriptorSha256])) });
