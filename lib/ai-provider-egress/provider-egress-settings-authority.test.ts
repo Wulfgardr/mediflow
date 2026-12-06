@@ -30,7 +30,7 @@ const { createProviderEgressBoundary } = await import('./provider-egress-boundar
 const { createProviderEgressConsentRegistry } = await import('./provider-egress-consent.ts');
 const { appendProviderEgressAudit } = await import('../ai-egress-audit.ts');
 const { prepareDossierStepEntriesForProvider, runDossierStepEntriesWithProvider } = await import('../ai-providers/fabric/dossier-step-entries-provider-operation.ts');
-const { fixtureStepMap } = await import('../domain/documents/fixtures/dossier-step-entries-fixture.ts');
+const { syntheticStepSource } = await import('./synthetic-step-documents.ts');
 
 for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'MEDIFLOW_ANTHROPIC_KEY_SCOPE', 'MEDIFLOW_ANTHROPIC_WORKSPACE_ID']) delete process.env[name];
 after(() => {
@@ -67,8 +67,7 @@ function sending() {
     return {
         calls,
         async send(provider: 'openai' | 'anthropic') {
-            const map = fixtureStepMap('referto-endocrinologia');
-            const ready = await prepareDossierStepEntriesForProvider({ map, currentSourceSha256: map.sourceSha256 },
+            const ready = await prepareDossierStepEntriesForProvider(syntheticStepSource('referto-endocrinologia'),
                 { configuration: { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' } });
             assert.equal(ready.kind, 'prepared');
             const prepared = ready as Extract<typeof ready, { kind: 'prepared' }>;

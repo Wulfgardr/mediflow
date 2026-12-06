@@ -9,7 +9,10 @@ import { requireSession, unauthorizedResponse, forbiddenResponse } from '../secu
 import { isWebAdminSession } from '../security/server-auth-policy';
 
 export type ProviderEgressSession = NonNullable<Awaited<ReturnType<typeof requireSession>>>;
+declare const PROOF: unique symbol;
+export type ProviderEgressSessionProof = Readonly<{ [PROOF]: true }>;
 export const PROVIDER_EGRESS_FAILURE = 'Operazione non disponibile.';
+const proofs = new WeakMap<object, string>();
 
 export function noStore(value: unknown, status = 200): NextResponse {
     const response = NextResponse.json(value, { status });
@@ -29,8 +32,15 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
     } catch { return null; }
 }
 
-/** Admin web session, trusted transport, archive writable; re-read after the body await. */
-export async function guardProviderEgressMutation(request: Request): Promise<Readonly<{ session: ProviderEgressSession; body: Record<string, unknown> }> | NextResponse> {
+/** The session reference of a proof issued by guardProviderEgressMutation; null for anything else, copies included. */
+export function provenSessionRef(proof: unknown): string | null {
+    return typeof proof === 'object' && proof !== null ? proofs.get(proof) ?? null : null;
+}
+
+/** Admin web session, trusted transport, archive writable; re-read after the body await. Only then it issues the session proof. */
+export async function guardProviderEgressMutation(request: Request): Promise<Readonly<{
+    session: ProviderEgressSession; body: Record<string, unknown>; proof: ProviderEgressSessionProof;
+}> | NextResponse> {
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
     if (!isWebAdminSession(session)) return forbiddenResponse();
@@ -41,7 +51,9 @@ export async function guardProviderEgressMutation(request: Request): Promise<Rea
     if (!current || !isWebAdminSession(current) || current.id !== session.id || current.userId !== session.userId) return unauthorizedResponse();
     const archiveDenial = archiveWriteRequestDenial(request, current);
     if (archiveDenial) return archiveDenial;
-    return { session: current, body };
+    const proof = Object.freeze(Object.create(null) as object);
+    proofs.set(proof, sessionRef(current));
+    return { session: current, body, proof: proof as ProviderEgressSessionProof };
 }
 
 export async function auditProviderEgress(request: Request, session: ProviderEgressSession, outcome: 'success' | 'failure' | 'denied',
