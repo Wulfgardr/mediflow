@@ -64,4 +64,18 @@ export const GENERATIVE_CAPABILITY_DESCRIPTORS: Readonly<
         contractSchema: 'mediflow.treatment_reasoning.v1',
         entryPoint: null,
     }),
+    dossier_step_entries: Object.freeze({
+        id: 'dossier_step_entries',
+        class: 'generative',
+        operation: 'extraction',
+        authorityPlane: 'clinical_application',
+        dataClass: 'clinical',
+        venues: GENERATIVE_VENUES,
+        egressProfileId: 'local_only',
+        review: 'review_first',
+        availabilityDisposition: 'proposal_only',
+        killSwitch: null,
+        contractSchema: 'mediflow.dossier.step-entries.response.v1',
+        entryPoint: 'lib/ai-providers/fabric/dossier-step-entries-operation.ts',
+    }),
 });

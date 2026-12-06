@@ -134,11 +134,11 @@ function decodeFrame(input) {
 
 function materializeRequest(frame) {
     const header = exact(frame?.header, ['schemaVersion', 'operation', 'pageCount', 'sourceByteLength']);
-    if (!header || header.schemaVersion !== SCHEMA_VERSION || header.operation !== 'materialize'
+    if (!header || header.schemaVersion !== SCHEMA_VERSION || !['materialize', 'materialize_dossier'].includes(header.operation)
         || !Number.isSafeInteger(header.pageCount) || header.pageCount < 1 || header.pageCount > 500
         || !Number.isSafeInteger(header.sourceByteLength) || header.sourceByteLength < 1
         || header.sourceByteLength > MAX_SOURCE_BYTES || frame.body.byteLength !== header.sourceByteLength) return null;
-    return { pageCount: header.pageCount, sourceBytes: Buffer.from(frame.body) };
+    return { pageCount: header.pageCount, sourceBytes: Buffer.from(frame.body), dossier: header.operation === 'materialize_dossier' };
 }
 
 function renderRequest(frame) {
@@ -164,7 +164,7 @@ function renderRequest(frame) {
 }
 
 async function materialize(request) {
-    const { PDFDocument } = await import('pdf-lib');
+    const { PDFDocument, PDFName } = await import('pdf-lib');
     let source;
     let sourcePageCount;
     try {
@@ -175,6 +175,12 @@ async function materialize(request) {
             capNumbers: true,
         });
         sourcePageCount = source.getPageCount();
+        if (request.dossier) {
+            const catalogKeys = new Set(['Type', 'Pages', 'Version', 'Lang', 'Metadata', 'ViewerPreferences', 'PageLabels']);
+            if (source.catalog.keys().some(key => !catalogKeys.has(key.decodeText()))
+                || source.getPages().some(page => (page.node.Annots()?.size() ?? 0) > 0
+                    || page.node.has(PDFName.of('PresSteps')))) return { failure: 'render_failed' };
+        }
     } catch { return { failure: 'malformed_or_encrypted_pdf' }; }
     if (sourcePageCount !== request.pageCount) return { failure: 'page_count_mismatch' };
     const pages = [];
@@ -647,7 +653,11 @@ async function renderPage(engine, bytes) {
         const operators = await boundedUntil(page.getOperatorList(), deadline, () => loading?.destroy());
         if (hasUnresolvedPdfGlyph(operators.fnArray, operators.argsArray, engine.showText)) throw new Error('unresolved_glyph');
         canvas = engine.createCanvas(width, height);
-        task = page.render({ canvasContext: canvas.getContext('2d'), viewport, background: '#ffffff' });
+        const context = canvas.getContext('2d');
+        context.beginPath();
+        context.rect(0, 0, viewport.width, viewport.height);
+        context.clip();
+        task = page.render({ canvasContext: context, viewport, background: '#ffffff' });
         await boundedUntil(task.promise, deadline, () => task?.cancel());
         const pngBytes = Buffer.from(canvas.toBuffer('image/png'));
         const durationMs = Math.max(0, Math.ceil(performance.now() - started));
