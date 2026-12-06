@@ -14,6 +14,7 @@ import { assertArchiveGeneration } from '../archive-generation';
 import { parseProfileNotesCommitJournal, type ProfileNotesCommitJournal } from '../../packages/patient-profile-contracts/src/notes-commit';
 
 import { parsePatientDocumentCreateJournal, type PatientDocumentCreateJournal } from '../patient-document-create-journal';
+import { dossierAcquisitionReceiptSchema, type DossierAcquisitionReceipt } from '../dossier-acquisition-receipt';
 
 export const AUDIT_SCHEMA_VERSION = 1 as const;
 
@@ -57,6 +58,8 @@ export const AUDIT_EVENT_TYPES = [
     'attachment.created',
     'attachment.updated',
     'attachment.deleted',
+    'dossier.acquisition.recorded',
+    'dossier.acquisition.withdrawn',
     'prosthetic.prescription.created',
     'prosthetic.prescription.updated',
     'prosthetic.prescription.deleted',
@@ -143,6 +146,7 @@ export type AifaAuditChange = {
 export type AuditRedactedMetadata = {
     profileNotesCommit?: ProfileNotesCommitJournal;
     patientDocumentCreate?: PatientDocumentCreateJournal;
+    dossierAcquisition?: DossierAcquisitionReceipt;
     aifaCatalog?: AifaAuditChange;
     changedFields?: string[];
     resourceVersion?: number;
@@ -369,6 +373,9 @@ export function sanitizeAuditMetadata(value: AuditRedactedMetadata | null | unde
         if (!command) throw new Error('Invalid patient document create audit metadata');
         sanitized.patientDocumentCreate = command;
     }
+    if (value.dossierAcquisition !== undefined) {
+        sanitized.dossierAcquisition = dossierAcquisitionReceiptSchema.parse(value.dossierAcquisition);
+    }
     const change = value.aifaCatalog;
     if (change && (change.mode === 'remote' || change.mode === 'manual' || change.mode === 'clear' || change.mode === 'legacy-replace') && typeof change.forcedReduction === 'boolean') {
         const canonical = (manifest: AifaCatalogManifest | null): AifaCatalogManifest | null => {
@@ -425,6 +432,11 @@ function buildAuditEventRow(input: AuditWriteInput): typeof auditEvents.$inferIn
             : input.eventType !== 'patient.created' || input.subjectType !== 'patient' || input.subjectRef !== create.patientId))) {
         throw new Error('Invalid patient document create audit event');
     }
+    const dossier = redactedMetadata?.dossierAcquisition;
+    const dossierEvent = input.eventType === 'dossier.acquisition.recorded' || input.eventType === 'dossier.acquisition.withdrawn';
+    if (dossierEvent !== Boolean(dossier) || (dossier && (journal || create || input.subjectType !== 'attachment'
+        || input.subjectRef !== dossier.attachmentId || input.outcome !== 'success' || input.sourceSurface !== 'web'
+        || dossier.revision < 1))) throw new Error('Invalid dossier acquisition audit event');
     const eventId = create ? (input.eventType === 'patient.create.issued' ? `${create.commandId}:issued` : create.commandId) : journal?.receipt.reference ?? uuidv4();
     return {
         eventId,

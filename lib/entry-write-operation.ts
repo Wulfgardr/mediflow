@@ -7,6 +7,7 @@ import { writeAuditEventInTransaction, type RequiredAuditContext } from './secur
 import { entries, entryRevisions, patients, patientsToAmbulatories, users } from './schema';
 import { sealPreviousDiaryText } from './diary-revision-legacy-write';
 import { LEGACY_REVISION_MESSAGE, LEGACY_REVISION_REQUIRED, type LegacyRevisionProtection } from './diary-revision-envelope';
+import { retiredDossierEntry } from './dossier-acquisition-journal';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 
 type CreateInput = {
@@ -153,6 +154,9 @@ export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): R
     if (existing.version !== input.expectedVersion) {
         return { status: 409, value: buildVersionConflictPayload(
             'entry', input.expectedVersion, input.entryId, existing) as unknown as Record<string, unknown> };
+    }
+    if (existing.deletedAt && input.values.deletedAt === null && retiredDossierEntry(tx, existing.patientId, existing.id)) {
+        return { status: 409, value: { code: 'DOSSIER_ACQUISITION_WITHDRAWN', error: 'Voce ritirata dal Dossier.' } };
     }
     let previous: { title: string; content: string } | undefined;
     const titleChanged = input.values.title !== undefined && input.values.title !== existing.title;
