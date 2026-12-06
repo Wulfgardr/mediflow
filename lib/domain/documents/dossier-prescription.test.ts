@@ -531,3 +531,14 @@ test('an equivalence group printed before an active ingredient names a medicatio
     assert.equal(readDossierPrescriptionProfiles([{ ...profile, inlineCode: undefined }]), undefined);
     assert.equal(readDossierPrescriptionProfiles([{ ...profile, bareCode: { position: 'suffix', formats: ['equivalence_group'] } }]), undefined);
 });
+
+test('a dotted service code may carry a letter after the second group of digits', async () => {
+    const base = typedPrescriptionSheet('service');
+    const rows = ['89.7A.3 Visita fittizia', '89.7 Visita fittizia', '89.AB.3 Visita fittizia', '89.7AB.3 Visita fittizia'];
+    const { map } = await read(...rows.map((row) => base.map((step) => step.text.startsWith('EX-52') ? { ...step, text: row } : step)));
+    const result = readDossierPrescription(map, [{ ...typedPrescriptionProfile, regionalCode: undefined,
+        bareCode: { position: 'prefix', formats: ['service_dotted'] } }]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.kind?.value, fields.code?.value]), [
+        ['service', '89.7A.3'], ['service', '89.7'], [undefined, undefined], [undefined, undefined],
+    ]);
+});
