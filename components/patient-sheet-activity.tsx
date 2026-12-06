@@ -4,7 +4,7 @@ import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
 import { projectTherapyRecordUpdates, type projectVisitReference, recordDate } from '@/lib/patient-therapy-changes';
 import { summarySection, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
-import { DerivedRows, type SummarySourceOpener } from './patient-summary-rows';
+import { DerivedRows, SummaryRowDates, type SummarySourceOpener } from './patient-summary-rows';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, History } from 'lucide-react';
 import PrivacyBlur from './privacy-blur';
@@ -112,14 +112,14 @@ const outOfRange = 'Fuori intervallo';
 function NewValue({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
     const document = row.sources.find(source => source.kind === 'document');
     return <p className={styles.newValue}>
-        <a href="#parametri" className={styles.sourceLink}><strong><PrivacyBlur>{row.title}</PrivacyBlur></strong> <PrivacyBlur>{row.detail}</PrivacyBlur></a>
+        <a href="#parametri" className={styles.sourceLink}><strong><PrivacyBlur>{row.title}</PrivacyBlur></strong> <PrivacyBlur>{row.detail}</PrivacyBlur><SummaryRowDates row={row} omit={['registrata']} inline /></a>
         {document ? <button type="button" className={styles.sourceLink} onClick={() => openSource(document)}>Documento</button> : null}
     </p>;
 }
 
 function ArrivedDocument({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
     return <div className={styles.arrivedDocument}>
-        <button type="button" onClick={() => openSource(row.sources[0])} className={styles.sourceLink}>Documento aggiunto · <PrivacyBlur>{row.title}</PrivacyBlur></button>
+        <button type="button" onClick={() => openSource(row.sources[0])} className={styles.sourceLink}>Documento aggiunto · <PrivacyBlur>{row.title}</PrivacyBlur><SummaryRowDates row={row} omit={['arrivato']} inline /></button>
         {row.children?.length ? <DerivedRows rows={row.children} open={openSource} /> : null}
     </div>;
 }

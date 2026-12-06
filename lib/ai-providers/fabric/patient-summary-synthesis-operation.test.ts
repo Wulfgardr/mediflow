@@ -74,7 +74,7 @@ test('la capability risolve la venue locale, chiede lo schema del contratto e ve
     assert.equal(calls[0].options?.responseFormat, 'patient_summary_synthesis');
     assert.equal(GENERATIVE_JSON_SCHEMAS.patient_summary_synthesis.additionalProperties, false);
     const prompt = String(calls[0].messages[0].content);
-    assert.match(prompt, /\[8\] Manca: Allergie non registrate/u);
+    assert.match(prompt, /\[10\] Manca: Allergie non registrate/u);
     assert.doesNotMatch(prompt, new RegExp(synthesisFixtureSignature(), 'u'));
     assert.doesNotMatch(prompt, /paziente-sintetico-sintesi/u);
     assert.equal(result.receipt.capability, 'patient_summary_synthesis');

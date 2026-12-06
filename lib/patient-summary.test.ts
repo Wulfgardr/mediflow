@@ -166,7 +166,7 @@ test('«In sospeso» raggruppa controlli, prestazioni senza referto, voci del do
     const rows = summarySection(projectPatientSummary(baseInput()), 'in_sospeso').rows;
     assert.deepEqual(rows.map(row => [row.kind, row.title, row.detail ?? null]), [
         ['checkup', 'Controllo sintetico', null],
-        ['service_awaiting_report', 'Esame sintetico', null],
+        ['service_awaiting_report', 'Esame sintetico', 'senza referto'],
         ['document_review', 'referto-nuovo.pdf', '1 voce'],
         ['series_without_recent_value', 'Valore valore-manuale', 'ultima 5 mg/dL'],
     ]);
@@ -190,7 +190,7 @@ test('l’ordine non dipende dall’ordine dei record letti', () => {
 
 test('il contesto numera le righe, lega le voci ricavate al documento e conserva le fonti', () => {
     const context = serializePatientSummaryContext(projectPatientSummary(baseInput()));
-    assert.equal(context.schemaVersion, 1);
+    assert.equal(context.schemaVersion, 2);
     assert.deepEqual(context.lines.map(line => line.number), context.lines.map((_, index) => index + 1));
     const document = context.lines.find(line => line.kind === 'document')!;
     const children = context.lines.filter(line => line.parent === document.number);
