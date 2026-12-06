@@ -20,6 +20,6 @@ export async function POST(request: Request): Promise<Response> {
         if (outcome.status === 'unreadable') return reply({ status: 'denied' }, 400);
         return reply(outcome);
     } catch {
-        return reply({ status: 'failed', detail: 'unavailable' });
+        return reply({ status: 'failed', detail: 'admission_unavailable' });
     }
 }

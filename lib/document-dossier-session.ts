@@ -22,7 +22,7 @@ import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
     dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
-    resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
+    patientNameWords, resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
     type DossierFactAssessment, type DossierHostExtraction, type DossierIdentityEvaluation, type DossierRecord, type DossierResidualSegment,
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
@@ -32,6 +32,7 @@ import { readDossierPrescription, verifyDossierPrescriptionRow, type DossierPres
     type DossierPrescriptionRow } from './domain/documents/dossier-prescription';
 import { cdaIdentityBlock, withCdaTaxCodes } from './domain/documents/dossier-cda-identity';
 import { cdaFactEvidenceSchema, cdaForDossier, type DossierCda } from './domain/documents/pdf-cda-source';
+import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
@@ -68,6 +69,7 @@ export class DossierCollectionChanged extends Error { constructor() { super('Att
 export interface DossierPorts {
     sessionSignal(): AbortSignal;
     icd11Title?(code: string, signal: AbortSignal): Promise<string | null>;
+    renderSeparation?(bytes: Uint8Array, pages: readonly (readonly number[])[], signal: AbortSignal): Promise<Uint8Array[] | null>;
     extract(bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction | { status: 'busy' }>;
     sha256(bytes: Uint8Array): Promise<string>;
     physicianTaxCode?(signal: AbortSignal): Promise<string | null>;
@@ -112,7 +114,9 @@ export interface DossierInputFile {
     read(): Promise<Uint8Array>;
 }
 
-export type DossierSourceStatus = 'ready' | 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'unreadable' | 'unsupported_format';
+export type DossierBlockedAdmission = Exclude<DossierAdmission, { status: 'admitted' | 'unverified' }>;
+
+export type DossierSourceStatus = 'ready' | 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'blocked' | 'unreadable' | 'unsupported_format';
 
 export interface DossierDraftSource {
     key: string;
@@ -135,6 +139,9 @@ export interface DossierDraftSource {
     categoryLabel?: string;
     status: DossierSourceStatus;
     duplicateOf?: string;
+    admission?: DossierBlockedAdmission;
+    unverifiedIdentity?: 'pending' | 'confirmed';
+    separation?: DossierSeparationReceipt;
     file: DossierInputFile;
     /** Corrispondenza nell'estrazione preparata, per sha256 (ADR 0176). */
     prepared?: { patient: PreparedPatient | null; patientLabel: string; notes: string[]; facts: number };
@@ -160,7 +167,95 @@ async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uin
         const outcome = await ports.extract(bytes, signal);
         if (outcome.status !== 'busy') return outcome;
     }
-    return { status: 'failed', detail: 'resource_limit' };
+    return { status: 'failed', detail: 'admission_unavailable' };
+}
+
+export async function readAdmittedDossierDraft(ports: DossierPorts, source: DossierDraftSource, signal: AbortSignal): Promise<Uint8Array> {
+    if (source.status !== 'ready' || source.admission || source.unverifiedIdentity || separatedFiles.has(source.file)) throw new Error('Il documento non è disponibile per la creazione della scheda.');
+    const bytes = await source.file.read();
+    try {
+        signal.throwIfAborted();
+        const admission = await inspectDossierAdmission(ports, { bytes, sha256: source.sha256, fileName: source.fileName, signal });
+        signal.throwIfAborted();
+        if (admission.status !== 'admitted') throw new DossierAdmissionBlocked(admission);
+        return bytes;
+    } catch (error) {
+        bytes.fill(0);
+        throw error;
+    }
+}
+
+export async function inspectDossierAdmission(ports: DossierPorts,
+    input: { bytes: Uint8Array; sha256: string; fileName: string; signal: AbortSignal },
+): Promise<DossierAdmission> {
+    const { bytes, sha256, fileName, signal } = input;
+    signal.throwIfAborted();
+    if (await ports.sha256(bytes) !== sha256) return { status: 'blocked', code: 'source_changed' };
+    const host = await extractWithRetry(ports, bytes, signal);
+    const physicianTaxCode = await ports.physicianTaxCode?.(signal);
+    return evaluateDossierAdmission(host, sha256, fileName, physicianTaxCode);
+}
+
+type SeparatedFile = { receipt: DossierSeparationReceipt; patientCode: string };
+const separatedFiles = new WeakMap<DossierInputFile, SeparatedFile>();
+
+export async function confirmDossierSeparation(ports: DossierPorts, input: {
+    source: DossierDraftSource; confirmed: boolean; signal: AbortSignal; isCurrent: () => boolean;
+}): Promise<readonly DossierInputFile[]> {
+    const { source, signal, isCurrent } = input;
+    if (!input.confirmed) throw new Error('Conferma la separazione.');
+    const guard = guardOf(signal, isCurrent);
+    const bytes = await boundary(guard, () => source.file.read());
+    let originals: Uint8Array[] | null = null;
+    let completed = false;
+    try {
+        if (await ports.sha256(bytes) !== source.sha256) throw new DossierAdmissionBlocked({ status: 'blocked', code: 'source_changed' });
+        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal));
+        const physicianCode = await boundary(guard, () => ports.physicianTaxCode?.(signal) ?? Promise.resolve(null));
+        const admission = evaluateDossierAdmission(host, source.sha256, source.fileName, physicianCode);
+        if (admission.status === 'admitted' || admission.code !== 'separation_required'
+            || JSON.stringify(admission) !== JSON.stringify(source.admission)) throw new DossierAdmissionBlocked({ status: 'blocked', code: 'source_changed' });
+        const { assignments } = admission;
+        const patients = await boundary(guard, () => ports.listPatients(signal));
+        originals = await boundary(guard, () => ports.renderSeparation?.(bytes, assignments.map(item => item.pages), signal) ?? Promise.resolve(null));
+        if (!originals || originals.length !== assignments.length) throw new DossierAdmissionBlocked({ status: 'blocked', code: 'separate_originals_required' });
+        const result: DossierInputFile[] = [];
+        const confirmedAt = ports.now().toISOString();
+        for (const [index, original] of originals.entries()) {
+            const { patientCode, pages } = assignments[index];
+            const name = `Pagine ${pages.join('-')}.pdf`;
+            const digest = await boundary(guard, () => ports.sha256(original));
+            const extracted = await boundary(guard, () => extractWithRetry(ports, original, signal));
+            const map = readDossierStepMap(extracted.stepMap, digest);
+            if (extracted.status !== 'extracted' || extracted.cda || map?.kind !== 'paged' || map.coverage === 'partial'
+                || map.pages.length !== pages.length || evaluateDossierAdmission(extracted, digest, name, physicianCode).status !== 'admitted'
+                || map.pages.some(page => !dossierSeparatedPageMatches(page, patientCode, physicianCode))) {
+                throw new DossierAdmissionBlocked({ status: 'blocked', code: 'separate_originals_required' });
+            }
+            if (!uniqueSeparatedPatient(patientCode, dossierIdentityText(extracted, digest), patients)) {
+                throw new DossierAdmissionBlocked({ status: 'blocked', code: 'separation_identity' });
+            }
+            const receipt = { parentSha256: source.sha256, parentPages: pages, confirmedAt };
+            const file: DossierInputFile = { name, relativePath: name, size: original.byteLength, type: 'application/pdf', lastModified: 0,
+                read: async () => new Uint8Array(original) };
+            separatedFiles.set(file, { receipt, patientCode });
+            result.push(file);
+        }
+        completed = true;
+        return result;
+    } finally {
+        bytes.fill(0);
+        if (!completed) originals?.forEach(original => original.fill(0));
+    }
+}
+
+function uniqueSeparatedPatient(patientCode: string, text: string, patients: readonly DossierPatient[]): DossierPatient | undefined {
+    const matches = patients.filter(patient => patient.taxCode.trim().toUpperCase() === patientCode);
+    const codes = collectDossierTaxCodes(text);
+    const names = collectDossierPatientNames(text);
+    if (matches.length !== 1 || !codes.some(code => code.role === 'patient_cf' && code.checksumValid && code.value === patientCode)
+        || names.some(name => name.toSorted().join(' ') !== patientNameWords(matches[0]).sort().join(' '))) return undefined;
+    return evaluateDossierGroupIdentity([{ taxCodes: codes, patientNames: names }], matches, matches[0].id).blocking ? undefined : matches[0];
 }
 
 export async function buildDossierInventory(
@@ -220,18 +315,29 @@ export async function buildDossierInventory(
         let extraction: DossierExtraction = { state: 'not_extracted', reason: classification.kind };
         let text: string | null = null;
         let cda: DossierCda | undefined;
-        if (!duplicateOf && classification.extractable) {
-            const host = await extractWithRetry(ports, bytes, signal);
-            assertLive(signal, isCurrent);
+        let host: DossierHostExtraction | undefined;
+        try {
+            if (!duplicateOf) host = await extractWithRetry(ports, bytes, signal);
+        } finally { bytes.fill(0); }
+        assertLive(signal, isCurrent);
+        const admission = host ? evaluateDossierAdmission(host, sha256, file.name, physicianTaxCode) : { status: 'admitted' as const };
+        if (admission.status !== 'admitted' && admission.status !== 'unverified') {
+            sources.push({ key, group: groupKeyOf(file.relativePath), relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
+                classification, extraction, text: null, taxCodes: [], patientNames: [], documentDate: null, facts: [],
+                classificationResult: 'unknown', status: admission.status, admission, file });
+            options.onProgress?.(index + 1, files.length);
+            continue;
+        }
+        if (host && classification.extractable) {
             extraction = await toDossierExtraction(ports, host, sha256, 'parse_bundle');
             if (host.status === 'extracted' && extraction.state === 'extracted') text = host.markdown;
             cda = cdaForDossier(host.cda, sha256, file.name, text);
         }
-        bytes.fill(0);
         const date = text ? findExplicitDocumentDate(text, file.name) : findExplicitDocumentDate('', file.name);
         const prescription = !duplicateOf && classification.kind === 'pdf' && !cda ? prescriptionFromExtraction(extraction) : undefined;
-        const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []), extraction);
-        const patientNames = text ? collectDossierPatientNames(text) : [];
+        const identityText = host && text ? dossierIdentityText(host, sha256) : '';
+        const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, collectDossierTaxCodes(identityText)), extraction);
+        const patientNames = collectDossierPatientNames(identityText);
         const cdaBlocked = cdaIdentityBlock([{ cda, taxCodes, patientNames }], [], null, physicianTaxCode);
         const units = extraction.state === 'extracted' ? extraction.units : [];
         const hasPrescriptionRows = prescription?.status === 'recognized';
@@ -271,11 +377,13 @@ export async function buildDossierInventory(
         }
         if (prescription?.status === 'excluded') facts = facts.filter((fact) => fact.kind !== 'service_prescription');
         const documentDate = date ? { value: date.date, source: date.source } : preparedDate ? { value: preparedDate, source: 'text' as const } : null;
-        const group = (!cda && match && preparedPatientKey(match.patient, text)) || groupKeyOf(file.relativePath);
+        const separated = separatedFiles.get(file);
+        const group = separated ? `separato:${sha256}` : (!cda && match && preparedPatientKey(match.patient, text)) || groupKeyOf(file.relativePath);
         sources.push({ key, group, relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
             classification, extraction, ...(cda ? { cda } : {}), ...(prescription ? { prescription } : {}), text, taxCodes, patientNames, documentDate,
             facts, classificationResult: candidates.classification, ...hinted,
-            status: duplicateOf ? 'duplicate_in_selection' : 'ready', ...(duplicateOf ? { duplicateOf } : {}), ...(prepared ? { prepared } : {}), file });
+            status: duplicateOf ? 'duplicate_in_selection' : 'ready', ...(duplicateOf ? { duplicateOf } : {}), ...(prepared ? { prepared } : {}), ...(separated ? { separation: separated.receipt } : {}),
+            ...(admission.status === 'unverified' ? { unverifiedIdentity: 'pending' as const } : {}), file });
         options.onProgress?.(index + 1, files.length);
     }
     const groups = new Map<string, DossierDraftSource[]>();
@@ -426,7 +534,7 @@ async function boundary<T>(guard: Guard, operation: () => Promise<T>): Promise<T
 
 export type DossierAcquireOutcome =
     | { key: string; status: 'stored' | 'reused'; attachmentId: string; verified: boolean; measured?: { original: number; artifact: number } }
-    | { key: string; status: 'skipped'; reason: 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'unreadable' | 'unsupported_format' | 'identity_unconfirmed' }
+    | { key: string; status: 'skipped'; reason: 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'blocked' | 'unreadable' | 'unsupported_format' | 'identity_unconfirmed' | 'identity_unverified'; admission?: DossierDraftSource['admission'] }
     | { key: string; status: 'failed'; reason: 'source_changed' | 'too_large' | 'readback_mismatch' | 'write_failed' | 'artifact_conflict'; attachmentId?: string };
 
 function dataEqual(left: Uint8Array, right: Uint8Array): boolean {
@@ -476,10 +584,12 @@ export async function acquireDossierGroup(
     for (const source of group.sources) {
         guard();
         const outcome: DossierAcquireOutcome = source.status !== 'ready'
-            ? { key: source.key, status: 'skipped', reason: source.status === 'duplicate_in_selection' ? 'duplicate_in_selection' : source.status }
+            ? { key: source.key, status: 'skipped', reason: source.status, ...(source.admission ? { admission: source.admission } : {}) }
             : uncertainKeys.has(source.key)
                 ? { key: source.key, status: 'skipped', reason: 'identity_unconfirmed' }
-                : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard);
+                : source.unverifiedIdentity === 'pending'
+                ? { key: source.key, status: 'skipped', reason: 'identity_unverified' }
+                : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard, patients, physicianTaxCode);
         outcomes.push(outcome);
         input.onProgress?.(outcome);
     }
@@ -490,9 +600,12 @@ export class DossierIdentityBlocked extends Error {
     constructor(readonly identity: DossierIdentityEvaluation) { super(identity.message); }
 }
 
-function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity: DossierIdentityEvaluation, confirmedAt: string, reusedExisting: boolean): DossierRecord {
+function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity: DossierIdentityEvaluation, confirmedAt: string, reusedExisting: boolean,
+    physicianOnly: boolean): DossierRecord {
+    const separation = separatedFiles.get(source.file)?.receipt;
     return {
         schemaVersion: DOSSIER_SCHEMA_VERSION,
+        ...(separation ? { separation } : {}),
         importId: ports.newId(),
         source: { sha256: source.sha256, byteLength: source.size, mediaType: source.classification.mediaType, kind: source.classification.kind,
             relativePath: source.relativePath, fileName: source.fileName },
@@ -507,6 +620,7 @@ function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity
             patientNames: source.patientNames,
             ...(source.confirmedUncertainCodes?.length ? { confirmedUncertainCodes: [...source.confirmedUncertainCodes] } : {}),
             status: identity.status,
+            ...(physicianOnly ? { verification: 'physician' as const } : {}),
             confirmedAt,
         },
         documentDate: source.documentDate,
@@ -521,7 +635,7 @@ function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity
 
 async function acquireOne(
     ports: DossierPorts, source: DossierDraftSource, patientId: string, identity: DossierIdentityEvaluation, confirmedAt: string,
-    signal: AbortSignal, guard: Guard,
+    signal: AbortSignal, guard: Guard, patients: readonly DossierPatient[], physicianCode: string | null,
 ): Promise<DossierAcquireOutcome> {
     let bytes: Uint8Array;
     try { bytes = await source.file.read(); } catch { return { key: source.key, status: 'failed', reason: 'source_changed' }; }
@@ -529,6 +643,24 @@ async function acquireOne(
         guard();
         // La fonte su disco deve essere quella inventariata e mostrata al medico.
         if (await ports.sha256(bytes) !== source.sha256) return { key: source.key, status: 'failed', reason: 'source_changed' };
+        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal));
+        const admission = evaluateDossierAdmission(host, source.sha256, source.fileName, physicianCode);
+        if (admission.status === 'unverified' && source.unverifiedIdentity !== 'confirmed') return { key: source.key, status: 'skipped', reason: 'identity_unverified' };
+        if (admission.status !== 'admitted' && admission.status !== 'unverified') return { key: source.key, status: 'skipped', reason: admission.status, admission };
+        const physicianOnly = admission.status === 'unverified';
+        const extracted = host.status === 'extracted' ? host.markdown : null;
+        if (source.text !== null && source.text !== extracted) return { key: source.key, status: 'failed', reason: 'source_changed' };
+        const cda = cdaForDossier(host.cda, source.sha256, source.fileName, extracted);
+        const identityText = dossierIdentityText(host, source.sha256);
+        const freshIdentity = { taxCodes: withCdaTaxCodes(cda, collectDossierTaxCodes(identityText)),
+            patientNames: collectDossierPatientNames(identityText), confirmedUncertainCodes: source.confirmedUncertainCodes, cda };
+        const separated = separatedFiles.get(source.file);
+        if (cdaIdentityBlock([freshIdentity], patients, patientId, physicianCode)
+            || evaluateDossierGroupIdentity([freshIdentity], patients, patientId, physicianCode).blocking
+            || separated && (!extracted || uniqueSeparatedPatient(separated.patientCode, identityText, patients)?.id !== patientId)) {
+            return { key: source.key, status: 'skipped', reason: 'identity_unconfirmed' };
+        }
+
         for (let attempt = 0; attempt < 2; attempt += 1) {
             const seen = await ports.listAttachments(patientId, signal);
             guard();
@@ -536,7 +668,7 @@ async function acquireOne(
             if (seen.some((item) => item.artifactUnreadable)) return { key: source.key, status: 'failed', reason: 'artifact_conflict' };
             const existing = recordsBySha(seen).get(source.sha256);
             if (existing) return await verifyReadback(ports, existing, bytes, source.key, 'reused', signal, guard,
-                preparedMergeFor(existing, source), source.cda?.status === 'structured' ? source.cda : undefined);
+                preparedMergeFor(existing, source), source.cda?.status === 'structured' ? source.cda : undefined, separated?.receipt);
             // Un allegato già in app senza record dossier: stessa dimensione, poi confronto dei byte.
             for (const candidate of seen.filter((item) => item.size === bytes.byteLength && readDossierRecord(item.parseEvidenceArtifactSnapshot).status === 'absent')) {
                 const stored = await ports.readAttachmentBytes(candidate.id, patientId, signal);
@@ -544,7 +676,7 @@ async function acquireOne(
                 const same = Boolean(stored && dataEqual(stored, bytes));
                 stored?.fill(0);
                 if (!same) continue;
-                const record = initialRecord(source, ports, identity, confirmedAt, true);
+                const record = initialRecord(source, ports, identity, confirmedAt, true, physicianOnly);
                 let snapshot: string;
                 try {
                     snapshot = writeDossierRecordIntoSnapshot(candidate.parseEvidenceArtifactSnapshot, withInlineText(record, source.text),
@@ -564,7 +696,7 @@ async function acquireOne(
             }
             if (attempt > 0 && recordsBySha(seen).size === 0 && seen.some((item) => item.size === bytes.byteLength)) continue;
             const id = ports.newId();
-            const record = initialRecord(source, ports, identity, confirmedAt, false);
+            const record = initialRecord(source, ports, identity, confirmedAt, false, physicianOnly);
             const base = { id, patientId, name: source.fileName, type: source.classification.mediaType, size: bytes.byteLength, bytes };
             const probe = await ports.measureCreate({ ...base, parseEvidenceArtifactSnapshot: writeDossierRecordIntoSnapshot(undefined, record, { attachmentId: id, fileName: source.fileName, text: source.text }) });
             // La misura dell'originale cifrato resta nel record: lo spazio si attribuisce alla fonte e al paziente.
@@ -619,7 +751,7 @@ function withInlineText(record: DossierRecord, text: string | null): DossierReco
 async function verifyReadback(
     ports: DossierPorts, attachment: DossierAttachmentMeta, bytes: Uint8Array, key: string, status: 'stored' | 'reused',
     signal: AbortSignal, guard: Guard, mergeFacts: readonly DossierFact[] = [],
-    cda?: Extract<DossierCda, { status: 'structured' }>,
+    cda?: Extract<DossierCda, { status: 'structured' }>, separation?: DossierSeparationReceipt,
 ): Promise<DossierAcquireOutcome> {
     const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
     if (read.status !== 'present') return { key, status: 'failed', reason: 'artifact_conflict', attachmentId: attachment.id };
@@ -638,13 +770,14 @@ async function verifyReadback(
         if (await ports.measureArtifact(probe) > ports.limits.updateRequestBytes) added = [];
     }
     const record: DossierRecord = { ...read.record, updatedAt: now, ...(same && cda ? { cda } : {}),
+        ...(same && separation && !read.record.separation ? { separation } : {}),
         ...(added.length ? { facts: [...read.record.facts, ...added] } : {}), preservation: same
         ? { reusedExisting: read.record.preservation.reusedExisting, state: 'verified', verifiedAt: now, ...(attachment.currentness ? { verifiedSourceRef: attachment.currentness.sourceRef } : {}) }
         : { reusedExisting: read.record.preservation.reusedExisting, state: 'mismatch' } };
     try {
         const snapshot = writeDossierRecordIntoSnapshot(attachment.parseEvidenceArtifactSnapshot, record,
             { attachmentId: attachment.id, fileName: record.source.fileName, text: null });
-        if (same && cda && await ports.measureArtifact(snapshot) > ports.limits.updateRequestBytes) {
+        if (same && (cda || separation) && await ports.measureArtifact(snapshot) > ports.limits.updateRequestBytes) {
             return { key, status: 'failed', reason: 'too_large', attachmentId: attachment.id };
         }
         await boundary(guard, () => ports.updateArtifact(attachment, snapshot));
@@ -746,6 +879,44 @@ async function rereadDocument(ports: DossierPorts, patientId: string, attachment
     return attachment && read?.status === 'present' ? { attachment, record: read.record } : null;
 }
 
+export class DossierAdmissionBlocked extends Error {
+    constructor(readonly admission: Exclude<DossierAdmission, { status: 'admitted' }>) {
+        super(DOSSIER_ADMISSION_LABEL[admission.code]);
+    }
+}
+
+function admissionAllows(admission: DossierAdmission, record: DossierRecord): boolean {
+    return admission.status === 'admitted' || (admission.status === 'unverified' && record.identity.verification === 'physician');
+}
+
+async function storedDossierAdmission(ports: DossierPorts, document: NonNullable<Awaited<ReturnType<typeof rereadDocument>>>,
+    signal: AbortSignal, guard: Guard, validateDestination = false): Promise<DossierAdmission> {
+    const { attachment, record } = document;
+    const bytes = await boundary(guard, () => ports.readAttachmentBytes(attachment.id, attachment.patientId, signal));
+    if (!bytes) return { status: 'blocked', code: 'source_changed' };
+    try {
+        if (await ports.sha256(bytes) !== record.source.sha256) return { status: 'blocked', code: 'source_changed' };
+        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal));
+        const physicianCode = await boundary(guard, () => ports.physicianTaxCode?.(signal) ?? Promise.resolve(null));
+        const admission = evaluateDossierAdmission(host, record.source.sha256, record.source.fileName, physicianCode);
+        if (!admissionAllows(admission, record) || (!validateDestination && !record.separation)) return admission;
+        if (host.status !== 'extracted') return record.extraction.state === 'extracted' || record.separation
+            ? { status: 'blocked', code: 'admission_unavailable' } : admission;
+        const patients = await boundary(guard, () => ports.listPatients(signal));
+        const cda = cdaForDossier(host.cda, record.source.sha256, record.source.fileName, host.markdown);
+        const identityText = dossierIdentityText(host, record.source.sha256);
+        const identity = { cda, taxCodes: withCdaTaxCodes(cda, collectDossierTaxCodes(identityText)),
+            patientNames: collectDossierPatientNames(identityText), confirmedUncertainCodes: record.identity.confirmedUncertainCodes };
+        const patient = patients.find(({ id }) => id === attachment.patientId);
+        if (!patient || cdaIdentityBlock([identity], patients, patient.id, physicianCode)
+            || evaluateDossierGroupIdentity([identity], patients, patient.id, physicianCode).blocking
+            || record.separation && uniqueSeparatedPatient(patient.taxCode.trim().toUpperCase(), identityText, patients)?.id !== patient.id) {
+            return { status: 'blocked', code: 'identity_conflict' };
+        }
+        return admission;
+    } finally { bytes.fill(0); }
+}
+
 async function persistRecord(ports: DossierPorts, attachment: DossierAttachmentMeta, record: DossierRecord, guard: Guard): Promise<void> {
     const snapshot = writeDossierRecordIntoSnapshot(attachment.parseEvidenceArtifactSnapshot, record,
         { attachmentId: attachment.id, fileName: record.source.fileName, text: null });
@@ -768,12 +939,16 @@ export async function saveDossierReview(
     const current = await rereadDocument(ports, input.patientId, input.attachmentId, input.signal);
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
+    const admission = await storedDossierAdmission(ports, current, input.signal, guard);
+    if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     const next = input.change(current.record);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
     if (JSON.stringify(next.applied) !== JSON.stringify(current.record.applied)
         || JSON.stringify(next.pendingWrites ?? []) !== JSON.stringify(current.record.pendingWrites ?? [])
         || next.importId !== current.record.importId || next.source.sha256 !== current.record.source.sha256
         || JSON.stringify(next.cda) !== JSON.stringify(current.record.cda)
+        || JSON.stringify(next.separation) !== JSON.stringify(current.record.separation)
+        || JSON.stringify(next.identity) !== JSON.stringify(current.record.identity)
         || JSON.stringify(next.preservation) !== JSON.stringify(current.record.preservation)) throw new Error('La revisione non può modificare provenienza o registro.');
     for (const fact of next.facts) {
         const before = current.record.facts.find((item) => item.factId === fact.factId);
@@ -831,12 +1006,18 @@ export async function retryDossierExtraction(
     const text = host.status === 'extracted' ? host.markdown : '';
     const cda = cdaForDossier(host.cda, record.source.sha256, record.source.fileName, text) ?? record.cda;
     const prescription = record.source.kind === 'pdf' && !cda ? prescriptionFromExtraction(extraction) : undefined;
-    const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, text ? collectDossierTaxCodes(text) : []), extraction);
-    const patientNames = text ? collectDossierPatientNames(text) : [];
+    const identityText = dossierIdentityText(host, record.source.sha256);
+    const taxCodes = withPrescriptionTaxCodes(prescription, withCdaTaxCodes(cda, collectDossierTaxCodes(identityText)), extraction);
+    const patientNames = collectDossierPatientNames(identityText);
     const patient = await ports.getPatient(input.patientId, input.signal);
     const physicianTaxCode = await ports.physicianTaxCode?.(input.signal) ?? null;
     guard();
     if (!patient) return 'stale';
+    const admission = evaluateDossierAdmission(host, record.source.sha256, record.source.fileName, physicianTaxCode);
+    if (admission.status === 'unverified' && extraction.state === 'failed') return 'failed';
+    if (admission.status !== 'admitted' && !admissionAllows(admission, record)) throw new DossierAdmissionBlocked(admission);
+    const identity = evaluateDossierGroupIdentity([{ taxCodes, patientNames }], [patient], input.patientId, physicianTaxCode);
+    if (identity.blocking) throw new DossierAdmissionBlocked({ status: 'blocked', code: 'identity_conflict' });
     const cdaBlock = cdaIdentityBlock([{ cda, taxCodes, patientNames }], [patient], patient.id, physicianTaxCode);
     const cdaEvidence = cdaBlock && cda?.status === 'structured' ? { status: 'abstained', reason: 'discordant_identity' } as const : cda;
     const provenance = cdaEvidence ? { cda: cdaEvidence } : {};
@@ -853,13 +1034,13 @@ export async function retryDossierExtraction(
         const date = record.documentDate ?? (() => { const found = findExplicitDocumentDate(text, record.source.fileName); return found ? { value: found.date, source: found.source } : null; })();
         const proposed = extractDossierCandidates({ fileName: record.source.fileName, text, units: extraction.units, documentDate: date?.value ?? null, exemptionCodes,
             classification: record.classification === 'unknown' ? undefined : record.classification });
-        const identity = evaluateDossierGroupIdentity([{ taxCodes, patientNames }], [patient], input.patientId, physicianTaxCode);
         const facts = cda ? cdaDossierFacts(cda, extraction.stepMap, text, extraction.units, proposed.facts)
             : prescription?.status === 'recognized' ? []
             : prescription?.status === 'excluded' ? proposed.facts.filter((fact) => fact.kind !== 'service_prescription') : proposed.facts;
         const known = new Set(record.facts.map((fact) => fact.factId));
         next = { ...record, ...provenance, updatedAt: at, extraction, documentDate: date,
-            identity: { ...record.identity, taxCodes, patientNames, confirmedUncertainCodes: undefined, status: identity.status },
+            identity: { ...record.identity, taxCodes, patientNames, confirmedUncertainCodes: undefined, status: identity.status,
+                verification: admission.status === 'unverified' ? 'physician' : undefined },
             classification: proposed.classification,
             facts: [...record.facts, ...facts.filter((fact) => !known.has(fact.factId))],
             residualReview: { state: 'pending' },
@@ -879,6 +1060,7 @@ export interface DossierApplyResult {
     outcomes: DossierAppliedEntry[];
     stopped: null | 'stale' | 'identity' | 'registry' | 'aborted';
     partial: boolean;
+    admission?: Exclude<DossierAdmission, { status: 'admitted' }>;
 }
 
 const dateIso = (value: string) => new Date(`${value}T00:00:00.000Z`).toISOString();
@@ -1094,8 +1276,9 @@ export async function applyDossierDocument(
     const { patientId, attachmentId, signal } = input;
     const guard = guardOf(signal, input.isCurrent);
     const result: DossierApplyResult = { attachmentId, outcomes: [], stopped: null, partial: false };
-    const finish = (stopped: DossierApplyResult['stopped']) => {
+    const finish = (stopped: DossierApplyResult['stopped'], admission?: DossierApplyResult['admission']) => {
         result.stopped = stopped;
+        if (admission) result.admission = admission;
         result.partial = stopped !== null || result.outcomes.some((entry) => entry.outcome !== 'applied' && entry.outcome !== 'already_present');
         return result;
     };
@@ -1107,6 +1290,10 @@ export async function applyDossierDocument(
     guard();
     if (!patient || first.attachment.patientId !== patientId || !preservationIsCurrent(first.record, first.attachment.currentness?.sourceRef)
         || evaluateDossierRecordIdentity(first.record, patient, physicianTaxCode).blocking) return finish('identity');
+    const admission = await storedDossierAdmission(ports, first, signal, guard, true);
+    if (admission.status !== 'admitted' && (input.verifiedOnly || !admissionAllows(admission, first.record))) return finish('identity', admission);
+    const sameAdmittedSource = (doc: NonNullable<Awaited<ReturnType<typeof rereadDocument>>>) =>
+        doc.record.source.sha256 === first.record.source.sha256 && doc.attachment.currentness?.sourceRef === first.attachment.currentness?.sourceRef;
     const exemptionCodes = await ports.exemptionCodes(signal);
     guard();
     const extraction = first.record.extraction;
@@ -1135,7 +1322,7 @@ export async function applyDossierDocument(
         // 1. Autorizzazione persistita.
         let doc = await rereadDocument(ports, patientId, attachmentId, signal);
         guard();
-        if (!doc || !preservationIsCurrent(doc.record, doc.attachment.currentness?.sourceRef)) return finish('stale');
+        if (!doc || !sameAdmittedSource(doc) || !preservationIsCurrent(doc.record, doc.attachment.currentness?.sourceRef)) return finish('stale');
         let fact = doc.record.facts.find((item) => item.factId === factId);
         if (!fact || !mayApply(doc.record, fact)) continue;
         let claim = doc.record.pendingWrites?.find((item) => item.factId === factId);
@@ -1186,7 +1373,7 @@ export async function applyDossierDocument(
             const linked = await ports.getPatient(patientId, signal);
             guard();
             const freshFact = fresh?.record.facts.find((item) => item.factId === factId);
-            return Boolean(fresh && linked && !evaluateDossierRecordIdentity(fresh.record, linked, await ports.physicianTaxCode?.(signal)).blocking
+            return Boolean(fresh && sameAdmittedSource(fresh) && linked && !evaluateDossierRecordIdentity(fresh.record, linked, await ports.physicianTaxCode?.(signal)).blocking
                 && freshFact && mayApply(fresh.record, freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
                 && dossierFactFingerprint(freshFact) === activeClaim.factFingerprint && freshFact.decision === 'accepted'
                 && preservationIsCurrent(fresh.record, fresh.attachment.currentness?.sourceRef));
@@ -1283,9 +1470,8 @@ export async function acceptVerifiedAndApply(
     const view = await loadPatientDossier(ports, patientId, signal);
     guard();
     if (!view) return result;
-    const selectedDocuments = (current: DossierPatientView) => attachmentSources
-        ? current.documents.filter(doc => attachmentSources.get(doc.attachment.id) === doc.record.source.sha256)
-        : current.documents;
+    const selectedDocuments = (current: DossierPatientView) => current.documents.filter(doc => doc.record.identity.verification !== 'physician'
+        && (!attachmentSources || attachmentSources.get(doc.attachment.id) === doc.record.source.sha256));
     const context = bulkContext(view);
     const acceptedElsewhere = new Set(view.documents.flatMap((document) => document.record.facts
         .filter((fact) => fact.decision === 'accepted' || fact.decision === 'already_present').map((fact) => dossierFactRef(document.attachment.id, fact.factId))));
@@ -1312,7 +1498,7 @@ export async function acceptVerifiedAndApply(
                         : fresh.residualReview };
                 } });
         } catch (error) {
-            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight) { result.skipped += 1; continue; }
+            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight || error instanceof DossierAdmissionBlocked) { result.skipped += 1; continue; }
             throw error;
         }
         guard();
@@ -1355,7 +1541,7 @@ export async function acceptVerifiedAndApply(
                         : record.residualReview };
                 } });
         } catch (error) {
-            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight) { result.skipped += 1; continue; }
+            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight || error instanceof DossierAdmissionBlocked) { result.skipped += 1; continue; }
             throw error;
         }
         guard();

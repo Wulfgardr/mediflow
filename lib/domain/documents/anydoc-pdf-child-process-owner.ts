@@ -11,7 +11,7 @@ import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_S
     readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = 'f186cd88293fee89b1326ac2240ce7411fc915af351974b108a2431341163c64' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '84c511cbb22a73863b148e8a92b61063d95aecf8a7c68ad3b3fa052cd76111c3' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
@@ -366,6 +366,7 @@ export async function runAnyDocPdfTextMapChild(sourceBytes: Uint8Array): Promise
 export async function runAnyDocPdfMaterializationChild(
     sourceBytes: Buffer,
     pageCount: number,
+    purpose: 'ocr' | 'dossier' = 'ocr',
 ): Promise<AnyDocPdfChildMaterializationResult> {
     if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 500
         || types.isProxy(sourceBytes) || !(sourceBytes instanceof Uint8Array)
@@ -374,7 +375,7 @@ export async function runAnyDocPdfMaterializationChild(
     let source: Buffer;
     try { source = Buffer.from(sourceBytes); } catch { return failure('protocol_error'); }
     const input = encodeFrame({ schemaVersion: ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION,
-        operation: 'materialize', pageCount, sourceByteLength: source.byteLength }, [source]);
+        operation: purpose === 'dossier' ? 'materialize_dossier' : 'materialize', pageCount, sourceByteLength: source.byteLength }, [source]);
     const value = completedFrame(await runOwnedWorker(input, {
         args: [], timeoutMs: ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS, maxOutputBytes: MAX_STDOUT_BYTES,
         allowAddons: false,
