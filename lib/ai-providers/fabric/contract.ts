@@ -33,6 +33,7 @@ export const GENERATIVE_CAPABILITY_IDS = Object.freeze([
     'ocr',
     'treatment_reasoning',
     'dossier_step_entries',
+    'patient_summary_synthesis',
 ] as const);
 
 export const DETERMINISTIC_CAPABILITY_IDS = Object.freeze([
