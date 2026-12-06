@@ -115,3 +115,7 @@ mail, allegati o materiale clinico privato.
 Il whitepaper non è più una radice del guard: lo scan copre le superfici
 presenti nell’albero corrente. La copia storica nel tag non viene verificata
 da questo scan e non descrive automaticamente il prodotto corrente.
+
+## Aggiornamento del 6 dicembre 2026
+
+Il Dossier può trascrivere automaticamente un dato già dichiarato da una fonte qualificata. Il perimetro ammesso e le prove per descrivere questa funzione sono nell’[ADR 0212](./0212-acquisizione-documentale-verificata.md).
