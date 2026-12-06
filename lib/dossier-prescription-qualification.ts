@@ -1,9 +1,11 @@
 import 'server-only';
 
 import { createHash } from 'node:crypto';
-import type { DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
+import { DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID, type DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
 
-const PUBLIC_PROFILE = 'dm-2011-allegato-2:v1';
+export const DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION: Readonly<Record<string, { qualified: boolean }>> = Object.freeze({
+    [DOSSIER_PRESCRIPTION_PUBLIC_PROFILE_ID]: { qualified: false },
+});
 const QUALIFICATION = /^([a-z0-9][a-z0-9._-]{0,62}:v[1-9][0-9]{0,3})@([a-f0-9]{64})$/u;
 
 export function dossierPrescriptionProfileSha256(profile: DossierPrescriptionProfile): string {
@@ -30,7 +32,8 @@ export function localDossierPrescriptionQualification(profiles?: readonly Dossie
     const digests = qualifiedDigests(config);
     const localProfiles = new Map(profiles === 'invalid' ? [] : profiles?.map(profile => [profile.id, dossierPrescriptionProfileSha256(profile)]));
     return (id: string) => {
-        if (id === PUBLIC_PROFILE) return { qualified: true };
+        const published = Object.hasOwn(DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION, id) ? DOSSIER_PRESCRIPTION_PUBLIC_QUALIFICATION[id] : undefined;
+        if (published) return { qualified: published.qualified };
         const sha256 = localProfiles.get(id);
         return { sha256, qualified: sha256 !== undefined && digests.get(id) === sha256 };
     };
