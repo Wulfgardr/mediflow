@@ -74,9 +74,11 @@ async function fixture(initial: Uint8Array = pdf, code = CDA_CF, existingPatient
                 action: 'create', itemId: candidate.itemId, title: await seal(candidate.title), content: await seal(candidate.text),
                 metadata: await seal({ dossierAcquisition: candidate.source, documentaryPrescription: candidate.prescription }), attachments: await seal([attachmentId]),
             })));
-            const chartEntries = await Promise.all(active(patientId).map(async row => ({ ...row, title: String(await open(row.title)),
-                content: String(await open(row.content)), metadata: row.metadata ? await open(row.metadata) as Record<string, unknown> : undefined,
-            }) as ClinicalEntry));
+            const chartEntries = await Promise.all(active(patientId).map(async (row): Promise<ClinicalEntry> => ({
+                id: row.id, patientId: row.patientId, type: row.type as ClinicalEntry['type'], date: row.date, version: row.version,
+                createdAt: row.date, updatedAt: row.date, title: String(await open(row.title)), content: String(await open(row.content)),
+                metadata: row.metadata ? await open(row.metadata) as Record<string, unknown> : undefined,
+            })));
             const compared: DossierAcquisitionCommit['rows'] = result.candidates.map((candidate, index) => {
                 const comparison = compareDossierCandidate(candidate, chartEntries, []);
                 if (typeof comparison === 'string') return { action: 'review', itemId: candidate.itemId, reason: comparison };
