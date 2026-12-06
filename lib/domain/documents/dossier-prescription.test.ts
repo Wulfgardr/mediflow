@@ -5,7 +5,8 @@ import { DOSSIER_PRESCRIPTION_FIELDS, readDossierPrescription, readDossierPrescr
     verifyDossierPrescriptionRow, type DossierPrescriptionProfile } from './dossier-prescription';
 import { dossierPagedMap, dossierStepId, type DossierStepMap } from './dossier-step-map';
 import { prescriptionSheet, SYNTHETIC_DATE, SYNTHETIC_NRE, SYNTHETIC_PRESCRIBER,
-    SYNTHETIC_SUBJECT, syntheticPrescriptionPdf, type PrescriptionPrint } from './fixtures/dossier-prescription-fixture';
+    SYNTHETIC_SUBJECT, syntheticPrescriptionPdf, typedPrescriptionProfile, typedPrescriptionSheet,
+    type PrescriptionPrint } from './fixtures/dossier-prescription-fixture';
 
 async function read(...pages: readonly (readonly PrescriptionPrint[])[]) {
     const extraction = await extractDossierSourceBytes(await syntheticPrescriptionPdf(pages));
@@ -348,4 +349,97 @@ test('a configured code column derives a type only from the allowed format in th
     assert.equal(displaced.role, null);
     assert.equal(displaced.fields.code, null);
     assert.equal(readDossierPrescriptionProfiles([{ ...profile, codeMarkers: [{ text: 'AIC', kind: 'service' }] }]), undefined);
+});
+
+test('the local host reads seven cited fields from a native reminder with typed NRE cells and a separate date label', async () => {
+    const previous = process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES;
+    process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES = JSON.stringify([typedPrescriptionProfile]);
+    const medication = typedPrescriptionSheet('medication').map((line) => line.text === '*0000000001*'
+        ? { ...line, text: '*0000000002*' } : line);
+    const { map, result } = await read(typedPrescriptionSheet('service'), medication).finally(() => {
+        if (previous === undefined) delete process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES;
+        else process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES = previous;
+    });
+    assert.equal(result.status, 'recognized');
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.rows.length, 2);
+    checkCitations(map, result);
+    for (const [index, row] of result.rows.entries()) {
+        assert.deepEqual(row.issues, []);
+        assert.equal(row.fields.subject?.value, SYNTHETIC_SUBJECT);
+        assert.equal(row.fields.nre?.value, index === 0 ? SYNTHETIC_NRE : '000ZZ0000000002');
+        assert.equal(row.fields.date?.value, '2025-04-03');
+        assert.equal(row.fields.kind?.value, index === 0 ? 'service' : 'medication');
+        assert.equal(row.fields.description?.value, index === 0 ? 'Prestazione Alfa' : 'Prodotto Alfa soluzione di prova');
+        assert.equal(row.fields.quantity?.value, 2);
+        assert.equal(row.fields.code?.value, index === 0 ? 'EX-52' : '000000011');
+        const cited = (field: 'subject' | 'nre' | 'date') => row.fields[field]?.citations.map(({ stepId }) =>
+            map.pages[index].steps.find(({ id }) => id === stepId)?.text);
+        assert.deepEqual(cited('subject'), [`*${SYNTHETIC_SUBJECT}*`]);
+        assert.deepEqual(cited('nre'), ['*000ZZ*', index === 0 ? '*0000000001*' : '*0000000002*']);
+        assert.equal(cited('date')?.join(' '), `Giorno di emissione ${SYNTHETIC_DATE}`);
+        assert.equal(verifyDossierPrescriptionRow(result, row), row);
+    }
+    const [service] = result.rows;
+    const [regional] = service.additionalCodes ?? [];
+    assert.equal(regional?.value, 'RG-71');
+    assert.equal(regional.role, 'regional');
+    const [ref] = regional.citations;
+    const cited = map.pages[0].steps.find(({ id }) => id === ref.stepId);
+    assert.match(cited?.text ?? '', /\(RG-71\)/u);
+    assert.deepEqual(cited?.bounds, ref.bounds);
+    assert.equal(verifyDossierPrescriptionRow(result, { ...service, additionalCodes: [] }), null);
+    assert.equal(verifyDossierPrescriptionRow(result, { ...service, additionalCodes: [{ ...regional, value: 'RG-72' }] }), null);
+});
+
+test('split NRE cells corroborate identical reprints and decline invalid, partial, off-line and conflicting pairs', async () => {
+    const base = typedPrescriptionSheet('service');
+    const [, prefix, serial] = base;
+    const reprint = [{ ...prefix, y: 0.122 }, { ...serial, y: 0.122 }];
+    const substitute = (replacement: PrescriptionPrint) => base.map((line) => line === serial ? replacement : line);
+    const { map } = await read([...base, ...reprint],
+        [...base, reprint[0], { ...reprint[1], text: '*0000000002*' }], [...base, reprint[1]],
+        substitute({ ...serial, text: '*ISBN000012*' }), substitute({ ...serial, text: '*0000000001' }),
+        substitute({ ...serial, y: 0.089 }), substitute({ ...serial, text: '*000ZZ*' }));
+    const result = readDossierPrescription(map, [typedPrescriptionProfile]);
+    assert.equal(result.rows.length, 7);
+    assert.equal(result.rows[0].fields.nre?.value, SYNTHETIC_NRE);
+    assert.equal(result.rows[0].fields.nre?.citations.length, 4);
+    assert.deepEqual(result.rows.slice(1).map((row) => row.fields.nre), Array(6).fill(null));
+    assert.deepEqual(result.rows.slice(1).map((row) => row.issues.find(({ field }) => field === 'nre')?.code),
+        ['conflict', 'missing', 'unreadable', 'unreadable', 'conflict', 'unreadable']);
+});
+
+test('a date on a different physical line or beside a different label cannot fill the emission field', async () => {
+    const base = typedPrescriptionSheet('service');
+    const { map } = await read(base.filter(({ text }) => text !== SYNTHETIC_DATE),
+        base.map((step) => step.text === 'Giorno di emissione' ? { ...step, text: 'Giorno di stampa' } : step),
+        [...base, { text: '01/02/2025', x: 0.74, y: 0.609, size: 9 }]);
+    const result = readDossierPrescription(map, [typedPrescriptionProfile]);
+    assert.deepEqual(result.rows.map((row) => row.fields.date), [null, null, null]);
+    assert.deepEqual(result.rows.map((row) => row.issues.find(({ field }) => field === 'date')?.code),
+        ['missing', 'unreadable', 'unreadable']);
+});
+
+test('a unique number interleaved by a qualified profile is cited without granting the medication role', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const rows = [
+        'Prodotto Alfa 000000011 soluzione di prova',
+        'Prodotto Alfa 000000011 soluzione 000000022 prova',
+        'Prodotto Alfa 000000011/17 soluzione di prova',
+        'Prodotto Alfa [AIC: 000000011] soluzione di prova',
+    ];
+    const pages = rows.map((row) => base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: row } : step));
+    const { map } = await read(...pages);
+    const result = readDossierPrescription(map, [{ ...typedPrescriptionProfile, inlineCode: 'aic' }]);
+    assert.deepEqual(result.rows.map((row) => [row.fields.code?.value, row.fields.kind?.value, row.fields.description?.value]), [
+        ['000000011', undefined, 'Prodotto Alfa soluzione di prova'],
+        [undefined, undefined, rows[1]],
+        [undefined, undefined, rows[2]],
+        ['000000011', 'medication', 'Prodotto Alfa soluzione di prova'],
+    ]);
+    assert.equal(result.rows[0].fields.code?.citations.length, 1);
+    assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), null);
+    assert.ok(result.rows[1].issues.some(({ field, code }) => field === 'code' && code === 'conflict'));
+    assert.equal(readDossierPrescription(map, [typedPrescriptionProfile]).rows[0].fields.code, null);
 });

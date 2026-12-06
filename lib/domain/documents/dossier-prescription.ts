@@ -46,6 +46,7 @@ export interface DossierPrescriptionHeader {
 
 export interface DossierPrescriptionRow extends DossierPrescriptionHeader {
     readonly role: 'prescribed_medication' | 'requested_service' | null;
+    readonly additionalCodes?: readonly (CitedValue<string> & { readonly role: 'regional' })[];
     readonly fields: DossierPrescriptionHeader['fields'] & {
         readonly description: CitedValue<string> | null;
         readonly quantity: CitedValue<number> | null;
@@ -73,6 +74,9 @@ const markerSchema = z.strictObject({
     kind: z.enum(['medication', 'service']),
 });
 const fieldLabel = z.string().trim().min(2).max(80);
+const positionedLabelSchema = z.strictObject({ text: fieldLabel, box: boxSchema });
+const delimitersSchema = z.enum(['asterisks', 'parentheses', 'brackets', 'angle_quotes', 'double_quotes']);
+const codeFormatSchema = z.enum(['aic', 'service_dotted', 'service_local']);
 const fieldLabelsSchema = z.strictObject({
     subject: fieldLabel.optional(),
     nre: fieldLabel.optional(),
@@ -91,13 +95,22 @@ const profileSchema = z.strictObject({
     total: boxSchema.optional(),
     kind: boxSchema.optional(),
     fieldLabels: fieldLabelsSchema.optional(),
+    fieldDelimiters: z.strictObject({
+        subject: delimitersSchema.optional(),
+        nre: delimitersSchema.optional(),
+        prescriber: delimitersSchema.optional(),
+    }).optional(),
     nreMaxGap: z.number().min(0).max(0.1).optional(),
+    nreParts: z.array(z.strictObject({ prefix: boxSchema, serial: boxSchema })).min(1).max(4).optional(),
+    dateLabel: positionedLabelSchema.optional(),
     kindMarkers: z.array(markerSchema).max(12).optional(),
     codeMarkers: z.array(markerSchema).max(12).optional(),
     bareCode: z.strictObject({
         position: z.enum(['prefix', 'suffix', 'column']),
-        formats: z.array(z.enum(['aic', 'service_dotted'])).min(1).max(2),
+        formats: z.array(codeFormatSchema).min(1).max(3),
     }).optional(),
+    regionalCode: z.strictObject({ format: z.enum(['service_dotted', 'service_local']) }).optional(),
+    inlineCode: z.literal('aic').optional(),
     rows: z.array(rowSchema).min(1).max(24).optional(),
     table: rowSchema.extend({ maxLineGap: z.number().gt(0).max(0.06).optional() }).optional(),
 });
@@ -131,15 +144,27 @@ function overlaps(left: Box, right: Box): boolean {
     return left[0] < right[2] && right[0] < left[2] && left[1] < right[3] && right[1] < left[3];
 }
 
+function contains(outer: Box, inner: Box): boolean {
+    return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
+}
+
 const tidy = (text: string) => text.replace(/\s+/gu, ' ').trim();
 const anchorText = (text: string) => tidy(text).replace(/’/gu, "'").toUpperCase();
 
 function validProfile(profile: DossierPrescriptionProfile): boolean {
-    const { anchors, subject, nre, date, prescriber, kind, total, rows, table, bareCode } = profile;
+    const { anchors, subject, nre, nreParts, date, dateLabel, prescriber, kind, total, rows, table, bareCode } = profile;
     if (Boolean(rows) === Boolean(table) || (profile.kindMarkers?.length && !kind)) return false;
     const bands = rows ?? (table ? [table] : []);
     if (bareCode?.position === 'column' && !bands.every(({ code }) => code !== undefined)) return false;
     if (bareCode && new Set(bareCode.formats).size !== bareCode.formats.length) return false;
+    if (nreParts) {
+        const parts = nreParts.flatMap(({ prefix, serial }) => [prefix, serial]);
+        if (profile.nreMaxGap !== undefined || profile.fieldLabels?.nre
+            || nreParts.some(({ prefix, serial }) => prefix[2] > serial[0] || prefix[1] >= serial[3] || serial[1] >= prefix[3])
+            || parts.some((part, index) => !contains(nre, part) || parts.slice(index + 1).some((other) => overlaps(part, other)))) return false;
+    }
+    if (dateLabel && (profile.fieldLabels?.date || dateLabel.box[2] > date[0]
+        || dateLabel.box[1] >= date[3] || dateLabel.box[3] <= date[1])) return false;
     if ([profile.kindMarkers, profile.codeMarkers].some((markers) => markers &&
         new Set(markers.map(({ text }) => anchorText(text))).size !== markers.length)) return false;
     if (profile.kindMarkers?.some(({ text, kind: role }) => publicKind(text) !== null && publicKind(text) !== role)
@@ -148,6 +173,7 @@ function validProfile(profile: DossierPrescriptionProfile): boolean {
     const boxes = [subject, nre, date, prescriber, ...[kind, total].filter((box): box is Box => box !== undefined), ...bands.flatMap((row) =>
         [row.description, row.quantity, ...(row.code ? [row.code] : [])])];
     return new Set(anchors.map(({ text }) => anchorText(text))).size === anchors.length
+        && (!dateLabel || !boxes.some((box) => overlaps(box, dateLabel.box)))
         && boxes.every((box, index) => !boxes.slice(index + 1).some((other) => overlaps(box, other))
             && !anchors.some((anchor) => overlaps(box, anchor.box)))
         && bands.every(({ description, quantity, code }, index) =>
@@ -175,8 +201,7 @@ function boundsBox({ x, y, width, height }: DossierStepBounds): Box {
 }
 
 function inside(step: LocatedStep, box: Box): boolean {
-    const [left, top, right, bottom] = boundsBox(step.bounds);
-    return left >= box[0] && top >= box[1] && right <= box[2] && bottom <= box[3];
+    return contains(box, boundsBox(step.bounds));
 }
 
 function matchesProfile(page: PageContext, profile: DossierPrescriptionProfile): boolean {
@@ -276,10 +301,25 @@ function issue(context: PageContext, field: CitationField, code: DossierPrescrip
 }
 
 const subjectCode = (text: string): string | null => isValidItalianTaxCodeChecksum(text.toUpperCase()) ? text.toUpperCase() : null;
-const nreCode = (text: string): string | null => {
-    const value = text.toUpperCase().replace(/^NRE(?:\s*[:=]\s*|\s+)/u, '').replace(/^\*|\*$/gu, '').replace(/ /gu, '');
+const nreCode = (text: string, delimiters: keyof typeof fieldDelimiters = 'asterisks'): string | null => {
+    const content = text.toUpperCase().replace(/^NRE(?:\s*[:=]\s*|\s+)/u, '');
+    const value = unwrapField(content, delimiters).replace(/ /gu, '');
     return /^\d{3}[A-Z0-9]{2}\d{10}$/u.test(value) ? value : null;
 };
+
+const fieldDelimiters = {
+    asterisks: ['*', '*'],
+    parentheses: ['(', ')'],
+    brackets: ['[', ']'],
+    angle_quotes: ['«', '»'],
+    double_quotes: ['“', '”'],
+} as const satisfies Record<z.infer<typeof delimitersSchema>, readonly [string, string]>;
+
+function unwrapField(value: string, delimiters: keyof typeof fieldDelimiters | undefined) {
+    if (!delimiters) return value;
+    const [open, close] = fieldDelimiters[delimiters];
+    return value.startsWith(open) && value.endsWith(close) ? value.slice(open.length, -close.length).trim() : value;
+}
 
 function prescriptionDate(text: string): string | null {
     const match = /^(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))$/u.exec(text);
@@ -328,6 +368,49 @@ function readScalar<T>(context: PageContext, field: CitationField, contents: Ret
     return { value: values[0], citations: citations(context, field, steps) };
 }
 
+function readSplitNre(context: PageContext, profile: DossierPrescriptionProfile, issues: DossierPrescriptionIssue[]): CitedValue<string> | null {
+    const pairs = profile.nreParts!.map(({ prefix, serial }) => [cell(context, prefix), cell(context, serial)] as const)
+        .filter((pair) => pair.some(({ steps, crossing }) => steps.length || crossing.length));
+    const values = pairs.map(([prefix, serial]) => {
+        const parse = (pattern: RegExp) => (text: string) => {
+            const value = unwrapField(text, profile.fieldDelimiters?.nre).toUpperCase();
+            return pattern.test(value) ? value : null;
+        };
+        const left = readScalar(context, 'nre', prefix, parse(/^\d{3}[A-Z0-9]{2}$/u), issues);
+        const right = readScalar(context, 'nre', serial, parse(/^\d{10}$/u), issues);
+        if (!left || !right) return null;
+        if (prefix.lines.length !== 1 || serial.lines.length !== 1 || !isSameLine(prefix.lines[0][0], serial.lines[0][0])) {
+            issues.push(issue(context, 'nre', 'conflict', [...prefix.steps, ...serial.steps]));
+            return null;
+        }
+        return { value: left.value + right.value, citations: [...left.citations, ...right.citations] };
+    });
+    if (!values.length) issues.push(issue(context, 'nre', 'missing', []));
+    const first = values[0];
+    if (!first || values.some((value) => !value)) return null;
+    if (values.some((value) => value?.value !== first.value)) {
+        issues.push(issue(context, 'nre', 'conflict', pairs.flatMap((pair) => pair.flatMap(({ steps }) => steps))));
+        return null;
+    }
+    return { value: first.value, citations: values.flatMap((value) => value?.citations ?? []) };
+}
+
+function readPositionedDate(context: PageContext, box: Box, label: z.infer<typeof positionedLabelSchema>,
+    issues: DossierPrescriptionIssue[]): CitedValue<string> | null {
+    const contents = cell(context, label.box);
+    const matches = contents.lines.filter((line) => anchorText(lineText(line)) === anchorText(label.text));
+    if (matches.length !== 1 || contents.crossing.some((step) => matches.some(([first]) => isSameLine(first, step)))) {
+        issues.push(issue(context, 'date', matches.length > 1 ? 'conflict'
+            : contents.steps.length ? 'unreadable' : contents.crossing.length ? 'outside_cell' : 'missing',
+        [...contents.steps, ...contents.crossing]));
+        return null;
+    }
+    const [line] = matches;
+    const sameLine = { ...context, steps: context.steps.filter((step) => !line.includes(step) && isSameLine(line[0], step)) };
+    const value = readScalar(context, 'date', cell(sameLine, box), prescriptionDate, issues);
+    return value && { ...value, citations: [...citations(context, 'date', line), ...value.citations] };
+}
+
 const uncertainStatus = /^(?:(?:PRESCRIZIONE|RICETTA)\s+)?(?:BOZZA|ANNULLAT[AO]|REVOCAT[AO]|SOSPES[AO])\b/u;
 const standardCodeMarkers: readonly { text: string; kind: PrescriptionKind | null }[] = [
     { text: 'AIC', kind: 'medication' },
@@ -342,11 +425,15 @@ function indicatedCode(text: string, kind: PrescriptionKind | null): string | nu
     return /^(?=.*\d)[A-Z0-9]{1,16}(?:[.-][A-Z0-9]{1,12}){0,3}$/u.test(value) ? value : null;
 }
 
+function formatKind(text: string, format: z.infer<typeof codeFormatSchema>): PrescriptionKind | null {
+    if (format === 'aic') return /^\d{9}$/u.test(text) ? 'medication' : null;
+    if (format === 'service_dotted') return /^\d{2}\.\d{1,2}(?:\.[A-Z0-9]{1,4}){0,2}$/iu.test(text) ? 'service' : null;
+    return indicatedCode(text, 'service') ? 'service' : null;
+}
+
 function bareCodeKind(text: string, profile: DossierPrescriptionProfile): PrescriptionKind | null {
-    const formats = profile.bareCode?.formats;
-    if (formats?.includes('aic') && /^\d{9}$/u.test(text)) return 'medication';
-    if (formats?.includes('service_dotted') && /^\d{2}\.\d{1,2}(?:\.[A-Z0-9]{1,4}){0,2}$/iu.test(text)) return 'service';
-    return null;
+    const kinds = new Set(profile.bareCode?.formats.map((format) => formatKind(text, format)).filter(Boolean));
+    return kinds.size === 1 ? [...kinds][0] ?? null : null;
 }
 
 type PrintedCell = ReturnType<typeof printedCell>;
@@ -359,6 +446,8 @@ function spanSteps(printed: PrintedCell, ...ranges: TextSpan[]): LocatedStep[] {
 interface CodeMention extends TextSpan {
     value: string;
     kind: PrescriptionKind | null;
+    inlineAic?: true;
+    regional?: { value: string; span: TextSpan };
 }
 
 const escapeLiteral = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -376,7 +465,7 @@ function interleavedCodes(text: string, profile: DossierPrescriptionProfile): Co
         const token = /^[^\s,;()\[\]]+/u.exec(rest.slice(separator))?.[0] ?? '';
         const value = /[\d?\uFFFD]/u.test(token) ? token : '';
         const end = labelEnd + separator + value.length;
-        const bracketed = ['[', '('].includes(text[start - 1]) && [']', ')'].includes(text[end]);
+        const bracketed = (text[start - 1] === '[' && text[end] === ']') || (text[start - 1] === '(' && text[end] === ')');
         return {
             start: bracketed ? start - 1 : start,
             end: end + Number(bracketed),
@@ -384,15 +473,38 @@ function interleavedCodes(text: string, profile: DossierPrescriptionProfile): Co
             kind: markers.get(anchorText(match[0])) ?? null,
         };
     });
-    if (labelled.length || !profile.bareCode || profile.bareCode.position === 'column') return labelled;
-    const bare = profile.bareCode.position === 'prefix' ? /^\S+/u.exec(text) : /\S+$/u.exec(text);
+    if (labelled.length || !profile.bareCode || profile.bareCode.position === 'column') {
+        return labelled.map((mention) => attachRegionalCode(text, profile, mention));
+    }
+    const bare = profile.bareCode.position === 'prefix'
+        ? (profile.regionalCode ? /^[^\s(]+/u : /^\S+/u).exec(text)
+        : /\S+$/u.exec(text);
     const value = bare?.[0] ?? '';
     const kind = bareCodeKind(value, profile);
     if (!bare || !kind) return [];
-    const end = bare.index + value.length;
-    const separatorAfter = /^\s+[-–]\s+/u.exec(text.slice(end));
+    const mention = attachRegionalCode(text, profile, { start: bare.index, end: bare.index + value.length, value, kind });
+    const separatorAfter = /^\s+[-–]\s+/u.exec(text.slice(mention.end));
     const separatorBefore = /\s+[-–]\s+$/u.exec(text.slice(0, bare.index));
-    return [{ start: bare.index - (separatorBefore?.[0].length ?? 0), end: end + (separatorAfter?.[0].length ?? 0), value, kind }];
+    return [{ ...mention, start: bare.index - (separatorBefore?.[0].length ?? 0), end: mention.end + (separatorAfter?.[0].length ?? 0) }];
+}
+
+function attachRegionalCode(text: string, profile: DossierPrescriptionProfile, mention: CodeMention): CodeMention {
+    if (!profile.regionalCode || mention.kind === 'medication' || !indicatedCode(mention.value, 'service')) return mention;
+    const match = /^\s*\(([^\s()]+)\)(?=$|\s|[,;])/u.exec(text.slice(mention.end));
+    if (!match || !formatKind(match[1], profile.regionalCode.format)) return mention;
+    const end = mention.end + match[0].length;
+    return { ...mention, end, regional: { value: match[1].toUpperCase(), span: { start: end - match[1].length - 2, end } } };
+}
+
+function inlineAicMentions(printed: PrintedCell, qualified: readonly CodeMention[]): CodeMention[] {
+    return [...printed.text.matchAll(/(?<!\S)\d{9}(?!\S)/gu)].flatMap((match) => {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (qualified.some((mention) => mention.start < end && mention.end > start)
+            || !printed.spans.some((span) => span.start <= start && span.end >= end)
+            || !/\p{L}/u.test(printed.text.slice(0, start)) || !/\p{L}/u.test(printed.text.slice(end))) return [];
+        return [{ start, end, value: match[0], kind: null, inlineAic: true }];
+    });
 }
 
 function withoutCodeRanges(printed: PrintedCell, mentions: readonly CodeMention[]): { value: string; steps: LocatedStep[] } {
@@ -437,7 +549,10 @@ function readPrescriptionRow(context: PageContext, header: DossierPrescriptionHe
 
     const issues = [...header.issues];
     const printed = printedCell(descriptionCell.lines);
-    const mentions = interleavedCodes(printed.text, profile);
+    const qualifiedMentions = interleavedCodes(printed.text, profile);
+    const inline = profile.inlineCode === 'aic' ? inlineAicMentions(printed, qualifiedMentions) : [];
+    const ambiguousInline = inline.length > 1 || inline.length === 1 && qualifiedMentions.length > 0;
+    const mentions = inline.length === 1 && !ambiguousInline ? inline : qualifiedMentions;
     const { value: descriptionText, steps: descriptionSteps } = withoutCodeRanges(printed, mentions);
     const descriptionReadable = /\p{L}/u.test(descriptionText) && !/[?\uFFFD\p{Co}]/u.test(descriptionText);
     const description = descriptionReadable && !descriptionCell.crossing.length
@@ -451,33 +566,57 @@ function readPrescriptionRow(context: PageContext, header: DossierPrescriptionHe
     const supportedMentions = descriptionCell.crossing.length ? [] : mentions;
     const stated = supportedMentions.flatMap((mention) => mention.kind
         ? [{ value: mention.kind, citations: citations(context, 'kind', spanSteps(printed, mention)) }] : []);
-    const columnKind = profile.bareCode?.position === 'column' && !codeCell?.crossing.length && codeCell?.lines.length === 1
-        ? bareCodeKind(lineText(codeCell.lines[0]), profile) : null;
+    const parseCodeColumn = (text: string) => {
+        const value = profile.regionalCode ? /^[^\s(]+/u.exec(text)?.[0] ?? '' : text;
+        const kind = profile.bareCode?.position === 'column' ? bareCodeKind(value, profile) : null;
+        const mention = attachRegionalCode(text, profile, { start: 0, end: value.length, value, kind });
+        return mention.end === text.length ? mention : null;
+    };
+    const column = codeCell && !codeCell.crossing.length && codeCell.lines.length === 1
+        ? parseCodeColumn(lineText(codeCell.lines[0])) : null;
+    const columnKind = column?.kind;
     if (columnKind && codeCell) stated.push({ value: columnKind, citations: citations(context, 'kind', codeCell.steps) });
-    const kind = resolveKinds(context, header, stated, issues);
+    let kind = resolveKinds(context, header, stated, issues);
+    if (kind?.value === 'service' && mentions.some(({ inlineAic }) => inlineAic)) {
+        issues.push({ code: 'conflict', field: 'kind', page: context.page,
+            citations: [...kind.citations, ...citations(context, 'kind', spanSteps(printed, ...inline))] });
+        kind = null;
+    }
     const columnCode = codeCell ? readScalar(context, 'code', codeCell, (text) => {
-        if (profile.bareCode?.position === 'column' && !bareCodeKind(text, profile)) return null;
-        return indicatedCode(text, kind?.value ?? columnKind);
+        const mention = parseCodeColumn(text);
+        if (!mention || profile.bareCode?.position === 'column' && !mention.kind) return null;
+        if (mention.regional && kind?.value !== 'service') return null;
+        return indicatedCode(mention.value, kind?.value ?? mention.kind);
     }, issues, supportedMentions.length > 0) : null;
     const codes = columnCode ? [columnCode] : [];
+    const regional = column?.regional && columnCode && codeCell
+        ? [{ value: column.regional.value, citations: citations(context, 'code', spanSteps(printedCell(codeCell.lines), column.regional.span)) }] : [];
     for (const mention of supportedMentions) {
-        const steps = spanSteps(printed, mention);
+        const steps = spanSteps(printed, { start: mention.start, end: mention.regional?.span.start ?? mention.end });
         const value = indicatedCode(mention.value, mention.kind ?? kind?.value ?? null);
         if (value) codes.push({ value, citations: citations(context, 'code', steps) });
         else issues.push(issue(context, 'code', mention.value ? 'unreadable' : 'missing', steps));
+        if (value && mention.regional && kind?.value === 'service') regional.push({
+            value: mention.regional.value, citations: citations(context, 'code', spanSteps(printed, mention.regional.span)),
+        });
     }
     if (!supportedMentions.length && !codeCell) issues.push(issue(context, 'code', 'missing', []));
     const codeRefs = codes.flatMap(({ citations }) => citations);
-    const conflicted = codes.some(({ value }) => value !== codes[0].value);
-    if (conflicted) issues.push({ code: 'conflict', field: 'code', page: context.page, citations: codeRefs });
+    const conflicted = ambiguousInline || codes.some(({ value }) => value !== codes[0].value) || (kind?.value === 'medication' && codes.length > 1);
+    if (conflicted) issues.push({ code: 'conflict', field: 'code', page: context.page,
+        citations: [...codeRefs, ...citations(context, 'code', spanSteps(printed, ...inline))] });
     const code = codes.length && !conflicted ? { value: codes[0].value,
         citations: [...new Map(codeRefs.map((ref) => [ref.stepId, ref])).values()] } : null;
+    const regionalConflict = regional.some(({ value }) => value !== regional[0].value);
+    if (regionalConflict) issues.push({ code: 'conflict', field: 'code', page: context.page,
+        citations: regional.flatMap(({ citations }) => citations) });
     const quantity = readScalar(context, 'quantity', quantityCell, prescriptionQuantity, issues);
     const role = kind?.value === 'medication' ? 'prescribed_medication' : kind?.value === 'service' ? 'requested_service' : null;
     return [{
         ...header,
         id: `${header.id}:${ordinal + 1}`,
         role,
+        ...(regional.length && !regionalConflict ? { additionalCodes: regional.map((item) => ({ ...item, role: 'regional' as const })) } : {}),
         fields: { ...header.fields, description, kind, quantity, code },
         issues,
     }];
@@ -498,10 +637,15 @@ function readPrescriptionPage(context: PageContext, profile: DossierPrescription
         const value = removeFieldLabel(text, profile.fieldLabels?.[field]);
         return value === null ? null : parse(value);
     };
-    const subject = readScalar(context, 'subject', cell(context, profile.subject), labelled('subject', subjectCode), issues);
-    const nre = readScalar(context, 'nre', cell(context, profile.nre), labelled('nre', nreCode), issues, false, profile.nreMaxGap ?? 0.035);
-    const date = readScalar(context, 'date', cell(context, profile.date), labelled('date', prescriptionDate), issues);
-    const prescriber = readScalar(context, 'prescriber', cell(context, profile.prescriber), labelled('prescriber', subjectCode), issues, true);
+    const wrapped = (field: 'subject' | 'prescriber',
+        parse: (text: string) => string | null) => labelled(field, (text) => parse(unwrapField(text, profile.fieldDelimiters?.[field])));
+    const subject = readScalar(context, 'subject', cell(context, profile.subject), wrapped('subject', subjectCode), issues);
+    const nre = profile.nreParts ? readSplitNre(context, profile, issues)
+        : readScalar(context, 'nre', cell(context, profile.nre),
+            labelled('nre', (text) => nreCode(text, profile.fieldDelimiters?.nre)), issues, false, profile.nreMaxGap ?? 0.035);
+    const date = profile.dateLabel ? readPositionedDate(context, profile.date, profile.dateLabel, issues)
+        : readScalar(context, 'date', cell(context, profile.date), labelled('date', prescriptionDate), issues);
+    const prescriber = readScalar(context, 'prescriber', cell(context, profile.prescriber), wrapped('prescriber', subjectCode), issues, true);
     const unidentified = context.steps.filter((step) => !inside(step, profile.subject) && !inside(step, profile.prescriber)
         && [...step.text.matchAll(/\b[A-Z0-9]{16}\b/giu)].some(([text]) => {
             const value = subjectCode(text);
@@ -620,6 +764,11 @@ function sameCitedValue(expected: CitedValue<string | number> | null, actual: Ci
         : expected.value === actual.value && sameCitations(expected.citations, actual.citations);
 }
 
+function sameAdditionalCodes(expected: DossierPrescriptionRow['additionalCodes'] = [], actual: DossierPrescriptionRow['additionalCodes'] = []): boolean {
+    return expected.length === actual.length && expected.every((code, index) =>
+        code.role === actual[index].role && sameCitedValue(code, actual[index]));
+}
+
 /** Resolve the complete occurrence against a fresh map bound to the current original. */
 export function verifyDossierPrescriptionRow(current: DossierPrescriptionRead, candidate: DossierPrescriptionRow): DossierPrescriptionRow | null {
     if (current.status !== 'recognized' || current.issues.length || candidate.issues.length) return null;
@@ -627,6 +776,7 @@ export function verifyDossierPrescriptionRow(current: DossierPrescriptionRead, c
     if (!row || row.issues.length || row.sourceSha256 !== candidate.sourceSha256 || row.page !== candidate.page
         || row.role === null || row.role !== candidate.role || row.profile !== candidate.profile
         || !sameCitedValue(row.prescriber, candidate.prescriber)
+        || !sameAdditionalCodes(row.additionalCodes, candidate.additionalCodes)
         || !DOSSIER_PRESCRIPTION_FIELDS.every((field) => row.fields[field] !== null && sameCitedValue(row.fields[field], candidate.fields[field]))) return null;
     return row;
 }
