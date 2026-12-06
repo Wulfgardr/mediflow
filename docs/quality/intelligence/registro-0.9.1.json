@@ -135,6 +135,28 @@
     },
     {
       "descriptor": {
+        "id": "dossier_step_entries",
+        "class": "generative",
+        "operation": "extraction",
+        "authorityPlane": "clinical_application",
+        "dataClass": "clinical",
+        "venues": [
+          "local_process",
+          "home_base"
+        ],
+        "egressProfileId": "local_only",
+        "review": "review_first",
+        "availabilityDisposition": "proposal_only",
+        "killSwitch": null,
+        "contractSchema": "mediflow.dossier.step-entries.response.v1",
+        "entryPoint": "lib/ai-providers/fabric/dossier-step-entries-operation.ts"
+      },
+      "chatCriteria": [],
+      "runtimeProof": null,
+      "releaseDisposition": "deferred_beyond_0.9.1"
+    },
+    {
+      "descriptor": {
         "id": "icd_lookup",
         "class": "deterministic",
         "operation": "lookup",
