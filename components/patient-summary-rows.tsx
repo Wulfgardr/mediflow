@@ -1,0 +1,80 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { InkSectionHeading } from './ui/ink-state';
+import PrivacyBlur from './privacy-blur';
+import { SheetDate } from './patient-sheet-activity';
+import type { SummaryRow, SummarySource } from '@/lib/patient-summary';
+import styles from './twin-synoptic-sheet.module.css';
+
+export type SummarySourceOpener = (source: SummarySource) => void;
+
+const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>['table'], string>> = {
+    therapies: '#terapie', observations: '#parametri', checkups: '#follow-up', service_prescriptions: '#prestazioni',
+    prosthetic_prescriptions: '#protesica', attachments: '#documenti',
+};
+
+export function summarySourceAnchor(source: SummarySource): string | null {
+    if (source.kind === 'document') return null;
+    if (source.table === 'patients') return source.kind === 'record' && source.field === 'allergies' ? '#identita' : '#clinica';
+    if (source.table === 'entries') return '#diario';
+    return SECTION_ANCHORS[source.table] ?? null;
+}
+
+export function summarySourceLabel(source: SummarySource): string {
+    if (source.kind === 'document') return source.page !== null ? `Documento, pagina ${source.page}` : 'Documento';
+    if (source.kind === 'record' && source.table === 'entries') return 'Diario';
+    return 'Scheda';
+}
+
+export function SummarySourceButtons({ sources, open }: { sources: readonly SummarySource[]; open: SummarySourceOpener }) {
+    const linked = sources.filter(source => source.kind === 'document' || (source.kind === 'record' && source.table === 'entries'));
+    if (!linked.length) return null;
+    return <span className={styles.summarySources}>{linked.map(source => <button type="button" className={styles.sourceLink}
+        key={source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.kind === 'record' ? source.id : ''}`}
+        onClick={() => open(source)}>{summarySourceLabel(source)}</button>)}</span>;
+}
+
+function RowBody({ row }: { row: SummaryRow }) {
+    return <>
+        <span className={row.flag ? styles.chipCritical : row.kind === 'missing' ? styles.summaryMissingMark : styles.chipNeutralStatic}>{row.label}</span>
+        <span className={styles.summaryText}>
+            <strong><PrivacyBlur>{row.title}</PrivacyBlur></strong>
+            {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur></span> : null}
+            {row.date && row.kind !== 'missing' ? <span><SheetDate date={row.date} /></span> : null}
+        </span>
+    </>;
+}
+
+export function SummaryRowAction({ row, open }: { row: SummaryRow; open: SummarySourceOpener }) {
+    const primary = row.sources[0];
+    const anchor = summarySourceAnchor(primary);
+    if (primary.kind === 'document' || (primary.kind === 'record' && primary.table === 'entries')) {
+        return <button type="button" className={styles.summaryRow} onClick={() => open(primary)}><RowBody row={row} /></button>;
+    }
+    return anchor ? <a className={styles.summaryRow} href={anchor}><RowBody row={row} /></a> : <span className={styles.summaryRow}><RowBody row={row} /></span>;
+}
+
+export function SummaryRegister({ name, rows, open, children }: { name: string; rows: readonly SummaryRow[]; open: SummarySourceOpener; children?: ReactNode }) {
+    if (!rows.length) return null;
+    const missing = rows.every(row => row.kind === 'missing');
+    return <section aria-label={name} className={missing ? styles.summaryMissing : styles.summaryRegister}>
+        <InkSectionHeading count={rows.length}>{name}</InkSectionHeading>
+        <ul className={styles.summaryList}>{rows.map(row => <li key={row.key}>
+            <SummaryRowAction row={row} open={open} />
+            {row.sources.length > 1 ? <SummarySourceButtons sources={row.sources.slice(1)} open={open} /> : null}
+        </li>)}</ul>
+        {children}
+    </section>;
+}
+
+export function DerivedRows({ rows, open }: { rows: readonly SummaryRow[]; open: SummarySourceOpener }) {
+    return <ul className={styles.derivedList} aria-label="Voci ricavate">{rows.map(row => {
+        const document = row.sources[0];
+        return <li key={row.key}>
+            <button type="button" className={styles.sourceLink} onClick={() => open(document)}>
+                {row.label}: <PrivacyBlur>{row.title}</PrivacyBlur>{document.kind === 'document' && document.page !== null ? <span className={styles.derivedPage}> · pagina {document.page}</span> : null}
+            </button>
+        </li>;
+    })}</ul>;
+}

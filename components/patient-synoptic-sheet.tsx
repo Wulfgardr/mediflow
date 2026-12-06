@@ -10,6 +10,8 @@ import { DrugLabel } from './drug-label';
 import { SheetDiaryReadingContext } from './sheet-diary-reading';
 import { MeasureTrend, measureSeries } from './measure-trend';
 import { InkSectionHeading } from '@/components/ui/ink-state';
+import { problemSummaryKey, summarySection, therapySummaryKey, type PatientSummary } from '@/lib/patient-summary';
+import { SummaryRegister, SummarySourceButtons, type SummarySourceOpener } from './patient-summary-rows';
 import register from './clinical-register.module.css';
 import reading from './twin-synoptic-sheet.module.css';
 
@@ -32,6 +34,8 @@ export interface PatientSynopticSheetProps {
     activity?: ReactNode;
     measures: QuadroRead<Observation>;
     checkups: QuadroRead<Checkup>;
+    summary?: PatientSummary;
+    openSource?: SummarySourceOpener;
 }
 
 function Section<T>({ name, read, count, empty, children, icon: Icon, action, shortName, id }: {
@@ -69,7 +73,19 @@ function DateCell({ date, prefix = '', missing = null }: { date?: Date | null; p
 
 const rangeArrow = { alto: '↑', basso: '↓' } as const;
 
-export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, therapies, therapyChanges, measures, checkups, diary, diaryTools, writing = false, sources, activity }: PatientSynopticSheetProps) {
+export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, therapies, therapyChanges, measures, checkups, diary, diaryTools, writing = false, sources, activity, summary, openSource }: PatientSynopticSheetProps) {
+    const known = summary ? summarySection(summary, 'da_sapere').rows : [];
+    const rowSources = new Map(known.map(row => [row.key, row.sources.slice(1)]));
+    const sourceButtons = (key: string) => {
+        const extra = rowSources.get(key);
+        return openSource && extra?.length ? <SummarySourceButtons sources={extra} open={openSource} /> : null;
+    };
+    const summaryRegisters = summary && openSource ? <>
+        <SummaryRegister name="Dati mancanti" rows={summarySection(summary, 'mancanti').rows} open={openSource} />
+        <SummaryRegister name="Allergie" rows={known.filter(row => row.kind === 'allergy')} open={openSource} />
+    </> : null;
+    const pendingRegister = summary && openSource
+        ? <SummaryRegister name="In sospeso" rows={summarySection(summary, 'in_sospeso').rows.filter(row => row.kind !== 'checkup')} open={openSource} /> : null;
     const measureRows = projectQuadroMeasures(measures.data ?? []);
     const overview = Boolean(diary);
     const secondary = `${register.secondaryColumn} ${reading.secondaryColumn}`;
@@ -78,7 +94,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
             <table role="table" className={`${register.table} ${reading.problems}`} aria-label="Problemi">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Descrizione</th><th role="columnheader" scope="col">Codice</th><th role="columnheader" scope="col" className={secondary}>Registrata il</th></tr></thead>
                 <tbody role="rowgroup">{problems.data?.map((problem, index) => <tr role="row" key={`${problem.system}-${problem.code}-${index}`}>
-                    <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}</td>
+                    <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}{sourceButtons(problemSummaryKey(problem))}</td>
                     <td role="cell" className={`lume-code ${reading.codeColumn}`}>{problem.code}</td>
                     <td role="cell" className={secondary}><DateCell date={problem.date} missing="Data sconosciuta" /></td>
                 </tr>)}</tbody>
@@ -90,7 +106,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <tbody role="rowgroup">{therapies.data?.map(therapy => {
                     const change = therapyChanges?.get(therapy.id);
                     return <tr role="row" key={therapy.id} data-changed={change ? 'true' : undefined}>
-                        <td role="cell">{overview ? <DrugLabel name={therapy.drugName} /> : <PrivacyBlur>{therapy.drugName}</PrivacyBlur>}{overview && therapy.atc ? <small className="lume-code">{therapy.atc}</small> : null}</td>
+                        <td role="cell">{overview ? <DrugLabel name={therapy.drugName} /> : <PrivacyBlur>{therapy.drugName}</PrivacyBlur>}{overview && therapy.atc ? <small className="lume-code">{therapy.atc}</small> : null}{sourceButtons(therapySummaryKey(therapy.id))}</td>
                         <td role="cell"><PrivacyBlur>{therapy.dosage}</PrivacyBlur></td>
                         <td role="cell" className={`${secondary} lume-code`}>{therapy.atc}</td>
                         {overview && change ? <td role="cell" className={reading.rowStatus}><span className={reading.chipChange}>{change}</span></td> : null}
@@ -124,8 +140,9 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <tbody>{checkups.data?.map(checkup => <tr key={checkup.id}><td>{checkup.title}</td><td><DateCell date={checkup.date} /></td></tr>)}</tbody>
             </table>
         </Section>
+        {pendingRegister}
     </>;
-    const stableWithNotes = <>{stable}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
+    const stableWithNotes = <>{stable}{summaryRegisters}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
     return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={writing ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
         {overview ? <div className={reading.overview}>
             <nav aria-label="Nel riepilogo" className={reading.overviewIndex}>

@@ -1,8 +1,10 @@
 'use client';
 
-import type { Attachment, ClinicalEntry, Observation, Therapy } from '@/lib/db';
+import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
 import { projectTherapyRecordUpdates, type projectVisitReference, recordDate } from '@/lib/patient-therapy-changes';
+import { summarySection, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
+import { DerivedRows, type SummarySourceOpener } from './patient-summary-rows';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, History } from 'lucide-react';
 import PrivacyBlur from './privacy-blur';
@@ -84,7 +86,7 @@ function TherapyDetails({ update, entries, openDiary, grouped }: {
     </ChangeRow>;
 }
 
-const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4 };
+const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, 'Valore nuovo': 5, Documenti: 6 };
 
 type ActivityRow = { id: string; date: Date; status: string; tone: 'change' | 'critical' | 'neutral'; content: (grouped: boolean) => ReactNode };
 
@@ -102,27 +104,42 @@ function groupActivity(rows: ActivityRow[]) {
 }
 
 const statusWords: Record<string, string> = {
-    Avviata: 'Avviate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse',
+    Avviata: 'Avviate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi',
 };
 
 const outOfRange = 'Fuori intervallo';
 
-export function PatientSheetActivity({ patientId, reference, now, entries, therapies, measures, attachments, proposalDate, unavailable, loading, openDiary, openDocument, showFullDiary }: {
+function NewValue({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
+    const document = row.sources.find(source => source.kind === 'document');
+    return <p className={styles.newValue}>
+        <a href="#parametri" className={styles.sourceLink}><strong><PrivacyBlur>{row.title}</PrivacyBlur></strong> <PrivacyBlur>{row.detail}</PrivacyBlur></a>
+        {document ? <button type="button" className={styles.sourceLink} onClick={() => openSource(document)}>Documento</button> : null}
+    </p>;
+}
+
+function ArrivedDocument({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
+    return <div className={styles.arrivedDocument}>
+        <button type="button" onClick={() => openSource(row.sources[0])} className={styles.sourceLink}>Documento aggiunto · <PrivacyBlur>{row.title}</PrivacyBlur></button>
+        {row.children?.length ? <DerivedRows rows={row.children} open={openSource} /> : null}
+    </div>;
+}
+
+export function PatientSheetActivity({ patientId, reference, now, entries, therapies, measures, summary, proposalDate, unavailable, loading, openDiary, openSource, showFullDiary }: {
     patientId: string;
     reference?: VisitReference;
     now: Date;
     entries?: ClinicalEntry[];
     therapies?: Therapy[];
     measures?: Observation[];
-    attachments?: Attachment[];
+    summary?: PatientSummary;
     proposalDate?: Date | null;
     unavailable: boolean;
     loading: boolean;
     openDiary: (entryId: string) => void;
-    openDocument: (attachmentId: string) => void;
+    openSource: SummarySourceOpener;
     showFullDiary?: () => void;
 }) {
-    const [showDocuments, setShowDocuments] = useState(false);
+    const [showProposals, setShowProposals] = useState(false);
     const visit = reference?.latest;
     const patientEntries = (entries ?? []).filter(entry => entry.patientId === patientId);
     const detail = (row: TherapyUpdate, grouped = false) => <TherapyDetails update={row} entries={patientEntries} openDiary={openDiary} grouped={grouped} />;
@@ -130,34 +147,37 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     const changed = visit ? recent.filter(row => row.date > visit.date) : [];
     const results = visit ? outOfRangeAfter((measures ?? []).filter(item => item.patientId === patientId), visit.date, now) : [];
     const contacts = visit ? diaryContactsAfter(patientEntries, visit.date) : [];
-    const docs = visit ? (attachments ?? []).flatMap(file => {
-        const date = recordDate(file.createdAt);
-        return file.patientId === patientId && date && date > visit.date && date <= now ? [{ file, date }] : [];
-    }) : [];
     const proposed = recordDate(proposalDate);
     const datedProposal = visit && proposed && proposed > visit.date && proposed <= now ? proposed : null;
-    const mayShowDocuments = docs.length > 0 || datedProposal !== null;
+    const summaryRows = visit && summary ? summarySection(summary, 'cambiato').rows : [];
+    const projected = summaryRows.flatMap((row): ActivityRow[] => {
+        const update = row.kind === 'therapy_change' ? changed.find(item => `therapy_change:${item.therapy.id}` === row.key) : undefined;
+        if (update) return [{ id: row.key, date: update.date, status: update.label, tone: 'change', content: grouped => detail(update, grouped) }];
+        const result = row.kind === 'new_value' && row.flag ? results.find(item => `new_value:${item.id}` === row.key) : undefined;
+        if (result) return [{ id: row.key, date: result.date, status: outOfRange, tone: 'critical',
+            content: grouped => <ChangeRow name={<PrivacyBlur>{result.display}</PrivacyBlur>} detail={<PrivacyBlur>{result.value}</PrivacyBlur>} status={grouped ? undefined : outOfRange} tone="critical">
+                <Fact label="Prima">{result.previous ? <><PrivacyBlur>{result.previous.value}</PrivacyBlur> (<SheetDate date={result.previous.date} />)</> : 'Nessuna misura precedente nella stessa unità.'}</Fact>
+                <Fact label="Ora"><PrivacyBlur>{result.value}</PrivacyBlur> · Misura del <SheetDate date={result.observed} /></Fact>
+                <Fact label="Riferimento">{[result.low !== null ? `da ${result.low.toLocaleString('it-IT')}` : null, result.high !== null ? `fino a ${result.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</Fact>
+            </ChangeRow> }];
+        if (row.kind === 'new_value' && row.date) return [{ id: row.key, date: row.date, status: row.flag ? outOfRange : row.label, tone: row.flag ? 'critical' : 'neutral',
+            content: () => <NewValue row={row} openSource={openSource} /> }];
+        if (row.kind === 'document' && row.date) return [{ id: row.key, date: row.date, status: 'Documenti', tone: 'neutral',
+            content: () => <ArrivedDocument row={row} openSource={openSource} /> }];
+        return [];
+    });
     const rows: ActivityRow[] = [
-        ...changed.map(row => ({ id: `therapy:${row.therapy.id}`, date: row.date, status: row.label, tone: 'change' as const, content: (grouped: boolean) => detail(row, grouped) })),
-        ...results.map(row => ({
-            id: `measure:${row.id}`, date: row.date, status: outOfRange, tone: 'critical' as const,
-            content: (grouped: boolean) => <ChangeRow name={<PrivacyBlur>{row.display}</PrivacyBlur>} detail={<PrivacyBlur>{row.value}</PrivacyBlur>} status={grouped ? undefined : outOfRange} tone="critical">
-                <Fact label="Prima">{row.previous ? <><PrivacyBlur>{row.previous.value}</PrivacyBlur> (<SheetDate date={row.previous.date} />)</> : 'Nessuna misura precedente nella stessa unità.'}</Fact>
-                <Fact label="Ora"><PrivacyBlur>{row.value}</PrivacyBlur> · Misura del <SheetDate date={row.observed} /></Fact>
-                <Fact label="Riferimento">{[row.low !== null ? `da ${row.low.toLocaleString('it-IT')}` : null, row.high !== null ? `fino a ${row.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</Fact>
-            </ChangeRow>,
-        })),
-        ...(showDocuments ? docs.map(({ file, date }) => ({ id: `document:${file.id}`, date, status: 'Documenti', tone: 'neutral' as const,
-            content: () => <button type="button" onClick={() => openDocument(file.id)} className={styles.sourceLink}>Documento aggiunto · <PrivacyBlur>{file.name}</PrivacyBlur></button> })) : []),
-        ...(showDocuments && datedProposal ? [{ id: 'proposal', date: datedProposal, status: 'Proposte', tone: 'neutral' as const,
+        ...projected,
+        ...(showProposals && datedProposal ? [{ id: 'proposal', date: datedProposal, status: 'Proposte', tone: 'neutral' as const,
             content: () => <a href="#patient-insight" className={styles.sourceLink}>Proposta del Quadro paziente</a> }] : []),
     ].sort((left, right) => right.date.getTime() - left.date.getTime() || (statusRank[left.status] ?? 9) - (statusRank[right.status] ?? 9));
+    const documentCount = summaryRows.filter(row => row.kind === 'document').length;
     const partial = unavailable || reference?.undated || (visit && (
         patientEntries.some(entry => !entry.deletedAt && !recordDate(entry.createdAt))
         || (therapies ?? []).some(therapy => therapy.patientId === patientId && !therapy.deletedAt
             && !recordDate(therapy.status === 'active' && (therapy.version ?? 1) <= 1 ? therapy.createdAt : therapy.updatedAt))
     ));
-    const hasActivity = rows.length > 0 || contacts.length > 0 || mayShowDocuments;
+    const hasActivity = rows.length > 0 || contacts.length > 0 || datedProposal !== null;
     const heading = visit ? <>Dall&apos;ultima visita · <SheetDate date={visit.date} />{visit.author ? <> · <PrivacyBlur>{visit.author}</PrivacyBlur></> : null}</> : null;
     const therapyCount = changed.length;
 
@@ -168,9 +188,10 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
                 <h2>Dall&apos;ultima visita</h2>
                 <span className={styles.visitDate}><SheetDate date={visit.date} /><span className={styles.visuallyHidden}> a </span><span className={styles.untilToday}>oggi</span></span>
             </header>
-            {therapyCount || results.length || contacts.length ? <p className={styles.chips}>
+            {therapyCount || results.length || contacts.length || documentCount ? <p className={styles.chips}>
                 {therapyCount ? <span className={styles.chipChange}>{therapyCount} {therapyCount === 1 ? 'terapia' : 'terapie'}</span> : null}
                 {results.length ? <span className={styles.chipCritical}>{results.length} {results.length === 1 ? 'valore fuori intervallo' : 'valori fuori intervallo'}</span> : null}
+                {documentCount ? <span className={styles.chipNeutralStatic}>{documentCount} {documentCount === 1 ? 'documento' : 'documenti'}</span> : null}
                 {contacts.length ? <a href="#diario" className={styles.chipNeutral} onClick={showFullDiary ? event => {
                     event.preventDefault();
                     showFullDiary();
@@ -189,7 +210,7 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
                     </div>;
                 })}
             </li>)}</ul>
-            {mayShowDocuments ? <label className={styles.activityToggle}><input type="checkbox" checked={showDocuments} onChange={event => setShowDocuments(event.target.checked)} />Mostra anche documenti e proposte</label> : null}
+            {datedProposal ? <label className={styles.activityToggle}><input type="checkbox" checked={showProposals} onChange={event => setShowProposals(event.target.checked)} />Mostra anche le proposte</label> : null}
         </section> : <p className={styles.noComparison} role="status">{partial ? 'Confronto incompleto. Alcuni dati non sono disponibili.'
             : loading || !reference ? 'Lettura della cartella…'
                 : visit ? <>{heading}: nessuna variazione registrata.</> : 'Nessuna visita registrata.'}</p>}
