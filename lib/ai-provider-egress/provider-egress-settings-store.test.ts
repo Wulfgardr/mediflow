@@ -87,7 +87,7 @@ test('dopo una scrittura negata o un invio registrato le impostazioni restano au
     await assert.rejects(writeProviderEgressSettings(`sha256_${'0'.repeat(64)}`, { kind: 'withdraw_declaration' }, actor()), /revision_conflict/u);
     for (const [type, outcome] of [['ai.provider_egress.settings_changed', 'denied'], ['ai.provider_egress.executed', 'success']]) {
         db.prepare(`INSERT INTO audit_events(event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, source_surface, redacted_metadata)
-            VALUES (?, ?, 1783000000, ?, 'user', ?, 'settings', 'web', ?)`).run(randomUUID(), type, outcome, ACTOR, JSON.stringify({ flags: [enabled.revision] }));
+            VALUES (?, ?, 1783000000, ?, 'user', ?, 'settings', 'web', ?)`).run(randomUUID(), type, outcome, ACTOR, JSON.stringify({ flags: ['dossier_step_entries', 'provider_openai'], reasonCode: 'revision_conflict' }));
     }
     assert.equal((await readProviderEgressSettings()).origin, 'authentic');
 
