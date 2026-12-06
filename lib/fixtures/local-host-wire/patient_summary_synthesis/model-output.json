@@ -19,20 +19,20 @@
     {
       "text": "Controllo all'ambulatorio scompenso il 30/04/2026 alle ore 10:30; ecocardiogramma transtoracico ancora senza referto.",
       "lines": [
-        6,
-        7
+        8,
+        9
       ]
     },
     {
       "text": "Le allergie non risultano registrate.",
       "lines": [
-        8
+        10
       ]
     },
     {
       "text": "Nessuna allergia nota.",
       "lines": [
-        8
+        10
       ]
     },
     {
@@ -43,6 +43,6 @@
     }
   ],
   "declaredMissing": [
-    8
+    10
   ]
 }

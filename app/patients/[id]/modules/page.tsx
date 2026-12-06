@@ -277,6 +277,12 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         undefined,
         ['service_prescriptions'],
     );
+    const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = useLiveQueryState(
+        async () => db.prostheticPrescriptions.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }),
+        [id],
+        undefined,
+        ['prosthetic_prescriptions'],
+    );
     const serviceCatalogItemIds = (servicePrescriptionItems ?? [])
         .map((item) => item.catalogEntryId)
         .filter((catalogEntryId): catalogEntryId is string => Boolean(catalogEntryId))
@@ -382,11 +388,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     );
     const patientSummary = patient && visitReference && (entries || entriesError) && (therapies || therapiesError) && (observations || observationsError)
         && (checkups || checkupsError) && (attachments || attachmentsError) && servicePrescriptions && servicePrescriptionItems
+        && (prostheticPrescriptions || prostheticPrescriptionsError)
         ? projectPatientSummary({
             patient, reference: visitReference, readAt: comparisonReadAt,
             entries: entriesError ? null : entries ?? null, therapies: therapiesError ? null : therapies ?? null,
             observations: observationsError ? null : observations ?? null, checkups: checkupsError ? null : checkups ?? null,
             attachments: attachmentsError ? null : attachments ?? null, servicePrescriptions, servicePrescriptionItems,
+            prostheticPrescriptions: prostheticPrescriptionsError ? null : prostheticPrescriptions ?? null,
         })
         : undefined;
     const openSummarySource = (source: SummarySource) => {

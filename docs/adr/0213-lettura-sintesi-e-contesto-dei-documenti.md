@@ -61,6 +61,20 @@ Le scadenze richiedono date di fine validità strutturate per piano terapeutico,
 
 MediFlow mostra queste informazioni dentro le superfici che il medico sta già usando. Non invia avvisi e non assegna priorità cliniche.
 
+Le regole consegnate (`lib/patient-summary-moments.ts`) scelgono sezioni e righe; dentro ogni sezione l'ordine è per data, poi per nome.
+
+| Momento | Righe |
+| --- | --- |
+| Apertura della scheda | Da chiarire; allergie, problemi, terapie attive, esenzioni, ausili; cambiato dall'ultima visita; ultimo valore di ogni serie con il precedente e le prestazioni refertate; in sospeso; dati mancanti. |
+| Inizio della visita | Le stesse righe dell'apertura. |
+| Rinnovo di una terapia o di un piano | Da chiarire sulle terapie; allergie, terapie attive, esenzioni; ultimi risultati; prestazioni senza referto e serie interrotte; mancanti di allergie e terapie. |
+| Pratica di invalidità o di protesica | Da chiarire; problemi, terapie attive, esenzioni, ausili; ultimi risultati; documenti classificati come referto specialistico, di imaging, esenzione o prescrizione di ausili, o con voci di invalidità o di ausili. |
+| Arrivo di un documento nuovo | Il documento con le voci ricavate e, per ogni valore ricavato, il valore precedente della stessa serie; da chiarire su quel documento; poi le righe dell'apertura, esclusa la sezione «Cambiato». Se il documento non è ancora letto, una riga lo dice. |
+
+Ogni data porta il suo ruolo: registrata, iniziata, prescritta, prenotata, eseguita, refertata, misurata, arrivato, documento del, previsto, dal, collaudata. La data d'inizio di una terapia si mostra solo se è diversa dal giorno di registrazione e la terapia non viene da un documento, perché l'importazione usa la data del documento quando l'inizio manca; altrimenti la riga dice «data d'inizio non nota». Lo stato di una prestazione viene dai suoi campi. Le esenzioni dicono sempre «scadenza non registrata» e gli ausili consegnati senza data di collaudo «collaudo non registrato».
+
+Una riga «da chiarire» nasce solo da un confronto fra dati strutturati: una voce di un documento (da rivedere o accettata) e un record diverso della scheda con lo stesso codice ATC o AIC e dose o stato diversi, oppure una diagnosi negata dal documento con lo stesso codice di una diagnosi registrata. La riga mostra le due versioni con le date e le fonti e non ne sceglie una. Le allergie non si confrontano: nessun documento porta oggi un'allergia come dato strutturato.
+
 ## Come si misura
 
 Ogni compito ha un banco sintetico chiuso prima di qualunque esecuzione, con l’impronta dei file. Il banco di estrazione elenca i fatti attesi per documento. Il banco di sintesi elenca, per caso e per momento, che cosa deve comparire, che cosa non deve comparire e che cosa va dichiarato mancante.
