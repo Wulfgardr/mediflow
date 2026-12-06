@@ -17,17 +17,22 @@ export type DossierSeparationReceipt = Readonly<{
 
 export type DossierPageAssignment = Readonly<{ patientCode: string; pages: readonly number[] }>;
 
+export type DossierUnverifiedIdentity = Readonly<{ status: 'unverified'; code: 'identity_unreadable' }>;
+
+const UNVERIFIED_IDENTITY: DossierUnverifiedIdentity = { status: 'unverified', code: 'identity_unreadable' };
+
 export type DossierAdmission =
     | { status: 'admitted' }
+    | DossierUnverifiedIdentity
     | { status: 'excluded'; code: 'internal_draft' }
-    | { status: 'blocked'; code: 'source_changed' | 'admission_unavailable' | 'identity_unreadable' | 'identity_conflict' | 'physician_profile_required' | 'separation_identity' | 'shared_page' | 'separate_originals_required' }
+    | { status: 'blocked'; code: 'source_changed' | 'admission_unavailable' | 'identity_conflict' | 'physician_profile_required' | 'separation_identity' | 'shared_page' | 'separate_originals_required' }
     | { status: 'blocked'; code: 'separation_required'; assignments: readonly DossierPageAssignment[] };
 
 export const DOSSIER_ADMISSION_LABEL = {
     internal_draft: 'Bozza interna esclusa. La provenienza è stata verificata.',
     source_changed: 'Il file è cambiato dopo la lettura. Selezionalo di nuovo.',
     admission_unavailable: 'Verifica del documento non disponibile. Riprova.',
-    identity_unreadable: 'Non è stato possibile verificare l’identità dell’assistito su tutte le pagine. Carica un originale leggibile o distinto per ciascun assistito.',
+    identity_unreadable: 'Identità dell’assistito non leggibile.',
     identity_conflict: 'L’identità dell’assistito è incerta o discordante. Carica originali distinti se il documento riguarda più persone.',
     physician_profile_required: 'Manca il tuo codice fiscale nel Profilo. Inseriscilo per verificare il prescrittore e ripeti la lettura.',
     separation_identity: 'Ogni originale separato deve identificare una sola scheda. Verifica le anagrafiche.',
@@ -219,7 +224,7 @@ export function evaluateDossierAdmission(host: DossierHostExtraction, sha256: st
     }
     const pagedSource = /\.(?:pdf|png|jpe?g|tiff?|webp|heic)$/iu.test(fileName) || host.stepMap?.kind === 'paged' || host.stepMap?.kind === 'unavailable';
     if (host.status === 'failed' && (pagedSource || host.detail === 'image_or_scan' || host.detail === 'resource_limit' || host.detail === 'incomplete_document')) {
-        return { status: 'blocked', code: 'identity_unreadable' };
+        return UNVERIFIED_IDENTITY;
     }
     const physicianCode = physicianTaxCode?.trim().toUpperCase() ?? '';
     const map = readDossierStepMap(host.stepMap, sha256);
@@ -238,7 +243,7 @@ export function evaluateDossierAdmission(host: DossierHostExtraction, sha256: st
     }
     if (candidates.size < 2 && names.size < 2) {
         if (map?.kind === 'unavailable' || (map?.kind === 'paged' && map.coverage === 'partial')) {
-            return { status: 'blocked', code: 'identity_unreadable' };
+            return UNVERIFIED_IDENTITY;
         }
         return { status: 'admitted' };
     }

@@ -12,6 +12,7 @@ import {
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { decideByPhysician, readDossierRecord, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
+import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
 import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
 
@@ -237,21 +238,57 @@ test('an attachment already in the app with identical bytes is reused, not dupli
     assert.equal(read.status === 'present' && read.record.extraction.state === 'extracted' && read.record.extraction.text.location, 'inline');
 });
 
-test('an unreadable scan stays outside the chart; an unsupported signed envelope keeps its existing path', async () => {
+test('an unreadable scan is saved only on the physician’s explicit confirmation and stays marked as not verified by MediFlow', async () => {
     const scan = '%PDF-1.4 scansione sintetica illeggibile';
     const p7m = 'busta firmata sintetica';
     const { files, ports, counts } = setup([['D/R/scan.pdf', scan], ['D/R/firmato.pdf.p7m', p7m]], (text) =>
         ({ status: 'failed', detail: text === scan ? 'image_or_scan' : 'unsupported_format' }));
     const [group] = await buildDossierInventory(ports, files, live);
-    assert.deepEqual(group.sources.map((item) => item.admission?.code), ['identity_unreadable', undefined]);
+    assert.deepEqual(group.sources.map((item) => [item.status, item.admission?.code, item.unverifiedIdentity]),
+        [['ready', undefined, 'pending'], ['ready', undefined, undefined]]);
     assert.deepEqual(group.sources.map((item) => item.facts.length), [0, 0]);
-    const [blocked, stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-    assert.equal(blocked.status, 'skipped');
+    await assert.rejects(readAdmittedDossierDraft(ports, group.sources[0], live.signal), /non è disponibile/u);
+    const [unconfirmed, stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual([unconfirmed.status, unconfirmed.status === 'skipped' && unconfirmed.reason], ['skipped', 'identity_unverified']);
     assert.equal(stored.status, 'stored');
     assert.equal(counts().attachmentCreates, 1);
+
+    const confirmed = { ...group, sources: group.sources.map((item) => item.unverifiedIdentity ? { ...item, unverifiedIdentity: 'confirmed' as const } : item) };
+    const [scanOutcome, envelope] = await acquireDossierGroup(ports, { group: confirmed, patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual([scanOutcome.status, envelope.status], ['stored', 'reused']);
+    assert.equal(counts().attachmentCreates, 2);
     const view = (await loadPatientDossier(ports, 'pa', live.signal))!;
-    assert.equal(view.documents.length, 1);
-    assert.ok(view.documents[0].coverage.gaps.includes('not_extracted'));
+    assert.deepEqual(view.documents.map((item) => [item.record.source.fileName, item.record.identity.verification]).sort(),
+        [['firmato.pdf.p7m', undefined], ['scan.pdf', 'physician']]);
+    const saved = view.documents.find((item) => item.record.source.fileName === 'scan.pdf')!;
+    assert.ok(saved.coverage.gaps.includes('extraction_failed'));
+    assert.equal(await retryDossierExtraction(ports, { patientId: 'pa', attachmentId: saved.attachment.id, expected: saved.attachment.currentness!, ...live }), 'failed');
+});
+
+test('a partially mapped source confirmed by the physician never enters the chart through the automatic path', async () => {
+    const text = letterText(CF_A);
+    const markdown = text.replace('%PDF-1.4 sintetico\n', '');
+    const digest = sha(enc.encode(text));
+    const partial = dossierPagedMap(digest, [{ page: 1, status: 'located', coverage: 'partial',
+        steps: markdown.split('\n').map((line, index) => ({ id: dossierStepId(digest, 1, index + 1), text: line,
+            bounds: { x: 0.1, y: 0.05 + index * 0.04, width: 0.6, height: 0.024 } })) }]);
+    const fixture = setup([['settimana/a.pdf', text]], () => ({ status: 'extracted', markdown, ocr: null, stepMap: partial }));
+    const [group] = await buildDossierInventory(fixture.ports, fixture.files, { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    assert.equal(group.sources[0].unverifiedIdentity, 'pending');
+    assert.ok(group.sources[0].facts.length);
+    const confirmed = { ...group, sources: group.sources.map((item) => ({ ...item, unverifiedIdentity: 'confirmed' as const })) };
+    const [outcome] = await acquireDossierGroup(fixture.ports, { group: confirmed, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(outcome.status, 'stored');
+
+    const bulk = await acceptVerifiedAndApply(fixture.ports, { patientId: 'pa', includeSummaries: true, ...live });
+    assert.deepEqual([bulk.accepted, bulk.applied.length, fixture.counts().clinicalCreates], [0, 0, 0]);
+    const attachmentId = 'attachmentId' in outcome ? outcome.attachmentId : '';
+    const reviewed = await acceptAll(fixture.ports, 'pa', attachmentId);
+    const automatic = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live, verifiedOnly: true });
+    assert.deepEqual([automatic.stopped, automatic.admission?.code, fixture.counts().clinicalCreates], ['identity', 'identity_unreadable', 0]);
+    const applied = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
+    assert.equal(applied.stopped, null);
+    assert.ok(fixture.counts().clinicalCreates > 0);
 });
 
 test('lock during acquisition stops the batch: no further originals are written', async () => {
