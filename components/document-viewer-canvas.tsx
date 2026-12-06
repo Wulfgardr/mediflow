@@ -128,8 +128,8 @@ function OwnedDocumentPreviewCanvas({ source, signal, fitWidth, selected, passag
                             className="pointer-events-none absolute box-border"
                             style={{ left: `${passage.bounds.x * 100}%`, top: `${passage.bounds.y * 100}%`,
                                 width: `${passage.bounds.width * 100}%`, height: `${passage.bounds.height * 100}%`,
-                                outline: passage === selected ? '3px solid #0064cc' : '1px solid #976600',
-                                background: passage === selected ? '#65b6ff45' : '#ffcc0045',
+                                outline: passage === selected ? '3px solid var(--lume-accent)' : '1px solid var(--lume-signal-warning)',
+                                background: `color-mix(in srgb, ${passage === selected ? 'var(--lume-accent)' : 'var(--lume-signal-warning)'} 27%, transparent)`,
                                 zIndex: passage === selected ? 1 : undefined }} />) : null}
                 </div>
             </div>
