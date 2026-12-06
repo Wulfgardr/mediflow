@@ -26,7 +26,7 @@ const readiness = { lanes: ['patient_insight', 'smart_import', 'redaction', 'cli
 const parliament = { updatedAt: '2026-10-27T00:00:00.000Z', jsonPath: '/synthetic/parliament.json',
     markdownPath: '/synthetic/parliament.md', report: { parliament: { readiness: 'hold', baselineModel: 'synthetic-model',
         rationale: 'Report sintetico in attesa di verifica.', protectedModels: [], recommendedPruneModels: [] } } };
-const providersOff = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default',
+const providersOff = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default', pending: null,
     controllerDeclaration: null, functions: [{ functionId: 'dossier_step_entries', documents: 'synthetic_only', providers: (['openai', 'anthropic'] as const)
         .map(provider => ({ provider, enabled: false, model: null, patientDocuments: false, credentialConfigured: false })) }] };
 const preferences = readFunctionModelPreferences({ settings: {}, ollamaLifecycle: { status: 'denied', reason: 'missing' } }, 'v2');

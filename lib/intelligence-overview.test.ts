@@ -238,3 +238,14 @@ test('OpenAI e Anthropic compaiono fra le uscite dei pazienti solo con documenti
     assert.throws(() => parseProviderEgressSummary(null));
     assert.throws(() => parseProviderEgressSummary({ functions: [null] }));
 });
+
+test('una scelta da riconfermare non conta come servizio esterno in uso né come uscita dei pazienti', () => {
+    const remembered = { ...providerStatus(false, false, 'patient', true),
+        pending: { revision: 'sha256_ricordata', controllerDeclaration: { legalBasis: 'x' }, providers: ['openai', 'anthropic'] } };
+    const summary = parseProviderEgressSummary(remembered);
+    assert.deepEqual(summary, { enabledProviders: 0, patientEgressEnabled: false });
+    const overview = deriveIntelligenceOverview({ ...allLocal, providers: { kind: 'read', value: summary } });
+    assert.deepEqual(overview.egress, { kind: 'no', paths: [] });
+    assert.equal(overview.providerTrial, false);
+    assert.equal(overview.counts.external, 0);
+});

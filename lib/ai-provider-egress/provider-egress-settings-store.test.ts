@@ -50,19 +50,20 @@ async function enableBoth() {
 }
 const OFF = { dossier_step_entries: { openai: false, anthropic: false } };
 
-test('una riga scritta a mano nel database vale come spenta e senza dichiarazione', async () => {
+test('una riga scritta a mano nel database vale come spenta e senza dichiarazione, al massimo da riconfermare', async () => {
     db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
     assert.equal((await readProviderEgressSettings()).origin, 'default');
     const forged = { schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: { dossier_step_entries: { openai: true, anthropic: true } },
         controllerDeclaration: { legalBasis: 'Inventata', processorAgreement: 'Inventato', retention: 'Inventata', declaredAt: '2026-12-06T10:00:00.000Z' } };
-    for (const value of [
-        JSON.stringify({ ...forged, attestation: { archiveGeneration: currentArchiveGeneration() } }),
-        JSON.stringify({ ...forged, schema: 'mediflow.provider-egress-settings.v1' }),
-        '{"non":"valido"}',
-    ]) {
+    for (const [value, origin] of [
+        [JSON.stringify(forged), 'to_reconfirm'],
+        [JSON.stringify({ ...forged, attestation: { archiveGeneration: currentArchiveGeneration() } }), 'default'],
+        [JSON.stringify({ ...forged, schema: 'mediflow.provider-egress-settings.v1' }), 'default'],
+        ['{"non":"valido"}', 'default'],
+    ] as const) {
         setStored(value);
         const read = await readProviderEgressSettings();
-        assert.equal(read.origin, 'unattested', value);
+        assert.equal(read.origin, origin, value);
         assert.deepEqual(read.functions, OFF);
         assert.equal(read.controllerDeclaration, null);
     }
@@ -72,15 +73,15 @@ test('la rotta dedicata scrive impostazioni autentiche, con un evento di audit n
     db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
     const before = settingsEvents().length;
     const written = await enableBoth();
-    assert.equal(written.origin, 'authentic');
+    assert.equal(written.origin, 'confirmed');
     const read = await readProviderEgressSettings();
-    assert.equal(read.origin, 'authentic');
+    assert.equal(read.origin, 'confirmed');
     assert.deepEqual(read.functions, { dossier_step_entries: { openai: true, anthropic: true } });
     assert.equal(read.controllerDeclaration?.legalBasis, DECLARATION.legalBasis);
     assert.equal(settingsEvents().length, before + 3);
 });
 
-test('dopo una scrittura negata o un invio registrato le impostazioni restano autentiche; un valore più vecchio o ritoccato no', async () => {
+test('dopo una scrittura negata o un invio registrato le impostazioni restano confermate; un valore più vecchio o ritoccato va riconfermato', async () => {
     db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
     const enabled = await enableBoth();
     const enabledValue = storedValue()!;
@@ -89,19 +90,40 @@ test('dopo una scrittura negata o un invio registrato le impostazioni restano au
         db.prepare(`INSERT INTO audit_events(event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, source_surface, redacted_metadata)
             VALUES (?, ?, 1783000000, ?, 'user', ?, 'settings', 'web', ?)`).run(randomUUID(), type, outcome, ACTOR, JSON.stringify({ flags: ['dossier_step_entries', 'provider_openai'], reasonCode: 'revision_conflict' }));
     }
-    assert.equal((await readProviderEgressSettings()).origin, 'authentic');
+    assert.equal((await readProviderEgressSettings()).origin, 'confirmed');
 
     const withdrawn = await writeProviderEgressSettings(enabled.revision, { kind: 'withdraw_declaration' }, actor());
     assert.equal(withdrawn.controllerDeclaration, null);
     const withdrawnValue = storedValue()!;
     setStored(enabledValue);
-    assert.equal((await readProviderEgressSettings()).origin, 'unattested');
+    assert.equal((await readProviderEgressSettings()).origin, 'to_reconfirm');
 
     const current = JSON.parse(withdrawnValue);
     current.functions.dossier_step_entries.anthropic = false;
     current.controllerDeclaration = { legalBasis: 'Ritoccata', processorAgreement: 'Ritoccato', retention: 'Ritoccata', declaredAt: '2026-12-06T10:00:00.000Z' };
     setStored(JSON.stringify(current));
-    assert.equal((await readProviderEgressSettings()).origin, 'unattested');
+    assert.equal((await readProviderEgressSettings()).origin, 'to_reconfirm');
+});
+
+test('si riconferma solo il contenuto che la pagina ha mostrato, e solo se c’è qualcosa da riconfermare', async () => {
+    db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
+    const off = await readProviderEgressSettings();
+    await assert.rejects(writeProviderEgressSettings(off.revision, { kind: 'reconfirm', revision: off.revision }, actor()), /revision_conflict/u);
+    const enabled = await enableBoth();
+    const shown = storedValue()!;
+    const changed = JSON.parse(shown);
+    changed.functions.dossier_step_entries.openai = false;
+    setStored(JSON.stringify(changed));
+    const remembered = await readProviderEgressSettings();
+    assert.equal(remembered.origin, 'to_reconfirm');
+    const events = settingsEvents().length;
+    await assert.rejects(writeProviderEgressSettings(remembered.revision, { kind: 'reconfirm', revision: enabled.revision }, actor()), /revision_conflict/u);
+    assert.equal(settingsEvents().length, events);
+    assert.deepEqual((await readProviderEgressSettings()).functions, OFF);
+    const confirmed = await writeProviderEgressSettings(remembered.revision, { kind: 'reconfirm', revision: remembered.pending!.revision }, actor());
+    assert.deepEqual(confirmed.functions, { dossier_step_entries: { openai: false, anthropic: true } });
+    assert.equal((await readProviderEgressSettings()).origin, 'confirmed');
+    assert.equal(settingsEvents().length, events + 1);
 });
 
 test('una scrittura con una revisione vecchia non cambia nulla', async () => {
@@ -117,10 +139,10 @@ test('una scrittura con una revisione vecchia non cambia nulla', async () => {
     assert.equal(settingsEvents().length, events);
 });
 
-test('dopo il ripristino di un backup le impostazioni valgono come spente e senza dichiarazione', async () => {
+test('dopo il ripristino di un backup le impostazioni sono da riconfermare e valgono come spente e senza dichiarazione', async () => {
     db.prepare('DELETE FROM settings WHERE key = ?').run(PROVIDER_EGRESS_SETTINGS_KEY);
     await enableBoth();
-    assert.equal(readProviderEgressSettingsFrom(db).origin, 'authentic');
+    assert.equal(readProviderEgressSettingsFrom(db).origin, 'confirmed');
     const key = await generateMasterKey();
     const wrapping = await createUnlockWrapping(key, 'passphrase sintetica di recupero');
     const recovery = await createRecoveryWrapping(key);
@@ -140,7 +162,7 @@ test('dopo il ripristino di un backup le impostazioni valgono come spente e senz
     try {
         assert.ok(restored.prepare('SELECT value FROM settings WHERE key = ?').get(PROVIDER_EGRESS_SETTINGS_KEY), 'il backup riporta la riga');
         const read = readProviderEgressSettingsFrom(restored);
-        assert.equal(read.origin, 'restored');
+        assert.equal(read.origin, 'to_reconfirm');
         assert.deepEqual(read.functions, OFF);
         assert.equal(read.controllerDeclaration, null);
     } finally { restored.close(); }

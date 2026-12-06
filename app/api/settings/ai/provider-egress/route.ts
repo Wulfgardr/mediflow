@@ -21,6 +21,11 @@ function view(settings: ProviderEgressSettings) {
         revision: settings.revision,
         origin: settings.origin,
         controllerDeclaration: settings.controllerDeclaration,
+        pending: settings.pending ? {
+            revision: settings.pending.revision,
+            controllerDeclaration: settings.pending.controllerDeclaration,
+            providers: PROVIDER_EGRESS_PROVIDERS.filter((provider) => PROVIDER_EGRESS_FUNCTIONS.some((functionId) => settings.pending?.functions[functionId][provider])),
+        } : null,
         functions: PROVIDER_EGRESS_FUNCTIONS.map((functionId) => ({
             functionId,
             documents: 'synthetic_only',
@@ -55,6 +60,7 @@ function change(body: Record<string, unknown>): ProviderEgressSettingsChange | n
             retention: TEXT(body.retention), declaredAt: new Date().toISOString() };
     }
     if (body.kind === 'withdraw_declaration') return { kind: 'withdraw_declaration' };
+    if (body.kind === 'reconfirm' && typeof body.revision === 'string') return { kind: 'reconfirm', revision: body.revision };
     return null;
 }
 

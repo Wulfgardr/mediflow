@@ -13,7 +13,7 @@ type Scenario = Readonly<{
 }>;
 
 const ALL_LOCAL: Scenario = { chatgpt: 'disconnected', network: 'local-only', mandates: 'none', providers: 'off' };
-const PROVIDERS_OFF = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default',
+const PROVIDERS_OFF = { schemaVersion: 'mediflow.provider-egress-status.v2', revision: `sha256_${'0'.repeat(64)}`, origin: 'default', pending: null,
     controllerDeclaration: null, functions: [{ functionId: 'dossier_step_entries', documents: 'synthetic_only', providers: (['openai', 'anthropic'] as const)
         .map(provider => ({ provider, enabled: false, model: null, patientDocuments: false, credentialConfigured: false })) }] };
 const status = buildFabricStatusSnapshot({ ollama: () => ({ status: 'denied', reason: 'missing' }) });

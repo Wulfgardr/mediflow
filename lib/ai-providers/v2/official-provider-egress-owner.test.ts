@@ -17,6 +17,7 @@ const OPENAI_TRANSPORT = `${V2}/openai-responses-official-transport.ts`;
 const ANTHROPIC_TRANSPORT = `${V2}/anthropic-messages-official-transport.ts`;
 const BROKER = `${V2}/provider-secret-broker.ts`;
 const BOUNDARY = 'lib/ai-provider-egress/provider-egress-boundary.ts';
+const SETTINGS_OWNER = 'lib/ai-provider-egress/provider-egress-settings-store.ts';
 const ALLOWED_VALUE_IMPORTERS: Readonly<Record<string, readonly string[]>> = {
     [OPENAI_ADAPTER]: [DISPATCH, OPENAI_TRANSPORT],
     [ANTHROPIC_ADAPTER]: [ANTHROPIC_TRANSPORT, DISPATCH],
@@ -26,6 +27,7 @@ const ALLOWED_VALUE_IMPORTERS: Readonly<Record<string, readonly string[]>> = {
     [DISPATCH]: [ANTHROPIC_ADAPTER, ANTHROPIC_TRANSPORT, `${V2}/document-synthesis-cloud-probe-composition.ts`, OPENAI_ADAPTER, OPENAI_TRANSPORT,
         BROKER, BOUNDARY],
     [BOUNDARY]: ['lib/ai-provider-egress/provider-egress-host.ts'],
+    [SETTINGS_OWNER]: ['app/api/settings/ai/provider-egress/route.ts', 'lib/ai-provider-egress/provider-egress-host.ts'],
 };
 const PROVIDER_HOSTS = /api\.openai\.com|api\.anthropic\.com/u;
 
@@ -89,11 +91,11 @@ function product(overlay: Readonly<Record<string, string>> = {}) {
     return { reachable, importers, text };
 }
 
-test('adattatori, trasporti, broker, punto di invio e confine si importano come valore solo dai file ammessi, in tutto ciò che entra nel prodotto', () => {
+test('adattatori, trasporti, broker, punto di invio, confine e proprietario delle impostazioni si importano come valore solo dai file ammessi, in tutto ciò che entra nel prodotto', () => {
     const { importers } = product();
     const actual = Object.fromEntries(Object.keys(ALLOWED_VALUE_IMPORTERS).map((target) => [target, importers(target)]));
     const expected = Object.fromEntries(Object.entries(ALLOWED_VALUE_IMPORTERS).map(([target, allowed]) => [target, [...allowed].sort()]));
-    assert.deepEqual(actual, expected, 'Adattatori, trasporti e broker si usano solo da official-provider-dispatch, che lo usano solo il confine e la sonda sintetica: passa da createProviderEgressBoundary o da providerEgressHost.');
+    assert.deepEqual(actual, expected, 'Adattatori, trasporti e broker si usano solo da official-provider-dispatch, che lo usano solo il confine e la sonda sintetica: passa da createProviderEgressBoundary o da providerEgressHost. Le impostazioni dei provider si affermano solo dalla rotta dedicata.');
 });
 
 test('gli indirizzi dei provider compaiono solo nei trasporti ufficiali', () => {
@@ -124,6 +126,7 @@ test('un import non ammesso si vede da qualunque file e con qualunque nome, anch
         { 'lib/zz.test-support.ts': "export * from './ai-providers/v2/official-provider-dispatch';\n", 'lib/zz.ts': "export * from './zz.test-support';\n" },
         { 'lib/zz.ts': "import { executeOpenAIResponsesV2 as run } from './ai-providers/v2/openai-responses-adapter';\nimport { createOpenAIResponsesOfficialHttpsTransport as make } from './ai-providers/v2/openai-responses-official-transport';\nexport const zz = [run, make];\n" },
         { 'plugins/zz.mjs': "export { createProviderSecretBrokerV2 } from '../lib/ai-providers/v2/provider-secret-broker.ts';\n" },
+        { 'lib/zz.ts': "import { writeProviderEgressSettings as affirm } from './ai-provider-egress/provider-egress-settings-store';\nexport const zz = affirm;\n" },
         { 'scripts/zz.mjs': "const { createProviderEgressBoundary } = await import('../lib/ai-provider-egress/provider-egress-boundary.ts');\nexport default createProviderEgressBoundary;\n" },
     ];
     for (const overlay of cases) {

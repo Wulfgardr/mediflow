@@ -3,53 +3,45 @@ import type Database from 'better-sqlite3';
 import { readSqliteArchiveGeneration } from '../archive-generation';
 import { buildAuditWriteInputFromRequest, writeAuditEventInTransaction } from '../security/audit';
 import {
-    applyProviderEgressSettingsChange, defaultProviderEgressSettings, parseStoredProviderEgressSettings, PROVIDER_EGRESS_SETTINGS_EVENT,
-    PROVIDER_EGRESS_SETTINGS_KEY, providerEgressChangeFlags, ProviderEgressSettingsError, serializeProviderEgressSettings,
+    applyProviderEgressSettingsChange, confirmedProviderEgressSettings, defaultProviderEgressSettings, parseStoredProviderEgressSettings,
+    PROVIDER_EGRESS_SETTINGS_EVENT, PROVIDER_EGRESS_SETTINGS_KEY, providerEgressChangeFlags, ProviderEgressSettingsError,
+    serializeProviderEgressSettings, unconfirmedProviderEgressSettings,
     type ProviderEgressSettings, type ProviderEgressSettingsChange,
 } from './provider-egress-settings';
 
 export type ProviderEgressSettingsActor = Readonly<{ request: Request; session: Parameters<typeof buildAuditWriteInputFromRequest>[1] }>;
-type AuditRow = { redacted_metadata: string | null };
+type Attestation = Readonly<{ revision: string; archiveGeneration: string }>;
+let attestation: Attestation | null = null;
 
-function latestSettingsEvent(connection: Database.Database): AuditRow | undefined {
-    return connection.prepare(`SELECT redacted_metadata FROM audit_events
-        WHERE event_type = ? AND outcome = 'success' ORDER BY rowid DESC LIMIT 1`).get(PROVIDER_EGRESS_SETTINGS_EVENT) as AuditRow | undefined;
-}
-function flags(row: AuditRow): readonly unknown[] {
-    try {
-        const metadata: unknown = JSON.parse(row.redacted_metadata ?? 'null');
-        const value = (metadata as { flags?: unknown } | null)?.flags;
-        return Array.isArray(value) ? value : [];
-    } catch { return []; }
-}
-
-/** A stored value counts only if it belongs to this archive and the latest successful settings event carries its revision; otherwise it is off. */
+/** Only what the dedicated route affirmed in this process, for this archive, counts; any other stored row is a choice to reconfirm. */
 export function readProviderEgressSettingsFrom(connection: Database.Database): ProviderEgressSettings {
     const row = connection.prepare('SELECT value FROM settings WHERE key = ?').get(PROVIDER_EGRESS_SETTINGS_KEY) as { value: string } | undefined;
     if (row === undefined) return defaultProviderEgressSettings();
     let stored: ReturnType<typeof parseStoredProviderEgressSettings>;
-    try { stored = parseStoredProviderEgressSettings(row.value); } catch { return defaultProviderEgressSettings('unattested'); }
-    if (stored.attestation.archiveGeneration !== readSqliteArchiveGeneration(connection)) return defaultProviderEgressSettings('restored');
-    const event = latestSettingsEvent(connection);
-    if (!event || !flags(event).includes(stored.settings.revision)) return defaultProviderEgressSettings('unattested');
-    return stored.settings;
+    try { stored = parseStoredProviderEgressSettings(row.value); } catch { return defaultProviderEgressSettings(); }
+    const affirmed = attestation;
+    if (affirmed && affirmed.revision === stored.revision && affirmed.archiveGeneration === readSqliteArchiveGeneration(connection)) {
+        return confirmedProviderEgressSettings(stored);
+    }
+    return unconfirmedProviderEgressSettings(stored);
 }
 
 type AuditTransaction = Parameters<typeof writeAuditEventInTransaction>[0];
 export function writeProviderEgressSettingsTo(connection: Database.Database, audit: AuditTransaction, expectedRevision: string,
     change: ProviderEgressSettingsChange, actor: ProviderEgressSettingsActor): ProviderEgressSettings {
-    return connection.transaction(() => {
+    const written = connection.transaction(() => {
         const before = readProviderEgressSettingsFrom(connection);
         if (before.revision !== expectedRevision) throw new ProviderEgressSettingsError('revision_conflict');
         const after = applyProviderEgressSettingsChange(before, change);
         writeAuditEventInTransaction(audit, buildAuditWriteInputFromRequest(actor.request, actor.session, {
             eventType: PROVIDER_EGRESS_SETTINGS_EVENT, outcome: 'success', subjectType: 'settings',
             redactedMetadata: { reasonCode: 'settings_updated', flags: [after.revision, ...providerEgressChangeFlags(change)] } }));
-        const value = serializeProviderEgressSettings(after, { archiveGeneration: readSqliteArchiveGeneration(connection) });
         connection.prepare('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-            .run(PROVIDER_EGRESS_SETTINGS_KEY, value);
-        return after;
+            .run(PROVIDER_EGRESS_SETTINGS_KEY, serializeProviderEgressSettings(after));
+        return { after, archiveGeneration: readSqliteArchiveGeneration(connection) };
     }).immediate();
+    attestation = Object.freeze({ revision: written.after.revision, archiveGeneration: written.archiveGeneration });
+    return written.after;
 }
 
 const database = () => import('../db-server');
