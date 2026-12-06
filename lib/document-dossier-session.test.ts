@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import {
     DossierAbortedError, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, evaluateDraftGroupIdentity, loadPatientDossier,
-    retryDossierExtraction, saveDossierReview,
+    readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
+import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
+import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { decideByPhysician, readDossierRecord, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
 import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
@@ -1259,4 +1261,38 @@ test('WUL-928: an unavailable catalog cannot commit a selected candidate and the
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.diagnoses, [
         { code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
     ]);
+});
+
+test('the Dossier inventories, preserves and rereads prescription occurrences from original PDF bytes', async () => {
+    const { ports, counts } = archive(patientsFixture(), new Map());
+    ports.extract = extractDossierSourceBytes;
+    const medication = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
+    const service = await syntheticPrescriptionPdf([prescriptionSheet('service')]);
+    const [group] = await buildDossierInventory(ports, [file('a.pdf', medication), file('b.pdf', service)], live);
+    assert.deepEqual(group.sources.map(({ prescription }) => prescription?.rows.map(({ role }) => role)), [
+        ['prescribed_medication', 'prescribed_medication'], ['requested_service', 'requested_service'],
+    ]);
+    assert.ok(group.sources.every(({ facts }) => facts.length === 0));
+    const patients = await ports.listPatients(live.signal);
+    assert.deepEqual(evaluateDraftGroupIdentity(group, patients, null).candidatePatientIds, ['pa']);
+    await assert.rejects(acquireDossierGroup(ports, { group, patientId: 'pb', confirmed: true, ...live }), DossierIdentityBlocked);
+    const stored = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual(stored.map(({ status }) => status), ['stored', 'stored']);
+    const view = await loadPatientDossier(ports, 'pa', live.signal);
+    assert.equal(view?.documents.length, 2);
+    for (const source of group.sources) {
+        const document = view!.documents.find(({ record }) => record.source.sha256 === source.sha256);
+        assert.ok(document);
+        const reopened = readDossierRecordPrescription(document.record);
+        assert.deepEqual(reopened, source.prescription);
+        const bytes = await ports.readAttachmentBytes(document.attachment.id, 'pa', live.signal);
+        assert.ok(bytes);
+        for (const row of reopened!.rows) {
+            assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes, row, signal: live.signal }), { status: 'verified', row });
+        }
+        const [row] = reopened!.rows;
+        const changed = source.fileName === 'a.pdf' ? service : medication;
+        assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes: changed, row, signal: live.signal }), { status: 'source_changed' });
+    }
+    assert.equal(counts().clinicalCreates, 0);
 });
