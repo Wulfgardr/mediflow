@@ -90,6 +90,8 @@ test('il codice di un rifiuto alla conferma corrisponde alla causa', async () =>
     assert.deepEqual(r.audits.map((entry) => entry[1]), ['consent_mismatch', 'consent_expired']);
 });
 
+const REMEMBERED = settingsModule.unconfirmedProviderEgressSettings(settingsModule.applyProviderEgressSettingsChange(
+    settingsModule.defaultProviderEgressSettings(), { kind: 'function', functionId: 'dossier_step_entries', provider: 'anthropic', enabled: true }));
 type SettingsRoute = { GET(): Promise<Response>; PUT(request: Request): Promise<Response> };
 function settingsRoute(write: (revision: string, change: unknown, actor: unknown) => Promise<settingsModule.ProviderEgressSettings>) {
     const audits: unknown[][] = [];
@@ -103,7 +105,7 @@ function settingsRoute(write: (revision: string, change: unknown, actor: unknown
             noStore: (value: unknown, status = 200) => TestNextResponse.json(value, { status }), PROVIDER_EGRESS_FAILURE: 'Operazione non disponibile.',
         },
         '@/lib/ai-provider-egress/provider-egress-settings': settingsModule,
-        '@/lib/ai-provider-egress/provider-egress-settings-store': { readProviderEgressSettings: async () => settingsModule.defaultProviderEgressSettings('restored'),
+        '@/lib/ai-provider-egress/provider-egress-settings-store': { readProviderEgressSettings: async () => REMEMBERED,
             writeProviderEgressSettings: write },
         '@/lib/ai-providers/v2/provider-qualified-models': qualifiedModels,
         '@/lib/security/server-auth': { requireSession: async () => OWNER, unauthorizedResponse: () => testApiFailure('unauthorized', 'x', 401) },
@@ -118,7 +120,7 @@ function settingsRoute(write: (revision: string, change: unknown, actor: unknown
 test('le impostazioni si scrivono solo con la revisione letta, e un conflitto è registrato come diniego', async () => {
     const writes: unknown[][] = [];
     const ok = settingsRoute(async (revision, change, actor) => { writes.push([revision, change, actor]);
-        return settingsModule.applyProviderEgressSettingsChange(settingsModule.defaultProviderEgressSettings(), change as settingsModule.ProviderEgressSettingsChange); });
+        return settingsModule.applyProviderEgressSettingsChange(REMEMBERED, change as settingsModule.ProviderEgressSettingsChange); });
     const change = { kind: 'function', functionId: 'dossier_step_entries', provider: 'openai', enabled: true };
     assert.equal((await ok.put(change)).status, 400);
     assert.equal(writes.length, 0);
@@ -126,6 +128,11 @@ test('le impostazioni si scrivono solo con la revisione letta, e un conflitto è
     assert.equal(written.status, 200);
     assert.equal(writes[0][0], 'sha256_letta');
     assert.equal((writes[0][2] as { session: Session }).session, OWNER);
+
+    const reconfirm = await ok.put({ kind: 'reconfirm', revision: REMEMBERED.pending!.revision, expectedRevision: 'sha256_letta' });
+    assert.equal(reconfirm.status, 200);
+    assert.deepEqual(writes[1][1], { kind: 'reconfirm', revision: REMEMBERED.pending!.revision });
+    assert.equal((await ok.put({ kind: 'reconfirm', expectedRevision: 'sha256_letta' })).status, 400);
 
     const conflict = settingsRoute(async () => { throw new settingsModule.ProviderEgressSettingsError('revision_conflict'); });
     const refused = await conflict.put({ ...change, expectedRevision: 'sha256_vecchia' });
@@ -135,8 +142,10 @@ test('le impostazioni si scrivono solo con la revisione letta, e un conflitto è
 
 test('lo stato dice da dove vengono le impostazioni e che oggi escono solo documenti di prova', async () => {
     const { route } = settingsRoute(async () => { throw new Error('non usata'); });
-    const status = await (await route.GET()).json() as { origin: string; functions: { documents: string; providers: { patientDocuments: boolean; enabled: boolean }[] }[] };
-    assert.equal(status.origin, 'restored');
+    const status = await (await route.GET()).json() as { origin: string; pending: { revision: string; providers: string[] } | null;
+        functions: { documents: string; providers: { patientDocuments: boolean; enabled: boolean }[] }[] };
+    assert.equal(status.origin, 'to_reconfirm');
+    assert.deepEqual(status.pending, { revision: REMEMBERED.pending?.revision, controllerDeclaration: null, providers: ['anthropic'] });
     assert.equal(status.functions[0].documents, 'synthetic_only');
     assert.deepEqual(status.functions[0].providers.map((item) => [item.enabled, item.patientDocuments]), [[false, false], [false, false]]);
 });

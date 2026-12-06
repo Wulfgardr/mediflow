@@ -17,8 +17,8 @@ test('un fallimento dice se la richiesta è partita', () => {
     assert.equal(resultMessage({ outcome: 'provider_failed', sent: true }), 'Il provider non ha dato una risposta valida.');
 });
 
-test('impostazioni non autentiche o da un ripristino si dichiarano spente', () => {
-    assert.equal(ORIGIN_NOTICES.authentic, null);
-    assert.match(ORIGIN_NOTICES.unattested ?? '', /valgono come spente e senza dichiarazione/u);
-    assert.match(ORIGIN_NOTICES.restored ?? '', /ripristino: valgono come spente e senza dichiarazione/u);
+test('una scelta da riconfermare si dichiara spenta, una confermata no', () => {
+    assert.equal(ORIGIN_NOTICES.default, null);
+    assert.equal(ORIGIN_NOTICES.confirmed, null);
+    assert.match(ORIGIN_NOTICES.to_reconfirm ?? '', /resta spento finché non lo riconfermi/u);
 });

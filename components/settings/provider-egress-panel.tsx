@@ -1,7 +1,7 @@
 'use client';
 import { useState, useSyncExternalStore } from 'react';
 import { createProviderEgressBrowser, type ProviderEgressStatus } from '@/lib/ai-provider-egress/provider-egress-browser';
-import { ORIGIN_NOTICES, resultMessage } from '@/lib/ai-provider-egress/provider-egress-messages';
+import { ORIGIN_NOTICES, RESTART_NOTICE, resultMessage } from '@/lib/ai-provider-egress/provider-egress-messages';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from './settings-ui';
 import styles from './provider-egress-panel.module.css';
 
@@ -14,14 +14,23 @@ const DOCUMENTS = [
 const RESULT_LABELS: Readonly<Record<string, string>> = {
     presentable: 'Presentabile', presentable_with_doubts: 'Con dubbi', discarded: 'Scartata',
 };
-export function ProviderEgressFunctionCard({ status, busy, onToggle }: Readonly<{
-    status: ProviderEgressStatus | null; busy: boolean; onToggle(provider: 'openai' | 'anthropic', enabled: boolean): void;
+export function ProviderEgressFunctionCard({ status, busy, onToggle, onReconfirm }: Readonly<{
+    status: ProviderEgressStatus | null; busy: boolean; onToggle(provider: 'openai' | 'anthropic', enabled: boolean): void; onReconfirm(): void;
 }>) {
     const providers = status?.functions[0]?.providers ?? [];
     const originNotice = status ? ORIGIN_NOTICES[status.origin] : null;
+    const pending = status?.pending ?? null;
     return <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-function">
         <h2 id="provider-egress-function">Voci proposte dai documenti</h2>
         {originNotice ? <p role="status" data-testid="provider-egress-origin">{originNotice}</p> : null}
+        {pending ? <div data-testid="provider-egress-pending">
+            <p>Scelta salvata: {pending.providers.length ? `${pending.providers.map((item) => PROVIDER_NAMES[item]).join(' e ')} acceso` : 'nessun provider acceso'}.</p>
+            {pending.controllerDeclaration ? <p>Dichiarazione salvata. Base giuridica: {pending.controllerDeclaration.legalBasis}. Accordo con il fornitore: {pending.controllerDeclaration.processorAgreement}. Ritenzione: {pending.controllerDeclaration.retention}.</p> : null}
+            <div className={styles.actions}>
+                <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy} onClick={onReconfirm}>Riconferma</button>
+            </div>
+        </div> : null}
+        {providers.some((item) => item.enabled) ? <p data-testid="provider-egress-restart">{RESTART_NOTICE}</p> : null}
         {status?.functions[0]?.documents === 'synthetic_only' ? <p>Oggi esce solo un documento di prova: i documenti dei pazienti restano sul Mac.</p> : null}
         {status ? <ul className={styles.rows}>
             {providers.map((item) => <li key={item.provider} className={styles.row} data-testid={`provider-egress-${item.provider}`}>
@@ -45,7 +54,8 @@ export function ProviderEgressPanel() {
     const message = result ? resultMessage(result) : null;
 
     return <div className={styles.panel}>
-        <ProviderEgressFunctionCard status={view.status} busy={view.busy} onToggle={(item, enabled) => void client.setFunction(item, enabled)} />
+        <ProviderEgressFunctionCard status={view.status} busy={view.busy} onToggle={(item, enabled) => void client.setFunction(item, enabled)}
+            onReconfirm={() => void client.reconfirm()} />
 
         <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-declaration">
             <h2 id="provider-egress-declaration">Dichiarazione del titolare</h2>

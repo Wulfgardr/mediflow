@@ -19,9 +19,9 @@ type Stored = Readonly<{
     functions: Readonly<Record<ProviderEgressFunction, Readonly<Record<ProviderEgressProvider, boolean>>>>;
     controllerDeclaration: ControllerDeclaration | null;
 }>;
-export type ProviderEgressSettingsOrigin = 'default' | 'authentic' | 'unattested' | 'restored';
-export type ProviderEgressSettings = Stored & Readonly<{ revision: string; origin: ProviderEgressSettingsOrigin }>;
-export type ProviderEgressAttestation = Readonly<{ archiveGeneration: string }>;
+export type ProviderEgressSettingsOrigin = 'default' | 'confirmed' | 'to_reconfirm';
+export type ProviderEgressStoredSettings = Stored & Readonly<{ revision: string }>;
+export type ProviderEgressSettings = ProviderEgressStoredSettings & Readonly<{ origin: ProviderEgressSettingsOrigin; pending: ProviderEgressStoredSettings | null }>;
 
 export class ProviderEgressSettingsError extends Error {
     constructor(public readonly code: 'settings_invalid' | 'revision_conflict') {
@@ -51,12 +51,20 @@ const allOff = () => Object.freeze(Object.fromEntries(PROVIDER_EGRESS_FUNCTIONS.
     Object.freeze(Object.fromEntries(PROVIDER_EGRESS_PROVIDERS.map((provider) => [provider, false])))]))) as Stored['functions'];
 const revisionOf = (stored: Stored) => `sha256_${createHash('sha256').update(JSON.stringify(stored)).digest('hex')}`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-function settingsOf(stored: Stored, origin: ProviderEgressSettingsOrigin): ProviderEgressSettings {
-    return Object.freeze({ ...stored, revision: revisionOf(stored), origin });
+const storedOf = (stored: Stored): ProviderEgressStoredSettings => Object.freeze({ ...stored, revision: revisionOf(stored) });
+const offContent = (): Stored => Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: allOff(), controllerDeclaration: null });
+export function defaultProviderEgressSettings(): ProviderEgressSettings {
+    return Object.freeze({ ...storedOf(offContent()), origin: 'default', pending: null });
 }
-export function defaultProviderEgressSettings(origin: Exclude<ProviderEgressSettingsOrigin, 'authentic'> = 'default'): ProviderEgressSettings {
-    return settingsOf(Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: allOff(), controllerDeclaration: null }), origin);
+export function confirmedProviderEgressSettings(stored: ProviderEgressStoredSettings): ProviderEgressSettings {
+    return Object.freeze({ ...storedOf(storedContent(stored)), origin: 'confirmed', pending: null });
+}
+/** Remembered but not affirmed in this process: off and without declaration until the physician reconfirms it. */
+export function unconfirmedProviderEgressSettings(remembered: ProviderEgressStoredSettings): ProviderEgressSettings {
+    const pending = storedOf(storedContent(remembered));
+    const off = storedOf(offContent());
+    if (pending.revision === off.revision) return defaultProviderEgressSettings();
+    return Object.freeze({ ...off, origin: 'to_reconfirm', pending });
 }
 function storedContent(value: Record<string, unknown>): Stored {
     if (value.schema !== PROVIDER_EGRESS_SETTINGS_SCHEMA) return invalid();
@@ -69,40 +77,40 @@ function storedContent(value: Record<string, unknown>): Stored {
     return Object.freeze({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions: read, controllerDeclaration: declaration(value.controllerDeclaration) });
 }
 
-/** Parses a stored row. The result is a claim: only the store decides whether it is authentic. */
-export function parseStoredProviderEgressSettings(raw: string): Readonly<{ settings: ProviderEgressSettings; attestation: ProviderEgressAttestation }> {
+/** Parses a stored row. The row only remembers a choice: it never makes the choice valid. */
+export function parseStoredProviderEgressSettings(raw: string): ProviderEgressStoredSettings {
     if (typeof raw !== 'string' || raw.length > 8_192) return invalid();
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { return invalid(); }
-    const value = exact(parsed, ['schema', 'functions', 'controllerDeclaration', 'attestation']);
-    const attestation = exact(value.attestation, ['archiveGeneration']);
-    if (typeof attestation.archiveGeneration !== 'string' || !UUID.test(attestation.archiveGeneration)) return invalid();
-    return Object.freeze({ settings: settingsOf(storedContent(value), 'authentic'),
-        attestation: Object.freeze({ archiveGeneration: attestation.archiveGeneration }) });
+    return storedOf(storedContent(exact(parsed, ['schema', 'functions', 'controllerDeclaration'])));
 }
 
 export type ProviderEgressSettingsChange =
     | Readonly<{ kind: 'function'; functionId: ProviderEgressFunction; provider: ProviderEgressProvider; enabled: boolean }>
     | Readonly<{ kind: 'declare'; legalBasis: string; processorAgreement: string; retention: string; declaredAt: string }>
-    | Readonly<{ kind: 'withdraw_declaration' }>;
+    | Readonly<{ kind: 'withdraw_declaration' }>
+    | Readonly<{ kind: 'reconfirm'; revision: string }>;
 
 export function applyProviderEgressSettingsChange(before: ProviderEgressSettings, change: ProviderEgressSettingsChange): ProviderEgressSettings {
+    if (change.kind === 'reconfirm') {
+        if (!before.pending || before.pending.revision !== change.revision) throw new ProviderEgressSettingsError('revision_conflict');
+        return confirmedProviderEgressSettings(before.pending);
+    }
     const functions = change.kind === 'function'
         ? { ...before.functions, [change.functionId]: { ...before.functions[change.functionId], [change.provider]: change.enabled } }
         : before.functions;
     const controllerDeclaration = change.kind === 'declare'
         ? { legalBasis: change.legalBasis, processorAgreement: change.processorAgreement, retention: change.retention, declaredAt: change.declaredAt }
         : change.kind === 'withdraw_declaration' ? null : before.controllerDeclaration;
-    return settingsOf(storedContent(JSON.parse(JSON.stringify({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions, controllerDeclaration }))), 'authentic');
+    return confirmedProviderEgressSettings(storedOf(storedContent(JSON.parse(JSON.stringify({ schema: PROVIDER_EGRESS_SETTINGS_SCHEMA, functions, controllerDeclaration })))));
 }
 
 export function providerEgressChangeFlags(change: ProviderEgressSettingsChange): string[] {
     return change.kind === 'function' ? [change.functionId, `provider_${change.provider}`, change.enabled ? 'enabled' : 'disabled'] : [change.kind];
 }
 
-export function serializeProviderEgressSettings(settings: ProviderEgressSettings, attestation: ProviderEgressAttestation): string {
-    return JSON.stringify({ schema: settings.schema, functions: settings.functions, controllerDeclaration: settings.controllerDeclaration,
-        attestation: { archiveGeneration: attestation.archiveGeneration } });
+export function serializeProviderEgressSettings(settings: ProviderEgressStoredSettings): string {
+    return JSON.stringify({ schema: settings.schema, functions: settings.functions, controllerDeclaration: settings.controllerDeclaration });
 }
 
 export function isProviderEgressFunction(value: unknown): value is ProviderEgressFunction {

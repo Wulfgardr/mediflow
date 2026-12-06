@@ -1,7 +1,9 @@
+export type ProviderEgressDeclarationView = Readonly<{ legalBasis: string; processorAgreement: string; retention: string; declaredAt: string }>;
 export type ProviderEgressStatus = Readonly<{
     revision: string;
-    origin: 'default' | 'authentic' | 'unattested' | 'restored';
-    controllerDeclaration: Readonly<{ legalBasis: string; processorAgreement: string; retention: string; declaredAt: string }> | null;
+    origin: 'default' | 'confirmed' | 'to_reconfirm';
+    controllerDeclaration: ProviderEgressDeclarationView | null;
+    pending: Readonly<{ revision: string; controllerDeclaration: ProviderEgressDeclarationView | null; providers: readonly ('openai' | 'anthropic')[] }> | null;
     functions: readonly Readonly<{ functionId: 'dossier_step_entries'; documents: 'synthetic_only'; providers: readonly Readonly<{
         provider: 'openai' | 'anthropic'; enabled: boolean; model: string | null; patientDocuments: boolean; credentialConfigured: boolean;
     }>[] }>[];
@@ -57,6 +59,7 @@ export function createProviderEgressBrowser() {
         setFunction: (provider: 'openai' | 'anthropic', enabled: boolean) => change({ kind: 'function', functionId: 'dossier_step_entries', provider, enabled }),
         declare: (declaration: Readonly<{ legalBasis: string; processorAgreement: string; retention: string }>) => change({ kind: 'declare', ...declaration }),
         withdraw: () => change({ kind: 'withdraw_declaration' }),
+        reconfirm: () => change({ kind: 'reconfirm', revision: state.status?.pending?.revision }),
         prepare: (provider: 'openai' | 'anthropic', document: string) => run(async () => ({ result: null,
             disclosure: await call(`${ENDPOINT}/dossier-step-entries`, 'POST', { action: 'prepare', provider, document }) as ProviderEgressDisclosureView })),
         confirm: () => run(async () => {

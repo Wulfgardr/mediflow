@@ -22,10 +22,10 @@ export const DENIAL_LABELS: Readonly<Record<ProviderEgressDenial, string>> = {
 };
 export const ORIGIN_NOTICES: Readonly<Record<ProviderEgressStatus['origin'], string | null>> = {
     default: null,
-    authentic: null,
-    unattested: 'Le impostazioni salvate non risultano registrate da questa pagina: valgono come spente e senza dichiarazione.',
-    restored: 'Le impostazioni arrivano da un altro archivio o da un ripristino: valgono come spente e senza dichiarazione.',
+    confirmed: null,
+    to_reconfirm: 'Da riconfermare: dopo un riavvio o un ripristino di MediFlow l’invio resta spento finché non lo riconfermi.',
 };
+export const RESTART_NOTICE = 'Acceso fino al prossimo riavvio di MediFlow: poi va riconfermato una volta.';
 
 function isDenial(code: string | undefined): code is ProviderEgressDenial {
     return code !== undefined && Object.hasOwn(DENIAL_LABELS, code);
