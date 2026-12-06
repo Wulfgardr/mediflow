@@ -130,6 +130,7 @@ test('locates standard Type1 text without a FontDescriptor using the production 
         assert.ok(header);
         const width = Number(header[1]), height = Number(header[2]);
         const pixels = raster.stdout.subarray(header[0].length);
+        const substituteFontTolerance = Math.ceil(0.1 * 14 * 288 / 72);
         assert.equal(pixels.length, width * height);
         for (const [index, { bounds, text }] of page.steps.entries()) {
             assert.ok(bounds);
@@ -138,9 +139,8 @@ test('locates standard Type1 text without a FontDescriptor using the production 
             for (let y = Math.floor(height * (center - 0.075)); y < Math.ceil(height * (center + 0.055)); y++) {
                 for (let x = 0; x < width; x++) {
                     if (pixels[y * width + x] > 128) continue;
-                    const tolerance = 4;
-                    assert.ok(x >= width * bounds.x - tolerance && x <= width * (bounds.x + bounds.width) + tolerance
-                        && y >= height * bounds.y - tolerance && y <= height * (bounds.y + bounds.height) + tolerance,
+                    assert.ok(x >= width * bounds.x - substituteFontTolerance && x <= width * (bounds.x + bounds.width) + substituteFontTolerance
+                        && y >= height * bounds.y - substituteFontTolerance && y <= height * (bounds.y + bounds.height) + substituteFontTolerance,
                     `${fonts[pageIndex]} ${text}: pixel ${x},${y} outside ${JSON.stringify(bounds)}`);
                     ink++;
                 }
