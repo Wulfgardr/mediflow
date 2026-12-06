@@ -142,6 +142,7 @@ export const FABRIC_CAPABILITY_LABELS: Readonly<Record<FabricCapabilityId, strin
     ocr: 'Lettura di scansioni e immagini',
     treatment_reasoning: 'Revisione del trattamento',
     dossier_step_entries: 'Voci proposte dai documenti',
+    patient_summary_synthesis: 'Testo dal riepilogo con fonti',
     icd_lookup: 'Ricerca diagnosi ICD-11',
     aifa_drug_search: 'Ricerca farmaci AIFA',
     service_prescription_matching: 'Abbinamento delle prestazioni',

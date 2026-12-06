@@ -1,3 +1,4 @@
+import { hasActiveDossierAcquisition } from '@/lib/dossier-acquisition-journal';
 import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -177,10 +178,11 @@ export async function DELETE(
         const parsed = parseApiBody(attachmentDeleteSchema, body.value);
         if (!parsed.ok) return parsed.response;
         const { patientId, expected, expectedCollection } = parsed.data;
-        const deleted = dbServer.transaction((tx): 'deleted' | 'stale' => {
+        const deleted = dbServer.transaction((tx): 'deleted' | 'stale' | 'referenced' => {
             assertAttachmentExpected(tx, id, patientId, expected);
             if (!attachmentCollectionMatches(tx, patientId, expectedCollection)) return 'stale';
             assertAttachmentNotHeld(tx, patientId, id);
+            if (hasActiveDossierAcquisition(tx, patientId, id)) return 'referenced';
             const result = tx.delete(attachments).where(and(eq(attachments.id, id),
                 eq(attachments.patientId, patientId), eq(attachments.documentSourceRef, expected.sourceRef),
                 eq(attachments.documentRevision, expected.revision), eq(attachments.documentFreshnessEpoch, expected.freshnessEpoch))).run();
@@ -188,6 +190,7 @@ export async function DELETE(
             writeAttachmentWebAudit(tx, request, session, 'attachment.deleted', id);
             return 'deleted';
         }, { behavior: 'immediate' });
+        if (deleted === 'referenced') return NextResponse.json({ error: 'Risolvi le voci acquisite prima di rimuovere il documento.', code: 'DOSSIER_SOURCE_IN_USE' }, { status: 409 });
         if (deleted === 'stale') return NextResponse.json({ error: ATTACHMENT_COLLECTION_CHANGED_ERROR, code: ATTACHMENT_COLLECTION_CHANGED }, { status: 409 });
         return NextResponse.json({ success: true });
     } catch (error) {

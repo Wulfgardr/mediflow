@@ -14,6 +14,7 @@ import { GENERATIVE_JSON_SCHEMAS } from './generative-json-schemas';
 import { DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA } from './document-synthesis-json-schema';
 import { PATIENT_INSIGHT_JSON_SCHEMA, SMART_IMPORT_JSON_SCHEMA } from './extraction-json-schemas';
 import { DOSSIER_STEP_ENTRIES_JSON_SCHEMA } from '../domain/documents/dossier-step-entries-contract';
+import { PATIENT_SUMMARY_SYNTHESIS_JSON_SCHEMA } from '../patient-summary-synthesis-schema';
 import { validateGenerativeJson } from './generative-json-validation';
 import ts from 'typescript';
 import path from 'node:path';
@@ -23,6 +24,7 @@ const expected = {
     smart_import: SMART_IMPORT_JSON_SCHEMA,
     document_synthesis_v2: DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA,
     dossier_step_entries: DOSSIER_STEP_ENTRIES_JSON_SCHEMA,
+    patient_summary_synthesis: PATIENT_SUMMARY_SYNTHESIS_JSON_SCHEMA,
 } as const;
 for (const [responseFormat, schema] of Object.entries(expected)) {
     test(`${responseFormat} serializza esattamente il contratto condiviso`, () => {
@@ -75,5 +77,14 @@ test('lo schema delle voci dai passi valida le risposte del contratto e rifiuta 
     assert.doesNotThrow(() => validateGenerativeJson('dossier_step_entries', JSON.stringify(valid)));
     for (const invalid of [{ ...valid, extra: true }, { ...valid, entries: [{ ...entry, status: 'performed' }] }, { ...valid, entries: [{ ...entry, confidence: 1 }] }, { ...valid, entries: [{ ...entry, steps: [] }] }]) {
         assert.throws(() => validateGenerativeJson('dossier_step_entries', JSON.stringify(invalid)));
+    }
+});
+
+test('lo schema del testo dal riepilogo rifiuta campi estranei, frasi senza righe e righe non intere', () => {
+    const valid = { abstention: 'none', sentences: [{ text: 'Ramipril 5 mg.', lines: [3] }], declaredMissing: [7] };
+    assert.doesNotThrow(() => validateGenerativeJson('patient_summary_synthesis', JSON.stringify(valid)));
+    for (const invalid of [{ ...valid, extra: true }, { ...valid, sentences: [{ text: 'x', lines: [] }] }, { ...valid, sentences: [{ text: 'x', lines: ['3'] }] },
+        { ...valid, sentences: [{ text: 'x', lines: [3], confidence: 1 }] }, { ...valid, abstention: 'maybe' }, { ...valid, declaredMissing: [0] }]) {
+        assert.throws(() => validateGenerativeJson('patient_summary_synthesis', JSON.stringify(invalid)));
     }
 });

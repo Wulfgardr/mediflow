@@ -11,8 +11,8 @@
     "lib/agent-visit-review.ts": "ddb6b2b225cb9218c3ae0861cdae0101b46e27fa79b9ee750bbf03399243c5ad",
     "lib/archive-generation.ts": "0e35f093dd5c20c6aa4f374b95aa2e775d7262d1c7a9e459bc82b494abbfa6e2",
     "lib/backup-restore-executor.ts": "a259c2c1908ea671826a0b7295648c211c507d24317da3f69f8e894269c753a8",
-    "lib/entry-write-operation.ts": "cc758c752d0fbcb587c2f9c76b78241463a6ee31c326ea19b16b493988680b5c",
+    "lib/entry-write-operation.ts": "9ce0058693f8bc66027eee1d565564993f2a823fa13af6970a16416559da8652",
     "lib/security/archive-session-generation.ts": "a2f58006964de24ec6452f383132ff9b7faf58f8b173c38e55fb48e65e187248"
   },
-  "filesSha256": "58166fa1e25dec8bec3170198d90e0999646160e5d30dee6ac65fd1bdcb8b416"
+  "filesSha256": "e64cc4f15dcb4f7cfd1222966d5ea3ef0b6e13c66bfb316052ff307d5cc76931"
 }

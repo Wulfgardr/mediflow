@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cdaDocumentDateEvidenceSchema, cdaHeaderDateSchema } from './dossier-cda-date';
-import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_STEPS,
+import { readDossierStepMap, DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_STEPS,
     readDossierStepBounds, type DossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -33,6 +33,7 @@ const structuredSchema = z.strictObject({
         birthTime: label.nullable(),
     }),
     documentDate: cdaHeaderDateSchema.optional(),
+    completion: z.strictObject({ path: z.literal('/ClinicalDocument[1]/statusCode[1]/@code'), value: z.literal('completed') }).optional(),
     sections: z.array(sectionSchema).min(1).max(96),
 }).refine((value) => {
     const paths = value.sections.flatMap((section) => [section.path, ...section.codes.map((code) => code.path)]);
@@ -130,16 +131,19 @@ function spaceBetween(left: LocatedStepContent, right: LocatedStepContent): bool
     return right.bounds.x <= left.bounds.x || gap < -0.5 || gap >= MIN_INLINE_WORD_GAP;
 }
 
-function searchablePages(map: Extract<CdaPdfSteps, { kind: 'paged' }>): SearchablePage[] | null {
-    if (map.coverage === 'partial' || (map.schemaVersion !== undefined && map.schemaVersion !== 1)
+function searchablePages(map: Extract<CdaPdfSteps, { kind: 'paged' }>, review = false): SearchablePage[] | null {
+    if ((!review && map.coverage === 'partial') || (map.schemaVersion !== undefined && map.schemaVersion !== 1)
         || map.pages.length > DOSSIER_MAP_MAX_PAGES) return null;
     const pages: SearchablePage[] = [];
     const ids = new Set<string>();
     const utf8 = new TextEncoder();
     let textBytes = 0;
     for (const [index, page] of map.pages.entries()) {
-        if (page.page !== index + 1 || page.status !== 'located' || page.coverage === 'partial'
-            || !page.steps.length || ids.size + page.steps.length > DOSSIER_MAP_MAX_STEPS) return null;
+        if (page.page !== index + 1 || ids.size + page.steps.length > DOSSIER_MAP_MAX_STEPS) return null;
+        if (page.status !== 'located' || !page.steps.length || (!review && page.coverage === 'partial')) {
+            if (review) continue;
+            return null;
+        }
         const searchable: SearchablePage = { page: page.page, steps: [], text: '', starts: new Map(), ends: new Map() };
         for (const step of page.steps) {
             if (textBytes + step.text.length > DOSSIER_MAP_MAX_CONTENT_BYTES || !step.id || step.id.length > 512 || ids.has(step.id)
@@ -213,7 +217,16 @@ export function linkCdaPagePassages(source: DossierCda | undefined, map: CdaPdfS
     if (source?.status !== 'structured' || source.coverage === 'partial' || source.sections.some((section) => section.codesOmitted)
         || map?.kind !== 'paged'
         || map.sourceSha256 !== source.sourceSha256) return linked;
-    const pages = searchablePages(map);
+    return linkSearchableCdaPassages(source, searchablePages(map));
+}
+
+export function linkCdaReviewPassages(source: StructuredCda, value: unknown): ReadonlyMap<string, CdaPageReference> {
+    const map = readDossierStepMap(value, source.sourceSha256);
+    return linkSearchableCdaPassages(source, map?.kind === 'paged' ? searchablePages(map, true) : null);
+}
+
+function linkSearchableCdaPassages(source: StructuredCda, pages: readonly SearchablePage[] | null) {
+    const linked = new Map<string, CdaPageReference>();
     if (!pages) return linked;
     const sections = new Map<string, CdaSection | null>();
     for (const section of source.sections) {

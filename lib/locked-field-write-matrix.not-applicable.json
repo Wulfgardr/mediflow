@@ -307,6 +307,7 @@
     "POST agent-mandates/incoming": "agent-visit-application.test.ts",
     "POST agent-mandates/incoming/items": "agent-visit-application.test.ts",
     "POST auth/native/patient-document": "patient-document-create-command.test.ts",
+    "POST documents/dossier-acquisition": "dossier-acquisition-protocol.test.ts",
     "POST patients/document-create": "patient-document-create-command.test.ts",
     "POST patients/[id]/visit-commit": "visit-commit.test.ts",
     "POST patients/[id]/notes-commit": "patient-profile-review.test.ts"
