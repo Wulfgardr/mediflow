@@ -4,7 +4,8 @@ import { db, type ClinicalEntry, type ServicePrescription } from './db';
 import { notifyDbChange } from './live-query';
 import { encodeBase64 } from './security/attachment-file-envelope';
 import { isLockedDataPlaceholder } from './locked-field-guard';
-import { dossierAcquisitionReceiptSchema, dossierReview, type DossierAcquisitionCandidate } from './domain/documents/dossier-acquisition';
+import { dossierAcquisitionReceiptSchema } from './dossier-acquisition-receipt';
+import { dossierReview, type DossierAcquisitionCandidate } from './domain/documents/dossier-acquisition';
 import type { DossierAcquisitionCommit, DossierAcquisitionRequest } from './dossier-acquisition-protocol';
 
 type Target = Pick<DossierAcquisitionRequest, 'patientId' | 'attachmentId'>;
