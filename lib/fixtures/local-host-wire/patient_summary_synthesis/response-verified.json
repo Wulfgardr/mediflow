@@ -62,7 +62,7 @@
       "fallbackCount": 0
     }
   },
-  "sourceSignature": "4d3117c3de43b330ed9c326ceb70196c31cc2c0ef659ce4cfb189b85d788dc33",
+  "sourceSignature": "a861de4c1fb17f5859e2837730d31a95d65804b5462c39fcf4e4cf7c0ce7bd8c",
   "status": "current",
   "counts": {
     "shown": 4,
@@ -91,8 +91,8 @@
     {
       "index": 2,
       "lines": [
-        6,
-        7
+        8,
+        9
       ],
       "outcome": "shown",
       "discard": null
@@ -100,7 +100,7 @@
     {
       "index": 3,
       "lines": [
-        8
+        10
       ],
       "outcome": "shown",
       "discard": null
@@ -108,12 +108,12 @@
     {
       "index": 4,
       "lines": [
-        8
+        10
       ],
       "outcome": "discarded",
       "discard": {
         "code": "absence_as_negative",
-        "detail": "8"
+        "detail": "10"
       }
     },
     {
@@ -130,7 +130,7 @@
   ],
   "declaredMissing": [
     {
-      "line": 8,
+      "line": 10,
       "outcome": "accepted",
       "discard": null
     }

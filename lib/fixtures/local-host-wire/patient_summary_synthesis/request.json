@@ -1,6 +1,6 @@
 {
   "schemaVersion": "mediflow.patient-summary.synthesis.request.v1",
-  "sourceSignature": "4d3117c3de43b330ed9c326ceb70196c31cc2c0ef659ce4cfb189b85d788dc33",
+  "sourceSignature": "a861de4c1fb17f5859e2837730d31a95d65804b5462c39fcf4e4cf7c0ce7bd8c",
   "moment": "chart_opening",
   "language": "it",
   "limits": {
@@ -13,7 +13,7 @@
       "parent": null,
       "section": "da_sapere",
       "kind": "problem",
-      "text": "Problema: Scompenso cardiaco · I50.9",
+      "text": "Problema: Scompenso cardiaco · I50.9 · registrata il 2026-04-01",
       "date": "2026-04-01",
       "sources": [
         "scheda paziente (problemi): paziente-sintetico-sintesi"
@@ -24,7 +24,7 @@
       "parent": null,
       "section": "da_sapere",
       "kind": "therapy",
-      "text": "In corso: Furosemide 25 mg · 25 mg 1 cp al mattino",
+      "text": "In corso: Furosemide 25 mg · 25 mg 1 cp al mattino · registrata il 2026-04-01 · data d’inizio non nota",
       "date": "2026-04-01",
       "sources": [
         "terapie: terapia-furosemide"
@@ -35,7 +35,7 @@
       "parent": null,
       "section": "da_sapere",
       "kind": "therapy",
-      "text": "In corso: Ramipril 5 mg · 5 mg 1 cp/die",
+      "text": "In corso: Ramipril 5 mg · 5 mg 1 cp/die · registrata il 2026-04-01 · data d’inizio non nota",
       "date": "2026-04-01",
       "sources": [
         "terapie: terapia-ramipril"
@@ -46,7 +46,7 @@
       "parent": null,
       "section": "cambiato",
       "kind": "new_value",
-      "text": "Fuori intervallo: Potassio (K) · 5,8 mmol/L · alto",
+      "text": "Fuori intervallo: Potassio (K) · 5,8 mmol/L · alto · misurata il 2026-04-09",
       "date": "2026-04-09",
       "sources": [
         "parametri: potassio-9"
@@ -57,7 +57,7 @@
       "parent": null,
       "section": "cambiato",
       "kind": "new_value",
-      "text": "Valore nuovo: Creatinina · 1,2 mg/dL",
+      "text": "Valore nuovo: Creatinina · 1,2 mg/dL · misurata il 2026-04-09",
       "date": "2026-04-09",
       "sources": [
         "parametri: creatinina-9"
@@ -66,27 +66,49 @@
     {
       "number": 6,
       "parent": null,
+      "section": "risultati",
+      "kind": "latest_value",
+      "text": "Ultimo valore: Creatinina · 1,2 mg/dL · misurata il 2026-04-09",
+      "date": "2026-04-09",
+      "sources": [
+        "parametri: creatinina-9"
+      ]
+    },
+    {
+      "number": 7,
+      "parent": null,
+      "section": "risultati",
+      "kind": "latest_value",
+      "text": "Fuori intervallo: Potassio (K) · 5,8 mmol/L · alto · misurata il 2026-04-09",
+      "date": "2026-04-09",
+      "sources": [
+        "parametri: potassio-9"
+      ]
+    },
+    {
+      "number": 8,
+      "parent": null,
       "section": "in_sospeso",
       "kind": "checkup",
-      "text": "Controllo: Ambulatorio scompenso, ore 10:30",
+      "text": "Controllo: Ambulatorio scompenso, ore 10:30 · previsto per il 2026-04-30",
       "date": "2026-04-30",
       "sources": [
         "controlli: controllo-cardiologico"
       ]
     },
     {
-      "number": 7,
+      "number": 9,
       "parent": null,
       "section": "in_sospeso",
       "kind": "service_awaiting_report",
-      "text": "Senza referto: Ecocardiogramma transtoracico",
+      "text": "Prenotata: Ecocardiogramma transtoracico · senza referto · prescritta il 2026-04-06",
       "date": "2026-04-06",
       "sources": [
         "prestazioni: eco-prenotato"
       ]
     },
     {
-      "number": 8,
+      "number": 10,
       "parent": null,
       "section": "mancanti",
       "kind": "missing",

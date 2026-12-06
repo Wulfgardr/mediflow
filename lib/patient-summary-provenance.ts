@@ -3,12 +3,14 @@ import {
     DOSSIER_FACT_KIND_LABELS, DOSSIER_FACT_TARGET, readDossierRecord,
     type DossierFact, type DossierRecord,
 } from '@/lib/domain/documents/dossier-import';
+import type { DocumentDecisionClassification } from '@/lib/domain/documents/document-decision';
 import { recordDate } from './patient-therapy-changes';
 
 export type SummaryRecordTable =
     | 'patients' | 'entries' | 'therapies' | 'observations' | 'checkups' | 'service_prescriptions' | 'prosthetic_prescriptions' | 'attachments';
 
-export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: 'allergies' | 'diagnoses' }>;
+export type SummaryPatientField = 'allergies' | 'diagnoses' | 'exemptions';
+export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: SummaryPatientField }>;
 export type SummaryCollectionSource = Readonly<{ kind: 'collection'; table: SummaryRecordTable; patientId: string }>;
 export type SummaryDocumentSource = Readonly<{ kind: 'document'; attachmentId: string; name: string; page: number | null; step: string | null }>;
 export type SummarySource = SummaryRecordSource | SummaryCollectionSource | SummaryDocumentSource;
@@ -24,12 +26,26 @@ export type DerivedRecord = Readonly<{
     source: SummaryDocumentSource;
 }>;
 
+export type DocumentFactView = Readonly<{
+    factId: string;
+    kind: DossierFact['kind'];
+    decision: DossierFact['decision'];
+    negated: boolean;
+    values: Readonly<Record<string, string>>;
+    recordId: string | null;
+    source: SummaryDocumentSource;
+}>;
+
 export type DocumentProvenance = Readonly<{
     attachmentId: string;
     name: string;
     arrivedAt: Date | null;
+    documentDate: Date | null;
+    classification: DocumentDecisionClassification | null;
     readable: boolean;
+    dossier: boolean;
     derived: readonly DerivedRecord[];
+    facts: readonly DocumentFactView[];
     pendingFacts: number;
 }>;
 
@@ -54,6 +70,12 @@ function factLocation(record: DossierRecord, fact: DossierFact): { page: number 
     return { page: paged && fact.evidence ? fact.evidence.unit : null, step: null };
 }
 
+function isoDay(value: string): Date | null {
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return null;
+    const date = new Date(`${value}T12:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? date : null;
+}
+
 function readAttachmentDossier(attachment: Attachment): DossierRecord | null | 'invalid' {
     const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
     return read.status === 'present' ? read.record : read.status === 'invalid' ? 'invalid' : null;
@@ -66,17 +88,24 @@ export function documentProvenance(patientId: string, attachments: readonly Atta
         .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
     for (const attachment of ordered) {
         const record = readAttachmentDossier(attachment);
-        const facts = record && record !== 'invalid' ? record.facts : [];
-        const derived = facts.flatMap((fact): DerivedRecord[] => {
-            if (!fact.recordId || (fact.decision !== 'accepted' && fact.decision !== 'already_present') || record === null || record === 'invalid') return [];
-            const source: SummaryDocumentSource = { kind: 'document', attachmentId: attachment.id, name: attachment.name, ...factLocation(record, fact) };
-            return [{ factId: fact.factId, kind: fact.kind, kindLabel: DOSSIER_FACT_KIND_LABELS[fact.kind], target: DOSSIER_FACT_TARGET[fact.kind],
-                recordId: fact.recordId, title: factTitle(fact), source }];
+        const dossier = record && record !== 'invalid' ? record : null;
+        const facts = dossier ? dossier.facts : [];
+        const views = dossier ? facts.map((fact): DocumentFactView => ({
+            factId: fact.factId, kind: fact.kind, decision: fact.decision, negated: fact.negated, values: fact.values, recordId: fact.recordId ?? null,
+            source: { kind: 'document', attachmentId: attachment.id, name: attachment.name, ...factLocation(dossier, fact) },
+        })) : [];
+        const derived = views.flatMap((view, position): DerivedRecord[] => {
+            const fact = facts[position];
+            if (!view.recordId || (view.decision !== 'accepted' && view.decision !== 'already_present')) return [];
+            return [{ factId: view.factId, kind: view.kind, kindLabel: DOSSIER_FACT_KIND_LABELS[view.kind], target: DOSSIER_FACT_TARGET[view.kind],
+                recordId: view.recordId, title: factTitle(fact), source: view.source }];
         });
         for (const item of derived) byRecord.set(item.recordId, [...(byRecord.get(item.recordId) ?? []), item.source]);
         documents.set(attachment.id, {
             attachmentId: attachment.id, name: attachment.name, arrivedAt: recordDate(attachment.createdAt),
-            readable: record !== 'invalid', derived, pendingFacts: facts.filter(fact => fact.decision === 'pending').length,
+            documentDate: dossier?.documentDate ? isoDay(dossier.documentDate.value) : null,
+            classification: typeof dossier?.classification === 'string' ? dossier.classification : null,
+            readable: record !== 'invalid', dossier: dossier !== null, derived, facts: views, pendingFacts: facts.filter(fact => fact.decision === 'pending').length,
         });
     }
     return { documents, byRecord };
