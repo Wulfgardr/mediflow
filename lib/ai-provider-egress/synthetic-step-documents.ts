@@ -24,5 +24,5 @@ function registeredRequests(): ReadonlySet<string> {
 
 /** True only for a request equal, field by field and in every step, to the request built from one of the registered synthetic documents. */
 export function isSyntheticStepRequest(request: DossierStepEntriesRequest): boolean {
-    try { return registeredRequests().has(JSON.stringify(request)); } catch { return false; }
+    try { return registeredRequests().has(JSON.stringify(structuredClone(request))); } catch { return false; }
 }
