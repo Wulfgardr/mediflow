@@ -447,18 +447,18 @@ function outlinesForPage(page, operators, fonts, ops) {
 
 function outlineTextBounds(item, glyphs, viewport) {
     if (!glyphs) return null;
-    let bottom = 0, top = 0, before = 0, after = 0;
+    let before = 0, after = 0;
     for (const character of item.str.normalize('NFC')) {
         if (character === ' ') continue;
         const glyph = glyphs.get(character);
         if (!glyph) return null;
-        const [left, low, right, high] = glyph.box;
+        const [left, , right] = glyph.box;
         before = Math.min(before, left);
         after = Math.max(after, right - glyph.width * PDFJS_DEFAULT_FONT_MATRIX[0]);
-        bottom = Math.min(bottom, low);
-        top = Math.max(top, high);
     }
-    return normalizedTextBounds(item, [bottom, top], viewport, [before, after]);
+    const boxes = [...glyphs.values()].flatMap((glyph) => glyph ? [glyph.box] : []);
+    const fontExtent = [Math.min(0, ...boxes.map(([, low]) => low)), Math.max(0, ...boxes.map(([, , , high]) => high))];
+    return normalizedTextBounds(item, fontExtent, viewport, [before, after]);
 }
 
 async function loadFallbackBounds(page, pending, pdfjs, viewport) {
