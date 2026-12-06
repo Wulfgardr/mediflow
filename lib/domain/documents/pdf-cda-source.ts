@@ -33,6 +33,7 @@ const structuredSchema = z.strictObject({
         birthTime: label.nullable(),
     }),
     documentDate: cdaHeaderDateSchema.optional(),
+    completion: z.strictObject({ path: z.literal('/ClinicalDocument[1]/statusCode[1]/@code'), value: z.literal('completed') }).optional(),
     sections: z.array(sectionSchema).min(1).max(96),
 }).refine((value) => {
     const paths = value.sections.flatMap((section) => [section.path, ...section.codes.map((code) => code.path)]);

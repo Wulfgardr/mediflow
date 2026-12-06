@@ -1,23 +1,3 @@
-/**
- * Dossier da cartella (WUL-804, ADR 0175): acquisizione, rilettura, revisione e
- * applicazione, eseguite dal client Web che possiede la chiave.
- *
- * Confine: il modulo di dominio `lib/domain/documents/dossier-import.ts` produce solo
- * proposte. Qui si scrive, e soltanto attraverso le porte ordinarie della facade
- * cifrata (`lib/document-dossier-ports.ts`), dopo una conferma o decisione esplicita
- * del medico registrata nel record dossier. Nessuna chiamata a modelli, nessun SQL.
- *
- * Garanzie verificate dai test (`lib/document-dossier-session.test.ts`):
- * - l'originale si dichiara conservato solo dopo rilettura byte-identica dei byte CORRENTI,
- *   legata alla currentness host dell'allegato;
- * - la stessa fonte (sha256) non crea un secondo allegato, anche dopo un crash;
- * - ogni scrittura clinica ha un'autorizzazione (claim) persistita con CAS PRIMA dell'invio,
- *   ricontrollata sull'esatta revisione del fatto subito prima di ogni invio;
- * - la rilettura confronta tutti i campi clinici del payload; un 409 non vale mai come successo;
- * - sessione bloccata o contesto cambiato fermano l'operazione a ogni confine di scrittura;
- * - un'applicazione parziale resta dichiarata come tale e riprende senza duplicati.
- */
-
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
     dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
@@ -38,6 +18,38 @@ import type { DocumentDecisionClassification } from './domain/documents/document
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
+import { dossierReview, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
+export type { DossierAcquisitionReceipt, DossierAcquisitionItem } from './domain/documents/dossier-acquisition';
+
+type AcquisitionTarget = { patientId: string; attachmentId: string; signal: AbortSignal };
+
+export async function loadDossierAcquisition(ports: DossierPorts, input: AcquisitionTarget) {
+    return ports.acquisition?.load({ patientId: input.patientId, attachmentId: input.attachmentId },
+        AbortSignal.any([ports.sessionSignal(), input.signal])) ?? null;
+}
+
+export async function withdrawDossierAcquisition(ports: DossierPorts, input: AcquisitionTarget & { itemId?: string }) {
+    return ports.acquisition?.withdraw({ patientId: input.patientId, attachmentId: input.attachmentId, itemId: input.itemId },
+        AbortSignal.any([ports.sessionSignal(), input.signal])) ?? null;
+}
+
+export async function readDossierAcquisitionSource(ports: DossierPorts, input: AcquisitionTarget & { sourceSha256: string }) {
+    const signal = AbortSignal.any([ports.sessionSignal(), input.signal]);
+    signal.throwIfAborted();
+    const bytes = await ports.readAttachmentBytes(input.attachmentId, input.patientId, signal);
+    if (!bytes) return null;
+    try {
+        const digest = await ports.sha256(bytes);
+        signal.throwIfAborted();
+        if (digest === input.sourceSha256) return bytes;
+    } catch (error) {
+        bytes.fill(0);
+        throw error;
+    }
+    bytes.fill(0);
+    return null;
+}
+
 
 // ---------------------------------------------------------------------------
 // Porte: la facade cifrata in produzione, un archivio sintetico nei test
@@ -68,6 +80,12 @@ export class DossierCollectionChanged extends Error { constructor() { super('Att
 
 export interface DossierPorts {
     sessionSignal(): AbortSignal;
+    acquisition?: {
+        load(target: Omit<AcquisitionTarget, 'signal'>, signal: AbortSignal): Promise<DossierAcquisitionReceipt | null>;
+        withdraw(target: Omit<AcquisitionTarget, 'signal'> & { itemId?: string }, signal: AbortSignal): Promise<DossierAcquisitionReceipt | null>;
+        run(input: Omit<AcquisitionTarget, 'signal'> & { fileName: string; sourceSha256: string; bytes: Uint8Array; expected: DossierCurrentness },
+            signal: AbortSignal): Promise<DossierAcquisitionReceipt | null>;
+    };
     icd11Title?(code: string, signal: AbortSignal): Promise<string | null>;
     renderSeparation?(bytes: Uint8Array, pages: readonly (readonly number[])[], signal: AbortSignal): Promise<Uint8Array[] | null>;
     extract(bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction | { status: 'busy' }>;
@@ -533,7 +551,7 @@ async function boundary<T>(guard: Guard, operation: () => Promise<T>): Promise<T
 // ---------------------------------------------------------------------------
 
 export type DossierAcquireOutcome =
-    | { key: string; status: 'stored' | 'reused'; attachmentId: string; verified: boolean; measured?: { original: number; artifact: number } }
+    | { key: string; status: 'stored' | 'reused'; attachmentId: string; verified: boolean; acquisition?: DossierAcquisitionReceipt; measured?: { original: number; artifact: number } }
     | { key: string; status: 'skipped'; reason: 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'blocked' | 'unreadable' | 'unsupported_format' | 'identity_unconfirmed' | 'identity_unverified'; admission?: DossierDraftSource['admission'] }
     | { key: string; status: 'failed'; reason: 'source_changed' | 'too_large' | 'readback_mismatch' | 'write_failed' | 'artifact_conflict'; attachmentId?: string };
 
@@ -590,8 +608,13 @@ export async function acquireDossierGroup(
                 : source.unverifiedIdentity === 'pending'
                 ? { key: source.key, status: 'skipped', reason: 'identity_unverified' }
                 : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard, patients, physicianTaxCode);
-        outcomes.push(outcome);
-        input.onProgress?.(outcome);
+        const acquired = outcome.status === 'stored' || outcome.status === 'reused'
+            ? await acquireStoredDocument(ports, patientId, source, outcome, signal, guard)
+            : outcome.status === 'skipped' && outcome.reason === 'already_imported' && ports.acquisition
+                ? await resumeStoredDocument(ports, patientId, source, outcome, signal, guard)
+                : outcome;
+        outcomes.push(acquired);
+        input.onProgress?.(acquired);
     }
     return outcomes;
 }
@@ -1550,4 +1573,41 @@ export async function acceptVerifiedAndApply(
         if (acknowledge) result.residualAcknowledged += 1;
     }
     return result;
+}
+
+async function acquireStoredDocument(ports: DossierPorts, patientId: string, source: DossierDraftSource,
+    outcome: Extract<DossierAcquireOutcome, { status: 'stored' | 'reused' }>, signal: AbortSignal, guard: Guard): Promise<DossierAcquireOutcome> {
+    if (!ports.acquisition || !outcome.verified) return outcome;
+    const { attachmentId } = outcome;
+    const target = { patientId, attachmentId, sourceSha256: source.sha256 };
+    const scope = AbortSignal.any([ports.sessionSignal(), signal]);
+    const current = (await ports.listAttachments(patientId, scope)).find(item => item.id === attachmentId)?.currentness;
+    guard();
+    const review = (reason: 'source_changed' | 'write_failed') =>
+        ({ ...outcome, acquisition: { ...target, revision: 0, items: [dossierReview(reason)] } });
+    if (!current) return review('source_changed');
+    const bytes = await readDossierAcquisitionSource(ports, { ...target, signal: scope });
+    if (!bytes) return review('source_changed');
+    try {
+        const receipt = await ports.acquisition.run({ ...target, bytes, fileName: source.fileName, expected: current }, scope);
+        guard();
+        if (!receipt) return review('write_failed');
+        const preparedOnly = source.facts.filter(fact => fact.origin === 'prepared' && !fact.cdaEvidence);
+        return { ...outcome, acquisition: { ...receipt, items: [...receipt.items,
+            ...preparedOnly.map(fact => dossierReview('model_only', fact.factId))] } };
+    } catch {
+        guard();
+        scope.throwIfAborted();
+        return review('write_failed');
+    } finally { bytes.fill(0); }
+}
+
+async function resumeStoredDocument(ports: DossierPorts, patientId: string, source: DossierDraftSource,
+    outcome: DossierAcquireOutcome, signal: AbortSignal, guard: Guard): Promise<DossierAcquireOutcome> {
+    const attachments = await ports.listAttachments(patientId, signal);
+    const stored = recordsBySha(attachments).get(source.sha256);
+    guard();
+    if (!stored) return outcome;
+    return acquireStoredDocument(ports, patientId, source, { key: source.key, status: 'reused',
+        attachmentId: stored.id, verified: true }, signal, guard);
 }
