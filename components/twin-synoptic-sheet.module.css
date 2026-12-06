@@ -399,7 +399,7 @@ a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText str
     white-space: nowrap;
 }
 .overview .stable > section.summaryMissing { border-style: dashed; border-color: var(--lume-rule-strong); background: transparent; }
-.summaryMissing .summaryText > strong { color: var(--lume-ink-muted); font-weight: 500; }
+.summaryMissing .summaryText > strong { color: var(--lume-ink-muted); font-weight: 400; }
 .derivedList { display: grid; gap: 2px; margin: 2px 0 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--lume-rule); }
 .derivedList .sourceLink { font: var(--type-meta); }
 .derivedPage { color: var(--lume-ink-muted); }
