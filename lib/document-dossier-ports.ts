@@ -1,12 +1,5 @@
 'use client';
 
-/**
- * Porte di produzione del dossier (ADR 0175): la sola facade cifrata `db` e la route
- * di estrazione in sola lettura. Ogni scrittura passa da un writer già in roster
- * (D-04, D-02, P-01, T-03, O-03, E-03, SP-06, SP-03, PR-03): nessun SQL, nessuna
- * nuova autorità.
- */
-
 import { ApiConflictError, captureAttachmentWritePrecondition, db, type Attachment, type Patient } from './db';
 import { parseClinicalDate } from './clinical-date';
 import { AttachmentCollectionChangedError, AttachmentCollectionView } from './attachment-collection-client';
@@ -20,6 +13,7 @@ import { readDossierOriginEvidence } from './domain/documents/dossier-admission'
 import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './domain/documents/attachment-extraction-projection-protocol';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
+import { acquireVerifiedDocument, loadAcquisition, withdrawAcquisition } from './dossier-acquisition-client';
 import type { DossierHostExtraction } from './domain/documents/dossier-import';
 import { readDossierPrescriptionProfiles } from './domain/documents/dossier-prescription';
 
@@ -68,6 +62,7 @@ function dataUrl(type: string, bytes: Uint8Array): string { return `data:${type 
 export function createDossierPorts(): DossierPorts {
     return {
         sessionSignal: () => db.getSessionReadSignal(),
+        acquisition: { load: loadAcquisition, withdraw: withdrawAcquisition, run: acquireVerifiedDocument },
         async icd11Title(code, signal) {
             const result = await checkWhoCode(code, undefined, signal);
             return result.entry?.stemTitle ?? null;

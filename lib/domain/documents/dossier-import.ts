@@ -12,6 +12,7 @@
  * leggere il formato v1 senza cambiamenti.
  */
 
+import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
 import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
 import { readDossierPrescriptionProfiles, type DossierPrescriptionProfile } from './dossier-prescription';
@@ -716,27 +717,15 @@ function icdContextText(text: string, matches: readonly RegExpMatchArray[], sect
     return breaks.size ? text.replace(/[ \t]/gu, (space, offset: number) => breaks.has(offset) ? '\n' : space) : text;
 }
 
-const DAY_MONTH_YEAR = String.raw`(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})`;
-const LABELED_DATE = new RegExp(String.raw`\b(?:data(?:\s+(?:del|della|di))?(?:\s+(?:referto|prelievo|visita|esame|emissione|prescrizione|dimissione|documento|accettazione|refertazione))?)\s*[:.]?\s*${DAY_MONTH_YEAR}`, 'iu');
-
-function isoDate(day: string, month: string, year: string): string | null {
-    const d = Number(day); const m = Number(month); const y = Number(year);
-    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1) return null;
-    const date = new Date(Date.UTC(y, m - 1, d));
-    if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
-    return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
 
 /** Data del documento solo da etichetta esplicita nel testo o dal nome file (schema AAAA-MM-GG). */
 export function findExplicitDocumentDate(text: string, fileName: string): { date: string; source: 'text' | 'file_name' } | null {
-    const match = LABELED_DATE.exec(text);
-    if (match) {
-        const value = isoDate(match[1], match[2], match[3]);
-        if (value) return { date: value, source: 'text' };
-    }
+    const value = firstExplicitDossierDate(text);
+    if (value) return { date: value, source: 'text' };
     const hint = parseFileNameHints(fileName).documentDate;
     return hint ? { date: hint, source: 'file_name' } : null;
 }
+
 
 // La descrizione si ferma al codice successivo o a fine frase: AnyDoc può unire righe.
 const LAB_RANGE = /-?\d+(?:[.,]\d+)?\s*[-–]\s*-?\d+(?:[.,]\d+)?/gu;
