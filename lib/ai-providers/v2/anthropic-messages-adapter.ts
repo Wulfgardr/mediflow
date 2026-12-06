@@ -5,6 +5,7 @@ import {
     dataRecord, lifecycleRecord, currentAuthorization, brokerFacade, readClock, httpStatusDenial,
     nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener, snapshotOutputSchema,
 } from './provider-adapter-guards';
+import { isOfficialProviderTitle } from './official-provider-dispatch';
 import { qualifiedProviderModel } from './provider-qualified-models';
 import { snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import {
@@ -209,8 +210,8 @@ async function executeAnthropicMessagesV2Internal(
 }
 
 export function executeAnthropicMessagesV2(
-    inputValue: AnthropicMessagesExecutionInputV2,
+    title: unknown, inputValue: AnthropicMessagesExecutionInputV2,
 ): Promise<AnthropicMessagesExecutionV2> {
-    if (EXECUTION_CONTEXT.getStore()) return Promise.reject(new AnthropicMessagesV2Error('input_invalid'));
+    if (!isOfficialProviderTitle(title) || EXECUTION_CONTEXT.getStore()) return Promise.reject(new AnthropicMessagesV2Error('input_invalid'));
     return EXECUTION_CONTEXT.run(true, () => executeAnthropicMessagesV2Internal(inputValue));
 }

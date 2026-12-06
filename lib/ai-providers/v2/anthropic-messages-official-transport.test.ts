@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AnthropicMessagesV2Error, executeAnthropicMessagesV2 } from './anthropic-messages-adapter.ts';
+import { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
+import { AnthropicMessagesV2Error } from './anthropic-messages-adapter.ts';
 import {
     ANTHROPIC_MESSAGES_OFFICIAL_MAX_REQUEST_BYTES,
     ANTHROPIC_MESSAGES_OFFICIAL_URL,
-    createAnthropicMessagesOfficialHttpsTransport,
 } from './anthropic-messages-official-transport.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
-import { createProviderSecretBrokerV2 } from './provider-secret-broker.ts';
 
 const SECRET = 'sk-ant-api03-SYNTHETIC_ANTHROPIC_SENTINEL_0123456789';
 const INSTANCE_REF = 'pvi_0123456789abcdef0123456789abcdef';
@@ -98,7 +97,7 @@ function response(body = JSON.stringify(RESPONSE), status = 200, workspaceId = W
 
 test('lega la key workspace-scoped al profilo host-owned e verifica il workspace osservato', async () => {
     let retainedHeaders: Headers | undefined;
-    const transport = createAnthropicMessagesOfficialHttpsTransport(factory(async (url, init) => {
+    const transport = createOfficialProviderTransport('anthropic', factory(async (url, init) => {
         assert.equal(url, ANTHROPIC_MESSAGES_OFFICIAL_URL);
         assert.equal(init.method, 'POST');
         assert.equal(init.redirect, 'error');
@@ -121,7 +120,7 @@ test('lega la key workspace-scoped al profilo host-owned e verifica il workspace
 test('inietta anthropic-workspace-id solo per una key multi-workspace host-owned', async () => {
     let observedWorkspace: string | null = null;
     let retainedHeaders: Headers | undefined;
-    const transport = createAnthropicMessagesOfficialHttpsTransport(factory(async (_url, init) => {
+    const transport = createOfficialProviderTransport('anthropic', factory(async (_url, init) => {
         retainedHeaders = init.headers as Headers;
         observedWorkspace = retainedHeaders.get('anthropic-workspace-id');
         return response();
@@ -134,12 +133,12 @@ test('inietta anthropic-workspace-id solo per una key multi-workspace host-owned
 
 test('compone Messages e deriva receipt soltanto dopo transport e workspace validati', async () => {
     let calls = 0;
-    const transport = createAnthropicMessagesOfficialHttpsTransport(factory(async () => {
+    const transport = createOfficialProviderTransport('anthropic', factory(async () => {
         calls += 1; return response();
     }));
-    const result = await executeAnthropicMessagesV2({
+    const result = await executeOfficialProviderAdapter('anthropic', {
         lifecycle: enabled(), evidence: EVIDENCE, secretRef: Object.freeze({ scheme: 'env', name: 'ANTHROPIC_API_KEY' }),
-        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+        broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
         input: 'Synthetic non-clinical request.', now: (() => { const ticks = [1_000, 1_019]; return () => ticks.shift(); })(),
         transport,
     });
@@ -160,7 +159,7 @@ test('nega mismatch profile, workspace, key scope e vendor ID prima di creare il
         Object.freeze({ ...factory(async () => response()), endpoint: ['https:', '', 'caller.invalid'].join('/') }),
     ];
     for (const value of invalidFactories) {
-        assert.throws(() => createAnthropicMessagesOfficialHttpsTransport(value),
+        assert.throws(() => createOfficialProviderTransport('anthropic', value),
             /Anthropic official HTTPS transport rejected/u);
     }
 });
@@ -175,7 +174,7 @@ test('nega lifecycle configured, disabled e degraded prima di qualsiasi egress',
     const inactive = [configured, transitionProviderLifecycleV2(active, { type: 'disable' }),
         transitionProviderLifecycleV2(active, { type: 'degrade' })];
     for (const lifecycle of inactive) {
-        assert.throws(() => createAnthropicMessagesOfficialHttpsTransport(factory(fetch, {
+        assert.throws(() => createOfficialProviderTransport('anthropic', factory(fetch, {
             instanceBinding: instanceBinding(PROFILE, lifecycle),
         })), /Anthropic official HTTPS transport rejected/u);
     }
@@ -184,13 +183,13 @@ test('nega lifecycle configured, disabled e degraded prima di qualsiasi egress',
 
 test('nega request ostili e workspace response mismatch senza propagare dettagli', async () => {
     let calls = 0;
-    const transport = createAnthropicMessagesOfficialHttpsTransport(factory(async () => {
+    const transport = createOfficialProviderTransport('anthropic', factory(async () => {
         calls += 1; return response(JSON.stringify(RESPONSE), 200, 'wrkspc_01JAAAAAAAAAAAAAAAAAAAAAAAAAA');
     }));
     await assert.rejects(transport(transportRequest() as never), /Anthropic official HTTPS transport rejected/u);
     assert.equal(calls, 1);
 
-    const clean = createAnthropicMessagesOfficialHttpsTransport(factory(async () => {
+    const clean = createOfficialProviderTransport('anthropic', factory(async () => {
         calls += 1; return response();
     }));
     const extraHeaders = Object.freeze({ get(name: string) {
@@ -212,13 +211,13 @@ test('nega request ostili e workspace response mismatch senza propagare dettagli
 
 test('mantiene lo stream bounded e non richiede workspace header sui denial HTTP', async () => {
     const maximum = 64;
-    const oversized = createAnthropicMessagesOfficialHttpsTransport(factory(async () => (
+    const oversized = createOfficialProviderTransport('anthropic', factory(async () => (
         response(new TextDecoder().decode(new Uint8Array(maximum + 2_048)), 200)
     )));
     const bounded = await oversized(transportRequest({ maxResponseBytes: maximum }) as never) as { status: number; body: string };
     assert.equal(Buffer.byteLength(bounded.body, 'utf8'), maximum + 1);
 
-    const denied = createAnthropicMessagesOfficialHttpsTransport(factory(async () => (
+    const denied = createOfficialProviderTransport('anthropic', factory(async () => (
         new Response('{"type":"error"}', { status: 401 })
     )));
     assert.deepEqual(await denied(transportRequest() as never), { status: 401, body: '{"type":"error"}' });
@@ -231,17 +230,17 @@ test('ritira x-api-key su timeout e cancel anche se fetch ignora abort e resta p
         let retainedHeaders: Headers | undefined;
         let markStarted: (() => void) | undefined;
         const started = new Promise<void>((resolve) => { markStarted = resolve; });
-        const transport = createAnthropicMessagesOfficialHttpsTransport(factory(async (_url, init) => {
+        const transport = createOfficialProviderTransport('anthropic', factory(async (_url, init) => {
             retainedHeaders = init.headers as Headers;
             markStarted?.();
             return new Promise<Response>(() => { /* intentionally ignores abort */ });
         }, { instanceBinding: instanceBinding(PROFILE, timedLifecycle) }));
         const controller = new AbortController();
         let tick = 1_000;
-        const pending = executeAnthropicMessagesV2({
+        const pending = executeOfficialProviderAdapter('anthropic', {
             lifecycle: timedLifecycle, evidence: EVIDENCE,
             secretRef: Object.freeze({ scheme: 'env', name: 'ANTHROPIC_API_KEY' }),
-            broker: createProviderSecretBrokerV2({ now: () => { tick += 1; return tick; }, readEnv: () => SECRET }),
+            broker: createOfficialProviderSecretBroker({ now: () => { tick += 1; return tick; }, readEnv: () => SECRET }),
             input: 'Synthetic non-clinical timeout request.', now: () => { tick += 1; return tick; }, transport,
             signal: controller.signal,
         });

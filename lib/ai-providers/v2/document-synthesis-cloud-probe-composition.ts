@@ -2,8 +2,7 @@ import 'server-only';
 
 import { types } from 'node:util';
 
-import { ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA } from './anthropic-messages-official-transport';
-import { executeOfficialProviderComposition, OFFICIAL_PROVIDER_IDS } from './official-provider-dispatch';
+import { ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA, executeOfficialProviderComposition, OFFICIAL_PROVIDER_IDS } from './official-provider-dispatch';
 import {
     bindProviderLifecycleToInstanceProfileV2,
     snapshotProviderInstanceProfileV2,

@@ -1,6 +1,6 @@
 'use client';
 import { useState, useSyncExternalStore } from 'react';
-import { createProviderEgressBrowser } from '@/lib/ai-provider-egress/provider-egress-browser';
+import { createProviderEgressBrowser, type ProviderEgressStatus } from '@/lib/ai-provider-egress/provider-egress-browser';
 import { ORIGIN_NOTICES, resultMessage } from '@/lib/ai-provider-egress/provider-egress-messages';
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from './settings-ui';
 import styles from './provider-egress-panel.module.css';
@@ -14,32 +14,38 @@ const DOCUMENTS = [
 const RESULT_LABELS: Readonly<Record<string, string>> = {
     presentable: 'Presentabile', presentable_with_doubts: 'Con dubbi', discarded: 'Scartata',
 };
+export function ProviderEgressFunctionCard({ status, busy, onToggle }: Readonly<{
+    status: ProviderEgressStatus | null; busy: boolean; onToggle(provider: 'openai' | 'anthropic', enabled: boolean): void;
+}>) {
+    const providers = status?.functions[0]?.providers ?? [];
+    const originNotice = status ? ORIGIN_NOTICES[status.origin] : null;
+    return <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-function">
+        <h2 id="provider-egress-function">Voci proposte dai documenti</h2>
+        {originNotice ? <p role="status" data-testid="provider-egress-origin">{originNotice}</p> : null}
+        {status?.functions[0]?.documents === 'synthetic_only' ? <p>Oggi esce solo un documento di prova: i documenti dei pazienti restano sul Mac.</p> : null}
+        {status ? <ul className={styles.rows}>
+            {providers.map((item) => <li key={item.provider} className={styles.row} data-testid={`provider-egress-${item.provider}`}>
+                <span><strong>{PROVIDER_NAMES[item.provider]}</strong> · {item.model ?? 'nessun modello qualificato'} · {item.enabled ? 'acceso' : 'spento'}
+                    {item.credentialConfigured ? '' : ' · chiave API assente'}</span>
+                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !item.model}
+                    onClick={() => onToggle(item.provider, !item.enabled)}>{item.enabled ? 'Spegni' : 'Accendi'}</button>
+            </li>)}
+        </ul> : <p>Lettura in corso.</p>}
+    </section>;
+}
+
 export function ProviderEgressPanel() {
     const [client] = useState(() => createProviderEgressBrowser());
     const view = useSyncExternalStore(client.subscribe, client.snapshot, client.snapshot);
     const [provider, setProvider] = useState<'openai' | 'anthropic'>('anthropic');
     const [document, setDocument] = useState<string>(DOCUMENTS[0][0]);
     const [declaration, setDeclaration] = useState({ legalBasis: '', processorAgreement: '', retention: '' });
-    const providers = view.status?.functions[0]?.providers ?? [];
     const declared = view.status?.controllerDeclaration ?? null;
     const result = view.result;
-    const originNotice = view.status ? ORIGIN_NOTICES[view.status.origin] : null;
     const message = result ? resultMessage(result) : null;
 
     return <div className={styles.panel}>
-        <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-function">
-            <h2 id="provider-egress-function">Voci proposte dai documenti</h2>
-            {originNotice ? <p role="status" data-testid="provider-egress-origin">{originNotice}</p> : null}
-            {view.status?.functions[0]?.documents === 'synthetic_only' ? <p>Oggi esce solo un documento di prova: i documenti dei pazienti restano sul Mac.</p> : null}
-            {view.status ? <ul className={styles.rows}>
-                {providers.map((item) => <li key={item.provider} className={styles.row} data-testid={`provider-egress-${item.provider}`}>
-                    <span><strong>{PROVIDER_NAMES[item.provider]}</strong> · {item.model ?? 'nessun modello qualificato'} · {item.enabled ? 'acceso' : 'spento'}
-                        {item.credentialConfigured ? '' : ' · chiave API assente'}</span>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy || !item.model}
-                        onClick={() => void client.setFunction(item.provider, !item.enabled)}>{item.enabled ? 'Spegni' : 'Accendi'}</button>
-                </li>)}
-            </ul> : <p>Lettura in corso.</p>}
-        </section>
+        <ProviderEgressFunctionCard status={view.status} busy={view.busy} onToggle={(item, enabled) => void client.setFunction(item, enabled)} />
 
         <section className={SETTINGS_CARD_CLASS} aria-labelledby="provider-egress-declaration">
             <h2 id="provider-egress-declaration">Dichiarazione del titolare</h2>

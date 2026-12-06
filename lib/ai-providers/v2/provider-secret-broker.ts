@@ -1,4 +1,4 @@
-
+import { isOfficialProviderTitle } from './official-provider-dispatch';
 export const PROVIDER_SECRET_LEASE_SCHEMA = 'mediflow.ai.provider-secret-lease.v2' as const;
 export const PROVIDER_SECRET_LEASE_TTL_MS = 30_000;
 
@@ -49,7 +49,8 @@ function read(source: Record<string, unknown>, keys: readonly string[], code: Pr
 }
 function clear(record: LeaseRecord): void { record.cell.value = ''; record.secretRef = null; }
 
-export function createProviderSecretBrokerV2(sourcesValue: unknown) {
+export function createProviderSecretBrokerV2(title: unknown, sourcesValue: unknown) {
+    if (!isOfficialProviderTitle(title)) throw new ProviderSecretBrokerV2Error('input_invalid');
     const sources = exactRecord(sourcesValue, SOURCE_KEYS, 'input_invalid');
     const [nowValue, readEnvValue] = read(sources, SOURCE_KEYS, 'input_invalid');
     if (typeof nowValue !== 'function' || typeof readEnvValue !== 'function') throw new ProviderSecretBrokerV2Error('input_invalid');

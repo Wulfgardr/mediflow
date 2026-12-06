@@ -5,6 +5,7 @@ import {
     dataRecord, lifecycleRecord, currentAuthorization, brokerFacade, readClock, httpStatusDenial,
     nativePromise, checkedSignal, isSignalAborted, addAbortListener, removeAbortListener, snapshotOutputSchema,
 } from './provider-adapter-guards';
+import { isOfficialProviderTitle } from './official-provider-dispatch';
 import { qualifiedProviderModel } from './provider-qualified-models';
 import { snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import { authorizeProviderOperationV2, createProviderOperationReceiptV2, type ProviderOperationReceiptV2,
@@ -234,8 +235,8 @@ async function executeOpenAIResponsesV2Internal(
 }
 
 export function executeOpenAIResponsesV2(
-    inputValue: OpenAIResponsesExecutionInputV2,
+    title: unknown, inputValue: OpenAIResponsesExecutionInputV2,
 ): Promise<OpenAIResponsesExecutionV2> {
-    if (EXECUTION_CONTEXT.getStore()) return Promise.reject(new OpenAIResponsesV2Error('input_invalid'));
+    if (!isOfficialProviderTitle(title) || EXECUTION_CONTEXT.getStore()) return Promise.reject(new OpenAIResponsesV2Error('input_invalid'));
     return EXECUTION_CONTEXT.run(true, () => executeOpenAIResponsesV2Internal(inputValue));
 }

@@ -45,11 +45,15 @@ export type QualifiedProviderModel = RowCommon & Readonly<{
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const count = (value: unknown, maximum: number) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= maximum;
+function calendarDay(value: unknown): boolean {
+    if (typeof value !== 'string' || !ISO_DAY.test(value)) return false;
+    const time = Date.parse(`${value}T00:00:00.000Z`);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 export function measurePassesThreshold(measure: ProviderModelMeasure | null, threshold: ClinicalAdmissionThreshold | null): boolean {
     if (!measure || !threshold) return false;
-    return measure.bench === threshold.bench && typeof measure.measuredOn === 'string' && ISO_DAY.test(measure.measuredOn)
-        && !Number.isNaN(Date.parse(measure.measuredOn)) && measure.totalFacts === threshold.totalFacts
+    return measure.bench === threshold.bench && calendarDay(measure.measuredOn) && measure.totalFacts === threshold.totalFacts
         && count(measure.completeFacts, measure.totalFacts) && count(measure.wrongWithoutDoubt, measure.totalFacts)
         && count(measure.readableNames, Number.MAX_SAFE_INTEGER)
         && measure.completeFacts >= threshold.minCompleteFacts && measure.wrongWithoutDoubt <= threshold.maxWrongWithoutDoubt

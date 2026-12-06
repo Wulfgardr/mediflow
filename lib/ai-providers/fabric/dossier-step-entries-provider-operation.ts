@@ -25,6 +25,11 @@ const DATE_FIELD: PlaceholderFieldPolicy = Object.freeze({ roles: new Set(['GG',
 const ENTRY_TEXT_FIELDS = new Set(['concept', 'dose']);
 const ENTRY_DATE_FIELDS = new Set(['eventDate']);
 
+export type PreparedProviderEgress = Readonly<{
+    handle: object; functionId: 'dossier_step_entries'; dataClass: ProviderEgressDataClass; outputSchema: Readonly<Record<string, unknown>>;
+}>;
+const registered = new WeakMap<object, PreparedProviderEgress>();
+
 export type ProviderStepEntriesSource = Readonly<{
     map: DossierStepMap; currentSourceSha256: string; documentType?: string | null; verifiedDocumentDate?: string | null;
 }>;
@@ -59,9 +64,23 @@ function providerSchema(value: unknown): unknown {
 }
 export const DOSSIER_STEP_ENTRIES_PROVIDER_SCHEMA = Object.freeze(providerSchema(DOSSIER_STEP_ENTRIES_JSON_SCHEMA)) as Readonly<Record<string, unknown>>;
 
-export async function prepareDossierStepEntriesForProvider(source: ProviderStepEntriesSource, dependencies: Readonly<{
+function deepFreeze<T>(value: T): T {
+    if (value && typeof value === 'object') for (const child of Object.values(value)) deepFreeze(child);
+    return Object.freeze(value);
+}
+
+function sourceSnapshot(source: ProviderStepEntriesSource): ProviderStepEntriesSource | null {
+    try {
+        return deepFreeze(structuredClone({ map: source.map, currentSourceSha256: source.currentSourceSha256,
+            documentType: source.documentType ?? null, verifiedDocumentDate: source.verifiedDocumentDate ?? null }));
+    } catch { return null; }
+}
+
+export async function prepareDossierStepEntriesForProvider(input: ProviderStepEntriesSource, dependencies: Readonly<{
     configuration: PreparationRecognizer; knownIdentifiers?: RedactionSessionInput['knownIdentifiers']; signal?: AbortSignal;
 }>): Promise<ProviderStepEntriesPreparation> {
+    const source = sourceSnapshot(input);
+    if (!source) return { kind: 'abstained', reason: 'preparation_failed' };
     if (source.map.sourceSha256 !== source.currentSourceSha256) return { kind: 'abstained', reason: 'map_not_current' };
     const built = buildDossierStepEntriesRequest(source.map, {
         documentType: source.documentType ?? null, verifiedDocumentDate: source.verifiedDocumentDate ?? null,
@@ -80,13 +99,20 @@ export async function prepareDossierStepEntriesForProvider(source: ProviderStepE
         return { kind: 'abstained', reason: 'preparation_failed' };
     }
     const read = readPreparedContent(handle);
-    return Object.freeze({
-        kind: 'prepared', handle, request: built.request, source,
-        dataClass: isSyntheticStepSource(source.map) ? 'synthetic_nonclinical' : 'redacted_clinical',
+    const dataClass: ProviderEgressDataClass = isSyntheticStepSource(source.map) ? 'synthetic_nonclinical' : 'redacted_clinical';
+    const prepared: PreparedProviderStepEntries = Object.freeze({
+        kind: 'prepared', handle, request: built.request, source, dataClass,
         preview: Object.freeze({ text: (read.content as { input: string }).input, payloadSha256: read.payloadSha256,
             payloadBytes: read.payloadBytes, entityCounts: read.entityCounts }),
         close: () => closePreparedContent(handle),
     });
+    registered.set(prepared, Object.freeze({ handle, functionId: 'dossier_step_entries', dataClass, outputSchema: DOSSIER_STEP_ENTRIES_PROVIDER_SCHEMA }));
+    return prepared;
+}
+
+/** The egress terms of a preparation made by this module, read from its own registry; anything else, copies included, is null. */
+export function readPreparedProviderEgress(prepared: unknown): PreparedProviderEgress | null {
+    return prepared !== null && typeof prepared === 'object' ? registered.get(prepared) ?? null : null;
 }
 
 function restoreResponse(read: PreparedContentRead, parsed: unknown): unknown {
@@ -120,9 +146,8 @@ function restoreResponse(read: PreparedContentRead, parsed: unknown): unknown {
 export async function runDossierStepEntriesWithProvider(prepared: PreparedProviderStepEntries, request: Readonly<{
     boundary: ProviderEgressBoundary; provider: ProviderEgressProvider; consentId: string; sessionRef: string; signal?: AbortSignal;
 }>): Promise<ProviderStepEntriesOutcome> {
-    const outcome = await request.boundary.send({ prepared: prepared.handle, consentId: request.consentId, sessionRef: request.sessionRef,
-        functionId: 'dossier_step_entries', provider: request.provider, dataClass: prepared.dataClass,
-        outputSchema: DOSSIER_STEP_ENTRIES_PROVIDER_SCHEMA, signal: request.signal });
+    const outcome = await request.boundary.send({ prepared, consentId: request.consentId, sessionRef: request.sessionRef,
+        provider: request.provider, signal: request.signal });
     if (outcome.kind === 'denied') return outcome;
     const receipt = (kind: ProviderStepEntriesReceipt['outcome']): ProviderStepEntriesReceipt => Object.freeze({
         schemaVersion: PROVIDER_STEP_ENTRIES_RECEIPT_SCHEMA, capability: 'dossier_step_entries', contractSchema: DOSSIER_STEP_ENTRIES_RESPONSE_SCHEMA,

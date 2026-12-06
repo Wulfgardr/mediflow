@@ -11,6 +11,7 @@ import {
 } from './provider-instance-profile';
 import { PROVIDER_BINDING_V2_LIMITS, snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import { qualifiedProviderModel, type QualifiedProviderModel } from './provider-qualified-models';
+import { isOfficialProviderTitle } from './official-provider-dispatch';
 
 export const ANTHROPIC_MESSAGES_OFFICIAL_URL = 'https://api.anthropic.com/v1/messages' as const;
 export const ANTHROPIC_MESSAGES_OFFICIAL_MAX_REQUEST_BYTES = 1_048_576 as const;
@@ -97,6 +98,10 @@ function checkedSignal(value: unknown): AbortSignal | null {
 function aborted(signal: AbortSignal): boolean {
     try { return Reflect.apply(SIGNAL_ABORTED as () => boolean, signal, []) === true; }
     catch { throw new AnthropicMessagesOfficialHttpsTransportError('input_invalid'); }
+}
+
+export function anthropicWorkspaceAuthorityValid(value: unknown, expectedRef: string): boolean {
+    return workspaceAuthority(value, expectedRef) !== null;
 }
 
 function workspaceAuthority(value: unknown, expectedRef: string): WorkspaceAuthority | null {
@@ -261,7 +266,8 @@ function clearHeaders(headers: Headers): void {
     }
 }
 
-export function createAnthropicMessagesOfficialHttpsTransport(factoryValue: unknown): AnthropicMessagesTransportV2 {
+export function createAnthropicMessagesOfficialHttpsTransport(title: unknown, factoryValue: unknown): AnthropicMessagesTransportV2 {
+    if (!isOfficialProviderTitle(title)) throw new AnthropicMessagesOfficialHttpsTransportError('input_invalid');
     const factory = checkedFactory(factoryValue);
     return async (requestValue) => {
         const request = checkedRequest(requestValue, factory.authority, factory.qualified);

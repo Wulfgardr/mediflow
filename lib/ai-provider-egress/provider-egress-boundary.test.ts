@@ -47,6 +47,7 @@ mockOrdinaryModule(import.meta.url, '../ai-providers/v2/provider-qualified-model
 } });
 
 const { createProviderEgressBoundary } = await import('./provider-egress-boundary.ts');
+type ProviderEgressRequest = import('./provider-egress-boundary.ts').ProviderEgressRequest;
 const { createProviderEgressConsentRegistry } = await import('./provider-egress-consent.ts');
 const { applyProviderEgressSettingsChange, defaultProviderEgressSettings } = await import('./provider-egress-settings.ts');
 const { createContentPreparation, readPreparedContent } = await import('../ai-preparation/preparation-core.ts');
@@ -366,32 +367,30 @@ function preparedWith(content: (text: string) => Readonly<Record<string, unknown
     return job;
 }
 
-test('un contenuto preparato con un campo in più del solo testo in uscita non esce', async () => {
-    freshDataDir();
-    const h = harness({ settings: enabled('anthropic', true) });
-    const job = preparedWith((text) => ({ input: text, extra: 'campo non previsto' }));
-    const handle = await job.ready;
-    const read = readPreparedContent(handle);
-    const disclosure = h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider: 'anthropic', model: 'claude-opus-5-5',
-        dataClass: 'synthetic_nonclinical', payloadSha256: read.payloadSha256, payloadBytes: read.payloadBytes });
-    h.consents.grant(disclosure.consentId, disclosure.revision, SESSION);
-    const outcome = await h.boundary.send({ prepared: handle, consentId: disclosure.consentId, sessionRef: SESSION, functionId: 'dossier_step_entries',
-        provider: 'anthropic', dataClass: 'synthetic_nonclinical', outputSchema: {} });
-    assert.deepEqual(outcome, { kind: 'denied', code: 'preparation_invalid' });
-    assert.equal(h.transport.calls.length, 0);
-    await job.close();
-});
+const REQUEST_KEYS = { prepared: true, provider: true, consentId: true, sessionRef: true, signal: true } as const satisfies Record<keyof ProviderEgressRequest, true>;
 
-test('una classe dei dati fuori elenco non esce, anche senza dichiarazione richiesta', async () => {
+test('la richiesta al confine non ha campi per classe, funzione o schema: valgono quelli registrati dalla preparazione', async () => {
     freshDataDir();
+    assert.deepEqual(Object.keys(REQUEST_KEYS), ['prepared', 'provider', 'consentId', 'sessionRef', 'signal']);
     const h = harness({ settings: enabled('anthropic') });
-    const ready = await prepared(syntheticSource());
-    const disclosure = consent(h, ready, 'anthropic');
-    const outcome = await h.boundary.send({ prepared: ready.handle, consentId: disclosure.consentId, sessionRef: SESSION, functionId: 'dossier_step_entries',
-        provider: 'anthropic', dataClass: 'clinical_identifiable' as never, outputSchema: {} });
-    assert.deepEqual(outcome, { kind: 'denied', code: 'model_unqualified' });
+    const ready = await prepared();
+    const disclosure = h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider: 'anthropic', model: 'claude-opus-5-5',
+        dataClass: 'synthetic_nonclinical', payloadSha256: ready.preview.payloadSha256, payloadBytes: ready.preview.payloadBytes });
+    h.consents.grant(disclosure.consentId, disclosure.revision, SESSION);
+    const smuggled = { prepared: ready, consentId: disclosure.consentId, sessionRef: SESSION, provider: 'anthropic' as const,
+        dataClass: 'synthetic_nonclinical', functionId: 'dossier_step_entries', outputSchema: {} };
+    assert.deepEqual(await h.boundary.send(smuggled), { kind: 'denied', code: 'controller_declaration_missing' });
+
+    const job = preparedWith((text) => ({ input: text }));
+    const core = await job.ready;
+    const read = readPreparedContent(core);
+    for (const prepared of [core, ready.handle, { handle: core }, { ...ready, handle: core }]) {
+        assert.deepEqual(await h.boundary.send({ prepared, consentId: disclosure.consentId, sessionRef: SESSION, provider: 'anthropic' }),
+            { kind: 'denied', code: 'preparation_invalid' });
+    }
+    assert.ok(read.payloadSha256);
     assert.equal(h.transport.calls.length, 0);
-    await ready.close();
+    await job.close(); await ready.close();
 });
 
 test('il confine nega il modello senza misura per i dati clinici prima di leggere l’evidenza o consumare la conferma', async () => {
@@ -451,14 +450,21 @@ test('testo, impostazioni ed evidenza devono restare gli stessi fino all’invio
     await ready.close();
 });
 
-test('un fallimento prima della rete dice che nulla è partito, uno dopo la rete dice che la richiesta è partita', async () => {
+test('con la chiave ma senza workspace Anthropic la configurazione incompleta è un diniego con il suo motivo, deciso prima di consentire', async () => {
     freshDataDir();
-    const incomplete = harness({ settings: enabled('anthropic', true), env: { ANTHROPIC_API_KEY: ENV.ANTHROPIC_API_KEY } });
+    for (const env of [{ ANTHROPIC_API_KEY: ENV.ANTHROPIC_API_KEY }, { ...ENV, MEDIFLOW_ANTHROPIC_WORKSPACE_ID: 'wrkspc_x' }, { ...ENV, MEDIFLOW_ANTHROPIC_KEY_SCOPE: 'org' }] as Record<string, string>[]) {
+        const incomplete = harness({ settings: enabled('anthropic', true), env });
+        const ready = await prepared();
+        assert.deepEqual(await run(incomplete, ready, 'anthropic', consent(incomplete, ready, 'anthropic').consentId), { kind: 'denied', code: 'configuration_incomplete' });
+        assert.equal(incomplete.transport.calls.length, 0);
+        await ready.close();
+    }
+    assert.deepEqual(auditRows().map((row) => [row.provider, row.status, row.reason]), Array(3).fill(['anthropic', 'denied', 'configuration_incomplete']));
+});
+
+test('un fallimento dopo la rete dice che la richiesta è partita', async () => {
+    freshDataDir();
     const ready = await prepared();
-    const notSent = await run(incomplete, ready, 'anthropic', consent(incomplete, ready, 'anthropic').consentId);
-    assert.equal(notSent.kind, 'provider_failed');
-    assert.equal((notSent as Extract<typeof notSent, { kind: 'provider_failed' }>).sent, false);
-    assert.equal(incomplete.transport.calls.length, 0);
 
     const broken = harness({ settings: enabled('anthropic', true), fetch: async () => { throw new Error('network_down'); } });
     const sent = await run(broken, ready, 'anthropic', consent(broken, ready, 'anthropic').consentId);
@@ -480,4 +486,54 @@ test('nella risposta un nome in chiaro in un campo semplice o un segnaposto in u
         assert.equal((await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId)).kind, 'response_discarded');
         await ready.close();
     }
+});
+
+test('la classe dei dati la decide la preparazione: copie, oggetti ricostruiti o con un campo cambiato non escono e non arrivano a nessun’altra decisione', async () => {
+    for (const provider of ['anthropic', 'openai'] as const) {
+        freshDataDir();
+        const h = harness({ settings: enabled(provider) });
+        const ready = await prepared();
+        assert.equal(ready.dataClass, 'redacted_clinical');
+        const synthetic = await prepared(syntheticSource());
+        const forgeries: unknown[] = [
+            { ...ready, dataClass: 'synthetic_nonclinical' },
+            Object.freeze({ ...ready, dataClass: 'synthetic_nonclinical' }),
+            Object.create(ready, { dataClass: { value: 'synthetic_nonclinical', enumerable: true } }),
+            { ...synthetic, handle: ready.handle, preview: ready.preview, source: ready.source, request: ready.request },
+            new Proxy(ready, { get: (target, key) => key === 'dataClass' ? 'synthetic_nonclinical' : Reflect.get(target, key) }),
+            JSON.parse(JSON.stringify({ ...ready, dataClass: 'synthetic_nonclinical' })),
+        ];
+        for (const forged of forgeries) {
+            const model = provider === 'openai' ? 'gpt-6.2-astra' : 'claude-opus-5-5';
+            const disclosure = h.consents.disclose({ sessionRef: SESSION, functionId: 'dossier_step_entries', provider, model,
+                dataClass: 'synthetic_nonclinical', payloadSha256: ready.preview.payloadSha256, payloadBytes: ready.preview.payloadBytes });
+            h.consents.grant(disclosure.consentId, disclosure.revision, SESSION);
+            assert.deepEqual(await run(h, forged as typeof ready, provider, disclosure.consentId), { kind: 'denied', code: 'preparation_invalid' });
+        }
+        assert.equal(h.transport.calls.length, 0);
+        assert.deepEqual(auditRows(), []);
+        await ready.close(); await synthetic.close();
+    }
+});
+
+test('una sorgente che si presenta diversa a letture diverse non cambia la classe: toJSON, Proxy o getter', async () => {
+    freshDataDir();
+    const fixture = fixtureStepMap('referto-endocrinologia') as Extract<ReturnType<typeof fixtureStepMap>, { kind: 'paged' }>;
+    const clinical = clinicalSource().map as typeof fixture;
+    const sha = fixture.sourceSha256;
+    const disguised = [{ ...clinical, toJSON: () => fixture },
+        new Proxy(clinical, { get: (target, key, receiver) => key === 'toJSON' ? () => fixture : Reflect.get(target, key, receiver) })];
+    for (const map of disguised) {
+        assert.deepEqual(await prepareDossierStepEntriesForProvider({ map, currentSourceSha256: sha }, { configuration }), { kind: 'abstained', reason: 'preparation_failed' });
+    }
+    let reads = 0;
+    const shifting = { ...fixture };
+    Object.defineProperty(shifting, 'pages', { enumerable: true, get: () => (++reads === 1 ? clinical.pages : fixture.pages) });
+    const h = harness({ settings: enabled('anthropic') });
+    const ready = await prepared({ map: shifting, currentSourceSha256: sha });
+    assert.equal(ready.dataClass, 'redacted_clinical');
+    assert.match(ready.preview.text, /\[\[MF_P/u);
+    assert.deepEqual(await run(h, ready, 'anthropic', consent(h, ready, 'anthropic').consentId), { kind: 'denied', code: 'controller_declaration_missing' });
+    assert.equal(h.transport.calls.length, 0);
+    await ready.close();
 });

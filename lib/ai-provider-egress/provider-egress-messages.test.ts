@@ -13,7 +13,7 @@ test('ogni diniego dice che nulla è partito e ha un motivo proprio', () => {
 });
 
 test('un fallimento dice se la richiesta è partita', () => {
-    assert.equal(resultMessage({ outcome: 'provider_failed', sent: false }), 'Nulla è stato inviato: la configurazione del provider su questo Mac è incompleta.');
+    assert.equal(resultMessage({ outcome: 'provider_failed', sent: false }), 'Nulla è stato inviato: la richiesta si è fermata prima di partire.');
     assert.equal(resultMessage({ outcome: 'provider_failed', sent: true }), 'Il provider non ha dato una risposta valida.');
 });
 

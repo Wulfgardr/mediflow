@@ -39,6 +39,21 @@ test('il riconoscitore di prova esiste solo nel banco e2e sintetico', () => {
     }
 });
 
+test('il riconoscitore di prova chiede NODE_ENV development in modo esplicito, in ogni combinazione con gli altri requisiti', () => {
+    const nodeEnvs = [undefined, '', 'development', 'Development', 'production', 'Production', 'test', ' development'];
+    const flags = [undefined, '1', 'true'];
+    const ports = [undefined, SYNTHETIC_BENCH_PORT, '3000', ` ${SYNTHETIC_BENCH_PORT}`];
+    const archives = [undefined, marked, unmarked, linked, 'relativa'];
+    let admitted = 0;
+    for (const NODE_ENV of nodeEnvs) for (const flag of flags) for (const PORT of ports) for (const MEDIFLOW_DATA_DIR of archives) {
+        const env = { NODE_ENV, [SYNTHETIC_BENCH_RECOGNIZER_ENV]: flag, PORT, MEDIFLOW_DATA_DIR };
+        const expected = NODE_ENV === 'development' && flag === '1' && PORT === SYNTHETIC_BENCH_PORT && MEDIFLOW_DATA_DIR === marked;
+        assert.equal(syntheticBenchRecognizerAdmitted(env), expected, JSON.stringify(env));
+        if (expected) admitted += 1;
+    }
+    assert.equal(admitted, 1);
+});
+
 test('il prodotto installato gira con NODE_ENV production e non raggiunge il riconoscitore di prova', () => {
     assert.equal(admitSyntheticBenchRecognizer({ ...BENCH, NODE_ENV: 'production' }), null);
     assert.equal(admitSyntheticBenchRecognizer({}), null);
