@@ -46,3 +46,7 @@ alla scrittura automatica delle diagnosi.
 - La review clinica resta esplicita e verificabile.
 - Le diagnosi proposte non diventano dati strutturati senza conferma.
 - L'autofill ICD di ADR 0011 non e piu un comportamento runtime valido.
+
+## Aggiornamento del 6 dicembre 2026
+
+La revisione delle diagnosi suggerite dal modello resta obbligatoria. Per i dati già dichiarati che il Dossier può trascrivere da una fonte documentale qualificata si applica l’[ADR 0212](./0212-acquisizione-documentale-verificata.md).

@@ -359,3 +359,7 @@ Fermare il packet se una modifica:
 4. Eseguire gate documentali e una verifica indipendente.
 5. Aprire packet separati solo per gap confermati, con owner, threat model,
    test e criterio di promozione.
+
+## Aggiornamento del 6 dicembre 2026
+
+Per la trascrizione deterministica nel Dossier, le condizioni di scrittura, provenienza e ritiro sono definite nell’[ADR 0212](./0212-acquisizione-documentale-verificata.md).
