@@ -127,7 +127,7 @@ test('nuova scheda: trascino due documenti, confermo l’anagrafica proposta e i
     await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText(['Originale salvato e riletto identico', 'Già in MediFlow: riusato, non duplicato'], { timeout: 60_000 });
     expect(await countOf(page, 'attachments', patientId)).toBe(2);
 
-    await expect(panel.getByRole('heading', { name: 'Rivedi e applica i dati clinici' })).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Rivedi i dati clinici' })).toBeVisible();
     await expect(panel.getByTestId('dossier-document')).toHaveCount(2, { timeout: 30_000 });
     const letter = panel.getByTestId('dossier-document').filter({ hasText: 'lettera.pdf' });
     const exams = panel.getByTestId('dossier-document').filter({ hasText: 'esami.pdf' });
@@ -143,7 +143,7 @@ test('nuova scheda: trascino due documenti, confermo l’anagrafica proposta e i
     for (const resource of ['therapies', 'observations']) expect(await countOf(page, resource, patientId)).toBe(0);
 
     await panel.getByRole('button', { name: 'Scegli altri documenti' }).click();
-    await expect(panel.getByRole('heading', { name: 'Rivedi e applica i dati clinici' })).toHaveCount(0);
+    await expect(panel.getByRole('heading', { name: 'Rivedi i dati clinici' })).toHaveCount(0);
     await expect(panel.getByTestId('dossier-document')).toHaveCount(0);
 });
 
