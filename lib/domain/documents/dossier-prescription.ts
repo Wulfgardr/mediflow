@@ -76,7 +76,7 @@ const markerSchema = z.strictObject({
 const fieldLabel = z.string().trim().min(2).max(80);
 const positionedLabelSchema = z.strictObject({ text: fieldLabel, box: boxSchema });
 const delimitersSchema = z.enum(['asterisks', 'parentheses', 'brackets', 'angle_quotes', 'double_quotes']);
-const codeFormatSchema = z.enum(['aic', 'service_dotted', 'service_local']);
+const codeFormatSchema = z.enum(['aic', 'service_dotted', 'service_local', 'equivalence_group']);
 const fieldLabelsSchema = z.strictObject({
     subject: fieldLabel.optional(),
     nre: fieldLabel.optional(),
@@ -159,6 +159,7 @@ function validProfile(profile: DossierPrescriptionProfile): boolean {
     const bands = rows ?? (table ? [table] : []);
     if (bareCode?.position === 'column' && !bands.every(({ code }) => code !== undefined)) return false;
     if (bareCode && new Set(bareCode.formats).size !== bareCode.formats.length) return false;
+    if (bareCode?.formats.includes('equivalence_group') && (bareCode.position !== 'prefix' || profile.inlineCode !== 'aic')) return false;
     if (nreParts) {
         const parts = nreParts.flatMap(({ prefix, serial }) => [prefix, serial]);
         if (profile.nreMaxGap !== undefined || profile.fieldLabels?.nre
@@ -436,6 +437,7 @@ function indicatedCode(text: string, kind: PrescriptionKind | null): string | nu
 
 function formatKind(text: string, format: z.infer<typeof codeFormatSchema>): PrescriptionKind | null {
     if (format === 'aic') return /^\d{9}$/u.test(text) ? 'medication' : null;
+    if (format === 'equivalence_group') return /^[0-9A-Z]{3}$/u.test(text) ? 'medication' : null;
     if (format === 'service_dotted') return /^\d{2}\.\d{1,2}(?:\.[A-Z0-9]{1,4}){0,2}$/iu.test(text) ? 'service' : null;
     return indicatedCode(text, 'service') ? 'service' : null;
 }
@@ -456,6 +458,7 @@ interface CodeMention extends TextSpan {
     value: string;
     kind: PrescriptionKind | null;
     inlineAic?: true;
+    equivalenceGroup?: true;
     regional?: { value: string; span: TextSpan };
 }
 
@@ -491,6 +494,9 @@ function interleavedCodes(text: string, profile: DossierPrescriptionProfile): Co
     const value = bare?.[0] ?? '';
     const kind = bareCodeKind(value, profile);
     if (!bare || !kind) return [];
+    if (formatKind(value, 'equivalence_group') && profile.bareCode.formats.includes('equivalence_group')) {
+        return [{ start: bare.index, end: bare.index + value.length, value, kind, equivalenceGroup: true }];
+    }
     const mention = attachRegionalCode(text, profile, { start: bare.index, end: bare.index + value.length, value, kind });
     const separatorAfter = /^\s+[-–]\s+/u.exec(text.slice(mention.end));
     const separatorBefore = /\s+[-–]\s+$/u.exec(text.slice(0, bare.index));
@@ -559,10 +565,13 @@ function readPrescriptionRow(context: PageContext, header: DossierPrescriptionHe
 
     const issues = [...header.issues];
     const printed = printedCell(descriptionCell.lines);
-    const qualifiedMentions = interleavedCodes(printed.text, profile);
-    const inline = profile.inlineCode === 'aic' ? inlineAicMentions(printed, qualifiedMentions) : [];
+    const interleaved = interleavedCodes(printed.text, profile);
+    const groups = interleaved.filter(({ equivalenceGroup }) => equivalenceGroup);
+    const qualifiedMentions = interleaved.filter(({ equivalenceGroup }) => !equivalenceGroup);
+    const inline = profile.inlineCode === 'aic' ? inlineAicMentions(printed, interleaved) : [];
     const ambiguousInline = inline.length > 1 || inline.length === 1 && qualifiedMentions.length > 0;
     const mentions = inline.length === 1 && !ambiguousInline ? inline : qualifiedMentions;
+    const groupedMedication = inline.length === 1 && !ambiguousInline ? groups : [];
     const { value: descriptionText, steps: descriptionSteps } = withoutCodeRanges(printed, mentions);
     const descriptionReadable = /\p{L}/u.test(descriptionText) && !/[?\uFFFD\p{Co}]/u.test(descriptionText);
     const description = descriptionReadable && !descriptionCell.crossing.length
@@ -574,7 +583,7 @@ function readPrescriptionRow(context: PageContext, header: DossierPrescriptionHe
         [...descriptionCell.steps, ...descriptionCell.crossing]));
 
     const supportedMentions = descriptionCell.crossing.length ? [] : mentions;
-    const stated = supportedMentions.flatMap((mention) => mention.kind
+    const stated = [...supportedMentions, ...(descriptionCell.crossing.length ? [] : groupedMedication)].flatMap((mention) => mention.kind
         ? [{ value: mention.kind, citations: citations(context, 'kind', spanSteps(printed, mention)) }] : []);
     const parseCodeColumn = (text: string) => {
         const value = profile.regionalCode ? /^[^\s(]+/u.exec(text)?.[0] ?? '' : text;
