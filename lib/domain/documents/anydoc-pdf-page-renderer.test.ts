@@ -277,7 +277,7 @@ test('pins the isolated local engine graph and excludes direct engine imports fr
     assert.equal(ANYDOC_PDF_PAGE_RENDERER_RUNTIME_PROFILE_ID, `mediflow.pdfjs_png.node24.${process.platform}_${process.arch}.v1`);
     assert.equal(sha256(ANYDOC_PDF_PAGE_RENDERER_ENGINE_DESCRIPTOR), ANYDOC_PDF_PAGE_RENDERER_ENGINE_SHA256);
     if (process.platform === 'darwin' && process.arch === 'arm64')
-        assert.equal(ANYDOC_PDF_PAGE_RENDERER_ENGINE_SHA256, '1be793e711af1a2b51a33311e6febde1e735c9e9061e41f66b749461fed9e4e2');
+        assert.equal(ANYDOC_PDF_PAGE_RENDERER_ENGINE_SHA256, '4c6dd10c48e04475ded56327efda177495379781962469e1d9cae5a2a4ada373');
     assert.equal(profiles.find((entry) => entry.platform === 'darwin')?.tarballSha256,
         'c7c8dcb69aae6ddb58fe23e5f20d1c772a8065b077560f5a18336307779add91');
     for (const entry of profiles) {

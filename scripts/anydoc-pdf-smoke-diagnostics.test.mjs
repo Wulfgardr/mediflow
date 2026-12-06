@@ -12,7 +12,7 @@ import { localImportClosure } from './fixtures/local-import-closure.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SCHEMA = 'mediflow.anydoc_pdf_child_protocol.v1';
-const WORKER_HASH = '84c511cbb22a73863b148e8a92b61063d95aecf8a7c68ad3b3fa052cd76111c3';
+const WORKER_HASH = '67d0f71045cbe2e08ccf1d658291d9a8630617c648acd4f53da66127b1bb7086';
 const SENTINEL = 'SYNTHETIC_PRIVATE_FIELD_NOT_FOR_DIAGNOSTICS';
 // Match the production runner's explicit test-data rule before invoking any child.
 if (!process.env.MEDIFLOW_DATA_DIR?.trim()) {
