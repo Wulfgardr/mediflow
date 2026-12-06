@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { InkSectionHeading } from './ui/ink-state';
 import PrivacyBlur from './privacy-blur';
 import { SheetDate } from './patient-sheet-activity';
-import type { SummaryRow, SummarySource } from '@/lib/patient-summary';
+import type { SummaryDateRole, SummaryRow, SummarySource } from '@/lib/patient-summary';
+import { SUMMARY_DATE_GAP_LABELS, SUMMARY_DATE_ROLE_LABELS } from '@/lib/patient-summary-dates';
 import styles from './twin-synoptic-sheet.module.css';
 
 export type SummarySourceOpener = (source: SummarySource) => void;
@@ -35,13 +36,21 @@ export function SummarySourceButtons({ sources, open }: { sources: readonly Summ
         onClick={() => open(source)}>{summarySourceLabel(source)}</button>)}</span>;
 }
 
+export function SummaryRowDates({ row, omit = [], inline = false }: { row: SummaryRow; omit?: readonly SummaryDateRole[]; inline?: boolean }) {
+    const separator = inline ? ' · ' : null;
+    return <>
+        {row.dates.filter(item => !omit.includes(item.role)).map(item => <span key={`${item.role}:${item.at.toISOString()}`}>{separator}{SUMMARY_DATE_ROLE_LABELS[item.role]} <SheetDate date={item.at} /></span>)}
+        {(row.gaps ?? []).map(gap => <span key={gap}>{separator}{SUMMARY_DATE_GAP_LABELS[gap]}</span>)}
+    </>;
+}
+
 function RowBody({ row }: { row: SummaryRow }) {
     return <>
         <span className={row.flag ? styles.chipCritical : row.kind === 'missing' ? styles.summaryMissingMark : styles.chipNeutralStatic}>{row.label}</span>
         <span className={styles.summaryText}>
             <strong><PrivacyBlur>{row.title}</PrivacyBlur></strong>
             {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur></span> : null}
-            {row.date && row.kind !== 'missing' ? <span><SheetDate date={row.date} /></span> : null}
+            <SummaryRowDates row={row} />
         </span>
     </>;
 }
@@ -73,7 +82,7 @@ export function DerivedRows({ rows, open }: { rows: readonly SummaryRow[]; open:
         const document = row.sources[0];
         return <li key={row.key}>
             <button type="button" className={styles.sourceLink} onClick={() => open(document)}>
-                {row.label}: <PrivacyBlur>{row.title}</PrivacyBlur>{document.kind === 'document' && document.page !== null ? <span className={styles.derivedPage}> · pagina {document.page}</span> : null}
+                {row.label}: <PrivacyBlur>{row.title}</PrivacyBlur>{row.detail ? <> · <PrivacyBlur>{row.detail}</PrivacyBlur></> : null}<SummaryRowDates row={row} inline />{document.kind === 'document' && document.page !== null ? <span className={styles.derivedPage}> · pagina {document.page}</span> : null}
             </button>
         </li>;
     })}</ul>;

@@ -5,6 +5,7 @@ export function patientSummarySourceSignature(context: SummaryContext): string {
     const canonical = JSON.stringify({
         schemaVersion: context.schemaVersion,
         patientId: context.patientId,
+        moment: context.moment,
         lastVisit: context.lastVisit,
         lines: context.lines.map(line => [line.number, line.parent, line.section, line.kind, line.text, line.date, [...line.sources]]),
     });
