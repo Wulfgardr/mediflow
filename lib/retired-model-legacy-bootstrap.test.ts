@@ -53,14 +53,14 @@ test('synthetic archive boots with enabled legacy settings, opaque saved choice 
     assert.deepEqual(disk.prepare("SELECT key,value FROM settings WHERE key NOT LIKE 'territorial.%' ORDER BY key").all(), before);
 });
 
-test('Fabric v1 preserves all seventeen identities and terminal unavailability; no model runtime can be reintroduced silently', () => {
+test('Fabric v1 preserves all eighteen identities and terminal unavailability; no model runtime can be reintroduced silently', () => {
     const snapshot = buildFabricStatusSnapshot();
     assert.equal(snapshot.contractVersion, 'mediflow.ai.fabric.v1');
     assert.deepEqual(snapshot.capabilities.map(row => row.id), [
         'aifa_drug_search', 'document_classification', 'document_identity_resolution', 'document_synthesis', 'dossier_step_entries',
         'evidence_absorption',
         'fhir_export', 'fse_document_validation', 'icd_lookup', 'observation_range_classification', 'ocr', 'patient_insight',
-        'patient_open_loops', 'pii_redaction_layer1', 'service_prescription_matching', 'smart_import', 'treatment_reasoning',
+        'patient_open_loops', 'patient_summary_synthesis', 'pii_redaction_layer1', 'service_prescription_matching', 'smart_import', 'treatment_reasoning',
     ]);
     const treatment = snapshot.capabilities.find(row => row.id === 'treatment_reasoning')!;
     assert.equal(treatment.availabilityDisposition, 'unavailable');
