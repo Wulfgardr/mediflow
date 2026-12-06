@@ -369,6 +369,12 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(rossi).toHaveAttribute('data-identity', 'discordant');
         await expect(rossi.getByRole('button', { name: /^Salva .* nella scheda$/u })).toBeDisabled();
         await destination.selectOption(patientB);
+        const unreadable = rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
+        await expect(unreadable).toHaveAttribute('data-source-status', 'ready');
+        await expect(unreadable.getByTestId('dossier-source-unverified')).toHaveText('Identità dell’assistito non leggibile.');
+        await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+        await expect(rossi.getByRole('button', { name: /^Salva 4 originali nella scheda$/u })).toBeEnabled();
+        await unreadable.getByLabel('Appartiene alla scheda scelta').check();
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
         await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
         await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Originale salvato e riletto identico' })).toHaveCount(5, { timeout: 60_000 });
@@ -378,8 +384,10 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const documents = panel.getByTestId('dossier-document');
         await expect(documents).toHaveCount(5);
         await expect(panel.getByTestId('dossier-summary')).toContainText('0 di 5 documenti completi');
-        await expect(documents.filter({ hasText: 'scansione.pdf' }).getByTestId('dossier-gaps')).toContainText('Estrazione non riuscita');
-        await expect(documents.filter({ hasText: 'scansione.pdf' }).getByRole('button', { name: 'Riprova l’estrazione dall’originale' })).toBeVisible();
+        const savedScan = documents.filter({ hasText: 'scansione.pdf' });
+        await expect(savedScan.getByTestId('dossier-identity-unverified')).toHaveText('Identità confermata da te, non verificata da MediFlow.');
+        await expect(savedScan.getByTestId('dossier-gaps')).toContainText('Estrazione non riuscita');
+        await expect(savedScan.getByRole('button', { name: 'Riprova l’estrazione dall’originale' })).toBeVisible();
         await expect(documents.filter({ hasText: 'firmato.pdf.p7m' }).getByTestId('dossier-gaps')).toContainText('Formato senza estrazione');
         for (const name of ['esami.pdf', 'lettera.pdf']) await expect(documents.filter({ hasText: name }).getByTestId('dossier-storage')).toContainText('misurati all’acquisizione');
 
@@ -462,6 +470,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(panel.getByTestId('dossier-summary')).toContainText('1 di 5 documenti completi');
         await panel.getByTestId('dossier-folder').setInputFiles(path.join(root, 'Dossier'));
         await expect(rossi.getByTestId('dossier-source')).toHaveCount(6, { timeout: 180_000 });
+        await rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' }).getByLabel('Appartiene alla scheda scelta').check();
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
         await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
         await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Già in MediFlow: riusato, non duplicato' })).toHaveCount(5, { timeout: 60_000 });
@@ -994,3 +1003,81 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
         }
     });
 }
+
+isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e riprende dalla fonte verificata', async ({ page, isolatedRuntime }, info) => {
+    isolatedTest.setTimeout(150_000);
+    const pin = '314159';
+    const [first, second] = [541, 542].map(fixtureTaxCode);
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-separazione-'));
+    try {
+        await bootstrapUnlockedSession(page, pin);
+        const firstId = await createPatient(page, first, { firstName: 'Ada', lastName: 'Esempio' });
+        const secondId = await createPatient(page, second, { firstName: 'Lia', lastName: 'Esempio' });
+        const document = await PDFDocument.create();
+        const font = await document.embedFont(StandardFonts.Helvetica);
+        for (const [taxCode, marker] of [[first, 'Verifica del mattino'], [second, 'Verifica del pomeriggio']]) {
+            const sheet = document.addPage([600, 800]);
+            sheet.setCropBox(20, 40, 560, 740);
+            sheet.drawText('Codice fiscale paziente:', { x: 50, y: 740, size: 18, font });
+            sheet.drawText(taxCode, { x: 275, y: 740, size: 18, font });
+            sheet.drawText(marker, { x: 50, y: 694, size: 18, font });
+            sheet.drawText('Nota di stampa riservata al margine', { x: 50, y: 12, size: 12, font });
+        }
+        writeFileSync(path.join(root, 'due-fonti.pdf'), await document.save());
+        await openUnlockedDocument(page, '/patients/import/dossier', pin);
+        const panel = page.getByTestId('dossier-import');
+        const groups = panel.getByTestId('dossier-group');
+        await panel.getByTestId('dossier-folder').setInputFiles(root);
+        await expect(groups.getByTestId('dossier-source')).toHaveAttribute('data-source-status', 'blocked', { timeout: 60_000 });
+        await expect(groups.getByRole('button', { name: /Salva .*originale/u })).toHaveCount(0);
+        expect(await attachmentCount(page, firstId)).toBe(0);
+        expect(await attachmentCount(page, secondId)).toBe(0);
+        await groups.getByText('Separa per assistito', { exact: true }).click();
+        await groups.getByRole('button', { name: 'Apri il PDF originale' }).click();
+        const preview = page.getByTestId('document-preview-pdf');
+        await expect(preview).toHaveAttribute('data-state', 'ready');
+        await expect(preview.getByTestId('document-preview-page-number')).toHaveText('Pagina 1 di 2');
+        await preview.getByRole('button', { name: 'Pagina successiva' }).click();
+        await expect(preview.getByTestId('document-preview-page-number')).toHaveText('Pagina 2 di 2');
+        await expect(preview).toHaveAttribute('data-state', 'ready');
+        await info.attach('dossier-pagina-del-padre', { body: await preview.screenshot(), contentType: 'image/png' });
+        await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
+        await groups.getByRole('button', { name: 'Conferma la separazione' }).click();
+        await expect(groups).toHaveCount(2, { timeout: 60_000 });
+        if (await panel.getByRole('button', { name: 'Continua senza backup' }).isVisible()) {
+            await panel.getByRole('button', { name: 'Continua senza backup' }).click();
+        }
+        for (const [pageNumber, patientId] of [[1, firstId], [2, secondId]] as const) {
+            const group = groups.filter({ hasText: `Pagine ${pageNumber}.pdf` });
+            const destination = group.getByLabel('Scheda di destinazione');
+            const save = group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true });
+            await expect(destination).toHaveValue(patientId);
+            await destination.selectOption(patientId === firstId ? secondId : firstId);
+            await expect(group).toHaveAttribute('data-identity', 'discordant');
+            await expect(save).toBeDisabled();
+            await destination.selectOption(patientId);
+            await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
+            await save.click();
+            await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
+        }
+        await isolatedRuntime.restart();
+        await page.reload();
+        await unlockIfNeeded(page, pin);
+        for (const [pageNumber, patientId, own, other] of [[1, firstId, 'mattino', 'pomeriggio'], [2, secondId, 'pomeriggio', 'mattino']] as const) {
+            expect(await attachmentCount(page, patientId)).toBe(1);
+            await panel.getByLabel('Scheda', { exact: true }).selectOption(patientId);
+            const review = panel.getByTestId('dossier-document');
+            await expect(review).toHaveCount(1);
+            await expect(review).toContainText(`pagine ${pageNumber} del documento iniziale`);
+            const sourceText = review.locator('details[id$="-full-text"]');
+            await sourceText.getByText('Testo completo', { exact: true }).click();
+            await expect(sourceText).toContainText(`Verifica del ${own}`);
+            await expect(sourceText).not.toContainText(`Verifica del ${other}`);
+            await expect(sourceText).not.toContainText('Nota di stampa');
+        }
+        await panel.getByTestId('dossier-folder').setInputFiles(root);
+        await expect(groups.getByTestId('dossier-source')).toHaveAttribute('data-source-status', 'blocked', { timeout: 60_000 });
+        expect(await attachmentCount(page, firstId)).toBe(1);
+        expect(await attachmentCount(page, secondId)).toBe(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});

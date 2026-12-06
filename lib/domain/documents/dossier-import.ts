@@ -12,7 +12,8 @@
  * leggere il formato v1 senza cambiamenti.
  */
 
-import { readDossierStepMap, type DossierStepMap } from './dossier-step-map';
+import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
+import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
 import { readDossierPrescriptionProfiles, type DossierPrescriptionProfile } from './dossier-prescription';
 import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
@@ -114,12 +115,13 @@ export function classifyDossierSource(input: { name: string; size: number; decla
 
 export type DossierExtractionFailureDetail =
     | 'unsupported_format' | 'image_or_scan' | 'malformed_document' | 'encrypted_document'
-    | 'resource_limit' | 'incomplete_document' | 'io_failure' | 'empty_extraction' | 'unavailable';
+    | 'resource_limit' | 'incomplete_document' | 'io_failure' | 'empty_extraction' | 'unavailable' | 'admission_unavailable';
 
 /** Esito dell'estrazione host (route in sola lettura). */
 export type DossierHostExtraction = (
     | { status: 'extracted'; markdown: string; ocr: { pageCount: number; ocrPageCount: number } | null }
-    | { status: 'failed'; detail: DossierExtractionFailureDetail }) & { cda?: DossierCda; stepMap?: DossierStepMap; prescriptionProfiles?: readonly DossierPrescriptionProfile[] | 'invalid' };
+    | { status: 'failed'; detail: DossierExtractionFailureDetail }) & { cda?: DossierCda; stepMap?: DossierStepMap;
+        prescriptionProfiles?: readonly DossierPrescriptionProfile[] | 'invalid'; originEvidence?: DossierOriginEvidence };
 
 export interface DossierUnit { index: number; kind: 'page' | 'document'; start: number; end: number }
 
@@ -174,7 +176,7 @@ export type DossierProfessionalLabelScope =
     | 'header_block';
 
 export interface DossierTaxCodeEvidence {
-    value: string; role: 'patient_cf' | 'professional_cf' | 'unknown_cf'; checksumValid: boolean;
+    value: string; role: 'patient_cf' | 'professional_cf' | 'secondary_cf' | 'unknown_cf'; checksumValid: boolean;
     explicitProfessional?: boolean;
     professionalLabelScope?: DossierProfessionalLabelScope;
 }
@@ -321,6 +323,11 @@ function professionalOccurrenceScope(prefix: string, suffix = ''): DossierProfes
     return null;
 }
 
+const SECONDARY_PERSON = String.raw`(?:familiare|caregiver|delegat[oa]|genitore|madre|padre|figli[oa]|coniug[ei]|tutore|accompagnat(?:ore|rice))`;
+const SECONDARY_PERSON_CF = new RegExp(
+    String.raw`^\s*(?:${CF_LABEL}[ \t]+(?:del(?:la|lo)?[ \t]+)?${SECONDARY_PERSON}\b|${SECONDARY_PERSON}\b(?:[ \t]*:[ \t]*${PERSON_NAME_TOKENS})?[ \t]*[,\-–]?[ \t]+${CF_LABEL})[ \t:*_=,-]*$`, 'iu',
+);
+
 export function collectDossierTaxCodes(text: string): DossierTaxCodeEvidence[] {
     const resolved = resolveDocumentTaxCodeRoles({ text });
     const paperPrescription = PAPER_PRESCRIPTION_HEADING.test(text.trimStart());
@@ -331,7 +338,18 @@ export function collectDossierTaxCodes(text: string): DossierTaxCodeEvidence[] {
         const occurrences = [...text.matchAll(new RegExp(`\\b${code.value}\\b`, 'giu'))];
         const canReadStamp = paperPrescription && code.role === 'physician_cf' && code.confidence === 'high'
             && resolved.taxCodes.every(other => other.value !== code.value || other.role === 'physician_cf');
-        const scopes = occurrences.map(match => {
+        const subjectOccurrences = occurrences.filter(match => {
+            const start = text.lastIndexOf('\n', match.index - 1) + 1;
+            return !SECONDARY_PERSON_CF.test(text.slice(start, match.index));
+        });
+        if (!subjectOccurrences.length && occurrences.length) {
+            if (!seen.has(`${code.value}:secondary_cf`)) {
+                seen.add(`${code.value}:secondary_cf`);
+                result.push({ value: code.value, role: 'secondary_cf', checksumValid: isValidItalianTaxCodeChecksum(code.value) });
+            }
+            continue;
+        }
+        const scopes = subjectOccurrences.map(match => {
             if (code.role === 'prescriber_cf' && whitePrescriptionEvidence.has(match.index!)) return 'prescriber_block' as const;
             const prefix = text.slice(0, match.index!);
             const suffix = text.slice(match.index! + match[0].length);
@@ -449,7 +467,7 @@ export function evaluateDossierGroupIdentity(
         const confirmed = new Set((document.confirmedUncertainCodes ?? []).map(normalizedCode));
         const active = document.taxCodes.filter((code) => (
             code.checksumValid
-            && !excludedProfessionalCode(code)
+            && !excludedProfessionalCode(code) && code.role !== 'secondary_cf'
             && normalizedCode(code.value) !== physicianCode
         ));
         const patientCodes = [...new Set(active
@@ -1271,11 +1289,13 @@ export interface DossierRecord {
     preservation: { state: 'pending_readback' | 'verified' | 'mismatch'; verifiedAt?: string; verifiedSourceRef?: string; reusedExisting: boolean };
     /** Byte cifrati dell'originale misurati prima dell'invio; assente se l'originale era già in MediFlow. */
     storage?: { originalCiphertextChars: number; measuredAt: string };
+    separation?: DossierSeparationReceipt;
     extractionAttempts?: DossierExtractionAttempt[];
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
     cda?: DossierCda;
-    identity: { taxCodes: DossierTaxCodeEvidence[]; patientNames?: string[][]; confirmedUncertainCodes?: string[]; status: DossierIdentityStatus; confirmedAt: string };
+    identity: { taxCodes: DossierTaxCodeEvidence[]; patientNames?: string[][]; confirmedUncertainCodes?: string[]; status: DossierIdentityStatus;
+        verification?: 'physician'; confirmedAt: string };
     documentDate: { value: string; source: 'text' | 'file_name' | 'physician' } | null;
     classification: DocumentDecisionClassification;
     facts: DossierFact[];
@@ -1331,7 +1351,17 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
         || !isRecord(record.source) || typeof record.source.sha256 !== 'string' || !SHA256.test(record.source.sha256)
         || !Number.isSafeInteger(record.source.byteLength) || !isRecord(record.preservation) || !isRecord(record.extraction)
         || !Array.isArray(record.facts) || !record.facts.every(validFact) || !Array.isArray(record.applied)
-        || !isRecord(record.residualReview) || !isRecord(record.identity)) return { status: 'invalid' };
+        || !isRecord(record.residualReview) || !isRecord(record.identity)
+        || (record.identity.verification !== undefined && record.identity.verification !== 'physician')) return { status: 'invalid' };
+    if (record.separation !== undefined) {
+        const receipt = record.separation;
+        if (record.source.kind !== 'pdf' || !isRecord(receipt)
+            || typeof receipt.parentSha256 !== 'string' || !SHA256.test(receipt.parentSha256) || receipt.parentSha256 === record.source.sha256
+            || typeof receipt.confirmedAt !== 'string' || !Number.isFinite(Date.parse(receipt.confirmedAt))
+            || !Array.isArray(receipt.parentPages) || !receipt.parentPages.length || receipt.parentPages.length > DOSSIER_MAP_MAX_PAGES
+            || !receipt.parentPages.every((page, index, pages) => Number.isSafeInteger(page) && page > (pages[index - 1] ?? 0)
+                && page <= DOSSIER_MAP_MAX_PAGES)) return { status: 'invalid' };
+    }
     if (record.cda !== undefined) {
         const cda = dossierCdaSchema.safeParse(record.cda);
         if (!cda.success || (cda.data.status === 'structured' && cda.data.sourceSha256 !== record.source.sha256)

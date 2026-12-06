@@ -2,7 +2,8 @@ import { db } from './db';
 import { clientArchiveGeneration } from './security/client-auth-api';
 import { parsePatientDocumentReceipt, patientDocumentScope, requestPatientDocument } from './patient-document-create-client';
 import type { DossierBatchRow } from './patient-document-batch-contract';
-import type { DossierDraftSource } from './document-dossier-session';
+import { DossierAdmissionBlocked, readAdmittedDossierDraft, type DossierDraftSource } from './document-dossier-session';
+import { createDossierPorts } from './document-dossier-ports';
 import { PATIENT_IDENTIFIER_DUPLICATE } from './patient-identity';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -97,7 +98,9 @@ export async function createDossierBatchPatient(batchId: string, scope: string, 
     let bytes: Uint8Array<ArrayBuffer> | undefined;
     let commandId: string | undefined;
     try {
-        bytes = new Uint8Array(await source.file.read());
+        const original = await readAdmittedDossierDraft(createDossierPorts(), source, signal);
+        bytes = new Uint8Array(original);
+        original.fill(0);
         signal.throwIfAborted();
         const sealed = await db.sealPatientDocumentSource(bytes, source.fileName);
         const response = await requestPatientDocument({ operation: 'batch-stage', batchId, row, source: sealed },
@@ -121,7 +124,8 @@ export async function createDossierBatchPatient(batchId: string, scope: string, 
             return await appliedOutcome(result, signal, bytes);
         }
         return await readDossierBatchOutcome('receipt', scope, commandId, signal, bytes);
-    } catch {
-        return commandId ? { kind: 'uncertain', commandId } : { kind: 'rejected', reason: 'Documento non preparato.' };
+    } catch (error) {
+        return commandId ? { kind: 'uncertain', commandId }
+            : { kind: 'rejected', reason: error instanceof DossierAdmissionBlocked ? error.message : 'Documento non preparato.' };
     } finally { bytes?.fill(0); }
 }
