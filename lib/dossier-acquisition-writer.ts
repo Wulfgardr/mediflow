@@ -47,7 +47,7 @@ function settled(receipt: DossierAcquisitionReceipt) {
 function chart(tx: Tx) {
     return tx.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
         birthDate: patients.birthDate, version: patients.version }).from(patients)
-        .where(and(activePatients(), or(isNull(patients.isArchived), eq(patients.isArchived, false)))).orderBy(patients.id).all();
+        .where(activePatients()).orderBy(patients.id).all();
 }
 
 function sourceOf(tx: Tx, target: Target) {

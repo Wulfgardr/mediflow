@@ -378,4 +378,19 @@ test('a private profile requires the exact canonical definition and version in l
     }
 });
 
+test('an archived chart with the same fiscal code still makes the subject ambiguous', async () => {
+    const { target, prepare, cleanup } = await fixture();
+    const archivedId = randomUUID();
+    dbServer.insert(patients).values({ id: archivedId, taxCode: CDA_CF, firstName: 'Ada', lastName: 'Sintetica', isArchived: true }).run();
+    try {
+        const { commit } = await prepare();
+        const receipt = writer.commit(first, commit);
+        assert.deepEqual(receipt.items.map(item => item.reason), ['identity_duplicate']);
+        assert.equal(active(target.patientId).length, 0);
+    } finally {
+        dbServer.delete(patients).where(eq(patients.id, archivedId)).run();
+        cleanup();
+    }
+});
+
 test.after(() => dbServer.$client.close());
