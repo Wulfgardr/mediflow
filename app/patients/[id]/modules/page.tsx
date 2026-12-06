@@ -25,6 +25,8 @@ import { PatientSynopticSheet } from '@/components/patient-synoptic-sheet';
 import { PatientSheetSources, type SheetSource } from '@/components/patient-sheet-sources';
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
 import { PatientSheetActivity, therapyChangesSinceVisit } from '@/components/patient-sheet-activity';
+import { projectPatientSummary, type SummarySource } from '@/lib/patient-summary';
+import { summarySourceAnchor } from '@/components/patient-summary-rows';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { MountOnSectionOpen } from '@/components/kree8/section-opened';
 import surface from '@/components/record-surface.module.css';
@@ -378,6 +380,23 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             : undefined),
         [patient, entries, therapies, checkups, observations, attachments],
     );
+    const patientSummary = patient && visitReference && (entries || entriesError) && (therapies || therapiesError) && (observations || observationsError)
+        && (checkups || checkupsError) && (attachments || attachmentsError) && servicePrescriptions && servicePrescriptionItems
+        ? projectPatientSummary({
+            patient, reference: visitReference, readAt: comparisonReadAt,
+            entries: entriesError ? null : entries ?? null, therapies: therapiesError ? null : therapies ?? null,
+            observations: observationsError ? null : observations ?? null, checkups: checkupsError ? null : checkups ?? null,
+            attachments: attachmentsError ? null : attachments ?? null, servicePrescriptions, servicePrescriptionItems,
+        })
+        : undefined;
+    const openSummarySource = (source: SummarySource) => {
+        if (source.kind === 'document') sourceSelection.select({ kind: 'document', id: source.attachmentId });
+        else if (source.kind === 'record' && source.table === 'entries') sourceSelection.select({ kind: 'entry', id: source.id });
+        else {
+            const anchor = summarySourceAnchor(source);
+            if (anchor) window.location.hash = anchor;
+        }
+    };
     const openLoopProjection = useMemo(
         () => servicePrescriptionItems && servicePrescriptions && observations
             ? deriveOpenLoopProjection({
@@ -851,15 +870,17 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         onRefresh={refreshAttachments} archiveLink />}
                     activity={<PatientSheetActivity patientId={id} reference={visitReference} now={comparisonReadAt}
                         entries={entriesError ? undefined : entries} therapies={therapiesError ? undefined : therapies}
-                        measures={observationsError ? undefined : observations} attachments={attachmentsError ? undefined : attachments}
+                        measures={observationsError ? undefined : observations} summary={patientSummary}
                         unavailable={Boolean(entriesError || therapiesError || observationsError || attachmentsError)}
                         loading={entries === undefined || therapies === undefined || observations === undefined || attachments === undefined}
                         showFullDiary={writing ? showFullDiary : undefined}
                         openDiary={entryId => sourceSelection.select({ kind: 'entry', id: entryId })}
-                        openDocument={attachmentId => sourceSelection.select({ kind: 'document', id: attachmentId })}
+                        openSource={openSummarySource}
                         proposalDate={patient.aiSummary?.trim() ? patient.aiSummaryGeneratedAt : undefined} />}
                     measures={{ data: observations, loading: observationsLoading, error: observationsError }}
                     checkups={{ data: checkups, loading: checkupsLoading, error: checkupsError }}
+                    summary={patientSummary}
+                    openSource={openSummarySource}
                 />
 
                 </FolderTray>
