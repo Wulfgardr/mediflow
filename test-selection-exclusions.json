@@ -308,5 +308,10 @@
     "path": "lib/desktop-chat/stdio.test-support.ts",
     "reason": "WUL-874. Archivio sintetico e client stdio condivisi da stdio.test.ts e package.test.ts; nessun test autonomo.",
     "owner": "@Wulfgardr"
+  },
+  {
+    "path": "lib/ai-provider-egress/route-module.test-support.ts",
+    "reason": "WUL-1052. Carica rotte e helper HTTP dei provider esterni con doppi di test espliciti; nessuna registrazione di test propria.",
+    "owner": "@Wulfgardr"
   }
 ]
