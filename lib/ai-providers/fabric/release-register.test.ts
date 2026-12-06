@@ -73,12 +73,12 @@ test('I-0 copre esattamente le sei celle del gate e separa API opzionali e Treat
 
 test('I-0 censisce ogni descriptor corrente senza cambiare ammissioni o mascherare OCR', () => {
     assert.deepEqual(register.capabilities.map((row: { descriptor: unknown }) => row.descriptor), Object.values(FABRIC_CAPABILITY_DESCRIPTORS));
-    assert.equal(register.capabilities.filter((row: { descriptor: { class: string } }) => row.descriptor.class === 'generative').length, 5);
+    assert.equal(register.capabilities.filter((row: { descriptor: { class: string } }) => row.descriptor.class === 'generative').length, 6);
     assert.equal(register.capabilities.filter((row: { descriptor: { class: string } }) => row.descriptor.class === 'deterministic').length, 11);
     assert.equal(getFabricCapabilityDescriptor('ocr').availabilityDisposition, 'unavailable');
     assert.throws(() => getFabricCapabilityDescriptor('unknown_release_capability'), /capability_unknown/);
     for (const row of register.capabilities) {
-        assert.deepEqual(row.chatCriteria, row.descriptor.id === 'treatment_reasoning' ? [] : ['C-7', 'C-8']);
+        assert.deepEqual(row.chatCriteria, ['treatment_reasoning', 'dossier_step_entries'].includes(row.descriptor.id) ? [] : ['C-7', 'C-8']);
         if (['patient_insight', 'smart_import', 'document_synthesis'].includes(row.descriptor.id)) {
             assert.equal(row.runtimeProof.qualification, false);
             assert.ok(existsSync(new URL(row.runtimeProof.path, root)));

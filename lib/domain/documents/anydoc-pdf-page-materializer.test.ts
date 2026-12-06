@@ -13,7 +13,7 @@ import {
 import { ANYDOC_LOCAL_EXTRACTION_MAX_SOURCE_BYTES } from './anydoc-local-extraction-contract';
 import { ANYDOC_PDF_CHILD_WORKER_SHA256 } from './anydoc-pdf-child-process-owner';
 
-const ENGINE_SHA256 = 'd2c4018499af4844de284b51b3bb1eca69cc54a40db03c1428f37ebc0e59493f';
+const ENGINE_SHA256 = '7497bbf417def26cc63b216d88eebf6a8166d038cb456bb45f08e07b1efd4d3a';
 const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const routing = (pageCount: number, pages: readonly number[] = [1]) => ({
     schemaVersion: 'mediflow.anydoc_page_routing.v1' as const, pages, pageCount,

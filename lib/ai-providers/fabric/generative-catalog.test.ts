@@ -20,6 +20,7 @@ test('registra il catalogo generativo congelato', () => {
         document_synthesis: ['synthesis', 'proposal_only', 'aiDocumentSynthesisKillSwitch', 'app/api/ai/document-synthesis/preview/route.ts'],
         ocr: ['ocr', 'unavailable', null, null],
         treatment_reasoning: ['reasoning', 'unavailable', 'aiTreatmentReasoningKillSwitch', null],
+        dossier_step_entries: ['extraction', 'proposal_only', null, 'lib/ai-providers/fabric/dossier-step-entries-operation.ts'],
     });
     for (const [id, descriptor] of Object.entries(GENERATIVE_CAPABILITY_DESCRIPTORS)) {
         assert.equal(descriptor.id, id);
@@ -44,6 +45,7 @@ test('ogni schema non nullo compare letteralmente nella sua fonte', () => {
         smart_import: '../../ai-task-contract-prompts.ts',
         document_synthesis: '../../ai-task-contract-prompts.ts',
         treatment_reasoning: '../../treatment-reasoning-contract.ts',
+        dossier_step_entries: '../../domain/documents/dossier-step-entries-contract.ts',
     } as const;
 
     for (const descriptor of Object.values(GENERATIVE_CAPABILITY_DESCRIPTORS)) {
