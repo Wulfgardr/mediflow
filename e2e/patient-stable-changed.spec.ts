@@ -214,8 +214,7 @@ test('D: dalla lista, primo sguardo al ritorno e cartella senza storico al cambi
     await expect(page.getByRole('region', { name: 'Voce del diario' })).toContainText('Telefonata di archivio.');
     await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Terapie attive', exact: true })).not.toContainText('Terapia sospesa sintetica');
-    await expect(changes).not.toContainText(sourceName);
-    await changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' }).check();
+    await expect(changes.getByRole('checkbox', { name: /Mostra anche/ })).toHaveCount(0);
     await expect(changes.getByRole('button', { name: /Documento aggiunto/ })).toContainText(sourceName);
 
     await openFromPatients(page, first.lastName, first.firstName, other.id);
@@ -255,14 +254,17 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     ]);
     if (directory) await page.screenshot({ path: `${directory}/affollata-1180.png`, animations: 'disabled' });
     const changeItems = changes.locator('[data-change-item]');
-    await expect(changeItems).toHaveCount(13);
+    await expect(changeItems).toHaveCount(16);
     for (const label of ['Avviate', 'Sospesa', 'Concluse', 'Aggiornata', 'Fuori intervallo']) await expect(changes).toContainText(label);
-    for (const item of await changeItems.all()) await expect(item.locator('summary')).toBeVisible();
+    const arrivedDocuments = changeItems.filter({ has: page.getByRole('button', { name: /^Documento aggiunto/ }) });
+    await expect(arrivedDocuments).toHaveCount(3);
+    for (const item of await changeItems.filter({ hasNot: page.getByRole('button', { name: /^Documento aggiunto/ }) }).all()) await expect(item.locator('summary')).toBeVisible();
+    for (const item of await arrivedDocuments.all()) await expect(item).toBeVisible();
     expect((await geometry(changeItems.first())).bottomBeyondBottomPx).toBe(0);
     await changeItems.last().scrollIntoViewIfNeeded();
     const visibleChanges = (await Promise.all((await changeItems.all()).map(geometry)))
         .filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
-    expect(visibleChanges).toBe(13);
+    expect(visibleChanges).toBe(16);
     const activeRows = page.getByRole('table', { name: 'Terapie attive', exact: true }).locator('tbody tr');
     await expect(activeRows).toHaveCount(7);
     const visibleActiveTherapies = (await Promise.all((await activeRows.all()).map(geometry)))
@@ -279,7 +281,7 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
     await expect(editor).toBeFocused();
     await editor.fill(draft);
-    await page.keyboard.press('Home');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     const selection = () => page.evaluate(() => [getSelection()?.anchorOffset, getSelection()?.focusOffset]);
@@ -382,12 +384,12 @@ test('D gemella: un contatto nello stesso giorno si legge come voce, e una lettu
     const stable = page.getByRole('table', { name: 'Terapie attive', exact: true });
     await expect(changes).toContainText('08/02/2026');
     const twinChanges = changes.locator('[data-change-item]');
-    await expect(twinChanges).toHaveCount(13);
+    await expect(twinChanges).toHaveCount(16);
     expect((await geometry(twinChanges.first())).bottomBeyondBottomPx).toBe(0);
     await twinChanges.last().scrollIntoViewIfNeeded();
     const twinGeometry = await Promise.all((await twinChanges.all()).map(geometry));
     const visibleChanges = twinGeometry.filter(item => item.y >= 0 && item.bottomBeyondBottomPx === 0).length;
-    expect(visibleChanges).toBe(13);
+    expect(visibleChanges).toBe(16);
     const spareBelowLastChangePx = Math.min(...twinGeometry.map(item => item.workAreaBottom - item.bottom));
     expect(spareBelowLastChangePx).toBeGreaterThanOrEqual(12);
     await test.info().attach('gemella-primo-sguardo', { body: JSON.stringify({ viewport: [1180, 660], visibleChanges, spareBelowLastChangePx }),
@@ -481,15 +483,11 @@ test('D: il solo referto aggiunto dopo la visita è raggiungibile e apre l’ori
     await openPatientSection(page, 'quadro');
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes).toContainText('06/02/2026');
-    await expect(changes.locator('[data-change-item]')).toHaveCount(0);
-    const disclosure = changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' });
-    await disclosure.check();
+    await expect(changes.getByRole('checkbox', { name: /Mostra anche/ })).toHaveCount(0);
     await expect(changes.locator('[data-change-item]')).toHaveCount(1);
     const document = changes.getByRole('button', { name: `Documento aggiunto · ${sourceName}` });
     await document.click();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
     await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(document).toBeFocused();
-    await disclosure.uncheck();
-    await expect(changes.locator('[data-change-item]')).toHaveCount(0);
 });

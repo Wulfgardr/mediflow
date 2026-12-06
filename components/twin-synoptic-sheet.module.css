@@ -376,3 +376,34 @@
 @media (pointer: coarse) {
     .overviewIndex a, .islandAction { min-height: 44px; align-content: center; }
 }
+.summaryList, .derivedList { margin: 0; padding: 0; list-style: none; }
+.summaryList > li { display: grid; gap: 2px; padding-block: 6px; border-bottom: 1px solid var(--lume-rule); min-width: 0; overflow-wrap: anywhere; }
+.summaryList > li:last-child { border-bottom: 0; }
+.summaryRow { display: flex; align-items: baseline; gap: 4px 8px; width: 100%; min-height: 32px; padding: 0; color: var(--lume-ink); font: var(--type-body); text-align: start; }
+a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText strong { text-decoration: underline; }
+.summaryRow > :is(.chipNeutralStatic, .chipCritical, .summaryMissingMark) { flex: none; }
+.summaryText { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.summaryText > strong { font: var(--type-record-row); }
+.summaryText > span { color: var(--lume-ink-muted); }
+.summarySources { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.summarySources .sourceLink { display: inline; font: var(--type-meta); }
+.summaryMissingMark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 1px 8px;
+    border: 1px dashed var(--lume-rule-strong);
+    border-radius: 8px;
+    color: var(--lume-ink-muted);
+    font: var(--type-section);
+    white-space: nowrap;
+}
+.overview .stable > section.summaryMissing { border-style: dashed; border-color: var(--lume-rule-strong); background: transparent; }
+.summaryMissing .summaryText > strong { color: var(--lume-ink-muted); font-weight: 500; }
+.derivedList { display: grid; gap: 2px; margin: 2px 0 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--lume-rule); }
+.derivedList .sourceLink { font: var(--type-meta); }
+.derivedPage { color: var(--lume-ink-muted); }
+.arrivedDocument, .newValue { display: grid; gap: 2px; margin: 0; padding-block: 4px; }
+.newValue { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.newValue .sourceLink { display: inline; }
+@media (pointer: coarse) { .summaryRow, .summarySources .sourceLink, .derivedList .sourceLink { min-height: 44px; } }
