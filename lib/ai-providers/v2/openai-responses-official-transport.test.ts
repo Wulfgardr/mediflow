@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createOfficialProviderSecretBroker, createOfficialProviderTransport, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
-import { createProviderSecretBrokerV2 } from './provider-secret-broker.ts';
-import { executeOpenAIResponsesV2, OpenAIResponsesV2Error } from './openai-responses-adapter.ts';
+import { OpenAIResponsesV2Error } from './openai-responses-adapter.ts';
 import {
-    createOpenAIResponsesOfficialHttpsTransport,
     OPENAI_RESPONSES_OFFICIAL_MAX_REQUEST_BYTES,
     OPENAI_RESPONSES_OFFICIAL_URL,
 } from './openai-responses-official-transport.ts';
@@ -85,7 +84,7 @@ function transportRequest(overrides: Record<string, unknown> = {}) {
 }
 
 test('richiede un provider instance lifecycle link host-owned prima di creare il transport', () => {
-    assert.throws(() => createOpenAIResponsesOfficialHttpsTransport(Object.freeze({
+    assert.throws(() => createOfficialProviderTransport('openai', Object.freeze({
         fetch: async () => new Response('{}', { status: 200 }),
     })), /OpenAI official HTTPS transport rejected/u);
 });
@@ -108,7 +107,7 @@ test('nega profile, lifecycle, operation, data use ed endpoint non host-owned', 
         factory(fetch, { endpoint: ['https:', '', 'caller.invalid'].join('/') }),
     ];
     for (const value of invalidFactories) {
-        assert.throws(() => createOpenAIResponsesOfficialHttpsTransport(value),
+        assert.throws(() => createOfficialProviderTransport('openai', value),
             /OpenAI official HTTPS transport rejected/u);
     }
 });
@@ -116,7 +115,7 @@ test('nega profile, lifecycle, operation, data use ed endpoint non host-owned', 
 test('fissa URL, metodo, redirect e policy fetch senza accettare endpoint caller-supplied', async () => {
     let calls = 0;
     let retainedHeaders: Headers | undefined;
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async (url: string, init: RequestInit) => {
             calls += 1;
             assert.equal(url, OPENAI_RESPONSES_OFFICIAL_URL);
@@ -147,15 +146,15 @@ test('fissa URL, metodo, redirect e policy fetch senza accettare endpoint caller
 
 test('compone Responses con il transport ufficiale e deriva receipt soltanto dal successo validato', async () => {
     let calls = 0;
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async () => {
             calls += 1;
             return new Response(JSON.stringify(RESPONSE), { status: 200 });
         },
     ));
-    const broker = createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET });
+    const broker = createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET });
     const ticks = [1_000, 1_021];
-    const result = await executeOpenAIResponsesV2({
+    const result = await executeOfficialProviderAdapter('openai', {
         lifecycle: enabled(), evidence: EVIDENCE, secretRef: Object.freeze({ scheme: 'env', name: 'OPENAI_API_KEY' }),
         broker, input: 'Synthetic non-clinical request.', now: () => ticks.shift(), transport,
     });
@@ -169,7 +168,7 @@ test('compone Responses con il transport ufficiale e deriva receipt soltanto dal
 
 test('nega request ostili, modello e header extra prima di invocare fetch', async () => {
     let calls = 0;
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async () => { calls += 1; return new Response('{}', { status: 200 }); },
     ));
     const extraHeaders = new Headers((transportRequest().headers as Headers));
@@ -200,7 +199,7 @@ test('nega request ostili, modello e header extra prima di invocare fetch', asyn
 
 test('limita lo stream di risposta a maxResponseBytes piu un solo byte sentinel', async () => {
     const maxResponseBytes = 64;
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async () => new Response(new Uint8Array(maxResponseBytes + 2_048), { status: 200 }),
     ));
     const result = await transport(transportRequest({ maxResponseBytes }) as never) as { status: number; body: string };
@@ -212,21 +211,21 @@ test('nega abort, risposte non native e failure fetch con errore sanitizzato', a
     let calls = 0;
     const controller = new AbortController();
     controller.abort();
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async () => { calls += 1; throw new Error(`vendor failure ${SECRET}`); },
     ));
     await assert.rejects(transport(transportRequest({ signal: controller.signal }) as never),
         (error: unknown) => error instanceof Error && !error.message.includes(SECRET));
     assert.equal(calls, 0);
 
-    const failing = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const failing = createOfficialProviderTransport('openai', factory(
         async () => { calls += 1; throw new Error(`vendor failure ${SECRET}`); },
     ));
     const failingRequest = transportRequest();
     await assert.rejects(failing(failingRequest as never),
         (error: unknown) => error instanceof Error && !error.message.includes(SECRET));
     assert.equal((failingRequest.headers as Headers).get('authorization'), null);
-    const malformed = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const malformed = createOfficialProviderTransport('openai', factory(
         async () => ({ status: 200, body: '{}' } as never),
     ));
     await assert.rejects(malformed(transportRequest() as never), /OpenAI official HTTPS transport rejected/u);
@@ -239,17 +238,17 @@ test('ritira Authorization su timeout e cancel anche se fetch ignora abort e res
         let retainedHeaders: Headers | undefined;
         let markStarted: (() => void) | undefined;
         const started = new Promise<void>((resolve) => { markStarted = resolve; });
-        const transport = createOpenAIResponsesOfficialHttpsTransport(factory(async (_url, init) => {
+        const transport = createOfficialProviderTransport('openai', factory(async (_url, init) => {
             retainedHeaders = init.headers as Headers;
             markStarted?.();
             return new Promise<Response>(() => { /* intentionally ignores abort */ });
         }, { instanceBinding: instanceBinding(PROFILE, timedLifecycle) }));
         const controller = new AbortController();
         let tick = 1_000;
-        const pending = executeOpenAIResponsesV2({
+        const pending = executeOfficialProviderAdapter('openai', {
             lifecycle: timedLifecycle, evidence: EVIDENCE,
             secretRef: Object.freeze({ scheme: 'env', name: 'OPENAI_API_KEY' }),
-            broker: createProviderSecretBrokerV2({ now: () => { tick += 1; return tick; }, readEnv: () => SECRET }),
+            broker: createOfficialProviderSecretBroker({ now: () => { tick += 1; return tick; }, readEnv: () => SECRET }),
             input: 'Synthetic non-clinical timeout request.', now: () => { tick += 1; return tick; }, transport,
             signal: controller.signal,
         });
@@ -264,15 +263,15 @@ test('ritira Authorization su timeout e cancel anche se fetch ignora abort e res
 
 test('l adapter nega lifecycle non enabled senza egress implicito', async () => {
     let calls = 0;
-    const transport = createOpenAIResponsesOfficialHttpsTransport(factory(
+    const transport = createOfficialProviderTransport('openai', factory(
         async (_url: string, init: RequestInit) => {
             calls += 1;
             await new Promise<void>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
             throw new Error('unreachable');
         },
     ));
-    const broker = createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET });
-    await assert.rejects(executeOpenAIResponsesV2({
+    const broker = createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET });
+    await assert.rejects(executeOfficialProviderAdapter('openai', {
         lifecycle: transitionProviderLifecycleV2(createAbsentProviderLifecycleV2(), { type: 'configure', binding: BINDING }),
         evidence: EVIDENCE, secretRef: Object.freeze({ scheme: 'env', name: 'OPENAI_API_KEY' }), broker,
         input: 'Synthetic disabled.', now: () => 1_000, transport,

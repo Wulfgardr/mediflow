@@ -28,6 +28,10 @@ test('la classe clinica resta solo con una misura registrata sul banco e oltre l
         { ...PASSING, bench: 'altro-banco' },
         { ...PASSING, totalFacts: THRESHOLD.totalFacts - 1, completeFacts: THRESHOLD.totalFacts - 1 },
         { ...PASSING, measuredOn: 'ieri' },
+        { ...PASSING, measuredOn: '2026-02-30' },
+        { ...PASSING, measuredOn: '2026-13-01' },
+        { ...PASSING, measuredOn: '2025-02-29' },
+        { ...PASSING, measuredOn: '2026-04-31' },
         { ...PASSING, completeFacts: THRESHOLD.totalFacts + 1 },
     ];
     for (const measure of failing) assert.deepEqual(qualifyProviderModels([clinicalRow(measure)])[0].dataUses, ['synthetic_nonclinical'], JSON.stringify(measure));
@@ -42,4 +46,19 @@ test('una sola riga per provider e operazione: con due righe nessun modello è q
     assert.equal(qualifiedModelsFrom(rows).qualifiedOperationModel('anthropic', 'dossier_step_entries')?.model, 'claude-opus-5-5');
     const twice = qualifyProviderModels([clinicalRow(PASSING), { ...clinicalRow(PASSING), model: 'claude-sonnet-5-5' }]);
     assert.equal(qualifiedModelsFrom(twice).qualifiedOperationModel('anthropic', 'dossier_step_entries'), null);
+});
+
+test('una data di misura valida resta valida, anche il 29 febbraio di un anno bisestile', () => {
+    for (const measuredOn of ['2026-12-06', '2024-02-29', '2026-01-31']) {
+        assert.deepEqual(qualifyProviderModels([clinicalRow({ ...PASSING, measuredOn })])[0].dataUses, ['synthetic_nonclinical', 'redacted_clinical'], measuredOn);
+    }
+});
+
+test('le righe qualificate e i loro usi non si cambiano a runtime', () => {
+    const rows = [...QUALIFIED_PROVIDER_MODELS, ...qualifyProviderModels([clinicalRow(PASSING)])];
+    assert.ok(Object.isFrozen(QUALIFIED_PROVIDER_MODELS));
+    for (const row of rows) {
+        assert.ok(Object.isFrozen(row) && Object.isFrozen(row.dataUses) && Object.isFrozen(row.qualification));
+        assert.throws(() => (row.dataUses as string[]).push('redacted_clinical'), TypeError);
+    }
 });

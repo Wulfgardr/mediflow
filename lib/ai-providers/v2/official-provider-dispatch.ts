@@ -1,13 +1,17 @@
 import 'server-only';
 
-import { executeAnthropicMessagesV2 } from './anthropic-messages-adapter';
-import { ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA, createAnthropicMessagesOfficialHttpsTransport } from './anthropic-messages-official-transport';
-import { executeOpenAIResponsesV2 } from './openai-responses-adapter';
+import { executeAnthropicMessagesV2, type AnthropicMessagesExecutionInputV2, type AnthropicMessagesTransportV2 } from './anthropic-messages-adapter';
+import {
+    ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA, anthropicWorkspaceAuthorityValid, createAnthropicMessagesOfficialHttpsTransport,
+} from './anthropic-messages-official-transport';
+import { executeOpenAIResponsesV2, type OpenAIResponsesExecutionInputV2, type OpenAIResponsesTransportV2 } from './openai-responses-adapter';
 import { createOpenAIResponsesOfficialHttpsTransport } from './openai-responses-official-transport';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2, type ProviderLifecycleV2 } from './provider-lifecycle';
 import type { ProviderOperationReceiptV2 } from './provider-operation-policy';
 import { CLOUD_DATA_USE_PROFILES, qualifiedOperationModel, type QualifiedCloudDataUse, type QualifiedCloudOperation, type QualifiedCloudProvider } from './provider-qualified-models';
 import { createProviderSecretBrokerV2 } from './provider-secret-broker';
+
+export { ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA };
 
 export type OfficialProviderFetch = (url: string, init: RequestInit) => Promise<Response>;
 export type OfficialProviderSources = Readonly<{ now(): unknown; readEnv(name: string): unknown; fetch: OfficialProviderFetch }>;
@@ -27,30 +31,63 @@ export const OFFICIAL_PROVIDER_IDS = Object.freeze({
 } as const);
 const MAX_BYTES = 262_144;
 
+const TITLE: object = Object.freeze(Object.create(null));
+
+/** True only for the title this module holds. Adapters, transports and the secret broker refuse to act without it. */
+export function isOfficialProviderTitle(value: unknown): boolean {
+    return value === TITLE;
+}
+
+export function createOfficialProviderSecretBroker(sources: unknown) {
+    return createProviderSecretBrokerV2(TITLE, sources);
+}
+
+export function createOfficialProviderTransport(provider: 'openai', factory: unknown): OpenAIResponsesTransportV2;
+export function createOfficialProviderTransport(provider: 'anthropic', factory: unknown): AnthropicMessagesTransportV2;
+export function createOfficialProviderTransport(provider: QualifiedCloudProvider, factory: unknown) {
+    return provider === 'openai' ? createOpenAIResponsesOfficialHttpsTransport(TITLE, factory) : createAnthropicMessagesOfficialHttpsTransport(TITLE, factory);
+}
+
+export function executeOfficialProviderAdapter(provider: 'openai', input: OpenAIResponsesExecutionInputV2): Promise<OfficialProviderExecution>;
+export function executeOfficialProviderAdapter(provider: 'anthropic', input: AnthropicMessagesExecutionInputV2): Promise<OfficialProviderExecution>;
+export function executeOfficialProviderAdapter(provider: QualifiedCloudProvider, input: OpenAIResponsesExecutionInputV2 | AnthropicMessagesExecutionInputV2) {
+    return provider === 'openai' ? executeOpenAIResponsesV2(TITLE, input as OpenAIResponsesExecutionInputV2)
+        : executeAnthropicMessagesV2(TITLE, input as AnthropicMessagesExecutionInputV2);
+}
+
 /** The one place that turns a host composition into an official provider request. */
 export async function executeOfficialProviderComposition(
     composition: OfficialProviderComposition, sources: OfficialProviderSources, input: string,
     outputSchema?: Readonly<Record<string, unknown>>, signal?: AbortSignal,
 ): Promise<OfficialProviderExecution> {
-    const transport = composition.provider === 'openai'
-        ? createOpenAIResponsesOfficialHttpsTransport(Object.freeze({ instanceBinding: composition.instanceBinding, fetch: sources.fetch }))
-        : createAnthropicMessagesOfficialHttpsTransport(Object.freeze({ instanceBinding: composition.instanceBinding,
-            workspaceAuthority: composition.workspaceAuthority, fetch: sources.fetch }));
-    const broker = createProviderSecretBrokerV2({ now: sources.now, readEnv: sources.readEnv });
+    const broker = createOfficialProviderSecretBroker(Object.freeze({ now: sources.now, readEnv: sources.readEnv }));
     const common = { lifecycle: composition.lifecycle, evidence: composition.evidence, secretRef: composition.secretRef, broker, input,
-        now: sources.now, transport, ...(signal ? { signal } : {}), ...(outputSchema ? { outputSchema } : {}) };
+        now: sources.now, ...(signal ? { signal } : {}), ...(outputSchema ? { outputSchema } : {}) };
     return composition.provider === 'openai'
-        ? executeOpenAIResponsesV2(common as Parameters<typeof executeOpenAIResponsesV2>[0])
-        : executeAnthropicMessagesV2(common as Parameters<typeof executeAnthropicMessagesV2>[0]);
+        ? executeOfficialProviderAdapter('openai', { ...common, transport: createOfficialProviderTransport('openai',
+            Object.freeze({ instanceBinding: composition.instanceBinding, fetch: sources.fetch })) } as OpenAIResponsesExecutionInputV2)
+        : executeOfficialProviderAdapter('anthropic', { ...common, transport: createOfficialProviderTransport('anthropic',
+            Object.freeze({ instanceBinding: composition.instanceBinding, workspaceAuthority: composition.workspaceAuthority, fetch: sources.fetch })) } as AnthropicMessagesExecutionInputV2);
 }
 
-export function officialProviderCredentialAvailable(provider: QualifiedCloudProvider, operation: QualifiedCloudOperation, sources: OfficialProviderSources): boolean {
-    const broker = createProviderSecretBrokerV2({ now: sources.now, readEnv: sources.readEnv });
+export type OfficialProviderConfiguration = 'ready' | 'credential_missing' | 'configuration_incomplete';
+
+/** Whether the host can compose a request for this provider: the key through the broker, and for Anthropic a valid workspace authority. */
+export function officialProviderConfiguration(provider: QualifiedCloudProvider, operation: QualifiedCloudOperation, sources: OfficialProviderSources): OfficialProviderConfiguration {
+    const broker = createOfficialProviderSecretBroker(Object.freeze({ now: sources.now, readEnv: sources.readEnv }));
     try {
         broker.revoke(broker.issue({ providerId: provider, operation, generation: 1,
             secretRef: Object.freeze({ scheme: 'env', name: OFFICIAL_PROVIDER_IDS[provider].secret }) }));
-        return true;
-    } catch { return false; }
+    } catch { return 'credential_missing'; }
+    if (provider === 'anthropic' && !anthropicWorkspaceAuthorityValid(anthropicWorkspaceAuthority((name) => sources.readEnv(name)), OFFICIAL_PROVIDER_IDS.anthropic.workspace)) {
+        return 'configuration_incomplete';
+    }
+    return 'ready';
+}
+
+function anthropicWorkspaceAuthority(readEnv: (name: string) => unknown): Readonly<Record<string, unknown>> {
+    return Object.freeze({ schemaVersion: ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA, workspaceRef: OFFICIAL_PROVIDER_IDS.anthropic.workspace,
+        keyScope: readEnv('MEDIFLOW_ANTHROPIC_KEY_SCOPE'), workspaceId: readEnv('MEDIFLOW_ANTHROPIC_WORKSPACE_ID') });
 }
 
 export type OfficialProviderCall = Readonly<{
@@ -79,9 +116,7 @@ export function officialProviderComposition(call: OfficialProviderCall, readEnv:
         egressProfileRef: profiles.egressProfileRef, residency: 'provider_managed', residencyProfileRef: 'residency.provider-managed.v1',
         retention: 'provider_declared', retentionProfileRef: profiles.retentionProfileRef, dataUse: call.dataClass,
         dataUseProfileRef: profiles.dataUseProfileRef });
-    const workspaceAuthority = call.provider === 'openai' ? null : Object.freeze({
-        schemaVersion: ANTHROPIC_WORKSPACE_AUTHORITY_V1_SCHEMA, workspaceRef: identity.workspace,
-        keyScope: readEnv('MEDIFLOW_ANTHROPIC_KEY_SCOPE'), workspaceId: readEnv('MEDIFLOW_ANTHROPIC_WORKSPACE_ID') });
+    const workspaceAuthority = call.provider === 'openai' ? null : anthropicWorkspaceAuthority(readEnv);
     return Object.freeze({
         provider: call.provider,
         instanceBinding: Object.freeze({ schemaVersion: 'mediflow.ai.provider-instance-lifecycle-binding.v2',

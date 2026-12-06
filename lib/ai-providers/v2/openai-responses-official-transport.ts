@@ -9,6 +9,7 @@ import {
 } from './provider-instance-profile';
 import { PROVIDER_BINDING_V2_LIMITS, snapshotProviderLifecycleV2 } from './provider-lifecycle';
 import { CLOUD_DATA_USE_PROFILES, qualifiedProviderModel, type QualifiedProviderModel } from './provider-qualified-models';
+import { isOfficialProviderTitle } from './official-provider-dispatch';
 
 export const OPENAI_RESPONSES_OFFICIAL_URL = 'https://api.openai.com/v1/responses' as const;
 export const OPENAI_RESPONSES_OFFICIAL_MAX_REQUEST_BYTES = 1_048_576 as const;
@@ -237,7 +238,8 @@ function clearHeaders(headers: Headers): void {
     }
 }
 
-export function createOpenAIResponsesOfficialHttpsTransport(factoryValue: unknown): OpenAIResponsesTransportV2 {
+export function createOpenAIResponsesOfficialHttpsTransport(title: unknown, factoryValue: unknown): OpenAIResponsesTransportV2 {
+    if (!isOfficialProviderTitle(title)) throw new OpenAIResponsesOfficialHttpsTransportError('input_invalid');
     const factory = checkedFactory(factoryValue);
     const fetchImpl = factory.fetch;
     return async (requestValue) => {

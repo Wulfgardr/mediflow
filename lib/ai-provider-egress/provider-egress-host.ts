@@ -3,9 +3,13 @@ import { appendProviderEgressAudit } from '../ai-egress-audit';
 import { readRedactionInstallation, readRedactionReadiness } from '../ai-preparation/redaction-readiness';
 import { admitSyntheticBenchRecognizer, syntheticBenchReadiness } from '../ai-preparation/synthetic-bench-recognizer';
 import type { PreparationRecognizer } from '../ai-preparation/preparation-core';
-import { createProviderEgressBoundary, type ProviderEgressBoundary } from './provider-egress-boundary';
+import { createProviderEgressBoundary, type ProviderEgressBoundary, type ProviderEgressDependencies } from './provider-egress-boundary';
 import { createProviderEgressConsentRegistry, type ProviderEgressConsentRegistry } from './provider-egress-consent';
 import { readProviderEgressSettings } from './provider-egress-settings-store';
+
+export function providerEgressReadiness({ observed, recognizer, dataClass }: Parameters<ProviderEgressDependencies['readReadiness']>[0]) {
+    return recognizer === 'synthetic_bench' ? syntheticBenchReadiness(dataClass) : readRedactionReadiness(observed);
+}
 
 type HostEgress = Readonly<{ boundary: ProviderEgressBoundary; consents: ProviderEgressConsentRegistry }>;
 let host: HostEgress | undefined;
@@ -15,8 +19,7 @@ export function providerEgressHost(): HostEgress {
     const consents = createProviderEgressConsentRegistry();
     const boundary = createProviderEgressBoundary({
         readSettings: readProviderEgressSettings,
-        readReadiness: ({ observed, recognizer, dataClass }) => recognizer === 'synthetic_bench'
-            ? syntheticBenchReadiness(dataClass) : readRedactionReadiness(observed),
+        readReadiness: providerEgressReadiness,
         appendAudit: (record) => appendProviderEgressAudit(record),
         consents,
         sources: Object.freeze({ now: () => Date.now(), readEnv: (name: string) => process.env[name],

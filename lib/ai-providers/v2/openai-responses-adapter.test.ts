@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createOfficialProviderSecretBroker, executeOfficialProviderAdapter } from './official-provider-dispatch.ts';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
 import { poweredByFromProviderReceiptV2 } from './provider-operation-policy.ts';
-import { createProviderSecretBrokerV2 } from './provider-secret-broker.ts';
-import { executeOpenAIResponsesV2, OpenAIResponsesV2Error } from './openai-responses-adapter.ts';
+import { OpenAIResponsesV2Error, type OpenAIResponsesTransportV2 } from './openai-responses-adapter.ts';
 const SECRET = 'sk-proj-SYNTHETIC_OPENAI_SENTINEL_0123456789';
 const BINDING = Object.freeze({ schemaVersion: 'mediflow.ai.provider-binding.v2', operation: 'document_synthesis',
     providerId: 'openai', kind: 'cloud', venue: 'cloud', model: 'gpt-5.4-mini', dataClass: 'synthetic_nonclinical',
@@ -26,8 +26,8 @@ function enabled(binding: unknown = BINDING) {
 }
 test('esegue Responses official_api con modello host-owned e receipt dopo validazione', async () => {
     let envReads = 0; let transportCalls = 0; const ticks = [1_000, 1_025];
-    const broker = createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } });
-    const result = await executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+    const broker = createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } });
+    const result = await executeOfficialProviderAdapter('openai', { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
         broker, input: 'Synthetic non-clinical request.', now: () => ticks.shift(), transport: async (request) => {
             transportCalls += 1;
             assert.equal(request.target, 'openai.responses.v1.official_api');
@@ -56,8 +56,8 @@ test('esegue Responses official_api con modello host-owned e receipt dopo valida
 
 test('nega policy e lifecycle invalidi prima di leggere il secret', async () => {
     let envReads = 0; let transportCalls = 0;
-    const broker = createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } });
-    const run = (lifecycle: unknown) => executeOpenAIResponsesV2({ lifecycle, evidence: EVIDENCE, secretRef: SECRET_REF,
+    const broker = createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } });
+    const run = (lifecycle: unknown) => executeOfficialProviderAdapter('openai', { lifecycle, evidence: EVIDENCE, secretRef: SECRET_REF,
         broker, input: 'Synthetic request.', now: () => 1_000,
         transport: async () => { transportCalls += 1; return { status: 500, body: '' }; } });
 
@@ -71,20 +71,20 @@ test('nega policy e lifecycle invalidi prima di leggere il secret', async () => 
 });
 
 test('termina bounded distinguendo timeout e cancellation senza receipt', async () => {
-    const makeBroker = () => createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET });
+    const makeBroker = () => createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET });
     const stalled = async () => new Promise<never>(() => undefined);
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: enabled({ ...BINDING, timeoutMs: 1 }), evidence: EVIDENCE,
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: enabled({ ...BINDING, timeoutMs: 1 }), evidence: EVIDENCE,
         secretRef: SECRET_REF, broker: makeBroker(), input: 'Synthetic timeout.', now: () => 1_000, transport: stalled }),
     (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'request_timeout');
 
     const controller = new AbortController();
-    const cancelled = executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+    const cancelled = executeOfficialProviderAdapter('openai', { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
         broker: makeBroker(), input: 'Synthetic cancellation.', now: () => 1_000, transport: stalled, signal: controller.signal });
     controller.abort();
     await assert.rejects(cancelled,
         (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'request_cancelled');
     const boundaryController = new AbortController();
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
         broker: makeBroker(), input: 'Synthetic late completion.', now: () => 1_000, signal: boundaryController.signal,
         transport: async () => { boundaryController.abort(); return { status: 200, body: JSON.stringify(RESPONSE) }; } }),
     (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'request_cancelled');
@@ -92,10 +92,10 @@ test('termina bounded distinguendo timeout e cancellation senza receipt', async 
 });
 
 test('mappa status e failure transport senza body, header o secret negli errori', async () => {
-    const run = async (transport: Parameters<typeof executeOpenAIResponsesV2>[0]['transport']) => {
-        const broker = createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET });
+    const run = async (transport: OpenAIResponsesTransportV2) => {
+        const broker = createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET });
         try {
-            await executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+            await executeOfficialProviderAdapter('openai', { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
                 broker, input: 'Synthetic error request.', now: () => 1_000, transport });
             assert.fail('expected a sanitized failure');
         } catch (error) {
@@ -113,9 +113,9 @@ test('mappa status e failure transport senza body, header o secret negli errori'
 
 test('nega input o response oversized, malformed e con chiavi extra senza receipt', async () => {
     let envReads = 0; let transportCalls = 0;
-    const makeBroker = () => createProviderSecretBrokerV2({ now: () => 1_000,
+    const makeBroker = () => createOfficialProviderSecretBroker({ now: () => 1_000,
         readEnv: () => { envReads += 1; return SECRET; } });
-    const execute = (transportValue: unknown, binding: unknown = BINDING) => executeOpenAIResponsesV2({ lifecycle: enabled(binding),
+    const execute = (transportValue: unknown, binding: unknown = BINDING) => executeOfficialProviderAdapter('openai', { lifecycle: enabled(binding),
         evidence: EVIDENCE, secretRef: SECRET_REF, broker: makeBroker(), input: 'Synthetic bounded input.', now: () => 1_000,
         transport: async () => { transportCalls += 1; return transportValue; } });
     for (const value of [
@@ -129,7 +129,7 @@ test('nega input o response oversized, malformed e con chiavi extra senza receip
     await assert.rejects(execute({ status: 200, body: JSON.stringify(RESPONSE) }, { ...BINDING, maxOutputBytes: 32 }),
         (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'response_too_large');
 
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: enabled({ ...BINDING, maxInputBytes: 8 }), evidence: EVIDENCE,
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: enabled({ ...BINDING, maxInputBytes: 8 }), evidence: EVIDENCE,
         secretRef: SECRET_REF, broker: makeBroker(), input: 'too many synthetic bytes', now: () => 1_000,
         transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } }),
     (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'input_invalid');
@@ -143,9 +143,9 @@ test('rifiuta accessor transport e clock fuori range senza eseguire getter', asy
         status: { value: 200, enumerable: true },
         body: { enumerable: true, get: () => { getterReads += 1; return JSON.stringify(RESPONSE); } },
     });
-    const run = (transport: Parameters<typeof executeOpenAIResponsesV2>[0]['transport'], now: () => number) => (
-        executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
-            broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+    const run = (transport: OpenAIResponsesTransportV2, now: () => number) => (
+        executeOfficialProviderAdapter('openai', { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+            broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
             input: 'Synthetic hostile-boundary request.', now, transport })
     );
 
@@ -161,8 +161,8 @@ test('rifiuta accessor transport e clock fuori range senza eseguire getter', asy
 test('nega il commit tardivo se transport o clock mutano lifecycle o policy evidence', async () => {
     const mutableLifecycle = structuredClone(enabled()) as unknown as { status: string };
     const mutableEvidence = structuredClone(EVIDENCE) as unknown as { retentionProfileRef: string };
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: mutableLifecycle, evidence: mutableEvidence,
-        secretRef: SECRET_REF, broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: mutableLifecycle, evidence: mutableEvidence,
+        secretRef: SECRET_REF, broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
         input: 'Synthetic mutable-state request.', now: () => 1_000, transport: async () => {
             mutableLifecycle.status = 'disabled'; mutableEvidence.retentionProfileRef = 'retention.changed.v1';
             return { status: 200, body: JSON.stringify(RESPONSE) };
@@ -170,8 +170,8 @@ test('nega il commit tardivo se transport o clock mutano lifecycle o policy evid
 
     const clockLifecycle = structuredClone(enabled()) as unknown as { status: string };
     const ticks = [1_000, 1_025];
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: clockLifecycle, evidence: EVIDENCE,
-        secretRef: SECRET_REF, broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: clockLifecycle, evidence: EVIDENCE,
+        secretRef: SECRET_REF, broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
         input: 'Synthetic clock-mutation request.', now: () => {
             const value = ticks.shift()!; if (ticks.length === 0) clockLifecycle.status = 'disabled'; return value;
         }, transport: async () => ({ status: 200, body: JSON.stringify(RESPONSE) }) }),
@@ -180,8 +180,8 @@ test('nega il commit tardivo se transport o clock mutano lifecycle o policy evid
 
 test('ritira Authorization su timeout anche se il transport resta pending', async () => {
     let retainedHeaders: Headers | undefined;
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: enabled({ ...BINDING, timeoutMs: 1 }), evidence: EVIDENCE,
-        secretRef: SECRET_REF, broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: enabled({ ...BINDING, timeoutMs: 1 }), evidence: EVIDENCE,
+        secretRef: SECRET_REF, broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
         input: 'Synthetic timeout request.', now: () => 1_000, transport: async (request) => {
             retainedHeaders = request.headers;
             return new Promise<never>(() => { /* intentionally ignores abort */ });
@@ -204,7 +204,7 @@ test('materializza input, lifecycle, evidence, secretRef e broker senza accessor
         scheme: { enumerable: true, value: 'env' },
         name: { enumerable: true, get() { getterReads += 1; return 'OPENAI_API_KEY'; } },
     });
-    const realBroker = createProviderSecretBrokerV2({ now: () => 1_000,
+    const realBroker = createOfficialProviderSecretBroker({ now: () => 1_000,
         readEnv: () => { envReads += 1; return SECRET; } });
     const brokerAccessor = Object.defineProperties({}, {
         issue: { enumerable: true, get() { getterReads += 1; return realBroker.issue; } },
@@ -213,7 +213,7 @@ test('materializza input, lifecycle, evidence, secretRef e broker senza accessor
     });
     const transport = async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; };
     const run = (lifecycle: unknown, evidence: unknown, secretRef: unknown, broker: unknown = realBroker) => (
-        executeOpenAIResponsesV2({ lifecycle, evidence, secretRef, broker: broker as never,
+        executeOfficialProviderAdapter('openai', { lifecycle, evidence, secretRef, broker: broker as never,
             input: 'Synthetic hostile input.', now: () => 1_000, transport })
     );
     const revoked = Proxy.revocable(state, {}); revoked.revoke();
@@ -229,7 +229,7 @@ test('materializza input, lifecycle, evidence, secretRef e broker senza accessor
 test('rifiuta input root e signal ostili senza eseguire trap, getter o secret', async () => {
     let hostileReads = 0; let envReads = 0;
     const base = { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
-        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
+        broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
         input: 'Synthetic root-boundary request.', now: () => 1_000,
         transport: async () => ({ status: 200, body: JSON.stringify(RESPONSE) }) };
     const proxy = new Proxy(base, {
@@ -248,7 +248,7 @@ test('rifiuta input root e signal ostili senza eseguire trap, getter o secret', 
     });
     const revoked = Proxy.revocable(new AbortController().signal, {}); revoked.revoke();
     for (const value of [proxy, accessor, hidden, { ...base, signal: signalAccessor }, { ...base, signal: revoked.proxy }]) {
-        await assert.rejects(executeOpenAIResponsesV2(value as never),
+        await assert.rejects(executeOfficialProviderAdapter('openai', value as never),
             (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'input_invalid');
     }
     assert.deepEqual([hostileReads, envReads], [0, 0]);
@@ -257,8 +257,8 @@ test('rifiuta input root e signal ostili senza eseguire trap, getter o secret', 
 test('nega mutazioni da clock iniziale o callback broker prima del transport', async () => {
     let envReads = 0; let transportCalls = 0;
     const clockLifecycle = structuredClone(enabled()) as unknown as { status: string };
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: clockLifecycle, evidence: EVIDENCE,
-        secretRef: SECRET_REF, broker: createProviderSecretBrokerV2({ now: () => 1_000,
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: clockLifecycle, evidence: EVIDENCE,
+        secretRef: SECRET_REF, broker: createOfficialProviderSecretBroker({ now: () => 1_000,
             readEnv: () => { envReads += 1; return SECRET; } }), input: 'Synthetic initial-clock request.',
         now: () => { clockLifecycle.status = 'disabled'; return 1_000; },
         transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } }),
@@ -266,8 +266,8 @@ test('nega mutazioni da clock iniziale o callback broker prima del transport', a
     assert.deepEqual([envReads, transportCalls], [0, 0]);
 
     const brokerLifecycle = structuredClone(enabled()) as unknown as { status: string };
-    await assert.rejects(executeOpenAIResponsesV2({ lifecycle: brokerLifecycle, evidence: EVIDENCE,
-        secretRef: SECRET_REF, broker: createProviderSecretBrokerV2({ now: () => 1_000,
+    await assert.rejects(executeOfficialProviderAdapter('openai', { lifecycle: brokerLifecycle, evidence: EVIDENCE,
+        secretRef: SECRET_REF, broker: createOfficialProviderSecretBroker({ now: () => 1_000,
             readEnv: () => { envReads += 1; brokerLifecycle.status = 'disabled'; return SECRET; } }),
         input: 'Synthetic broker-callback request.', now: () => 1_000,
         transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } }),
@@ -277,12 +277,12 @@ test('nega mutazioni da clock iniziale o callback broker prima del transport', a
 
 test('nega reentrancy e thenable transport ostili senza invocarli', async () => {
     const nestedInput = { lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
-        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }),
+        broker: createOfficialProviderSecretBroker({ now: () => 1_000, readEnv: () => SECRET }),
         input: 'Synthetic nested request.', now: () => 1_000,
         transport: async () => ({ status: 200, body: JSON.stringify(RESPONSE) }) };
     let nested: Promise<unknown> | null = null; let ticks = 0;
-    const result = await executeOpenAIResponsesV2({ ...nestedInput, input: 'Synthetic outer request.',
-        now: () => { ticks += 1; if (!nested) { nested = executeOpenAIResponsesV2(nestedInput); void nested.catch(() => undefined); }
+    const result = await executeOfficialProviderAdapter('openai', { ...nestedInput, input: 'Synthetic outer request.',
+        now: () => { ticks += 1; if (!nested) { nested = executeOfficialProviderAdapter('openai', nestedInput); void nested.catch(() => undefined); }
             return 1_000 + ticks; } });
     assert.equal(result.outputText, 'Synthetic response.');
     await assert.rejects(nested!,
@@ -292,7 +292,7 @@ test('nega reentrancy e thenable transport ostili senza invocarli', async () => 
     const thenable = Object.freeze({ then(resolve: (value: unknown) => void) {
         thenCalls += 1; resolve({ status: 200, body: JSON.stringify(RESPONSE) });
     } });
-    await assert.rejects(executeOpenAIResponsesV2({ ...nestedInput, transport: (() => thenable) as never }),
+    await assert.rejects(executeOfficialProviderAdapter('openai', { ...nestedInput, transport: (() => thenable) as never }),
         (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'response_invalid');
     assert.equal(thenCalls, 0);
 });

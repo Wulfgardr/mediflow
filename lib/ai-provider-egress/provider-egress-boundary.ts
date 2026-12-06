@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import type { ProviderEgressAuditRecord } from '../ai-egress-audit';
 import { readPreparedContent, type PreparedContentRead } from '../ai-preparation/preparation-core';
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
-import { officialProviderComposition, officialProviderCredentialAvailable, executeOfficialProviderComposition, type OfficialProviderSources } from '../ai-providers/v2/official-provider-dispatch';
+import { readPreparedProviderEgress } from '../ai-providers/fabric/dossier-step-entries-provider-operation';
+import { officialProviderComposition, officialProviderConfiguration, executeOfficialProviderComposition, type OfficialProviderSources } from '../ai-providers/v2/official-provider-dispatch';
 import type { ProviderOperationReceiptV2 } from '../ai-providers/v2/provider-operation-policy';
 import { qualifiedOperationModel } from '../ai-providers/v2/provider-qualified-models';
 import { ProviderEgressConsentError, type ProviderEgressConsentRegistry, type ProviderEgressDataClass } from './provider-egress-consent';
@@ -26,56 +27,52 @@ export type ProviderEgressDependencies = Readonly<{
     sources: OfficialProviderSources;
 }>;
 export type ProviderEgressRequest = Readonly<{
-    prepared: object; consentId: string; sessionRef: string;
-    functionId: ProviderEgressFunction; provider: ProviderEgressProvider; dataClass: ProviderEgressDataClass;
-    outputSchema: Readonly<Record<string, unknown>>; signal?: AbortSignal;
+    prepared: object; provider: ProviderEgressProvider; consentId: string; sessionRef: string; signal?: AbortSignal;
 }>;
 
 const denied = (code: ProviderEgressDenial): ProviderEgressOutcome => Object.freeze({ kind: 'denied', code });
-
-function preparedInput(read: PreparedContentRead): string | null {
-    const content = read.content as Readonly<{ input?: unknown }>;
-    return Object.keys(content).length === 1 && typeof content.input === 'string' && content.input ? content.input : null;
-}
 
 /** The only egress for prepared content towards an official provider API. A positive
  * result of each check is evidence for this request only, never a reusable grant. */
 export function createProviderEgressBoundary(dependencies: ProviderEgressDependencies) {
     return Object.freeze({
         async send(request: ProviderEgressRequest): Promise<ProviderEgressOutcome> {
+            const egress = readPreparedProviderEgress(request.prepared);
+            if (!egress) return denied('preparation_invalid');
+            const { functionId, dataClass, outputSchema } = egress;
             let read: PreparedContentRead;
-            try { read = readPreparedContent(request.prepared); } catch { return denied('preparation_invalid'); }
-            const input = preparedInput(read);
-            if (!input) return denied('preparation_invalid');
+            try { read = readPreparedContent(egress.handle); } catch { return denied('preparation_invalid'); }
+            const input = (read.content as Readonly<{ input: string }>).input;
             const audit = (status: ProviderEgressAuditRecord['status'], reason?: ProviderEgressDenial) => dependencies.appendAudit({ payload: read.payload,
-                provider: request.provider, lane: request.functionId, status, entityCounts: read.entityCounts, ...(reason ? { reason } : {}) });
+                provider: request.provider, lane: functionId, status, entityCounts: read.entityCounts, ...(reason ? { reason } : {}) });
             const deny = (code: ProviderEgressDenial) => {
                 try { audit('denied', code); } catch { return denied('audit_unavailable'); }
                 return denied(code);
             };
             let settings: ProviderEgressSettings;
             try { settings = await dependencies.readSettings(); } catch { return deny('settings_unavailable'); }
-            if (settings.functions[request.functionId]?.[request.provider] !== true) return deny('function_disabled');
-            if (request.dataClass === 'redacted_clinical' && !settings.controllerDeclaration) return deny('controller_declaration_missing');
-            const qualified = qualifiedOperationModel(request.provider, request.functionId);
-            if (!qualified || !qualified.dataUses.includes(request.dataClass)) return deny('model_unqualified');
-            if (!officialProviderCredentialAvailable(request.provider, request.functionId, dependencies.sources)) return deny('credential_missing');
+            if (settings.functions[functionId]?.[request.provider] !== true) return deny('function_disabled');
+            if (dataClass === 'redacted_clinical' && !settings.controllerDeclaration) return deny('controller_declaration_missing');
+            const qualified = qualifiedOperationModel(request.provider, functionId);
+            if (!qualified || !qualified.dataUses.includes(dataClass)) return deny('model_unqualified');
+            const configuration = officialProviderConfiguration(request.provider, functionId, dependencies.sources);
+            if (configuration !== 'ready') return deny(configuration);
             let readiness: ReturnType<ProviderEgressDependencies['readReadiness']>;
-            try { readiness = dependencies.readReadiness({ observed: read.redactionIdentity, recognizer: read.recognizer, dataClass: request.dataClass }); } catch { return deny('redaction_evidence_denied'); }
+            try { readiness = dependencies.readReadiness({ observed: read.redactionIdentity, recognizer: read.recognizer, dataClass }); } catch { return deny('redaction_evidence_denied'); }
             let consentRef: string;
             try {
-                consentRef = dependencies.consents.claim(request.consentId, { sessionRef: request.sessionRef, functionId: request.functionId,
-                    provider: request.provider, model: qualified.model, dataClass: request.dataClass,
+                consentRef = dependencies.consents.claim(request.consentId, { sessionRef: request.sessionRef, functionId,
+                    provider: request.provider, model: qualified.model, dataClass,
                     payloadSha256: read.payloadSha256, payloadBytes: read.payloadBytes });
             } catch (error) { return deny(error instanceof ProviderEgressConsentError ? error.code : 'consent_missing'); }
-            try { readPreparedContent(request.prepared); } catch { return deny('payload_changed'); }
+            try { readPreparedContent(egress.handle); } catch { return deny('payload_changed'); }
             try {
                 const again = await dependencies.readSettings();
                 if (again.revision !== settings.revision) return deny('settings_changed');
             } catch { return deny('settings_changed'); }
             try { readiness.assertUnchanged(); } catch { return deny('redaction_evidence_changed'); }
-            const composition = officialProviderComposition({ provider: request.provider, operation: request.functionId,
-                dataClass: request.dataClass, consentRef,
+            const composition = officialProviderComposition({ provider: request.provider, operation: functionId,
+                dataClass, consentRef,
                 redactionReceiptSha256: createHash('sha256').update(`${readiness.evidenceDigest}\0${read.payloadSha256}`).digest('hex') },
             (name) => dependencies.sources.readEnv(name));
             if (!composition) return deny('model_unqualified');
@@ -84,7 +81,7 @@ export function createProviderEgressBoundary(dependencies: ProviderEgressDepende
             const sources = Object.freeze({ ...dependencies.sources, fetch: (url: string, init: RequestInit) => { sent = true; return dependencies.sources.fetch(url, init); } });
             let execution: Awaited<ReturnType<typeof executeOfficialProviderComposition>>;
             try {
-                execution = await executeOfficialProviderComposition(composition, sources, input, request.outputSchema, request.signal);
+                execution = await executeOfficialProviderComposition(composition, sources, input, outputSchema, request.signal);
             } catch {
                 try { audit('failed'); } catch { return denied('audit_unavailable'); }
                 return Object.freeze({ kind: 'failed', model: qualified.model, sent });

@@ -21,7 +21,7 @@ function syntheticArchive(dataDirectory: string | undefined): boolean {
 
 /** The test recognizer exists only on the synthetic e2e bench: development server, bench port, bench flag, archive marked synthetic. */
 export function syntheticBenchRecognizerAdmitted(env: BenchEnvironment = process.env): boolean {
-    return env.NODE_ENV !== 'production' && env[SYNTHETIC_BENCH_RECOGNIZER_ENV] === '1' && env.PORT === SYNTHETIC_BENCH_PORT
+    return env.NODE_ENV === 'development' && env[SYNTHETIC_BENCH_RECOGNIZER_ENV] === '1' && env.PORT === SYNTHETIC_BENCH_PORT
         && syntheticArchive(env.MEDIFLOW_DATA_DIR);
 }
 
