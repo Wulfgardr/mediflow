@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Attachment, Checkup, ClinicalEntry, Observation, Patient, ServicePrescription, Therapy } from './db';
+import { projectVisitReference } from './patient-therapy-changes.ts';
+import { projectPatientSummary, summarySection, type PatientSummary, type PatientSummaryInput, type SummaryRow } from './patient-summary.ts';
+import { serializePatientSummaryContext } from './patient-summary-context.ts';
+
+const P = 'paziente-sintetico';
+const SHA = 'a'.repeat(64);
+const day = (value: number) => new Date(Date.UTC(2026, 10, value, 12));
+const readAt = day(28);
+
+const entry = (id: string, type: ClinicalEntry['type'], created: number, fields: Partial<ClinicalEntry> = {}): ClinicalEntry => ({
+    id, patientId: P, type, title: 'Voce sintetica', content: 'Testo sintetico', date: day(created), createdAt: day(created), updatedAt: day(created), ...fields,
+});
+const therapy = (id: string, fields: Partial<Therapy> = {}): Therapy => ({
+    id, patientId: P, drugName: `Farmaco ${id}`, dosage: '1 cp', status: 'active', startDate: day(1), createdAt: day(1), version: 1, ...fields,
+});
+const observation = (id: string, created: number, fields: Partial<Observation> = {}): Observation => ({
+    id, patientId: P, codeSystem: 'LOINC', code: '99999-9', display: `Valore ${id}`, unitSystem: 'UCUM', unitCode: 'mg/dL', value: 5,
+    observedAt: day(created), createdAt: day(created), ...fields,
+});
+
+function dossierSnapshot(facts: Array<Record<string, unknown>>, paged = true) {
+    return JSON.stringify({ dossier: {
+        schemaVersion: 'mediflow.document_dossier.v1', importId: 'import-sintetico',
+        source: { sha256: SHA, byteLength: 10, mediaType: 'application/pdf', kind: 'pdf', relativePath: 'sintetico.pdf', fileName: 'sintetico.pdf' },
+        preservation: { state: 'verified', reusedExisting: false },
+        extraction: { state: 'extracted', engine: 'anydoc', pageCount: 3, ocrPageCount: 0, unitBasis: paged ? 'pages' : 'document', units: [],
+            text: { location: 'inline', sha256: SHA, chars: 0, inline: '' } },
+        identity: { taxCodes: [], status: 'matched', confirmedAt: '2026-11-20T00:00:00.000Z' },
+        documentDate: null, classification: {}, facts, residualReview: { state: 'acknowledged' }, applied: [], updatedAt: '2026-11-20T00:00:00.000Z',
+    } });
+}
+const fact = (factId: string, kind: string, recordId: string | undefined, values: Record<string, string>, fields: Record<string, unknown> = {}) => ({
+    factId, kind, origin: 'prepared', evidence: { unit: 2, start: 0, end: 4, excerpt: 'Testo' }, negated: false, values,
+    decision: 'accepted', ...(recordId ? { recordId } : {}), ...fields,
+});
+const attachment = (id: string, created: number, snapshot?: string): Attachment => ({
+    id, patientId: P, name: `${id}.pdf`, type: 'application/pdf', size: 10, path: `uploads/${id}.pdf`, createdAt: day(created),
+    ...(snapshot ? { parseEvidenceArtifactSnapshot: snapshot } : {}),
+});
+
+function baseInput(overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput {
+    const entries = [entry('visita-1', 'visit', 10), entry('nota-diagnosi', 'note', 3)];
+    const patient: Pick<Patient, 'id' | 'allergies' | 'diagnoses'> = {
+        id: P,
+        allergies: [{ substance: 'Sostanza B', severity: 'severe' }, { substance: 'Sostanza A', reaction: 'Orticaria' }],
+        diagnoses: [{ id: 'diagnosi-1', sourceEntryId: 'nota-diagnosi', code: 'X01', description: 'Problema sintetico', system: 'ICD-10', date: day(3) }],
+    };
+    const cdaFact = fact('f-terapia', 'therapy', 'terapia-doc', { drugName: 'Farmaco dal documento' },
+        { origin: 'parser:cda', cdaEvidence: { sectionId: 's1', page: 3, stepId: `v1:${SHA}:3:4`, bounds: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 } } });
+    const attachments = [
+        attachment('referto-nuovo', 20, dossierSnapshot([
+            cdaFact,
+            fact('f-valore', 'observation', 'valore-doc', { display: 'Valore dal documento' }),
+            fact('f-diario', 'document_entry', 'voce-doc', { title: 'Lettera sintetica' }),
+            fact('f-dubbio', 'diagnosis', undefined, { description: 'Da decidere' }, { decision: 'pending' }),
+        ])),
+        attachment('referto-vecchio', 5),
+    ];
+    const prescription: ServicePrescription = {
+        id: 'prestazione-1', patientId: P, prescribedAt: day(15), status: 'booked', category: 'lab', serviceName: 'Esame sintetico',
+        source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: 'referto-nuovo', factId: 'f-x', unit: 1 }]), version: 1, createdAt: day(15),
+    };
+    const checkup: Checkup = { id: 'controllo-1', patientId: P, date: day(30), title: 'Controllo sintetico', status: 'pending', createdAt: day(12) };
+    return {
+        patient, readAt, reference: projectVisitReference(P, entries, readAt), entries,
+        therapies: [therapy('terapia-vecchia'), therapy('terapia-doc', { createdAt: day(20) }), therapy('terapia-sospesa', { status: 'suspended', updatedAt: day(18), version: 2 })],
+        observations: [observation('valore-doc', 20), observation('valore-alto', 19, { value: 9, refHigh: '6' }), observation('valore-manuale', 21), observation('valore-prima', 4)],
+        checkups: [checkup], attachments, servicePrescriptions: [prescription], servicePrescriptionItems: [],
+        ...overrides,
+    };
+}
+
+const allRows = (summary: PatientSummary): SummaryRow[] => summary.sections.flatMap(section => section.rows.flatMap(row => [row, ...(row.children ?? [])]));
+const keys = (rows: readonly SummaryRow[]) => rows.map(row => row.key);
+
+test('ogni riga, comprese le voci ricavate da un documento, porta almeno una fonte', () => {
+    const summary = projectPatientSummary(baseInput());
+    const rows = allRows(summary);
+    assert.ok(rows.length > 10);
+    for (const row of rows) assert.ok(row.sources.length >= 1, `${row.key} senza fonte`);
+    const therapy = summarySection(summary, 'da_sapere').rows.find(row => row.key === 'therapy:terapia-doc')!;
+    assert.deepEqual(therapy.sources, [
+        { kind: 'record', table: 'therapies', id: 'terapia-doc' },
+        { kind: 'document', attachmentId: 'referto-nuovo', name: 'referto-nuovo.pdf', page: 3, step: `v1:${SHA}:3:4` },
+    ]);
+    const problem = summarySection(summary, 'da_sapere').rows.find(row => row.kind === 'problem')!;
+    assert.deepEqual(problem.sources, [{ kind: 'record', table: 'patients', id: P, field: 'diagnoses' }, { kind: 'record', table: 'entries', id: 'nota-diagnosi' }]);
+    const service = summarySection(summary, 'in_sospeso').rows.find(row => row.kind === 'service_awaiting_report')!;
+    assert.deepEqual(service.sources[1], { kind: 'document', attachmentId: 'referto-nuovo', name: 'referto-nuovo.pdf', page: null, step: null });
+});
+
+test('una fonte che si perde fa fallire la prova: la voce ricavata senza record non diventa una riga', () => {
+    const input = baseInput();
+    const withoutRecord = { ...input, attachments: [attachment('referto-nuovo', 20, dossierSnapshot([fact('f-orfano', 'therapy', undefined, { drugName: 'Senza record' })]))] };
+    const document = summarySection(projectPatientSummary(withoutRecord), 'cambiato').rows.find(row => row.kind === 'document')!;
+    assert.equal(document.children, undefined);
+    const derived = summarySection(projectPatientSummary(input), 'cambiato').rows.find(row => row.kind === 'document')!.children!;
+    assert.deepEqual(derived.map(row => [row.label, row.title, row.sources.map(source => source.kind)]), [
+        ['Farmaco', 'Farmaco dal documento', ['document', 'record']],
+        ['Osservazione', 'Valore dal documento', ['document', 'record']],
+        ['Documento nel diario', 'Lettera sintetica', ['document', 'record']],
+    ]);
+    assert.deepEqual(derived[1].sources[0], { kind: 'document', attachmentId: 'referto-nuovo', name: 'referto-nuovo.pdf', page: 2, step: null });
+    const unpaged = projectPatientSummary({ ...input, attachments: [attachment('referto-nuovo', 20, dossierSnapshot([fact('f-valore', 'observation', 'valore-doc', { display: 'V' })], false))] });
+    assert.deepEqual(summarySection(unpaged, 'cambiato').rows.find(row => row.kind === 'document')!.children![0].sources[0],
+        { kind: 'document', attachmentId: 'referto-nuovo', name: 'referto-nuovo.pdf', page: null, step: null });
+});
+
+test('un dato assente è dichiarato come mancante, mai reso come un negativo clinico', () => {
+    for (const allergies of [undefined, null, []] as const) {
+        const summary = projectPatientSummary(baseInput({ patient: { id: P, allergies: allergies as never, diagnoses: [] } }));
+        assert.deepEqual(summarySection(summary, 'da_sapere').rows.filter(row => row.kind === 'allergy'), []);
+        const absent = summarySection(summary, 'mancanti').rows;
+        assert.deepEqual(absent.slice(0, 2).map(row => [row.kind, row.label, row.title]), [
+            ['missing', 'Manca', 'Allergie non registrate'], ['missing', 'Manca', 'Nessun problema registrato'],
+        ]);
+        assert.deepEqual(absent[0].sources, [{ kind: 'record', table: 'patients', id: P, field: 'allergies' }]);
+    }
+    const unreadable = projectPatientSummary(baseInput({ patient: { id: P, allergies: 'ENC:abc:def' as never, diagnoses: [] } }));
+    assert.equal(summarySection(unreadable, 'mancanti').rows[0].title, 'Allergie non leggibili');
+    const failed = projectPatientSummary(baseInput({ therapies: null, entries: null }));
+    const missingTitles = summarySection(failed, 'mancanti').rows.map(row => row.title);
+    assert.ok(missingTitles.includes('Terapie non lette'));
+    assert.ok(missingTitles.includes('Diario non letto'));
+    assert.ok(!missingTitles.includes('Nessuna terapia in corso registrata'));
+    assert.ok(!missingTitles.includes('Nessuna visita registrata'));
+    const text = JSON.stringify(allRows(projectPatientSummary(baseInput({ patient: { id: P, diagnoses: [] }, therapies: [] }))).map(row => row.title));
+    for (const negative of ['Nessuna allergia', 'Non allergic', 'assenti', 'negativ']) assert.ok(!text.includes(negative), negative);
+    const firstVisit = projectPatientSummary(baseInput({ entries: [], reference: projectVisitReference(P, [], readAt) }));
+    assert.deepEqual(summarySection(firstVisit, 'cambiato').rows, []);
+    assert.ok(summarySection(firstVisit, 'mancanti').rows.some(row => row.title === 'Nessuna visita registrata'));
+});
+
+test('dopo una visita nuova una voce già nota esce da «Cambiato dall’ultima visita»', () => {
+    const input = baseInput();
+    const before = summarySection(projectPatientSummary(input), 'cambiato').rows;
+    assert.ok(keys(before).includes('therapy_change:terapia-sospesa'));
+    assert.ok(keys(before).includes('document:referto-nuovo'));
+    const entries = [...input.entries!, entry('visita-2', 'visit', 25)];
+    const later = day(29);
+    const after = projectPatientSummary({ ...input, entries, readAt: later, reference: projectVisitReference(P, entries, later) });
+    assert.equal(after.lastVisit?.id, 'visita-2');
+    assert.deepEqual(summarySection(after, 'cambiato').rows, []);
+    assert.ok(summarySection(after, 'da_sapere').rows.some(row => row.key === 'therapy:terapia-doc'));
+});
+
+test('«Cambiato» ordina per data di registrazione decrescente e mostra sotto il documento i valori che ne derivano', () => {
+    const rows = summarySection(projectPatientSummary(baseInput()), 'cambiato').rows;
+    assert.deepEqual(rows.map(row => [row.key, row.label]), [
+        ['new_value:valore-manuale', 'Valore nuovo'],
+        ['therapy_change:terapia-doc', 'Avviata'],
+        ['document:referto-nuovo', 'Documento'],
+        ['new_value:valore-alto', 'Fuori intervallo'],
+        ['therapy_change:terapia-sospesa', 'Sospesa'],
+    ]);
+    assert.equal(rows[3].flag, 'alto');
+    assert.ok(!keys(rows).includes('new_value:valore-doc'));
+    assert.ok(!keys(rows).includes('new_value:valore-prima'));
+    assert.ok(!keys(rows).includes('document:referto-vecchio'));
+});
+
+test('«In sospeso» raggruppa controlli, prestazioni senza referto, voci del documento da rivedere e serie interrotte', () => {
+    const rows = summarySection(projectPatientSummary(baseInput()), 'in_sospeso').rows;
+    assert.deepEqual(rows.map(row => [row.kind, row.title, row.detail ?? null]), [
+        ['checkup', 'Controllo sintetico', null],
+        ['service_awaiting_report', 'Esame sintetico', null],
+        ['document_review', 'referto-nuovo.pdf', '1 voce'],
+        ['series_without_recent_value', 'Valore valore-manuale', 'ultima 5 mg/dL'],
+    ]);
+    assert.deepEqual(rows[3].sources, [{ kind: 'record', table: 'observations', id: 'valore-manuale' }]);
+    const done = projectPatientSummary(baseInput({ servicePrescriptions: [{ ...baseInput().servicePrescriptions![0], status: 'report_received', reportReceivedAt: day(20) }] }));
+    assert.ok(!summarySection(done, 'in_sospeso').rows.some(row => row.kind === 'service_awaiting_report'));
+});
+
+test('l’ordine non dipende dall’ordine dei record letti', () => {
+    const input = baseInput();
+    const reference = JSON.stringify(projectPatientSummary(input));
+    const reversed: PatientSummaryInput = {
+        ...input,
+        therapies: [...input.therapies!].reverse(), observations: [...input.observations!].reverse(), attachments: [...input.attachments!].reverse(),
+        patient: { ...input.patient, allergies: [...(input.patient.allergies ?? [])].reverse() },
+    };
+    assert.equal(JSON.stringify(projectPatientSummary(reversed)), reference);
+    const da = summarySection(projectPatientSummary(input), 'da_sapere').rows;
+    assert.deepEqual(da.map(row => row.key), ['allergy:0:Sostanza A', 'allergy:1:Sostanza B', 'problem:diagnosi-1', 'therapy:terapia-doc', 'therapy:terapia-vecchia']);
+});
+
+test('il contesto numera le righe, lega le voci ricavate al documento e conserva le fonti', () => {
+    const context = serializePatientSummaryContext(projectPatientSummary(baseInput()));
+    assert.equal(context.schemaVersion, 1);
+    assert.deepEqual(context.lines.map(line => line.number), context.lines.map((_, index) => index + 1));
+    const document = context.lines.find(line => line.kind === 'document')!;
+    const children = context.lines.filter(line => line.parent === document.number);
+    assert.equal(children.length, 3);
+    assert.ok(children[0].sources[0].includes('pagina 3'));
+    assert.ok(context.lines.every(line => line.sources.length > 0));
+    assert.match(context.text, /## Da sapere subito\n\[1\] Allergia: Sostanza A · Orticaria\n {4}fonte: scheda paziente \(allergie\): paziente-sintetico/);
+    assert.match(context.text, new RegExp(`\\[${children[0].number}\\] \\(da \\[${document.number}\\]\\) Farmaco: Farmaco dal documento`));
+});
