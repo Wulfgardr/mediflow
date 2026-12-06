@@ -783,6 +783,12 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
             } finally { database.close(); }
         };
         expect(clinicalAudit()).toEqual([]);
+        await expect(proposed).toHaveAttribute('data-decision', 'pending');
+        await expect(proposed).toContainText('Proposta da modello, da verificare sull’originale.');
+        await proposed.getByRole('button', { name: 'Apri fonte', exact: true }).click();
+        const modelSource = page.getByRole('dialog', { name: 'nota-b.pdf' });
+        await expect(modelSource.getByTestId('document-preview-pdf')).toHaveAttribute('data-state', 'ready');
+        await modelSource.getByRole('button', { name: 'Chiudi', exact: true }).click();
         await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
         await expect(proposed).toContainText('Proposta ICD-11: BA00 · Essential hypertension');
         await expect(field(candidates[0].description)).toHaveValue('');

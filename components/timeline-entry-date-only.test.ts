@@ -19,6 +19,7 @@ function margin(extra: Record<string, unknown>) {
             '@/components/patient-sheet-menu': {}, '@/components/ui/lume-filo': {},
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
             '@/lib/patient-diary-metadata': metadata,
+            '@/lib/dossier-acquisition-receipt': {}, './dossier-acquisition-presentation': {}, './dossier-source-button': {},
             '@/components/clinical-rich-text-content': { ClinicalRichTextContent: ({ content }: { content: string }) => content },
             '@/components/privacy-blur': { default: ({ children }: { children: unknown }) => children },
             '@/lib/live-query': {}, '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({ proposal: true }) },
@@ -40,7 +41,11 @@ test('una voce da documento con la sola data mostra il giorno senza inventare un
 test('la sola data resta lo stesso giorno anche in un fuso a ovest di Greenwich', () => {
     process.env.TZ = 'America/New_York';
     try {
-        assert.match(margin({ date: new Date('2026-03-18T00:00:00.000Z'), metadata: dossier }).text, /^18 mar 2026$/u);
+        for (const metadata of [dossier, { dossierAcquisition: {} }]) {
+            const shown = margin({ date: new Date('2026-03-18T00:00:00.000Z'), metadata });
+            assert.match(shown.text, /^18 mar 2026$/u);
+            assert.equal(shown.dateTime, '2026-03-18');
+        }
     } finally { process.env.TZ = 'Europe/Rome'; }
 });
 
