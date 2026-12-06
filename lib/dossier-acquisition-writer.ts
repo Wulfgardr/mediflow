@@ -4,6 +4,7 @@ import type { dbServer } from './db-server';
 import { entries, entryRevisions, attachments, patients, prostheticPrescriptions, servicePrescriptions, therapies } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { dossierAcquisitionJournal, dossierOwnsEntry, DOSSIER_ACQUISITION_EVENTS } from './dossier-acquisition-journal';
+import { dossierAcquisitionReceiptSchema } from './dossier-acquisition-receipt';
 import { createEntryOperationInTransaction, updateEntryOperationInTransaction } from './entry-write-operation';
 import { writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
 import {
@@ -192,8 +193,11 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
                     items.push({ itemId, source, status: 'acquired', reason: 'record_created', recordId: id, version: 1 });
                 }
                 items.sort((left, right) => left.itemId.localeCompare(right.itemId, 'it', { numeric: true }));
-                if (known && JSON.stringify(known.items) === JSON.stringify(items)) return known;
-                return save(tx, host, { ...receiptOf(input, ticket.sha256, items), revision: ticket.previousRevision + 1 }, 0);
+                const next = dossierAcquisitionReceiptSchema.parse({
+                    ...receiptOf(input, ticket.sha256, items), revision: ticket.previousRevision + 1,
+                });
+                if (known && JSON.stringify(known.items) === JSON.stringify(next.items)) return known;
+                return save(tx, host, next, 0);
             });
             if (tickets.get(input.ticket)?.sessionId === host.sessionId) tickets.delete(input.ticket);
             return receipt;
