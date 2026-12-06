@@ -523,6 +523,7 @@ test('with a qualified promemoria profile, unsafe sources and chart conflicts wr
             { bytes: await syntheticPrescriptionPdf([stamped('BOZZA')]), code: SYNTHETIC_SUBJECT, reason: 'not_definitive' },
             { bytes: await syntheticPrescriptionPdf([sheet]), code: syntheticTaxCode(903), reason: 'identity_mismatch' },
             { bytes: await syntheticPrescriptionPdf([sheet, []]), code: SYNTHETIC_SUBJECT, reason: 'identity_unverified' },
+            { bytes: await syntheticPrescriptionPdf([[...sheet, { text: 'Firma', x: 0.88, y: 0.79 }]]), code: SYNTHETIC_SUBJECT, reason: 'passage_missing' },
         ];
         for (const { bytes, code, reason } of unsafe) {
             const { target, prepare, cleanup } = await fixture(bytes, code);
