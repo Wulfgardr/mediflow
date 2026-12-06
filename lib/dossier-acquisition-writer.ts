@@ -28,7 +28,7 @@ const digest = (value: string | Uint8Array) => createHash('sha256').update(value
 const isSealedSource = (source: Attachment) => Boolean(source.data?.startsWith('ENC:') || source.data?.startsWith('ENC2:'));
 
 type Ticket = {
-    sessionId: string; target: Target; sha256: string; evidence: string; patients: string; expiresAt: number;
+    sessionId: string; target: Target; sha256: string; evidence: string; previousRevision: number; patients: string; expiresAt: number;
     candidates: ReadonlyArray<Pick<DossierAcquisitionDecision['candidates'][number], 'itemId' | 'source' | 'date' | 'role'>>;
     items: readonly DossierAcquisitionItem[];
 };
@@ -37,6 +37,10 @@ class DossierAcquisitionDenied extends Error {}
 
 function receiptOf(target: Target, sourceSha256: string, items: DossierAcquisitionItem[]): DossierAcquisitionReceipt {
     return { patientId: target.patientId, attachmentId: target.attachmentId, sourceSha256, revision: 0, items };
+}
+
+function settled(receipt: DossierAcquisitionReceipt) {
+    return receipt.items.some(item => item.status !== 'review');
 }
 
 function chart(tx: Tx) {
@@ -71,7 +75,7 @@ function save(tx: Tx, host: Host, receipt: DossierAcquisitionReceipt, action: 0 
 
 function withdrawItem(tx: Tx, host: Host, target: Target, item: DossierAcquisitionItem): DossierAcquisitionItem {
     if (!dossierOwnsEntry(item)) return item;
-    const updated = (status: 'withdrawn' | 'withdrawal_blocked', reason: 'record_withdrawn' | 'record_modified'): DossierAcquisitionItem =>
+    const updated = (status: 'withdrawn' | 'withdrawal_blocked', reason: 'record_withdrawn' | 'record_modified' | 'record_has_derivatives'): DossierAcquisitionItem =>
         ({ ...item, status, reason });
     const row = tx.select().from(entries).where(and(eq(entries.id, item.recordId), eq(entries.patientId, target.patientId))).get();
     if (!row || row.deletedAt) return updated('withdrawn', 'record_withdrawn');
@@ -79,7 +83,8 @@ function withdrawItem(tx: Tx, host: Host, target: Target, item: DossierAcquisiti
         || tx.select({ id: therapies.id }).from(therapies).where(and(eq(therapies.sourceEntryId, row.id), isNull(therapies.deletedAt))).get()
         || tx.select({ id: prostheticPrescriptions.id }).from(prostheticPrescriptions).where(eq(prostheticPrescriptions.sourceEntryId, row.id)).get();
     const revised = tx.select({ id: entryRevisions.eventId }).from(entryRevisions).where(eq(entryRevisions.entryId, row.id)).get();
-    if (row.version !== item.version || derived || revised) return updated('withdrawal_blocked', 'record_modified');
+    if (derived) return updated('withdrawal_blocked', 'record_has_derivatives');
+    if (row.version !== item.version || revised) return updated('withdrawal_blocked', 'record_modified');
     const result = updateEntryOperationInTransaction(tx, { entryId: row.id, expectedVersion: row.version, mode: 'web',
         values: { deletedAt: new Date() }, changedFields: ['deletedAt'],
         audit: { ...host.audit, flags: ['dossier-withdrawal'] } });
@@ -112,13 +117,13 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
             const probe = immediate(host, tx => {
                 assertPatient(tx, input.patientId);
                 const found = dossierAcquisitionJournal(tx, { patientId: input.patientId, sourceSha256: input.sourceSha256 })[0];
-                if (found) return { receipt: found };
+                if (found && (settled(found) || found.attachmentId !== input.attachmentId)) return { receipt: found };
                 const source = sourceOf(tx, target);
                 if (!source || !isSealedSource(source) || source.documentSourceRef !== input.expected.sourceRef
                     || source.documentRevision !== input.expected.revision || source.documentFreshnessEpoch !== input.expected.freshnessEpoch) {
                     return { receipt: receiptOf(target, input.sourceSha256, [dossierReview('source_changed')]) };
                 }
-                return { source, patients: chart(tx) };
+                return { source, patients: chart(tx), previousRevision: found?.revision ?? 0 };
             });
             if ('receipt' in probe) return { receipt: probe.receipt };
             for (const [id, ticket] of tickets) if (ticket.expiresAt <= Date.now()) tickets.delete(id);
@@ -135,7 +140,7 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
                 host.assertCurrent();
                 const ticket = randomUUID();
                 tickets.set(ticket, { sessionId: host.sessionId, target, sha256: input.sourceSha256, evidence: attachmentEvidence(probe.source),
-                    patients: patientEvidence(probe.patients), expiresAt: Date.now() + 60_000, items: decision.items,
+                    previousRevision: probe.previousRevision, patients: patientEvidence(probe.patients), expiresAt: Date.now() + 60_000, items: decision.items,
                     candidates: decision.candidates.map(({ itemId, source, date, role }) => ({ itemId, source, date, role })) });
                 return { ticket, candidates: decision.candidates };
             } finally { preparing.delete(host.sessionId); bytes.fill(0); }
@@ -144,12 +149,12 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
             const receipt = immediate(host, tx => {
                 assertPatient(tx, input.patientId);
                 const known = dossierAcquisitionJournal(tx, input)[0];
-                if (known) return known;
                 const ticket = tickets.get(input.ticket);
+                if (known && (!ticket || settled(known) || known.revision !== ticket.previousRevision)) return known;
                 if (!ticket || ticket.sessionId !== host.sessionId || ticket.expiresAt <= Date.now()
                     || ticket.target.patientId !== input.patientId || ticket.target.attachmentId !== input.attachmentId) throw new DossierAcquisitionDenied();
                 const duplicate = dossierAcquisitionJournal(tx, { patientId: input.patientId, sourceSha256: ticket.sha256 })[0];
-                if (duplicate) return duplicate;
+                if (duplicate && duplicate.attachmentId !== input.attachmentId) return duplicate;
                 const source = sourceOf(tx, input);
                 if (!source || attachmentEvidence(source) !== ticket.evidence)
                     return receiptOf(input, ticket.sha256, [dossierReview('source_changed')]);
@@ -186,7 +191,9 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
                     if (result.status !== 201) throw new DossierAcquisitionDenied();
                     items.push({ itemId, source, status: 'acquired', reason: 'record_created', recordId: id, version: 1 });
                 }
-                return save(tx, host, { ...receiptOf(input, ticket.sha256, items), revision: 1 }, 0);
+                items.sort((left, right) => left.itemId.localeCompare(right.itemId, 'it', { numeric: true }));
+                if (known && JSON.stringify(known.items) === JSON.stringify(items)) return known;
+                return save(tx, host, { ...receiptOf(input, ticket.sha256, items), revision: ticket.previousRevision + 1 }, 0);
             });
             if (tickets.get(input.ticket)?.sessionId === host.sessionId) tickets.delete(input.ticket);
             return receipt;
@@ -204,4 +211,3 @@ export function createDossierAcquisitionWriter(database: typeof dbServer, readSo
         },
     };
 }
-

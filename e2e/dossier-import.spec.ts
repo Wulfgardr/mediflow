@@ -1132,6 +1132,23 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e il promemoria a
                 expect(receipt.sourceSha256).toBe(createHash('sha256').update(document.bytes).digest('hex'));
                 expect(receipt.items.filter((item: { status: string }) => item.status === 'acquired')).toHaveLength(document.entries);
                 expect(await attachmentCount(page, document.id)).toBe(1);
+                const stored = database.prepare('SELECT data, document_source_ref, document_revision, document_freshness_epoch FROM attachments WHERE id = ?')
+                    .get(receipt.attachmentId) as { data: string; document_source_ref: string; document_revision: number; document_freshness_epoch: number };
+                const expected = { sourceRef: stored.document_source_ref, revision: stored.document_revision, freshnessEpoch: stored.document_freshness_epoch };
+                const protectedSource = await page.evaluate(async ({ id, patientId, expected, replacement }) => {
+                    const options = { headers: { 'Content-Type': 'application/json' } };
+                    const url = `/api/attachments/${encodeURIComponent(id)}`;
+                    const deleted = await fetch(url, { ...options, method: 'DELETE', body: JSON.stringify({
+                        patientId, expected, expectedCollection: [{ id, currentness: expected }],
+                    }) });
+                    const replaced = await fetch(`${url}/content`, { ...options, method: 'PUT', body: JSON.stringify({ expected, replacement }) });
+                    const statuses = [deleted, replaced];
+                    return Promise.all(statuses.map(async response => ({ status: response.status, code: (await response.json()).code })));
+                }, { id: receipt.attachmentId, patientId: document.id, expected, replacement: stored.data });
+                expect(protectedSource).toEqual([
+                    { status: 409, code: 'DOSSIER_SOURCE_IN_USE' }, { status: 409, code: 'DOSSIER_SOURCE_IN_USE' },
+                ]);
+                expect(count()).toBe(document.entries);
             }
             expect((database.prepare('SELECT count(*) AS n FROM therapies').get() as { n: number }).n).toBe(0);
         } finally { database.close(); }

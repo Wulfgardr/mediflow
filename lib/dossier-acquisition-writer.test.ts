@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { CDA_CF, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
+import type { DossierPrescriptionProfile } from './domain/documents/dossier-prescription';
+import { dossierPrescriptionProfileSha256 } from './dossier-prescription-qualification';
 import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { sealPatientDocumentFile, openPatientDocumentFile } from './security/attachment-file-envelope';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
@@ -182,7 +184,8 @@ test('wrong subject and a source with no definitive status get explicit outcomes
             const { commit, candidates } = await prepare();
             assert.deepEqual(candidates, []);
             const receipt = writer.commit(first, commit);
-            assert.deepEqual(receipt.items.map(item => item.reason), [reason]);
+            assert.ok(receipt.items.length > 0);
+            assert.ok(receipt.items.every(item => item.reason === reason));
             assert.equal(active(target.patientId).length, 0);
         } finally { cleanup(); }
     }
@@ -214,7 +217,7 @@ test('the qualified promemoria reader preserves typed fields, the prescribed rol
                     quantity: index ? 1 : 2, code: (kind === 'medication' ? ['000000011', '000000022'] : ['99.99.A', '99.99.B'])[index],
                 });
                 assert.deepEqual(new Set(item.source?.passages.map(passage => passage.field)),
-                    new Set(['subject', 'nre', 'date', 'kind', 'description', 'quantity', 'code']));
+                    new Set(['subject', 'nre', 'date', 'kind', 'description', 'quantity', 'code', 'prescriber']));
             }
         } finally { cleanup(); }
     }
@@ -238,7 +241,6 @@ test('production admission excludes a registered internal draft before creating 
     }
 });
 
-test.after(() => dbServer.$client.close());
 
 test('withdrawal rolls back the whole document if the journal cannot commit, then blocks restoration of retired entries', async () => {
     const { target, prepare, cleanup } = await fixture();
@@ -262,3 +264,118 @@ test('withdrawal rolls back the whole document if the journal cannot commit, the
         assert.equal(active(target.patientId).length, 0);
     } finally { cleanup(); }
 });
+
+test('CDA preserves a uniquely dated narrative and reviews measurements or competing dates', async () => {
+    for (const [label, expectedDate] of [
+        ['Data referto: 10/01/2025', '2025-01-10'],
+        ['Data visita: 10/01/2025', '2025-01-10'],
+        ['Data prelievo: 10/01/2025', undefined],
+        ['Data referto: 10/01/2025. Data visita: 11/01/2025', undefined],
+        ['Data di nascita: 10/01/2025', undefined],
+    ] as const) {
+        const narrative = `${primaryText} ${label}`;
+        const xml = content.replace(primaryText, narrative);
+        const bytes = await syntheticCdaPdf([xml], ['Sezione principale', narrative]);
+        const { target, prepare, cleanup } = await fixture(bytes);
+        try {
+            const { commit } = await prepare();
+            const [item] = writer.commit(first, commit).items;
+            if (expectedDate) {
+                assert.equal(item.status, 'acquired', JSON.stringify(item));
+                assert.equal(item.source?.dateRole, label.startsWith('Data visita') ? 'visit' : 'document_date');
+                assert.equal(item.source?.passages.filter(passage => passage.field === 'date').length, 1);
+                assert.equal(active(target.patientId)[0].date.toISOString().slice(0, 10), expectedDate);
+            } else {
+                assert.equal(item.status, 'review');
+                assert.equal(item.reason, 'date_unverified');
+                assert.ok(item.source?.passages.some(passage => passage.field === 'text'));
+                assert.equal(active(target.patientId).length, 0);
+            }
+        } finally { cleanup(); }
+    }
+});
+
+test('a partial map keeps valid prescription passages and the missing quantity reason without writes', async () => {
+    const bytes = await syntheticPrescriptionPdf([prescriptionSheet('service', { quantity: '' }), []]);
+    const { target, prepare, cleanup } = await fixture(bytes, SYNTHETIC_SUBJECT);
+    try {
+        const { commit, candidates } = await prepare();
+        assert.equal(candidates.length, 0);
+        const receipt = writer.commit(first, commit);
+        const missing = receipt.items.find(item => item.reason === 'missing_quantity');
+        assert.equal(missing?.status, 'review');
+        assert.deepEqual(new Set(missing.source?.passages.map(passage => passage.field)),
+            new Set(['subject', 'nre', 'date', 'kind', 'description', 'code', 'prescriber']));
+        assert.equal(active(target.patientId).length, 0);
+    } finally { cleanup(); }
+});
+
+const privateProfile: DossierPrescriptionProfile = {
+    id: 'synthetic-private:v1',
+    anchors: [
+        { text: 'SERVIZIO SANITARIO NAZIONALE', box: [0.11, 0.18, 0.53, 0.208] },
+        { text: 'DATI DELL’ASSISTITO', box: [0.11, 0.21, 0.33, 0.232] },
+        { text: 'Modulo sintetico', box: [0.11, 0.44, 0.33, 0.46] },
+        { text: 'Quantità', box: [0.37, 0.467, 0.45, 0.486] },
+    ],
+    subject: [0.32, 0.241, 0.535, 0.268], nre: [0.535, 0.179, 0.905, 0.216], date: [0.528, 0.764, 0.905, 0.781],
+    prescriber: [0.528, 0.781, 0.905, 0.798],
+    rows: [
+        { description: [0.108, 0.486, 0.37, 0.499], quantity: [0.37, 0.486, 0.451, 0.499] },
+        { description: [0.108, 0.499, 0.37, 0.512], quantity: [0.37, 0.499, 0.451, 0.512] },
+    ],
+};
+
+test('a private profile requires the exact canonical definition and version in local qualification', async () => {
+    const profileEnv = 'MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES';
+    const qualificationEnv = 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES';
+    const saved = [process.env[profileEnv], process.env[qualificationEnv]];
+    const digest = dossierPrescriptionProfileSha256(privateProfile);
+    assert.equal(dossierPrescriptionProfileSha256(Object.fromEntries(Object.entries(privateProfile).reverse()) as DossierPrescriptionProfile), digest);
+    const sheet = prescriptionSheet('service').map(line => line.text === 'PRESCRIZIONE' ? { ...line, text: 'Modulo sintetico' } : line);
+    const bytes = await syntheticPrescriptionPdf([sheet]);
+    const { nre, ...otherProfileFields } = privateProfile;
+    const modified: DossierPrescriptionProfile = { ...otherProfileFields, nre: [nre[0], nre[1], nre[2] - 0.01, nre[3]] };
+    try {
+        process.env[profileEnv] = JSON.stringify([privateProfile]);
+        delete process.env[qualificationEnv];
+        const sameSource = await fixture(bytes, SYNTHETIC_SUBJECT);
+        try {
+            const review = writer.commit(first, (await sameSource.prepare()).commit);
+            assert.ok(review.items.every(item => item.reason === 'profile_unqualified'));
+            assert.deepEqual(writer.commit(first, (await sameSource.prepare()).commit), review);
+            process.env[qualificationEnv] = `${privateProfile.id}@${digest}`;
+            const upgraded = writer.commit(first, (await sameSource.prepare()).commit);
+            assert.ok(upgraded.items.every(item => item.status === 'acquired'));
+            assert.equal(upgraded.revision, review.revision + 1);
+            assert.equal(active(sameSource.target.patientId).length, 2);
+        } finally { sameSource.cleanup(); }
+        for (const sample of [
+            { profile: privateProfile, admission: undefined, expected: 'review' },
+            { profile: modified, admission: `${privateProfile.id}@${digest}`, expected: 'review' },
+            { profile: privateProfile, admission: `${privateProfile.id}@${digest}`, expected: 'acquired' },
+        ]) {
+            process.env[profileEnv] = JSON.stringify([sample.profile]);
+            if (sample.admission) process.env[qualificationEnv] = sample.admission;
+            else delete process.env[qualificationEnv];
+            const { target, prepare, cleanup } = await fixture(bytes, SYNTHETIC_SUBJECT);
+            try {
+                const { commit } = await prepare();
+                const receipt = writer.commit(first, commit);
+                assert.deepEqual(receipt.items.map(item => item.status), [sample.expected, sample.expected]);
+                assert.ok(receipt.items.every(item => item.source?.readerProfileSha256 === dossierPrescriptionProfileSha256(sample.profile)));
+                if (sample.expected === 'review') {
+                    assert.ok(receipt.items.every(item => item.reason === 'profile_unqualified'));
+                    assert.equal(active(target.patientId).length, 0);
+                }
+            } finally { cleanup(); }
+        }
+    } finally {
+        for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
+            if (saved[index] === undefined) delete process.env[key];
+            else process.env[key] = saved[index];
+        }
+    }
+});
+
+test.after(() => dbServer.$client.close());

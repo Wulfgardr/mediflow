@@ -432,3 +432,16 @@ sorgente ammesso e versionato. Il pacchetto non è il prototipo sintetico,
 non incorpora la UI nell'host e non consegna dati paziente al modello. Le
 prove del codice candidato restano distinte da installazione, qualifica degli
 host e ammissione clinica.
+
+### Profili locali per i promemoria del Dossier
+
+Il lettore può riconoscere profili privati forniti dall’installazione. La
+ricevuta mostra il digest del profilo usato in `source.readerProfileSha256`.
+Lo SHA-256 copre il JSON completo del profilo convalidato, con le chiavi degli
+oggetti in ordine lessicografico e l’ordine delle liste conservato.
+
+Dopo le misure di [ADR 0212](./docs/adr/0212-acquisizione-documentale-verificata.md),
+il processo Web locale può ricevere la coppia `id@sha256` in
+`MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES`. Per più profili, separa le
+coppie con virgole. Un profilo privato senza una coppia identica produce una
+voce in revisione. Conserva profili e abilitazioni nell’installazione locale.

@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { localDossierPrescriptionQualification } from './dossier-prescription-qualification';
 import { dbServer } from './db-server';
 import { createDossierAcquisitionWriter } from './dossier-acquisition-writer';
 import { decideCdaAcquisition, dossierReview, type DossierAcquisitionDecision } from './domain/documents/dossier-acquisition';
@@ -20,7 +21,7 @@ export const readVerifiedDossierSource: Parameters<typeof createDossierAcquisiti
         const identities = patients.map(({ id, firstName, lastName, taxCode, birthDate }) =>
             ({ id, firstName, lastName, taxCode, ...(birthDate ? { birthDate: birthDate.toISOString().slice(0, 10) } : {}) }));
         const evidence = { extraction, sha256, fileName, patients: identities, patientId };
-        return decideCdaAcquisition(evidence) ?? decidePrescriptionAcquisition(evidence);
+        return decideCdaAcquisition(evidence) ?? decidePrescriptionAcquisition({ ...evidence, qualify: localDossierPrescriptionQualification(extraction.prescriptionProfiles) });
     };
 
 export const dossierAcquisitionWriter = createDossierAcquisitionWriter(dbServer, readVerifiedDossierSource);

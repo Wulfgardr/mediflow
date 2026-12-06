@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { dbServer } from './db-server';
 import { auditEvents } from './schema';
-import { dossierAcquisitionReceiptSchema, type DossierAcquisitionItem, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
+import { dossierAcquisitionReceiptSchema, type DossierAcquisitionItem, type DossierAcquisitionReceipt } from './dossier-acquisition-receipt';
 
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 

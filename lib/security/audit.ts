@@ -14,7 +14,7 @@ import { assertArchiveGeneration } from '../archive-generation';
 import { parseProfileNotesCommitJournal, type ProfileNotesCommitJournal } from '../../packages/patient-profile-contracts/src/notes-commit';
 
 import { parsePatientDocumentCreateJournal, type PatientDocumentCreateJournal } from '../patient-document-create-journal';
-import { dossierAcquisitionReceiptSchema, type DossierAcquisitionReceipt } from '../domain/documents/dossier-acquisition';
+import { dossierAcquisitionReceiptSchema, type DossierAcquisitionReceipt } from '../dossier-acquisition-receipt';
 
 export const AUDIT_SCHEMA_VERSION = 1 as const;
 
