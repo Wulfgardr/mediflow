@@ -7,7 +7,7 @@ import { birthDateMatchesTaxCode } from './patient-identity';
 export const PATIENT_DOCUMENT_CREATE_MAX_BYTES = 10 * 1024 * 1024;
 
 export function dossierCreationCandidates(group: DossierDraftGroup): DossierDraftSource[] {
-    return group.sources.filter((source) => source.status === 'ready' && !source.cda && source.classification.kind === 'pdf' && source.size <= PATIENT_DOCUMENT_CREATE_MAX_BYTES);
+    return group.sources.filter((source) => source.status === 'ready' && !source.separation && !source.cda && source.classification.kind === 'pdf' && source.size <= PATIENT_DOCUMENT_CREATE_MAX_BYTES);
 }
 
 export function dossierPatientCode(source: DossierDraftSource): string | null {
