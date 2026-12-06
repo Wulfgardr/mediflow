@@ -501,3 +501,33 @@ test('a unique number interleaved by a qualified profile is cited without granti
     assert.ok(result.rows[1].issues.some(({ field, code }) => field === 'code' && code === 'conflict'));
     assert.equal(readDossierPrescription(map, [typedPrescriptionProfile]).rows[0].fields.code, null);
 });
+
+test('an equivalence group printed before an active ingredient names a medication only beside a single AIC', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const rows = [
+        '1AB Principio 10MG 30 unita 000000011 Marca*30CPR 10MG -',
+        'ABC Principio 10MG 30 unita 000000011 Marca*30CPR 10MG -',
+        '1AB Principio 10MG 30 unita uso orale',
+        '1AB Principio 000000011 Marca 000000022 confezione',
+        '99.99.A Prestazione fittizia',
+    ];
+    const { map } = await read(...rows.map((row, index) => base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: row }
+        : step.text === '*0000000001*' ? { ...step, text: `*000000000${index + 1}*` } : step)));
+    const profile: DossierPrescriptionProfile = { ...typedPrescriptionProfile, inlineCode: 'aic',
+        bareCode: { position: 'prefix', formats: ['service_dotted', 'equivalence_group'] } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.kind?.value, fields.code?.value, fields.description?.value]), [
+        ['medication', '000000011', '1AB Principio 10MG 30 unita Marca*30CPR 10MG'],
+        ['medication', '000000011', 'ABC Principio 10MG 30 unita Marca*30CPR 10MG'],
+        [undefined, undefined, rows[2]],
+        [undefined, undefined, rows[3]],
+        ['service', '99.99.A', 'Prestazione fittizia'],
+    ]);
+    assert.deepEqual(result.rows[0].issues, []);
+    assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), result.rows[0]);
+    assert.ok(result.rows[3].issues.some(({ field, code }) => field === 'code' && code === 'conflict'));
+    const ambiguous = readDossierPrescription(map, [{ ...profile, bareCode: { position: 'prefix', formats: ['service_local', 'equivalence_group'] } }]);
+    assert.equal(ambiguous.rows[0].fields.kind, null);
+    assert.equal(readDossierPrescriptionProfiles([{ ...profile, inlineCode: undefined }]), undefined);
+    assert.equal(readDossierPrescriptionProfiles([{ ...profile, bareCode: { position: 'suffix', formats: ['equivalence_group'] } }]), undefined);
+});
