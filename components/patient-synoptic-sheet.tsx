@@ -142,7 +142,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         </Section>
         {pendingRegister}
     </>;
-    const stableWithNotes = <>{summaryRegisters}{stable}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
+    const stableWithNotes = <>{stable}{summaryRegisters}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
     return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={writing ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
         {overview ? <div className={reading.overview}>
             <nav aria-label="Nel riepilogo" className={reading.overviewIndex}>
