@@ -626,3 +626,49 @@ test('two qualified layouts read together: the second one acquires, and voided o
         }
     }
 });
+
+test('with a qualified table layout, rows beside unattributed table text write nothing and name the reason', async () => {
+    const profileEnv = 'MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES';
+    const qualificationEnv = 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES';
+    const saved = [process.env[profileEnv], process.env[qualificationEnv]];
+    process.env[profileEnv] = JSON.stringify([labelledProfile]);
+    process.env[qualificationEnv] = `${labelledProfile.id}@${dossierPrescriptionProfileSha256(labelledProfile)}`;
+    const font = typedPrescriptionSheet('service')[0];
+    const print = (text: string, y: number, x = 0.12) => ({ ...font, text, x, y });
+    const item = (code: string, quantity: string, y: number) => [print(`${code} Prestazione sintetica`, y), print(quantity, y, 0.75)];
+    const page = (...table: ReturnType<typeof print>[]) => [...labelledSheet().filter(({ y }) => y < 0.35 || y > 0.53), ...table];
+    const alfa = item('EX-11', '1', 0.37);
+    const beta = item('EX-22', '2', 0.40);
+    const gamma = item('EX-33', '3', 0.46);
+    try {
+        const cases = [
+            { name: 'clean', pages: [page(...alfa, ...beta, ...gamma)], acquired: ['EX-11', 'EX-22', 'EX-33'] },
+            { name: 'second line', pages: [page(...alfa, ...beta, print('seconda parte', 0.4169), ...gamma)], acquired: ['EX-11'] },
+            { name: 'third line', pages: [page(...alfa, ...beta, print('seconda parte', 0.4169), print('terza parte', 0.4338), ...gamma)], acquired: ['EX-11'] },
+            { name: 'note', pages: [page(...alfa, ...beta, print('Nota libera', 0.43), ...gamma)], acquired: ['EX-11'] },
+            { name: 'loose passage', pages: [page(...alfa, ...beta, print('x', 0.43, 0.712), ...gamma)], acquired: ['EX-11'] },
+            { name: 'spill', pages: [page(...alfa, ...beta, print('che sconfina', 0.4169, 0.66), ...gamma)], acquired: ['EX-11'] },
+            { name: 'page break', pages: [page(...alfa, ...item('EX-22', '2', 0.51)), page(print('seconda parte', 0.37), ...item('EX-33', '3', 0.40), ...item('EX-44', '4', 0.43))],
+                acquired: ['EX-11', 'EX-44'] },
+        ];
+        for (const { name, pages, acquired } of cases) {
+            const { target, prepare, cleanup } = await fixture(await syntheticPrescriptionPdf(pages), SYNTHETIC_SUBJECT);
+            try {
+                const { commit, candidates } = await prepare();
+                assert.deepEqual(candidates.map(candidate => candidate.prescription?.code), acquired, name);
+                const receipt = writer.commit(first, commit);
+                const written = await Promise.all(active(target.patientId).map(async row => (await open(row.metadata!) as {
+                    documentaryPrescription: { code: string } }).documentaryPrescription.code));
+                assert.deepEqual(written.sort(), acquired, name);
+                const blocked = receipt.items.filter(item => item.status === 'review');
+                if (name !== 'clean') assert.ok(blocked.some(item => item.reason === 'table_text_unresolved'), `${name}: ${JSON.stringify(blocked.map(item => item.reason))}`);
+                assert.ok(receipt.items.every(item => item.status === 'review' || item.status === 'acquired'), name);
+            } finally { cleanup(); }
+        }
+    } finally {
+        for (const [index, key] of [profileEnv, qualificationEnv].entries()) {
+            if (saved[index] === undefined) delete process.env[key];
+            else process.env[key] = saved[index];
+        }
+    }
+});
