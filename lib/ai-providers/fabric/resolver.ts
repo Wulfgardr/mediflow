@@ -35,6 +35,7 @@ const GENERATIVE_TASKS: Readonly<Record<Exclude<GenerativeCapabilityId, 'treatme
     document_synthesis: 'reasoning',
     ocr: 'ocr',
     dossier_step_entries: 'clinical',
+    patient_summary_synthesis: 'clinical',
 };
 
 
