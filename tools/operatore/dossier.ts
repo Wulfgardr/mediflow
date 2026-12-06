@@ -7,6 +7,7 @@ import {
     DossierIdentityBlocked, acceptVerifiedAndApply, acquireDossierGroup, buildDossierInventory, dossierGroupDestination, evaluateDraftGroupIdentity,
     type DossierDraftGroup, type DossierInputFile, type DossierPatient,
 } from '@/lib/document-dossier-session';
+import { DOSSIER_ADMISSION_LABEL } from '@/lib/domain/documents/dossier-admission';
 import { DOSSIER_PREPARED_MAX_BYTES, parsePreparedExtraction, type PreparedExtraction } from '@/lib/domain/documents/dossier-prepared';
 import { dossierPatientCode, sourceConfirmsBatchIdentity } from '@/lib/dossier-new-patient-entry';
 import { dossierBatchProposals, type DossierBatchProposal } from '@/lib/dossier-batch-patients';
@@ -177,6 +178,11 @@ export async function importaDossier(opzioni: OpzioniDossier): Promise<Riepilogo
         const base = { gruppo: gruppoAnonimo(gruppo.key), cf4: cf4(gruppo, pazienti, patientId), originaliSalvati: 0, originaliGiaPresenti: 0,
             originaliSaltati: 0, originaliFalliti: 0, fattiScritti: 0, vociDaDecidere: 0 };
         if (!codici.get(gruppo.key) || daConfermare.has(gruppo.key)) {
+            const ammissione = gruppo.sources.find(fonte => fonte.admission)?.admission;
+            if (ammissione) {
+                esiti.push({ ...base, scheda: 'bloccata', motivo: DOSSIER_ADMISSION_LABEL[ammissione.code] });
+                continue;
+            }
             const identita = evaluateDraftGroupIdentity(gruppo, pazienti, patientId);
             esiti.push({ ...base, scheda: identita.blocking ? 'bloccata' : 'da confermare',
                 motivo: 'Verifica nel Dossier a chi si riferiscono i documenti.' });

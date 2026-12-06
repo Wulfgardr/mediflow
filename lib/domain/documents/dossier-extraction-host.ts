@@ -7,14 +7,16 @@ import { extractPdfCda } from './pdf-cda-extraction';
 import { runAnyDocPdfTextMapChild } from './anydoc-pdf-child-process-owner';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './attachment-extraction-projection-protocol';
 import { readAttachmentExtractionProjectionBytes } from './attachment-extraction-projection-transport';
-import type { DossierHostExtraction } from './dossier-import';
+import { qualifiedDossierOrigin } from './dossier-origin-host';
+import { independentDossierPdfPages, readDossierPdfPartition } from './dossier-pdf-separation';
+import { classifyDossierSource, type DossierHostExtraction } from './dossier-import';
 import { readDossierPrescriptionProfiles } from './dossier-prescription';
 import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_STEPS, dossierPagedMap, dossierStepId, dossierStepPageStatus,
     type DossierStepContent, type DossierStepMap, type DossierStepPage } from './dossier-step-map';
 
 let active = false;
 
-export type DossierExtractionHostOutcome = { status: 'busy' } | { status: 'unreadable' } | DossierHostExtraction;
+export type DossierExtractionHostOutcome = { status: 'busy' } | { status: 'unreadable' } | { status: 'separation_unavailable' } | { status: 'separated'; originals: string[] } | DossierHostExtraction;
 
 function unpaginatedMap(sourceSha256: string, markdown: string): DossierStepMap {
     const identity = { schemaVersion: 1 as const, sourceSha256 };
@@ -101,16 +103,21 @@ function localPrescriptionProfiles(): DossierHostExtraction['prescriptionProfile
 
 async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal): Promise<DossierHostExtraction> {
     const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
+    const originEvidence = qualifiedDossierOrigin(sourceSha256);
+    if (originEvidence?.lifecycle === 'draft') return { status: 'failed', detail: 'unavailable', originEvidence };
     const id = `dossier-${sourceSha256.slice(0, 32)}`;
-    const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+    const { kind } = classifyDossierSource({ name: '', size: bytes.byteLength, head: bytes.subarray(0, 16) });
+    const pdf = kind === 'pdf';
+    const unavailableMap = { schemaVersion: 1 as const, sourceSha256, kind: 'unavailable' as const, reason: 'unreadable' as const };
     const cdaResult = pdf ? await extractPdfCda(bytes) : { status: 'absent' } as const;
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     const prescriptionProfiles = pdf && cdaResult.status === 'absent' ? localPrescriptionProfiles() : undefined;
     const provenance = { ...(cdaResult.status === 'absent' ? {} : { cda: cdaResult }),
-        ...(prescriptionProfiles ? { prescriptionProfiles } : {}) };
+        ...(prescriptionProfiles ? { prescriptionProfiles } : {}), ...(originEvidence ? { originEvidence } : {}) };
     let result = await extractAnyDocLocalBytes(id, bytes);
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
-    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
+    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance,
+        ...(pdf || kind === 'image' ? { stepMap: unavailableMap } : {}) };
     const imageOrScan = result.status === 'review_required' && result.detail === 'image_or_scan';
     let ocrPages: ReadonlyMap<number, LocalOcrPage> = new Map();
     if (imageOrScan || (!pdf && result.status === 'review_required' && result.detail === 'unsupported_format')) {
@@ -119,7 +126,8 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
         });
         if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     }
-    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance };
+    if (result.status === 'denied') return { status: 'failed', detail: 'unavailable', ...provenance,
+        ...(pdf || kind === 'image' ? { stepMap: unavailableMap } : {}) };
     const ocr = result.receipt.ocrProvenance;
     const stepMap = pdf
         ? (result.status === 'extracted' || imageOrScan || result.detail === 'empty_extraction')
@@ -130,7 +138,8 @@ async function extractBoundDossierSource(bytes: Uint8Array, signal?: AbortSignal
             : result.status === 'extracted' ? unpaginatedMap(sourceSha256, result.markdown) : undefined;
     if (signal?.aborted) return { status: 'failed', detail: 'unavailable' };
     if (result.status !== 'extracted') {
-        return { status: 'failed', detail: result.detail, ...provenance, ...(stepMap ? { stepMap } : {}) };
+        return { status: 'failed', detail: kind === 'image' && result.detail === 'unsupported_format' ? 'image_or_scan' : result.detail,
+            ...provenance, ...(stepMap ? { stepMap } : {}) };
     }
     return { status: 'extracted', markdown: result.markdown,
         ocr: ocr ? { pageCount: ocr.pageCount, ocrPageCount: ocr.ocrPageCount } : null,
@@ -143,12 +152,23 @@ export async function extractDossierSource(request: Request): Promise<DossierExt
     let bytes: Uint8Array | null = null;
     try {
         const signal = request.signal;
+        const partition = request.headers.get('x-dossier-page-partition');
+        const groups = partition === null ? null : readDossierPdfPartition(partition);
+        if (partition !== null && !groups) return { status: 'unreadable' };
         bytes = await readAttachmentExtractionProjectionBytes(request, { signal, current: () => !signal.aborted });
         if (!bytes || signal.aborted) return { status: 'unreadable' };
+        if (groups) {
+            const digest = createHash('sha256').update(bytes).digest('hex');
+            if (qualifiedDossierOrigin(digest)?.lifecycle === 'draft') return { status: 'separation_unavailable' };
+            const pdfs = await independentDossierPdfPages(bytes, groups, signal);
+            if (!pdfs) return { status: 'separation_unavailable' };
+            try { return { status: 'separated', originals: pdfs.map(pdf => pdf.toString('base64')) }; }
+            finally { pdfs.forEach(pdf => pdf.fill(0)); }
+        }
         const outcome = await extractBoundDossierSource(bytes, signal);
         return signal.aborted ? { status: 'unreadable' } : outcome;
     } catch {
-        return { status: 'failed', detail: 'unavailable' };
+        return { status: 'failed', detail: 'admission_unavailable' };
     } finally {
         bytes?.fill(0);
         active = false;
