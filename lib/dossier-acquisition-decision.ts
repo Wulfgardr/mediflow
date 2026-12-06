@@ -18,7 +18,10 @@ export function decideVerifiedDossierSource(input: {
                 : admission.code === 'identity_conflict' || admission.code === 'separation_identity' ? 'identity_unverified' : 'multiple_subjects';
         return { candidates: [], items: [dossierReview(reason)] };
     }
-    return decideCdaAcquisition(input) ?? decidePrescriptionAcquisition({
+    const decision = decideCdaAcquisition(input) ?? decidePrescriptionAcquisition({
         ...input, qualify: localDossierPrescriptionQualification(extraction.prescriptionProfiles),
     });
+    if (admission.status === 'admitted') return decision;
+    return { candidates: [], items: [dossierReview('identity_unverified'), ...decision.items.filter(item => item.itemId !== 'document'),
+        ...decision.candidates.map(candidate => dossierReview('identity_unverified', candidate.itemId, candidate.source))] };
 }
