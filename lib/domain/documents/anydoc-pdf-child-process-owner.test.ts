@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
-import { PDFDocument, PDFName } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 
 import {
     ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB,
@@ -97,6 +97,94 @@ test('preserves non-Type3 text and only uses its nondegenerate declared bounds',
     assert.ok(Math.abs(bounds.width - 36 / 300) < 1e-8);
     assert.ok(Math.abs(bounds.height - 9.6 / 240) < 1e-8);
     assert.deepEqual(unlocated, { complete: true, steps: [{ text: 'AAA', bounds: null }] });
+});
+
+test('locates standard Type1 text without a FontDescriptor using the production child', async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const texts = ['*000ZZ*', '*0000000001*', '*RSSMRA80A01F205X*', '03/04/2025', 'Prestazione'];
+    const fonts = [StandardFonts.Courier, StandardFonts.TimesRomanItalic];
+    for (const name of fonts) {
+        const font = await pdf.embedFont(name);
+        const page = pdf.addPage([300, 240]);
+        texts.forEach((text, index) => page.drawText(text, { x: 40, y: 207 - 42 * index, size: 14, font }));
+    }
+    const source = await pdf.save();
+    const outcome = await runAnyDocPdfTextMapChild(source);
+    assert.equal(outcome.status, 'text_mapped');
+    assert.equal(outcome.pages.length, fonts.length);
+    for (const page of outcome.pages) {
+        assert.ok(page.complete);
+        assert.deepEqual(page.steps.map(({ text }) => text), texts);
+        assert.ok(page.steps.every(({ bounds }) => bounds !== null));
+    }
+    const poppler = childProcess.spawnSync('pdftoppm', ['-v']);
+    if (poppler.error && (poppler.error as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (process.env.CI) throw poppler.error;
+        return;
+    }
+    for (const [pageIndex, page] of outcome.pages.entries()) {
+        const raster = childProcess.spawnSync('pdftoppm', ['-f', String(pageIndex + 1), '-l', String(pageIndex + 1),
+            '-r', '288', '-gray', '-'], { input: source, maxBuffer: 2 * 1024 * 1024 });
+        assert.equal(raster.status, 0, raster.stderr.toString());
+        const header = /^P5\n(\d+) (\d+)\n255\n/u.exec(raster.stdout.toString('latin1', 0, 40));
+        assert.ok(header);
+        const width = Number(header[1]), height = Number(header[2]);
+        const pixels = raster.stdout.subarray(header[0].length);
+        const substituteFontTolerance = Math.ceil(0.1 * 14 * 288 / 72);
+        assert.equal(pixels.length, width * height);
+        for (const [index, { bounds, text }] of page.steps.entries()) {
+            assert.ok(bounds);
+            const center = 1 - (207 - 42 * index) / 240;
+            let ink = 0;
+            for (let y = Math.floor(height * (center - 0.075)); y < Math.ceil(height * (center + 0.055)); y++) {
+                for (let x = 0; x < width; x++) {
+                    if (pixels[y * width + x] > 128) continue;
+                    assert.ok(x >= width * bounds.x - substituteFontTolerance && x <= width * (bounds.x + bounds.width) + substituteFontTolerance
+                        && y >= height * bounds.y - substituteFontTolerance && y <= height * (bounds.y + bounds.height) + substituteFontTolerance,
+                    `${fonts[pageIndex]} ${text}: pixel ${x},${y} outside ${JSON.stringify(bounds)}`);
+                    ink++;
+                }
+            }
+            assert.ok(ink > 40);
+        }
+    }
+});
+
+test('gives punctuation and words in one standard Type1 font the same line extent', async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const font = await pdf.embedFont(StandardFonts.Courier);
+    const page = pdf.addPage([300, 240]);
+    ['Alfa', '-', 'beta,', '.'].forEach((text, index) => page.drawText(text, { x: 20 + 60 * index, y: 120, size: 14, font }));
+    const outcome = await runAnyDocPdfTextMapChild(await pdf.save());
+    assert.equal(outcome.status, 'text_mapped');
+    const [mapped] = outcome.pages;
+    assert.deepEqual(mapped.steps.map(({ text }) => text), ['Alfa', '-', 'beta,', '.']);
+    const extents = new Set(mapped.steps.map(({ bounds }) => bounds && `${bounds.y}:${bounds.height}`));
+    assert.equal(extents.size, 1);
+    assert.ok(!extents.has(null));
+});
+
+test('does not use outlines to override a missing font or explicitly degenerate Type1 metrics', async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const cases = [
+        { name: 'SyntheticUnknown' },
+        { name: 'Courier', metrics: { FontBBox: [0, 0, 600, 0] } },
+        { name: 'Times-Roman', metrics: { Ascent: 0, Descent: 0 } },
+    ];
+    for (const { name, metrics } of cases) {
+        const ctx = pdf.context;
+        const descriptor = metrics && ctx.register(ctx.obj({ Type: 'FontDescriptor', FontName: name, Flags: 32, ...metrics }));
+        const font = ctx.register(ctx.obj({
+            Type: 'Font', Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding',
+            ...(descriptor ? { FontDescriptor: descriptor, FirstChar: 65, LastChar: 65, Widths: [600] } : {}),
+        }));
+        const page = pdf.addPage([300, 240]);
+        page.node.setFontDictionary(PDFName.of('F'), font);
+        page.node.addContentStream(ctx.register(ctx.stream('BT /F 20 Tf 40 100 Td (AAA) Tj ET\n')));
+    }
+    const outcome = await runAnyDocPdfTextMapChild(await pdf.save());
+    assert.equal(outcome.status, 'text_mapped');
+    assert.deepEqual(outcome.pages, cases.map(() => ({ complete: true, steps: [{ text: 'AAA', bounds: null }] })));
 });
 
 test('hard-kills a synchronously hung PDF worker and keeps the parent owner usable', async () => {

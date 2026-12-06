@@ -13,6 +13,8 @@ const MAX_MAPPED_STEPS = 4_000;
 const MAX_TEXT_MAP_BYTES = 512 * 1024;
 const MAX_TEXT_ITEMS_PER_PAGE = 8_000;
 const MAX_FONT_OPERATORS_PER_PAGE = 100_000;
+const MAX_OUTLINE_GLYPHS_PER_PAGE = 100_000;
+const MAX_GLYPH_PATH_BYTES = 16_384;
 const MAX_BOUNDS_JSON_BYTES = 160;
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 const MAX_MATERIALIZED_BYTES = 25 * 1024 * 1024;
@@ -334,7 +336,7 @@ function styleOffsets(style) {
         ? [style.descent, style.ascent] : null;
 }
 
-function normalizedTextBounds(item, offsets, viewport) {
+function normalizedTextBounds(item, offsets, viewport, overhang = [0, 0]) {
     if (!offsets || !(offsets[1] > offsets[0]) || !Number.isFinite(item.width) || !(item.width > 0) || !(item.height > 0)) return null;
     const [a, b, c, d, x, y] = item.transform;
     const baseline = Math.hypot(a, b);
@@ -342,8 +344,9 @@ function normalizedTextBounds(item, offsets, viewport) {
     if (!baseline || !Number.isFinite(determinant) || determinant === 0 || !(viewport.width > 0) || !(viewport.height > 0)) return null;
     const advanceX = a / baseline * item.width;
     const advanceY = b / baseline * item.width;
+    const [before, after] = overhang.map((offset) => offset * baseline / item.width);
     const corners = [
-        [offsets[0], 0], [offsets[0], 1], [offsets[1], 0], [offsets[1], 1],
+        [offsets[0], before], [offsets[0], 1 + after], [offsets[1], before], [offsets[1], 1 + after],
     ].map(([fontOffset, advance]) => viewport.convertToViewportPoint(
         x + c * fontOffset + advanceX * advance,
         y + d * fontOffset + advanceY * advance,
@@ -383,12 +386,88 @@ function fontOffsets(font, sizes, ops) {
     return vertical.every(Number.isFinite) ? [Math.min(...vertical), Math.max(...vertical)] : null;
 }
 
-async function loadFallbackOffsets(page, pending, pdfjs) {
+function outlineFont(font) {
+    return font && !font.vertical && !font.isType3Font && !font.missingFile && !font.remeasure && !font.bbox
+        && !(Number.isFinite(font.ascent) && Number.isFinite(font.descent))
+        && font.fontMatrix?.every((value, index) => value === PDFJS_DEFAULT_FONT_MATRIX[index]);
+}
+
+function glyphOutline(path) {
+    if (typeof path !== 'string' || path.length === 0 || path.length > MAX_GLYPH_PATH_BYTES) return null;
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+    const command = /([MLQCZ])([^MLQCZ]*)/gy;
+    let offset = 0;
+    while (offset < path.length) {
+        const match = command.exec(path);
+        if (!match) return null;
+        const coordinates = match[2] ? match[2].split(' ').map(Number) : [];
+        if (coordinates.length !== { M: 2, L: 2, Q: 4, C: 6, Z: 0 }[match[1]]
+            || !coordinates.every(Number.isFinite)) return null;
+        for (let index = 0; index < coordinates.length; index += 2) {
+            left = Math.min(left, coordinates[index]);
+            right = Math.max(right, coordinates[index]);
+            bottom = Math.min(bottom, coordinates[index + 1]);
+            top = Math.max(top, coordinates[index + 1]);
+        }
+        offset = command.lastIndex;
+    }
+    return left < right && bottom < top ? [left, bottom, right, top] : null;
+}
+
+function outlinesForPage(page, operators, fonts, ops) {
+    const outlines = new Map([...fonts].map((name) => [name, new Map()]));
+    let name;
+    let examined = 0;
+    const saved = [];
+    for (const [index, operator] of operators.fnArray.entries()) {
+        const args = operators.argsArray[index];
+        if (operator === ops.save || operator === ops.paintFormXObjectBegin) saved.push(name);
+        if (operator === ops.restore || operator === ops.paintFormXObjectEnd) name = saved.pop();
+        if (operator === ops.setFont) [name] = args;
+        if (operator === ops.setGState) name = args[0].find(([key]) => key === 'Font')?.[1][0] ?? name;
+        const glyphs = outlines.get(name);
+        if (!glyphs || operator !== ops.showText) continue;
+        for (const glyph of args[0]) {
+            if (++examined > MAX_OUTLINE_GLYPHS_PER_PAGE) return new Map();
+            if (typeof glyph !== 'object' || !glyph || typeof glyph.unicode !== 'string') continue;
+            const previous = glyphs.get(glyph.unicode);
+            if (previous !== undefined) {
+                if (previous && (previous.fontChar !== glyph.fontChar || previous.width !== glyph.width
+                    || glyph.accent || !glyph.isInFont)) glyphs.set(glyph.unicode, null);
+                continue;
+            }
+            const key = `${name}_path_${glyph.fontChar}`;
+            const box = glyph.isInFont && !glyph.accent && page.commonObjs.has(key) ? glyphOutline(page.commonObjs.get(key)) : null;
+            glyphs.set(glyph.unicode, box && Number.isFinite(glyph.width) && glyph.width > 0
+                ? { box, fontChar: glyph.fontChar, width: glyph.width } : null);
+        }
+    }
+    return outlines;
+}
+
+function outlineTextBounds(item, glyphs, viewport) {
+    if (!glyphs) return null;
+    let before = 0, after = 0;
+    for (const character of item.str.normalize('NFC')) {
+        if (character === ' ') continue;
+        const glyph = glyphs.get(character);
+        if (!glyph) return null;
+        const [left, , right] = glyph.box;
+        before = Math.min(before, left);
+        after = Math.max(after, right - glyph.width * PDFJS_DEFAULT_FONT_MATRIX[0]);
+    }
+    const boxes = [...glyphs.values()].flatMap((glyph) => glyph ? [glyph.box] : []);
+    const fontExtent = [Math.min(0, ...boxes.map(([, low]) => low)), Math.max(0, ...boxes.map(([, , , high]) => high))];
+    return normalizedTextBounds(item, fontExtent, viewport, [before, after]);
+}
+
+async function loadFallbackBounds(page, pending, pdfjs, viewport) {
     if (!pending.length) return new Map();
     const operators = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
     const offsets = new Map();
-    if (operators.fnArray.length > MAX_FONT_OPERATORS_PER_PAGE) return offsets;
+    if (operators.fnArray.length > MAX_FONT_OPERATORS_PER_PAGE) return new Map();
     const sizes = new Map();
+    const outlineFonts = new Set();
     for (const [index, operator] of operators.fnArray.entries()) {
         const args = operators.argsArray[index];
         const setting = operator === pdfjs.OPS.setFont ? args
@@ -406,8 +485,11 @@ async function loadFallbackOffsets(page, pending, pdfjs) {
         const font = page.commonObjs.has(name) ? page.commonObjs.get(name)
             : page.objs.has(name) ? page.objs.get(name) : null;
         offsets.set(name, fontOffsets(font, sizes.get(name), pdfjs.OPS));
+        if (!offsets.get(name) && outlineFont(font)) outlineFonts.add(name);
     }
-    return offsets;
+    const outlines = outlineFonts.size ? outlinesForPage(page, operators, outlineFonts, pdfjs.OPS) : new Map();
+    return new Map(pending.map(({ item }) => [item,
+        normalizedTextBounds(item, offsets.get(item.fontName), viewport) ?? outlineTextBounds(item, outlines.get(item.fontName), viewport)]));
 }
 
 async function extractTextPages(sourceBytes) {
@@ -485,9 +567,9 @@ async function extractTextPages(sourceBytes) {
                 await reader?.cancel(new Error('text_map_page_finished')).catch(() => undefined);
             }
             if (pending.length) {
-                const offsets = await loadFallbackOffsets(page, pending, pdfjs).catch(() => new Map());
+                const bounds = await loadFallbackBounds(page, pending, pdfjs, viewport).catch(() => new Map());
                 for (const { item, step } of pending) {
-                    step.bounds = normalizedTextBounds(item, offsets.get(item.fontName), viewport);
+                    step.bounds = bounds.get(item) ?? null;
                     usedBytes -= MAX_BOUNDS_JSON_BYTES - (step.bounds ? Buffer.byteLength(JSON.stringify(step.bounds), 'utf8') - 4 : 0);
                 }
             }
