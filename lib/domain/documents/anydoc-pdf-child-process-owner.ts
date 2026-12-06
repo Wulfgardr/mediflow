@@ -11,7 +11,7 @@ import { DOSSIER_MAP_MAX_CONTENT_BYTES, DOSSIER_MAP_MAX_PAGES, DOSSIER_MAP_MAX_S
     readDossierStepBounds, type DossierStepContent } from './dossier-step-map';
 
 export const ANYDOC_PDF_CHILD_PROTOCOL_SCHEMA_VERSION = 'mediflow.anydoc_pdf_child_protocol.v1' as const;
-export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '84c511cbb22a73863b148e8a92b61063d95aecf8a7c68ad3b3fa052cd76111c3' as const;
+export const ANYDOC_PDF_CHILD_WORKER_SHA256 = '67d0f71045cbe2e08ccf1d658291d9a8630617c648acd4f53da66127b1bb7086' as const;
 export const ANYDOC_PDF_CHILD_JOB_TIMEOUT_MS = 30_000;
 export const ANYDOC_PDF_CHILD_MAX_HEADER_BYTES = 64 * 1024;
 export const ANYDOC_PDF_CHILD_MAX_OLD_SPACE_MB = DOCUMENT_CHILD_HEAP_MB;
