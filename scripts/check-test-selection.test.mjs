@@ -68,20 +68,24 @@ test('unit inventory fails when the workflow skips the suite or npm changes its 
   const workflow = path.join(root, '.github/workflows/web-core.yml');
   mkdirSync(path.dirname(workflow), { recursive: true });
   const pkg = path.join(root, 'package.json');
-  const source = `on:
-  pull_request:
-  push:
-    branches: [main]
-jobs:
-  web-core:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm run test:unit
-`;
+  const source = readFileSync(path.join(sourceRoot, '.github/workflows/web-core.yml'), 'utf8');
+  const unitCall = 'npm run test:unit -- --shard=${{ matrix.shard }}/4';
   for (const [workflowSource, npmCommand, error] of [
-    [source.replace('npm run test:unit', 'echo skipped'), 'node scripts/run-unit-suite.mjs',
+    [source.replace(unitCall, 'echo skipped'), 'node scripts/run-unit-suite.mjs',
       'Expected exactly one literal CI call: test:unit; found 0'],
-    [source.replace('      - run:', "      - if: github.event_name == 'push'\n        run:"),
+    [source.replace(unitCall, 'npm run test:unit'), 'node scripts/run-unit-suite.mjs',
+      'Expected exactly one literal CI call: test:unit; found 0'],
+    [source.replace('        shard: [1, 2, 3, 4]', '        shard: [1, 2, 3]'), 'node scripts/run-unit-suite.mjs',
+      'Incomplete unit shard matrix'],
+    [source.replace('    needs: [web-core-static, web-core-unit, web-core-runtime]', '    needs: [web-core-static, web-core-runtime]'),
+      'node scripts/run-unit-suite.mjs', 'Aggregate must require success from every job: web-core-static, web-core-unit, web-core-runtime'],
+    [source.replace(' && test "$UNIT_RESULT" = success', ''), 'node scripts/run-unit-suite.mjs',
+      'Aggregate must require success from every job: web-core-static, web-core-unit, web-core-runtime'],
+    [source.replace('  web-core-unit:\n', '  web-core-unit:\n    continue-on-error: true\n'), 'node scripts/run-unit-suite.mjs',
+      'Unsupported job continue-on-error'],
+    [source.replace('  web-core-static:\n', "  web-core-static:\n    if: github.event_name == 'push'\n"), 'node scripts/run-unit-suite.mjs',
+      'Web Core job missing or conditional: web-core-static'],
+    [source.replace('      - name: Unit tests\n', "      - name: Unit tests\n        if: github.event_name == 'push'\n"),
       'node scripts/run-unit-suite.mjs', 'Unit CI job and step must run unconditionally'],
     [source, 'node --test scripts/one.test.mjs', 'Required npm command changed or missing: test:unit'],
   ]) {
