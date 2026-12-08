@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { LOCAL_UI_WEB_READY, createLocalUiSupervisorRuntime } from './portable-supervisor-local-ui.ts';
+import { LOCAL_UI_READY_TIMEOUT_MS, LOCAL_UI_WEB_READY, createLocalUiSupervisorRuntime } from './portable-supervisor-local-ui.ts';
 import type { PortableSupervisorProductionChildProcessesV1 } from './portable-supervisor-child-processes.ts';
 import { LOCAL_UI_TOOL_ID, LOCAL_UI_RESULT } from '../../packages/mcp/src/local-ui-contract.ts';
 import { installLocalUiWebNavigation } from '../../scripts/local-ui-web-navigation.mjs';
@@ -224,14 +224,21 @@ test('Web dispatch rejects expired requests and cancellation only withdraws the 
 });
 
 
+test('the production readiness deadline for a cold first search is eight seconds', () => {
+  assert.equal(LOCAL_UI_READY_TIMEOUT_MS, 8_000);
+});
+
 test('five cold first searches expire with retry guidance and never replay after readiness', async t => {
-  for (let session = 0; session < 5; session++) {
+  const deadlines = [750, 750, 750, 750, undefined];
+  for (const [session, readyTimeoutMs] of deadlines.entries()) {
     await t.test(`cold session ${session + 1}`, async () => {
-      const f = fixture(false);
+      const f = fixture(false, undefined, readyTimeoutMs);
       const exited = new Promise(resolve => f.child.once('exit', resolve));
       try {
         await f.request('tools/list', {});
+        const started = performance.now();
         const first = await f.request('tools/call', { name: LOCAL_UI_TOOL_ID, arguments: { intent: 'search' } }, 11_000);
+        assert.ok(performance.now() - started >= (readyTimeoutMs ?? LOCAL_UI_READY_TIMEOUT_MS) - 50);
         assert.deepEqual(first.result, { isError: true, content: [{ type: 'text', text:
           'MediFlow navigation unavailable. Complete startup or pairing in MediFlow, then retry. This request is no longer pending.' }] });
         assert.equal(f.web.length, 0);

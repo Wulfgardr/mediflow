@@ -9,6 +9,7 @@ import { deny, type LiveContext, type LocalOperationPlan } from '../contract.ts'
 import { specialistPlan, type SpecialistDecision } from './prescription.ts';
 import { createSyntheticSpecialistPortal } from './synthetic-portal.ts';
 import { createSyntheticSpecialistBrowser } from './browser-adapter.ts';
+import { confinedContext, launchConfinedBrowser, type ConfinedBrowserRuntime } from './browser-network.ts';
 import type { SpecialistNativeSurface } from './native-surface.ts';
 import { readSpecialistSources } from './source-service.ts';
 import { recordSpecialistOutcome } from './outcome-service.ts';
@@ -26,7 +27,22 @@ export const SYNTHETIC_CATALOG = { version: 'demo-catalog-1', validFrom: 900_000
 export const SPECIALIST_SENTINELS = ['PAZIENTE_SENTINEL_18', 'IDENTITA_SENTINEL_29', 'QUESITO_SENTINEL_91',
     'DIAGNOSI_SENTINEL_47', 'ESENZIONE_SENTINEL_81', 'PRESTAZIONE_SENTINEL_72', 'HOSTILE_SENTINEL_35', 'NEW_FIELD_SENTINEL_51'];
 
-export async function createSyntheticSpecialistDemo(finalAct: 'protected' | 'manual' = 'protected', native?: SpecialistNativeSurface) {
+export function sharedConfinedBrowser() {
+    let shared: Awaited<ReturnType<typeof launchConfinedBrowser>> | undefined;
+    return {
+        async launch(): Promise<ConfinedBrowserRuntime> {
+            if (!shared?.browser.isConnected()) { await shared?.close(); shared = await launchConfinedBrowser(); }
+            const browser = shared.browser, context = await confinedContext(browser);
+            let open = true; context.once('close', () => { open = false; });
+            return { browser: { isConnected: () => open && browser.isConnected() }, context,
+                async close() { open = false; await context.close(); } };
+        },
+        async close() { await shared?.close(); shared = undefined; },
+    };
+}
+
+export async function createSyntheticSpecialistDemo(finalAct: 'protected' | 'manual' = 'protected', native?: SpecialistNativeSurface,
+    launch?: () => Promise<ConfinedBrowserRuntime>) {
     if (!process.env.MEDIFLOW_DATA_DIR) deny();
     const directory = mkdtempSync(path.join(process.env.MEDIFLOW_DATA_DIR!, 'cu-specialist-'));
     const file = path.join(directory, 'synthetic.db'), key = randomBytes(32);
@@ -67,7 +83,7 @@ export async function createSyntheticSpecialistDemo(finalAct: 'protected' | 'man
         .run('demo-operation', 'demo-patient', now / 1000, cipher.seal('Prestazioni inventate'), cipher.seal(decision.clinicalQuestion), cipher.seal(JSON.stringify({ decision })));
     plan = resolvePlan(); portal.configure(plan);
     const browser = await createSyntheticSpecialistBrowser({ plan: () => plan, cookie: portal.cookie,
-        verifyReceipt: async (ctx, receipt) => { ctx.assertCurrent(); return portal.verifyReceipt(receipt); } }).catch(async error => {
+        verifyReceipt: async (ctx, receipt) => { ctx.assertCurrent(); return portal.verifyReceipt(receipt); } }, launch).catch(async error => {
         await portal.close(); db.close(); rmSync(directory, { recursive: true, force: true }); throw error;
     });
     browser.context.setDefaultTimeout(2500); browser.context.setDefaultNavigationTimeout(2500);

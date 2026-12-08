@@ -46,6 +46,21 @@ async function write(page: Page, locator: Locator, text: string, mode: Mode) {
   await page.keyboard.type(text);
 }
 
+async function expectRecentSources(page: Page) {
+  const sources = page.getByRole('region', { name: 'Documenti recenti' });
+  for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
+    await expect(sources.getByRole('button', { name: `Apri originale: ${name}`, exact: true })).toBeVisible();
+}
+
+async function settleRegionsBeforeComposer(page: Page) {
+  await expect(page.getByRole('textbox', { name: 'Scrivi la visita', exact: true })
+    .or(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }))).toBeVisible();
+  await expectRecentSources(page);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+}
+
 async function createFromEmptySearch(page: Page, lastName: string, mode: Mode) {
   if (mode === 'puntatore') await page.getByRole('link', { name: 'Nuova scheda', exact: true }).click();
   else { await page.keyboard.press('Tab'); await page.keyboard.press('n'); }
@@ -175,6 +190,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
         createdUrl = await createFromEmptySearch(page, `Nuovo${mode === 'puntatore' ? 'P' : 'T'}${suffix}`, mode);
       });
       await openStartingDocument(page, patientUrl);
+      await settleRegionsBeforeComposer(page);
       await measure('3', mode, ['Scheda aperta', 'Nuova voce', 'Resoconto: Visita sintetica. Pressione 135/80 mmHg.', 'Rivedi', 'Conferma e registra', 'Esito e rilettura'], async () => {
         const writesBeforeReview = writes.length;
         const start = page.getByRole('textbox', { name: 'Scrivi la visita', exact: true });
@@ -183,9 +199,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
         else await reach(page, start.or(editor));
         await expect(editor).toBeFocused();
         await write(page, editor, 'Visita sintetica. Pressione 135/80 mmHg.', mode);
-        const sources = page.getByRole('region', { name: 'Documenti recenti' });
-        for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
-          await expect(sources.getByRole('button', { name: `Apri originale: ${name}`, exact: true })).toBeVisible();
+        await expectRecentSources(page);
         const primary = page.getByRole('form', { name: 'Nuova voce clinica' }).locator('button[data-lume-primary="true"]:visible');
         await expect(primary).toHaveAccessibleName('Rivedi');
         await activate(page, primary, mode);

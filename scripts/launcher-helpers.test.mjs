@@ -3391,18 +3391,20 @@ test('real MCP first search expires in the ordinary chooser and a new search suc
     await import('./register-strip-types-loader.mjs');
     const { fixture } = await import('../lib/security/local-ui-mcp-test-fixture.ts');
     const { waitForLocalUiNavigation } = await import('./local-ui-runtime.mjs');
-    for (let session = 0; session < 5; session++) await t.test(`chooser session ${session + 1}`, async t => {
+    for (const [session, navigationDeadlineMs] of [750, 750, 750, 750, 8000].entries()) await t.test(`chooser session ${session + 1}`, async t => {
         const f = await ordinaryLauncherFixture(t, 'web', ['--scegli'], true, true, { DISPLAY: ':synthetic' });
         await f.until(() => f.output().includes('Avvio:'));
         const receipt = { choiceUrl: f.output().match(/Avvio: (http[^\s]+)/u)[1] };
         const stateUrl = new URL('state', receipt.choiceUrl);
         assert.equal((await (await fetch(stateUrl)).json()).ready, false);
         const mcp = fixture(false, (intent, signal) => waitForLocalUiNavigation(f.child, intent,
-            AbortSignal.any([signal, AbortSignal.timeout(8000)]), Date.now() + 8000, f.expected));
+            AbortSignal.any([signal, AbortSignal.timeout(navigationDeadlineMs)]), Date.now() + navigationDeadlineMs, f.expected));
         const exited = once(mcp.child, 'exit');
         try {
             await mcp.request('tools/list', {});
+            const started = performance.now();
             const first = await mcp.request('tools/call', {name:'mediflow.local_ui.navigate.v1',arguments:{intent:'search'}},11000);
+            assert.ok(performance.now() - started >= navigationDeadlineMs - 50);
             assert.deepEqual(first.result,{isError:true,content:[{type:'text',text:'MediFlow navigation unavailable. Complete startup or pairing in MediFlow, then retry. This request is no longer pending.'}]});
             assert.doesNotMatch(f.output(),/FIXTURE_NAVIGATION/u);
             const endpoint = new URL('choose',receipt.choiceUrl);
@@ -3767,6 +3769,7 @@ async function voiceSettles(f, predicate, timeoutMs = 10_000) {
     }
 }
 
+const PROCESS_TABLE_MAX_BUFFER = 256 * 1024 * 1024;
 const voiceSkip = process.platform === 'darwin' ? false : 'il servizio della voce parte solo su macOS';
 
 test('launcher starts the voice service, the Web receives its address and secret, and a fallen service is never reused', { skip: voiceSkip, timeout: 60_000 }, async t => {
@@ -3782,7 +3785,7 @@ test('launcher starts the voice service, the Web receives its address and secret
     assert.match(environment.MEDIFLOW_LOCAL_VOICE_SECRET, /^[a-f0-9]{64}$/u);
     const secret = environment.MEDIFLOW_LOCAL_VOICE_SECRET;
     assert.ok(!f.output().includes(secret), 'secret in the launcher log');
-    assert.ok(!execFileSync('/bin/ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).includes(secret), 'secret in a process argument');
+    assert.ok(!execFileSync('/bin/ps', ['-A', '-o', 'args='], { encoding: 'utf8', maxBuffer: PROCESS_TABLE_MAX_BUFFER }).includes(secret), 'secret in a process argument');
 
     const seen = new Set([first.web.url]);
     for (let fall = 1; fall <= 3; fall++) {
@@ -3812,7 +3815,7 @@ test('another process of the same user finds the voice secret neither in the env
     assert.match(secret, /^[a-f0-9]{64}$/u, 'the Web runtime did not receive the secret through the launcher channel');
     const [voicePid] = liveVoicePids(f);
     const webPids = f.observations().filter(event => event.type === 'child-runtime').map(event => event.pid);
-    const table = execFileSync('/bin/ps', ['-E', '-ww', '-A', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n');
+    const table = execFileSync('/bin/ps', ['-E', '-ww', '-A', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: PROCESS_TABLE_MAX_BUFFER }).split('\n');
     const row = pid => table.find(line => line.trim().startsWith(`${pid} `));
     assert.ok(row(voicePid), 'voice service missing from the process table');
     assert.ok(webPids.some(pid => row(pid)), 'Web runtime missing from the process table');
