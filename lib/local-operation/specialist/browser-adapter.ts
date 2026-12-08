@@ -1,5 +1,5 @@
 import { request as http, type APIRequestContext, type Page, type BrowserContext } from '@playwright/test';
-import { launchConfinedBrowser } from './browser-network.ts';
+import { launchConfinedBrowser, type ConfinedBrowserRuntime } from './browser-network.ts';
 import { BrowserInput } from './browser-input.ts';
 import { unique } from './unique.ts';
 import { CensusToken, type CensusDispatch } from './browser-census.ts';
@@ -8,10 +8,10 @@ import { ClosedObservation, deny, planDigest, portalAttributes, portalContextSch
 export async function createSyntheticSpecialistBrowser(input: {
     plan(): LocalOperationPlan; cookie: { name: string; value: string; url: string };
     verifyReceipt: LocalOperationAdapter['verifyReceipt'];
-}) {
+}, launch: () => Promise<ConfinedBrowserRuntime> = launchConfinedBrowser) {
     const origin = input.cookie.url;
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) deny();
-    let runtime = await launchConfinedBrowser();
+    let runtime = await launch();
     let context = runtime.context;
     let page = await context.newPage().catch(async error => { await runtime.close(); throw error; });
     let stopping: Promise<void> = Promise.resolve();
@@ -63,7 +63,7 @@ export async function createSyntheticSpecialistBrowser(input: {
     async function during<T>(ctx: AdapterContext, phase: Destination['purpose'], action: () => Promise<T>): Promise<T> {
         await stopping;
         ctx.assertCurrent();
-        if (!runtime.browser.isConnected()) { runtime = await launchConfinedBrowser(); context = runtime.context; await configure(); }
+        if (!runtime.browser.isConnected()) { runtime = await launch(); context = runtime.context; await configure(); }
         if (page.isClosed()) { page = await context.newPage(); }
         const active = { ctx, phase, blocked: false }; authority = active;
         try { const value = await action(); ctx.assertCurrent(); if (active.blocked) deny(); return value; }

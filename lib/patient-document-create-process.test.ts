@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 
@@ -84,26 +84,45 @@ for (const phase of ['prepared', 'in-flight']) for (const foreign of ['invented'
     });
 }
 
-test('document creation tuple survives reopen exactly once at every insert boundary', () => {
+function spawnFixture(args: string[], env: NodeJS.ProcessEnv, timeout: number) {
+    return new Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }>((resolve, reject) => {
+        const child = spawn(process.execPath, args, { env, timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+        let stdout = '', stderr = '';
+        child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+        child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+        child.on('error', reject);
+        child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+    });
+}
+
+async function eachConcurrently<T>(items: readonly T[], limit: number, verify: (item: T) => Promise<void>) {
+    const queue = [...items], failures: unknown[] = [];
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+        for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+            try { await verify(item); } catch (error) { failures.push(error); }
+        }
+    }));
+    if (failures.length) throw failures[0];
+}
+
+test('document creation tuple survives reopen exactly once at every insert boundary', async () => {
     const steps = ['patient', 'site', 'source', 'attachmentAudit', 'receipt'];
     const modes = ['tuple-commit', ...steps.flatMap(step => ['before', 'after'].map(time => `tuple-${time}-${step}`))];
-    for (const mode of modes) {
+    await eachConcurrently(modes, Math.max(2, availableParallelism() - 1), async mode => {
         const data = mkdtempSync(path.join(tmpdir(), 'mediflow-document-tuple-'));
         const scope = randomUUID();
-        function run(...args: string[]) {
+        async function run(...args: string[]) {
             const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
-            const child = spawnSync(process.execPath, [file('../scripts/run-strip-types.mjs'), file('./patient-document-create-process.fixture.ts'), ...args], {
-                env: { ...process.env, MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' }, encoding: 'utf8', timeout: 30000,
-            });
-            assert.ifError(child.error);
-            assert.equal(child.status, 0, child.stderr + child.stdout);
+            const child = await spawnFixture([file('../scripts/run-strip-types.mjs'), file('./patient-document-create-process.fixture.ts'), ...args],
+                { ...process.env, MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1' }, 30000);
+            assert.equal(child.status, 0, `${mode}: ${child.signal ?? ''} ${child.stderr}${child.stdout}`);
             return child.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
         }
         try {
             const applied = mode === 'tuple-commit';
-            const [command, finish] = run(mode, scope);
+            const [command, finish] = await run(mode, scope);
             assert.deepEqual(finish, applied ? { outcome: 'applied', hits: 0 } : { outcome: 'interrupted', hits: 1 }, mode);
-            const [reopened] = run('receipt', scope, command.commandId);
+            const [reopened] = await run('receipt', scope, command.commandId);
             assert.deepEqual(reopened.result, { outcome: applied ? 'applied' : 'unknown' }, mode);
             assert.deepEqual(reopened.replay, applied ? { outcome: 'applied' } : undefined, 'replay must return the committed document receipt');
             assert.deepEqual(reopened.before, reopened.after);
@@ -127,5 +146,5 @@ test('document creation tuple survives reopen exactly once at every insert bound
                 }
             } finally { db.close(); }
         } finally { rmSync(data, { recursive: true, force: true }); }
-    }
+    });
 });
