@@ -32,7 +32,7 @@ import { DraftElements, ReviewElements, itemDetail, useSurfaceChips } from '@/co
 import type { FinderKind } from '@/components/entry-surface/finder-kinds';
 import surfaceStyles from '@/components/entry-surface/entry-surface.module.css';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
-import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, type DraftItemsAction, type DraftItemsState, type ExistingRecords } from '@/lib/entry-surface/draft-items';
+import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, existingRecordsOf, type DraftItemsAction, type DraftItemsState } from '@/lib/entry-surface/draft-items';
 import { runVisitCommit, type PreparedVisitCommit } from '@/lib/entry-surface/visit-commit-flow';
 import { sendVisitCommit } from '@/lib/visit-commit-client';
 import { patientDocumentScope } from '@/lib/patient-document-create-client';
@@ -263,11 +263,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         ['therapies'],
     );
 
-    const existingRecords = useMemo<ExistingRecords>(() => ({
-        diagnosisCodes: new Set((Array.isArray(patient?.diagnoses) ? patient.diagnoses : []).map(diagnosis => diagnosis.code)),
-        therapyAtc: new Set((activeTherapies.data ?? []).flatMap(therapy => therapy.atc ? [therapy.atc] : [])),
-        exemptionCodes: new Set(Array.isArray(patient?.exemptions) ? patient.exemptions : []),
-    }), [patient, activeTherapies.data]);
+    const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.data ?? []), [patient, activeTherapies.data]);
     const plainText = useMemo(() => clinicalRichTextToPlainText(content), [content]);
     const recognition = useSurfaceChips(plainText, elements, existingRecords);
     const chosenItems = includedItems(elements.items);

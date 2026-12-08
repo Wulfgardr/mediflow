@@ -6,7 +6,8 @@ import {
 } from '@/lib/ai-insight-settings';
 import { renderDocumentEvidencePackContext } from '@/lib/domain/documents/document-evidence-pack';
 import { compareClinicalDatesDesc as compareDatesDesc, parseClinicalDate } from './clinical-date';
-import { parsePatientDatedRecords } from '@/lib/patient-structured-fields';
+import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
+import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import { dedupeDocumentInsightsForContext } from '@/lib/domain/documents/document-insight-context';
 import { normalizeDocumentInput } from '@/lib/domain/documents/document-input-normalization';
 import {
@@ -586,7 +587,8 @@ export async function buildPatientInsightContext(
     }
 
     const age = patientAgeLabel(patient) ?? 'N/A';
-    const allDiagnoses = parsePatientDatedRecords<Diagnosis>(patient.diagnoses)
+    const readableDiagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);
+    const allDiagnoses = (readableDiagnoses ?? [])
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
@@ -646,7 +648,8 @@ export async function buildPatientInsightContext(
         })),
     });
 
-    const parsedArchiveInsights = parsePatientDatedRecords<DocumentInsight>(patient.documentInsights)
+    const readableArchiveInsights = readPatientDatedRecords<DocumentInsight>(patient.documentInsights);
+    const parsedArchiveInsights = (readableArchiveInsights ?? [])
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const dedupedArchiveInsights = dedupeDocumentInsightsForContext(parsedArchiveInsights);
     const recoverAttachmentText = options.recoverAttachmentText ?? defaultRecoverAttachmentText;
@@ -697,6 +700,8 @@ export async function buildPatientInsightContext(
             }),
     );
     const limitations: string[] = [];
+    if (!readableDiagnoses) limitations.push(UNREADABLE_LIST_SUMMARY.diagnoses);
+    if (!readableArchiveInsights) limitations.push(UNREADABLE_LIST_SUMMARY.documentInsights);
     const recoveredAttachmentCount = attachmentCandidates.filter((candidate) => candidate.recoveredDirectText).length;
     const omittedLowSignalAttachmentCount = attachmentCandidates.filter((candidate) => candidate.omittedLowSignalSummary).length;
 
@@ -773,12 +778,12 @@ export async function buildPatientInsightContext(
         allowNarrativeNotes ? `- Note scheda: ${compactText(patientNotes, 220)}` : '',
     ].filter(Boolean);
 
-    const diagnosisLines = diagnoses
+    const diagnosisLines = readableDiagnoses ? diagnoses
         .map((diagnosis) => {
             const when = formatDate(diagnosis.date);
             const detail = `${diagnosis.system || 'ICD'} ${diagnosis.code}: ${compactText(diagnosis.description, 140)}`;
             return `- ${when ? `${detail} (registrata il ${when})` : detail}`;
-        });
+        }) : [`- ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`];
 
     const therapyLines = therapies
         .slice(0, MAX_THERAPIES)
@@ -908,7 +913,7 @@ export async function buildPatientInsightContext(
         renderSourceRefs(diaryRefs.refs) || 'Nessuna nota recente.',
         '',
         '[DOCUMENTI RECENTI]',
-        renderSourceRefs(documentRefs.refs) || 'Nessun documento analizzato.',
+        renderSourceRefs(documentRefs.refs) || (readableArchiveInsights ? 'Nessun documento analizzato.' : `${UNREADABLE_LIST_SUMMARY.documentInsights} [DATI-INCOMPLETI]`),
         '--- FINE CONTESTO ---',
         'Usa solo queste informazioni per rispondere alla richiesta dell\'utente.',
     ].join('\n');

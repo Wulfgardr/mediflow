@@ -1,4 +1,5 @@
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
+import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
 import type {
     Attachment,
     ClinicalEntry,
@@ -55,16 +56,19 @@ function trimSnippet(value: unknown, maxChars = MAX_SOURCE_EXCERPT_CHARS): strin
     return `${normalized.slice(0, maxChars - 1).trim()}...`;
 }
 
-function parseJsonArray<T>(value: unknown): T[] {
-    if (Array.isArray(value)) return value as T[];
-    if (typeof value !== 'string' || !value.trim()) return [];
-
+function readJsonList<T>(value: unknown): T[] | null {
+    if (typeof value !== 'string') return readEncryptedList<T>(value);
+    if (!value.trim()) return [];
     try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed) ? parsed as T[] : [];
+        return readEncryptedList<T>(JSON.parse(value));
     } catch {
-        return [];
+        return null;
     }
+}
+
+function describeDiagnoses(diagnoses: Diagnosis[] | null): string {
+    if (!diagnoses) return UNREADABLE_LIST_SUMMARY.diagnoses;
+    return diagnoses.length > 0 ? `Diagnosi codificate: ${diagnoses.length}` : 'Nessuna diagnosi codificata';
 }
 
 function toDate(value: unknown): Date | null {
@@ -94,15 +98,15 @@ function calculateAge(birthDate: unknown, now: Date): number | null {
     return age >= 0 && age < 130 ? age : null;
 }
 
-function buildPatientContext(patient: Patient, now: Date): string {
-    const diagnoses = parseJsonArray<Diagnosis>(patient.diagnoses);
+function buildPatientContext(patient: Patient, now: Date, diagnoses: Diagnosis[] | null, documentInsights: DocumentInsight[] | null): string {
     const age = calculateAge(patient.birthDate, now);
     const parts = [
         age !== null ? `Eta approssimativa: ${age} anni` : undefined,
         patient.isAdi ? 'Percorso ADI attivo' : undefined,
         patient.isArchived ? 'Profilo archiviato' : 'Profilo attivo',
         patient.monitoringProfile ? `Profilo monitoraggio: ${trimSnippet(patient.monitoringProfile, 180)}` : undefined,
-        diagnoses.length > 0 ? `Diagnosi codificate: ${diagnoses.length}` : 'Nessuna diagnosi codificata',
+        describeDiagnoses(diagnoses),
+        documentInsights ? undefined : UNREADABLE_LIST_SUMMARY.documentInsights,
         patient.notes ? `Note cliniche sintetiche: ${trimSnippet(patient.notes, 260)}` : undefined,
     ].filter(Boolean);
 
@@ -177,9 +181,11 @@ function sourceKey(prefix: string, id: string | undefined, index: number): strin
 
 export function buildTreatmentReasoningContextBundle(input: TreatmentReasoningContextInput): TreatmentReasoningContextBundle {
     const now = input.now ?? new Date();
-    const patientContext = buildPatientContext(input.patient, now);
-    const diagnoses = parseJsonArray<Diagnosis>(input.patient.diagnoses);
-    const documentInsights = parseJsonArray<DocumentInsight>(input.patient.documentInsights);
+    const readableDiagnoses = readJsonList<Diagnosis>(input.patient.diagnoses);
+    const readableDocumentInsights = readJsonList<DocumentInsight>(input.patient.documentInsights);
+    const patientContext = buildPatientContext(input.patient, now, readableDiagnoses, readableDocumentInsights);
+    const diagnoses = readableDiagnoses ?? [];
+    const documentInsights = readableDocumentInsights ?? [];
     const therapies = (input.therapies ?? []).filter((therapy) => !therapy.deletedAt);
     const activeTherapies = therapies
         .filter((therapy) => therapy.status === 'active')

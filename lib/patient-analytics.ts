@@ -1,4 +1,5 @@
 // Only the aggregate's inputs are needed here; no DB/React/runtime dependency.
+import { readEncryptedList } from './encrypted-list';
 export type AnalyticsDiagnosis = { system: string; code: string; description: string };
 export type AnalyticsPatient = {
     birthDate?: Date | string | null;
@@ -27,6 +28,7 @@ type AnalyticsStats = {
     withoutBirthDate: number;
     adiCount: number;
     withDiagnoses: number;
+    withUnreadableDiagnoses: number;
     ageDist: Record<AgeBucket, number>;
     topDiagnoses: DiagnosisStat[];
 };
@@ -76,6 +78,7 @@ export function buildAnalyticsStats(
     let withoutBirthDate = 0;
     let adiCount = 0;
     let withDiagnoses = 0;
+    let withUnreadableDiagnoses = 0;
 
     for (const patient of patients) {
         const birthDate = toDate(patient.birthDate);
@@ -92,11 +95,16 @@ export function buildAnalyticsStats(
         if (patient.isAdi) adiCount += 1;
         ageDist[getAgeBucket(age)] += 1;
 
-        if (!patient.diagnoses?.length) continue;
+        const diagnoses = readEncryptedList<AnalyticsDiagnosis>(patient.diagnoses);
+        if (!diagnoses) {
+            withUnreadableDiagnoses += 1;
+            continue;
+        }
+        if (!diagnoses.length) continue;
         withDiagnoses += 1;
         /* Schede counts each diagnosis key once per patient, not each occurrence. */
         const seen = new Set<string>();
-        for (const diagnosis of patient.diagnoses) {
+        for (const diagnosis of diagnoses) {
             const key = diagnosisKey(diagnosis);
             if (seen.has(key)) continue;
             seen.add(key);
@@ -121,6 +129,7 @@ export function buildAnalyticsStats(
         withoutBirthDate,
         adiCount,
         withDiagnoses,
+        withUnreadableDiagnoses,
         ageDist,
         topDiagnoses: Array.from(diagnosisCounts.values())
             .sort((left, right) => right.count - left.count)

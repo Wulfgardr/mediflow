@@ -19,6 +19,8 @@ import type {
   SemanticSignal,
 } from '@/lib/ui-semantic-signal';
 
+import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
+
 export type InboxList = 'attivi' | 'archivio';
 
 export type Kree8PatientSource = Partial<Patient> & {
@@ -57,7 +59,7 @@ export type Kree8PatientWorkspace = {
   latestObservation?: { label: string; date: string; value: string };
   attachmentsCount: number;
   recentAttachmentNames: string[];
-  documentInsightCount: number;
+  documentInsightCount: number | null;
   codingHints: string[];
 };
 
@@ -259,11 +261,13 @@ function buildCodingHints(
   attachments: Attachment[],
 ): string[] {
   const hints: string[] = [];
-  const structuredDiagnoses = parseDiagnosisLabels(patient.raw.diagnoses);
-  const hasCodedDiagnosis = structuredDiagnoses.some((diagnosis) => /^[A-Z][0-9A-Z.-]*\s*·/.test(diagnosis));
+  const diagnoses = readEncryptedList(patient.raw.diagnoses);
+  const hasCodedDiagnosis = parseDiagnosisLabels(diagnoses).some((diagnosis) => /^[A-Z][0-9A-Z.-]*\s*·/.test(diagnosis));
   const therapiesWithoutDiagnosis = therapies.filter((therapy) => therapy.status === 'active' && !therapy.diagnosisCode);
 
-  if (!hasCodedDiagnosis) {
+  if (!diagnoses) {
+    hints.push(UNREADABLE_LIST_SUMMARY.diagnoses);
+  } else if (!hasCodedDiagnosis) {
     hints.push('Diagnosi da collegare a codifica clinica');
   }
   if (therapiesWithoutDiagnosis.length > 0) {
@@ -335,9 +339,7 @@ export function buildPatientWorkspace({
   const nextCheckup = pendingCheckups[0];
   const latestEntry = activeEntries[0];
   const latestObservation = latestObservations[0];
-  const documentInsightCount = Array.isArray(patient.raw.documentInsights)
-    ? patient.raw.documentInsights.length
-    : 0;
+  const documentInsightCount = readEncryptedList(patient.raw.documentInsights)?.length ?? null;
 
   return {
     entriesCount: activeEntries.length,

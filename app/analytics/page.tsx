@@ -236,6 +236,10 @@ export default function AnalyticsPage() {
                                 <dt>Con almeno una diagnosi registrata</dt>
                                 <dd><span className="lume-registro" data-lume-register-value="true">{stats.withDiagnoses}</span> {stats.withDiagnoses === 1 ? 'scheda' : 'schede'}</dd>
                             </div>
+                            {stats.withUnreadableDiagnoses > 0 ? <div className={styles.factRow}>
+                                <dt>Con diagnosi non leggibili in questa sessione</dt>
+                                <dd><span className="lume-registro" data-lume-register-value="true">{stats.withUnreadableDiagnoses}</span> {stats.withUnreadableDiagnoses === 1 ? 'scheda' : 'schede'}</dd>
+                            </div> : null}
                             <div className={styles.factRow}>
                                 <dt>Senza data di nascita, escluse dal filtro</dt>
                                 <dd><span className="lume-registro" data-lume-register-value="true">{stats.withoutBirthDate}</span> {stats.withoutBirthDate === 1 ? 'scheda' : 'schede'}</dd>
