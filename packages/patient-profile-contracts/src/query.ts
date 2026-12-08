@@ -57,8 +57,8 @@ export type ProfileQueryErrorCode =
 
 export class ProfileQueryError extends Error {
     readonly code: ProfileQueryErrorCode;
-    constructor(code: ProfileQueryErrorCode) {
-        super(`Patient profile query unavailable: ${code}`);
+    constructor(code: ProfileQueryErrorCode, options?: ErrorOptions) {
+        super(`Patient profile query unavailable: ${code}`, options);
         this.code = code;
         this.name = 'ProfileQueryError';
     }

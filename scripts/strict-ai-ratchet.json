@@ -2204,7 +2204,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/patient-insight-host-capability.ts": {
-    "catch-discards-error": 15,
+    "catch-discards-error": 9,
     "type-assertion": 6
   },
   "lib/ai-providers/fabric/patient-insight-host-projection.test.ts": {
@@ -2741,10 +2741,6 @@
   "lib/chat-card/clinical-card-broker.test.ts": {
     "type-assertion": 2
   },
-  "lib/chat-card/clinical-card-broker.ts": {
-    "catch-discards-error": 5,
-    "type-assertion": 1
-  },
   "lib/chat-card/clinical-identifiers.ts": {
     "no-unchecked-indexed-access": 11
   },
@@ -2779,10 +2775,6 @@
   "lib/chat-card/synthetic-card-broker.test.ts": {
     "no-unchecked-indexed-access": 23,
     "type-assertion": 6
-  },
-  "lib/chat-card/synthetic-card-broker.ts": {
-    "catch-discards-error": 7,
-    "type-assertion": 1
   },
   "lib/chat-card/synthetic-fixtures.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3663,7 +3655,7 @@
     "type-assertion": 5
   },
   "lib/domain/documents/patient-smart-import-host-capability.ts": {
-    "catch-discards-error": 11,
+    "catch-discards-error": 5,
     "type-assertion": 1
   },
   "lib/domain/documents/patient-smart-import-host-kill-switch.ts": {
@@ -5199,11 +5191,6 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
-  "lib/security/checkup-status-transition-supervisor-port.ts": {
-    "catch-discards-error": 6,
-    "empty-catch": 4,
-    "type-assertion": 2
-  },
   "lib/security/checkup-status-transition-web-parent-channel.ts": {
     "catch-discards-error": 4,
     "empty-catch": 4
@@ -5259,12 +5246,8 @@
     "empty-catch": 4,
     "type-assertion": 24
   },
-  "lib/security/headless-checkup-status-transition-production.test.ts": {
+  "lib/security/headless-checkup-status-transition-candidate.test.ts": {
     "type-assertion": 36
-  },
-  "lib/security/headless-checkup-status-transition-production.ts": {
-    "catch-discards-error": 2,
-    "type-assertion": 9
   },
   "lib/security/headless-checkup-status-transition-storage.ts": {
     "catch-discards-error": 5,
@@ -5415,11 +5398,6 @@
   },
   "lib/security/patient-profile-query-supervisor-port.test.ts": {
     "type-assertion": 1
-  },
-  "lib/security/patient-profile-query-supervisor-port.ts": {
-    "catch-discards-error": 6,
-    "empty-catch": 4,
-    "type-assertion": 2
   },
   "lib/security/patient-profile-query-web-dispatcher.ts": {
     "catch-discards-error": 2
@@ -6854,10 +6832,6 @@
   "scripts/headless-web-server.mjs": {
     "catch-discards-error": 1
   },
-  "scripts/humadex-clinical-entities-adapter.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 1
-  },
   "scripts/intelligent-host-mcp-stdio.test.mjs": {
     "catch-discards-error": 1
   },
@@ -7036,10 +7010,6 @@
   },
   "scripts/network-home-base-write.test.mjs": {
     "catch-discards-error": 1
-  },
-  "scripts/openmed-clinical-entities-adapter.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 1
   },
   "scripts/openmed-redaction-adapter.ts": {
     "exact-optional-property-types": 1,
