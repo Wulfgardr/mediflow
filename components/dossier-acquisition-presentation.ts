@@ -20,6 +20,8 @@ const REASON = {
     identity_mismatch: 'L’assistito nel documento non coincide con questa scheda.',
     profile_unqualified: 'Famiglia documentale senza un profilo di lettura verificato.',
     not_definitive: 'Lo stato definitivo del documento non è verificabile.',
+    document_revision: 'Il documento sostituisce o integra un documento precedente. Controlla le voci già in scheda.',
+    superseded_version: 'Nell’import c’è una versione più recente di questo documento.',
     map_unavailable: 'Il testo e la sua posizione nell’originale non sono verificabili.',
     passage_missing: 'Il passo che sostiene il dato non è localizzato nell’originale.',
     date_unverified: 'Data della voce non verificata nel documento.',
