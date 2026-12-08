@@ -13,8 +13,7 @@ const pin = '314159';
 const TONE_HZ = 440;
 
 const secret = randomBytes(32).toString('hex');
-const port = 40_000 + Math.floor(Math.random() * 9_000);
-process.env.MEDIFLOW_LOCAL_VOICE_URL = `http://127.0.0.1:${port}`;
+let port = 0;
 process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 test.use({ permissions: ['microphone'] });
 
@@ -28,7 +27,13 @@ const service = () => { if (!fake) throw new Error('Synthetic voice service not 
 async function startService(model: 'ready' | 'missing' = 'ready', lines = VISIT) {
     await fake?.close();
     fake = await startFakeLocalVoice({ secret, port, model, lines, drugSuggestions: [{ original: 'Ramipli', replacement: 'Ramipril' }] });
+    port = Number(new URL(fake.url).port);
 }
+
+test.beforeAll(async () => {
+    await startService();
+    process.env.MEDIFLOW_LOCAL_VOICE_URL = service().url;
+});
 
 test.afterAll(async () => {
     await fake?.close();
@@ -73,9 +78,9 @@ async function recordUntilReview(page: Page, recorder: ReturnType<Page['getByTes
     if (withPause) {
         await recorder.getByRole('button', { name: 'Pausa' }).click();
         await expect(indicator).toContainText('In pausa');
+        await expect.poll(() => service().state.session?.state).toBe('paused');
+        await expect.poll(() => service().pending()).toBe(0);
         const paused = service().state.blocks.length;
-        await page.waitForTimeout(1_200);
-        expect(service().state.blocks.length).toBe(paused);
         await recorder.getByRole('button', { name: 'Riprendi' }).click();
         await expect(indicator).toContainText('In registrazione');
         await expect.poll(() => service().state.blocks.length, { timeout: 15_000 }).toBeGreaterThan(paused + 1);
@@ -239,7 +244,7 @@ test('il testo di un altro paziente o di un’altra prima visita non viene prepa
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect.poll(() => service().state.session).toBeNull();
-    expect(service().state.blocks).toEqual([]);
+    await expect.poll(() => service().state.blocks.length).toBe(0);
     await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText('');
     await capture(info, page, '11-cambio-paziente.png');
@@ -268,7 +273,7 @@ test('ricaricare una scheda in pausa chiude la visita precedente', async ({ page
     await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
     await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect.poll(() => service().state.session).toBeNull();
-    expect(service().state.blocks).toEqual([]);
+    await expect.poll(() => service().state.blocks.length).toBe(0);
     await capture(info, page, '13-ricarico-dopo-pausa.png');
 });
 

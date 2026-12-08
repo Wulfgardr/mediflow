@@ -7,10 +7,10 @@ import { createPortableSupervisorProductionChildProcessesV1,
   type PortableSupervisorProductionChildProcessesV1 } from './portable-supervisor-child-processes.ts';
 
 export const LOCAL_UI_WEB_READY = '{"schemaVersion":"mediflow.local-ui.ready.v1"}';
-const READY_TIMEOUT_MS = 8_000;
+export const LOCAL_UI_READY_TIMEOUT_MS = 8_000;
 
 export function createLocalUiSupervisorRuntime(children: PortableSupervisorProductionChildProcessesV1,
-  navigate?: (intent: LocalUiIntent, signal: AbortSignal) => Promise<void>) {
+  navigate?: (intent: LocalUiIntent, signal: AbortSignal) => Promise<void>, readyTimeoutMs = LOCAL_UI_READY_TIMEOUT_MS) {
   let terminal = false, ready = false;
   let resolveClosed!: () => void;
   const closed = new Promise<void>(resolve => { resolveClosed = resolve; });
@@ -29,7 +29,7 @@ export function createLocalUiSupervisorRuntime(children: PortableSupervisorProdu
       if (available) resolve(); else reject(new Error('navigation_unavailable'));
     };
     const abort = () => finish(false);
-    const timer = setTimeout(abort, READY_TIMEOUT_MS);
+    const timer = setTimeout(abort, readyTimeoutMs);
     waiters.add(finish); signal.addEventListener('abort', abort, { once: true });
   });
   const rpc = createAipOperationRpcHostV1({ operations: [{ ...LOCAL_UI_OPERATION, timeoutMs: 9_000,

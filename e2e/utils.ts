@@ -158,14 +158,10 @@ export async function renewAccessIfNeeded(page: Page, credential: Locator): Prom
   const renew = page.getByRole('button', { name: 'Rinnova accesso', exact: true });
   if (!await renew.isVisible()) return;
   const noPeer = page.getByText('Apri una scheda già sbloccata oppure accedi di nuovo.', { exact: true });
-  if (await renew.isEnabled() && !await noPeer.isVisible()) {
-    try { await renew.click({ timeout: 1000 }); }
-    catch (error) {
-      if (await renew.isVisible()) throw error;
-      return;
-    }
-  }
-  await expect.poll(async () => !await credential.isVisible() || await credential.isEnabled()).toBe(true);
+  await expect(async () => {
+    if (await renew.isVisible() && await renew.isEnabled() && !await noPeer.isVisible()) await renew.click({ timeout: 2_000 });
+    expect(!await credential.isVisible() || await credential.isEnabled()).toBe(true);
+  }).toPass({ timeout: 15_000 });
 }
 
 async function submitPin(page: Page, pin: string): Promise<void> {

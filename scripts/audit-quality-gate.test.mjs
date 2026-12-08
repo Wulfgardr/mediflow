@@ -404,7 +404,21 @@ test('main checks the real direct and transactional writer contracts and rejects
         assert.notEqual(mutated, original);
         fs.writeFileSync(pinService, mutated);
         const config = ts.parseJsonConfigFileContent(ts.readConfigFile(path.join(root, 'tsconfig.typecheck.json'), ts.sys.readFile).config, ts.sys, root);
-        const compileMutation = (auditSource = fs.readFileSync(path.join(root, 'lib/security/audit.ts'), 'utf8')) => { const host = ts.createCompilerHost(config.options); const readFile = host.readFile; host.readFile = (file) => path.resolve(file) === path.join(root, 'lib/security/pin-change-service.ts') ? mutated : path.resolve(file) === path.join(root, 'lib/security/audit.ts') ? auditSource : readFile(file); return ts.getPreEmitDiagnostics(ts.createProgram(config.fileNames, config.options, host)).filter((diagnostic) => diagnostic.file && path.resolve(diagnostic.file.fileName) === path.join(root, 'lib/security/pin-change-service.ts')); };
+        const pinPath = path.join(root, 'lib/security/pin-change-service.ts'), auditPath = path.join(root, 'lib/security/audit.ts');
+        const rootNames = [pinPath, ...config.fileNames.filter((file) => file.endsWith('.d.ts'))];
+        const unchanged = new Map(); let previousProgram;
+        const compileMutation = (auditSource = fs.readFileSync(auditPath, 'utf8')) => {
+            const host = ts.createCompilerHost(config.options); const readFile = host.readFile, getSourceFile = host.getSourceFile;
+            host.readFile = (file) => path.resolve(file) === pinPath ? mutated : path.resolve(file) === auditPath ? auditSource : readFile(file);
+            host.getSourceFile = (file, language, onError, fresh) => {
+                if ([pinPath, auditPath].includes(path.resolve(file))) return getSourceFile.call(host, file, language, onError, fresh);
+                const key = `${path.resolve(file)}\0${JSON.stringify(language)}`;
+                if (!unchanged.has(key)) unchanged.set(key, getSourceFile.call(host, file, language, onError, fresh));
+                return unchanged.get(key);
+            };
+            previousProgram = ts.createProgram(rootNames, config.options, host, previousProgram);
+            return ts.getPreEmitDiagnostics(previousProgram).filter((diagnostic) => diagnostic.file && path.resolve(diagnostic.file.fileName) === pinPath);
+        };
         assert.deepEqual(compileMutation(), []);
         assert.notDeepEqual(compileMutation(fs.readFileSync(path.join(root, 'lib/security/audit.ts'), 'utf8').replace("    'auth.logout',", "    // 'auth.logout',")), []);
 
@@ -447,6 +461,8 @@ const delegatedSpec = (overrides = {}) => ({
     ...overrides,
 });
 
+const fixtureLibraries = new Map();
+let previousFixtureProgram;
 function assertSemanticClean(route, service) {
     const sources = new Map([
         ['/fixture/route.ts', route],
@@ -466,10 +482,14 @@ function assertSemanticClean(route, service) {
     host.fileExists = (file) => sources.has(file) || fileExists(file);
     host.directoryExists = (directory) => directory === '/fixture' || ts.sys.directoryExists(directory);
     host.readFile = (file) => sources.get(file) ?? readFile(file);
-    host.getSourceFile = (file, language, onError, fresh) => sources.has(file)
-        ? ts.createSourceFile(file, sources.get(file), language, true, ts.ScriptKind.TS)
-        : getSourceFile(file, language, onError, fresh);
-    const program = ts.createProgram([...sources.keys()], options, host);
+    host.getSourceFile = (file, language, onError, fresh) => {
+        if (sources.has(file)) return ts.createSourceFile(file, sources.get(file), language, true, ts.ScriptKind.TS);
+        const key = `${file}\0${JSON.stringify(language)}`;
+        if (!fixtureLibraries.has(key)) fixtureLibraries.set(key, getSourceFile(file, language, onError, fresh));
+        return fixtureLibraries.get(key);
+    };
+    const program = ts.createProgram([...sources.keys()], options, host, previousFixtureProgram);
+    previousFixtureProgram = program;
     assert.deepEqual(ts.getPreEmitDiagnostics(program).map((diagnostic) =>
         ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')), []);
 }

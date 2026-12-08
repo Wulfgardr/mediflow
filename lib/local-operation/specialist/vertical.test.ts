@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { test as nodeTest, type TestContext } from 'node:test';
+import { after, test as nodeTest, type TestContext } from 'node:test';
 import { chromium } from '@playwright/test';
 import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
-import { createSyntheticSpecialistDemo as specialistFixture, SYNTHETIC_DECISION, SPECIALIST_SENTINELS } from './synthetic-demo.test-support.ts';
+import { createSyntheticSpecialistDemo as specialistFixture, sharedConfinedBrowser, SYNTHETIC_DECISION, SPECIALIST_SENTINELS } from './synthetic-demo.test-support.ts';
 import { BrowserInput } from './browser-input.ts';
 import { unique } from './unique.ts';
 import { physicianSubmit } from './browser-adapter.ts';
@@ -15,8 +15,10 @@ import { recordSpecialistOutcome } from './outcome-service.ts';
 const test = (name: string, fn: (t: TestContext) => Promise<void>) => nodeTest(name, { timeout: 120_000 }, fn);
 
 type Fixture = Awaited<ReturnType<typeof specialistFixture>>;
+const confined = sharedConfinedBrowser();
+after(() => confined.close());
 async function fixture(t: TestContext, mode: 'protected' | 'manual' = 'protected') {
-    const f = await specialistFixture(mode); t.after(() => f.close()); return f;
+    const f = await specialistFixture(mode, undefined, confined.launch); t.after(() => f.close()); return f;
 }
 async function authorized(f: Fixture) {
     const cap = await f.selectLocal();
