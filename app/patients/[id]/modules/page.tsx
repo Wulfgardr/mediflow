@@ -694,7 +694,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         const reportTherapies = await db.therapies.query({ patientId: id }).toArray();
         const reportObservations = await db.observations.query({ patientId: id }).toArray();
         const reportService = await import('@/lib/report-service');
-        reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
+        await reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
     };
 
     const handleSendToCodex = async () => {

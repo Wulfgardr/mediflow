@@ -264,8 +264,6 @@
     "better-sqlite3": "^12.6.2",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.1",
-    "jspdf": "4.2.1",
-    "jspdf-autotable": "^5.0.2",
     "lucide-react": "^0.562.0",
     "next": "16.4.6",
     "pdf-lib": "1.17.1",
@@ -285,10 +283,6 @@
   "overrides": {
     "@tailwindcss/typography": {
       "postcss-selector-parser": "6.1.6"
-    },
-    "jspdf": {
-      "dompurify": "3.4.17",
-      "fflate": "0.8.3"
     },
     "next": {
       "postcss": "8.5.23",
