@@ -13,6 +13,7 @@ function reasonForIssue(issue: DossierPrescriptionIssue): DossierAcquisitionReas
     if (issue.code === 'multiple_subjects') return 'multiple_subjects';
     if (issue.code === 'uncertain_status') return 'not_definitive';
     if (issue.code === 'outside_cell' || issue.code === 'unreadable') return 'passage_missing';
+    if (issue.code === 'unresolved_table_text') return 'table_text_unresolved';
     if (issue.code === 'conflict' || issue.code === 'role_conflict') return 'source_values_conflict';
     if (issue.code === 'unassigned_subject_code') return 'identity_unverified';
     if (issue.code === 'missing' && issue.field && issue.field !== 'total' && issue.field !== 'prescriber') return `missing_${issue.field}`;
@@ -75,7 +76,7 @@ export function decidePrescriptionAcquisition(input: {
         const { subject, nre, date, kind, description, quantity, code } = row.fields;
         const preciseIssue = row.issues.find(item => item.code === 'uncertain_status' || item.code === 'multiple_subjects'
             || item.code === 'conflict' || item.code === 'role_conflict' || item.code === 'unassigned_subject_code');
-        const fieldIssue = row.issues.find(item => item.field !== undefined && item.field !== 'prescriber' && item.field !== 'total');
+        const fieldIssue = row.issues.find(item => item.field !== undefined && item.field !== 'total');
         const missing = DOSSIER_PRESCRIPTION_FIELDS.find(field => !row.fields[field]);
         const identity = verifyAcquisitionSubject(subject?.value ?? '', patients, patientId);
         if (preciseIssue || missing || fieldIssue || identity) {
