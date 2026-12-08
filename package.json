@@ -296,11 +296,10 @@
     "@tailwindcss/postcss": "^4",
     "@types/better-sqlite3": "^7.6.13",
     "@types/fhir": "^0.0.41",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "ajv": "6.15.0",
-    "drizzle-kit": "^0.31.8",
     "esbuild": "0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
@@ -313,7 +312,6 @@
   },
   "allowScripts": {
     "better-sqlite3@12.6.2": true,
-    "esbuild@0.18.20": true,
     "esbuild@0.25.12": true
   }
 }
