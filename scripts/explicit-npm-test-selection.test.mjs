@@ -293,6 +293,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:new-comments': ['scripts/check-new-comments.test.mjs'],
     'npm:test:use-effect-ratchet': ['scripts/use-effect-ratchet.test.mjs'],
     'npm:test:raw-error-message': ['scripts/check-raw-error-message.test.mjs'],
+    'npm:test:defect-registry': ['scripts/check-defect-registry.test.mjs'],
     'npm:test:button-system': ['scripts/check-button-system.test.mjs'],
     'npm:test:pairing-state-writers': ['scripts/check-pairing-state-writers.test.mjs'],
     'npm:test:test-fake-schema-ratchet': ['scripts/check-test-fake-schema-ratchet.test.mjs'],
@@ -313,6 +314,7 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(actual['npm:test:new-comments'].binding.commands, ['test:new-comments', 'check:new-comments']);
   assert.deepEqual(actual['npm:test:use-effect-ratchet'].binding.commands, ['test:use-effect-ratchet', 'check:use-effect-ratchet']);
   assert.deepEqual(actual['npm:test:raw-error-message'].binding.commands, ['test:raw-error-message', 'check:raw-error-message']);
+  assert.deepEqual(actual['npm:test:defect-registry'].binding.commands, ['test:defect-registry', 'check:defect-registry -- --base-ref origin/main']);
   assert.deepEqual(actual['npm:test:button-system'].binding.commands, ['test:button-system', 'check:button-system']);
   assert.deepEqual(actual['npm:test:pairing-state-writers'].binding.commands, ['test:pairing-state-writers', 'check:pairing-state-writers']);
   assert.deepEqual(actual['npm:test:test-fake-schema-ratchet'].binding.commands, ['test:test-fake-schema-ratchet', 'check:test-fake-schema-ratchet']);
