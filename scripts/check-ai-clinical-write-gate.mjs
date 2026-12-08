@@ -63,14 +63,6 @@ const AI_PATH_WRITE_CONTRACTS = [
         reference: 'docs/adr/0086-intelligent-scaffold-and-graded-automation-boundary.md',
     },
     {
-        module: 'lib/ai-insight-settings.ts',
-        lane: 'ai-settings',
-        policy: 'non-clinical',
-        table: 'settings',
-        reason: 'Preferenze della lane Patient Insight: configurazione, non dato clinico.',
-        reference: 'docs/adr/0086-intelligent-scaffold-and-graded-automation-boundary.md',
-    },
-    {
         module: 'lib/ai-models.ts',
         lane: 'ai-settings',
         policy: 'non-clinical',

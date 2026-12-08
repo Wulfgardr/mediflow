@@ -20,9 +20,6 @@ export function parseFileEnvelope(value: unknown) {
     if (result.wrapIv.length !== 12 || result.wrappedKey.length !== 48 || result.iv.length !== 12 || result.data.length < 17) throw new Error('Invalid file envelope');
     return result;
 }
-export function isFileEnvelope(value: unknown): value is string {
-    try { parseFileEnvelope(value); return true; } catch { return false; }
-}
 /** Dedicated producer for patient-document stage. Existing field writers keep ENC. */
 export async function sealPatientDocumentFile(bytes: Uint8Array<ArrayBuffer>, masterKey: CryptoKey): Promise<{ data: string; fileKey: number[] }> {
     const key = crypto.getRandomValues(new Uint8Array(32));

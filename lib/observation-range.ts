@@ -50,14 +50,6 @@ export function classifyObservationRange(
 }
 
 /** True se il valore e fuori range (uno qualsiasi dei bound presenti e superato). */
-export function isObservationOutOfRange(
-    value: number | string | null | undefined,
-    refLow: string | null | undefined,
-    refHigh: string | null | undefined,
-): boolean {
-    return classifyObservationRange(value, refLow, refHigh) !== null;
-}
-
 /**
  * Etichetta di riferimento null-safe per la UI: mai "null-200". Preferisce il
  * range grezzo (refText) quando i bound numerici mancano.

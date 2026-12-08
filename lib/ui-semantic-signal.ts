@@ -55,18 +55,6 @@ export function therapySuggestionStateSignal(state: TherapySuggestionState): Sem
   return state === 'transition' ? 'warning' : 'neutral';
 }
 
-export type SmartImportReviewState =
-  | 'already-present'
-  | 'update'
-  | 'transition'
-  | 'inactive'
-  | 'uncertain'
-  | 'new';
-
-export function smartImportReviewStateSignal(state: SmartImportReviewState): SemanticSignal {
-  return state === 'update' || state === 'transition' ? 'warning' : 'neutral';
-}
-
 export function sharedKillSwitchSignal(enabled: boolean): SemanticSignal {
   return enabled ? 'success' : 'critical';
 }

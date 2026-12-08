@@ -88,11 +88,6 @@ export const NEVER_REGRESS_ALLOWLIST = {
             reason: 'Network identity tests use a synthetic paired operator fixture to validate session-bound identity state without real credentials.',
         },
         {
-            path: 'lib/network-operating-mode.test.ts',
-            pattern: "username:\\s*'paired-user'",
-            reason: 'Network operating mode tests use a synthetic paired operator fixture to render the session-bound UI state without real credentials.',
-        },
-        {
             path: 'lib/prescription-delete-concurrency.test.ts',
             pattern: "username:\\s*'prescription-delete-user'",
             reason: 'Prescription delete concurrency tests build a synthetic ServerSession fixture to exercise version-guarded hard deletes without real credentials.',

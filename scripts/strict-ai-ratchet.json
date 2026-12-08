@@ -34,9 +34,6 @@
   "app/api/agent/v1/visits/route.ts": {
     "type-assertion": 8
   },
-  "app/api/ai/document-router-audit/route.ts": {
-    "type-assertion": 4
-  },
   "app/api/ai/fabric/observability/route.ts": {
     "catch-discards-error": 2
   },
@@ -65,9 +62,6 @@
   },
   "app/api/auth/check/route.ts": {
     "no-unchecked-indexed-access": 3,
-    "type-assertion": 1
-  },
-  "app/api/auth/local-client/login/route.ts": {
     "type-assertion": 1
   },
   "app/api/auth/native/chat-access-confirmation/route.ts": {
@@ -287,9 +281,6 @@
   },
   "app/api/v1/drugs/route.ts": {
     "type-assertion": 5
-  },
-  "app/api/v1/fse/validate-document/route.ts": {
-    "type-assertion": 1
   },
   "app/api/v1/network/ambulatories/[id]/route.ts": {
     "type-assertion": 1
@@ -1352,16 +1343,6 @@
   },
   "e2e/gesture-counter.spec.ts": {
     "type-assertion": 2
-  },
-  "e2e/gpui-archives.spec.ts": {
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 1
-  },
-  "e2e/gpui-local-ingress.spec.ts": {
-    "catch-discards-error": 1,
-    "no-explicit-any": 1,
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 1
   },
   "e2e/header-sicurezza.spec.ts": {
     "type-assertion": 1
@@ -3165,7 +3146,7 @@
     "type-assertion": 4
   },
   "lib/clinical-entry-matcher.test.ts": {
-    "no-unchecked-indexed-access": 31
+    "no-unchecked-indexed-access": 29
   },
   "lib/clinical-entry-matcher.ts": {
     "no-unchecked-indexed-access": 11
@@ -3184,7 +3165,7 @@
     "type-assertion": 1
   },
   "lib/clinical-scales-regression.test.ts": {
-    "no-unchecked-indexed-access": 31,
+    "no-unchecked-indexed-access": 30,
     "type-assertion": 5
   },
   "lib/clinical-status-incoherence.test.ts": {
@@ -3842,7 +3823,7 @@
     "type-assertion": 3
   },
   "lib/exemption-import-route.test.ts": {
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "lib/exemption-import-ui.test.ts": {
     "exact-optional-property-types": 1,
@@ -4016,7 +3997,7 @@
     "switch-default-over-union": 1
   },
   "lib/icd-service.ts": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 4,
     "exact-optional-property-types": 1,
     "type-assertion": 7
   },
@@ -4291,10 +4272,6 @@
   },
   "lib/network-observation-write.ts": {
     "type-assertion": 1
-  },
-  "lib/network-operating-mode.ts": {
-    "no-unchecked-indexed-access": 2,
-    "switch-default-over-union": 1
   },
   "lib/network-pairing-dos.test.ts": {
     "type-assertion": 4
@@ -5181,9 +5158,6 @@
     "no-unchecked-indexed-access": 3,
     "type-assertion": 2
   },
-  "lib/security/attachment-file-envelope.ts": {
-    "catch-discards-error": 1
-  },
   "lib/security/audit-db.ts": {
     "type-assertion": 1
   },
@@ -5348,9 +5322,6 @@
   "lib/security/linearizability-history.test.ts": {
     "no-unchecked-indexed-access": 14,
     "type-assertion": 4
-  },
-  "lib/security/local-client-logout.ts": {
-    "catch-discards-error": 1
   },
   "lib/security/local-ui-lease-request.ts": {
     "type-assertion": 1
@@ -6023,7 +5994,7 @@
   "lib/terminology-registry.ts": {
     "await-thenable": 1,
     "catch-discards-error": 1,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/terminology.ts": {
     "exact-optional-property-types": 2
