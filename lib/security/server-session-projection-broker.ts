@@ -21,7 +21,7 @@ type ProjectionBrokerControl = ReturnType<typeof createTypedProjectionBroker>['c
 const PromiseThen = Promise.prototype.then; const ReflectApply = Reflect.apply;
 
 function containNativePromiseRejection(value: unknown): void {
-    try { ReflectApply(PromiseThen, value, [undefined, () => undefined]); } catch {}
+    try { void ReflectApply(PromiseThen, value, [undefined, () => undefined]); } catch {}
 }
 
 /**
