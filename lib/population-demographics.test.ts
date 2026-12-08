@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { buildPopulationDemographics, parsePopulationDemographicsQuery } from './population-demographics';
 
-const load = createRequire(import.meta.url);
+const calendarModule = new URL('./calendar-format.ts', import.meta.url).href;
 const url = (query: string) => new URL(`http://127.0.0.1/api/v1/network/analytics/demographics?${query}`);
 
 test('the closed query accepts only explicit calendar and bounded integer ages', () => {
@@ -33,18 +32,16 @@ test('demographic coverage and ADI preserve the canonical range, archive and age
     assert.equal('topDiagnoses' in result, false);
 });
 
-// The oracle is date-fns with the browser's initial local calendar in a separate
-// process. The serving process never changes its global TZ, including for tests.
 for (const [timeZone, now, birthDate] of [
     ['America/New_York', '2026-03-08T23:30:00.000Z', '2008-03-09T00:00:00.000Z'],
     ['Europe/Rome', '2026-02-28T23:30:00.000Z', '2004-02-29T00:30:00.000Z'],
     ['Pacific/Apia', '2026-12-29T12:30:00.000Z', '2000-12-30T00:00:00.000Z'],
     ['Australia/Lord_Howe', '2026-10-03T15:45:00.000Z', '2008-10-04T15:45:00.000Z'],
-]) test(`explicit ${timeZone} calendar equals the canonical local-calendar oracle`, () => {
+]) test(`explicit ${timeZone} calendar equals the local calendar of a separate process, without touching the global TZ`, () => {
     const before = process.env.TZ;
-    const oracle = spawnSync(process.execPath, ['-e',
-        'const {differenceInYears}=require(process.argv[1]);process.stdout.write(JSON.stringify(differenceInYears(new Date(process.argv[2]),new Date(process.argv[3]))));',
-        load.resolve('date-fns'), now, birthDate], {
+    const oracle = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e',
+        'const {ageInYears}=await import(process.argv[1]);process.stdout.write(JSON.stringify(ageInYears(new Date(process.argv[2]),new Date(process.argv[3]))));',
+        calendarModule, now, birthDate], {
         encoding: 'utf8', env: { ...process.env, TZ: timeZone }, timeout: 10_000, maxBuffer: 4096,
     });
     assert.equal(oracle.status, 0, oracle.stderr);

@@ -1,7 +1,7 @@
 'use client';
 
 import { formatCountLabel } from '@/lib/format-count';
-import { differenceInYears } from 'date-fns';
+import { ageInYears } from '@/lib/calendar-format';
 import { Activity, AlertTriangle, BarChart3, Filter, ListChecks, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -144,7 +144,7 @@ export default function AnalyticsPage() {
 
     const normalizedAgeRange = normalizeAgeRange(ageRange);
     const stats = useMemo(
-        () => patients ? buildAnalyticsStats(patients, ageRange, differenceInYears) : null,
+        () => patients ? buildAnalyticsStats(patients, ageRange, ageInYears) : null,
         [patients, ageRange],
     );
 

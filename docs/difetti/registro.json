@@ -234,7 +234,11 @@
         "lib/population-demographics.property.test.ts#property: population demographics conserve active patient counts across civil time zones and age ranges",
         "lib/pdf-service.property.test.ts#property: labelled birth dates with a place keep the exact UTC civil day",
         "lib/pdf-service.property.test.ts#property: an impossible birth day is never rolled into the following month",
-        "lib/db-attachment-create.property.test.ts#property: an attachment creation leaves any client date out of the request"
+        "lib/db-attachment-create.property.test.ts#property: an attachment creation leaves any client date out of the request",
+        "lib/calendar-format.test.ts#age is antisymmetric, bounded by the calendar-year difference and monotonic in the observation instant",
+        "lib/calendar-format.test.ts#in UTC the age rises exactly at each anniversary instant",
+        "lib/calendar-format.test.ts#a fixed-offset zone equals UTC shifted by the same offset",
+        "lib/calendar-format.test.ts#every Italian pattern renders the local calendar fields and round-trips the day"
       ],
       "modelli": []
     },

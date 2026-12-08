@@ -19,12 +19,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { Pill, X, Shield, Ban, Database, Beaker } from 'lucide-react';
-import { differenceInYears, format } from 'date-fns';
+import { ageInYears, formatCalendarDate } from '@/lib/calendar-format';
 import { InkState } from './ui/ink-state';
 import { createTherapyStatusWriteJournal } from '@/lib/therapy-status-confirmation';
 import { createDurableTherapyStatusConfirmation, createTherapyCommandJournal, type DurableStatusState } from '@/lib/therapy-status-command-confirmation';
 import { requestTherapyStatusCommand } from '@/lib/therapy-status-command-client';
-import { it } from 'date-fns/locale';
 import { AifaDrug, type Patient } from '@/lib/db';
 import { readEncryptedList } from '@/lib/encrypted-list';
 import { ProtectedValue } from '@/components/protected-value';
@@ -177,7 +176,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
     const visibleTherapies = therapies || [];
     useEffect(() => {
         if (!therapies || !patient || patient.id !== patientId) return;
-        const age = patient.birthDate ? differenceInYears(new Date(), new Date(patient.birthDate)) : NaN;
+        const age = patient.birthDate ? ageInYears(new Date(), new Date(patient.birthDate)) : NaN;
         statusChange.recover(therapies, `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`);
     }, [therapies, patient, patientId, statusChange]);
 
@@ -384,7 +383,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
         if (deletion.blocked || statusChange.blocked || saving.current || isReading) return;
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || !patient || patient.id !== patientId) return;
-        const age = patient.birthDate ? differenceInYears(new Date(), new Date(patient.birthDate)) : NaN;
+        const age = patient.birthDate ? ageInYears(new Date(), new Date(patient.birthDate)) : NaN;
         const patientLabel = `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`;
         statusChange.begin(therapy, status, patientLabel);
     };
@@ -677,8 +676,8 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                             <td className="lume-registro">{t.dosage}</td>
                             <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span>{t.motivation}</span>}{t.diagnosisCode && <small><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
                             <td data-therapy-cell="period" className={styles.muted}>
-                                {t.startDate && <div>Dal {format(new Date(t.startDate), 'dd/MM/yyyy', { locale: it })}</div>}
-                                {group.status === 'completed' && <div>Conclusa il {format(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy', { locale: it })}</div>}
+                                {t.startDate && <div>Dal {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
+                                {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
                                 {!t.startDate && group.status !== 'completed' && '–'}
                             </td>
                             <td><div className={styles.therapyActions}>
@@ -718,7 +717,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
                         {statusConfirmation.phase === 'confirm' ? <>
                             <h3 className="type-threshold">{`${statusConfirmation.target === 'suspended' ? 'Sospendere' : statusConfirmation.target === 'completed' ? 'Concludere' : 'Riattivare'} ${statusConfirmation.original?.drugName ?? 'Terapia'}, ${statusConfirmation.original?.dosage}?`}</h3>
                             <p className="type-body">{statusConfirmation.patientLabel}</p>
-                            <p className="type-body">Stato: {statusConfirmation.original?.status === 'active' ? 'attiva' : statusConfirmation.original?.status === 'suspended' ? 'sospesa' : 'conclusa'} → {statusConfirmation.target === 'active' ? 'attiva' : statusConfirmation.target === 'suspended' ? 'sospesa' : 'conclusa'}. {statusConfirmation.target === 'completed' ? 'Data di conclusione' : 'Data della modifica'}: {format(new Date(), 'dd/MM/yyyy', { locale: it })} (alla registrazione).</p>
+                            <p className="type-body">Stato: {statusConfirmation.original?.status === 'active' ? 'attiva' : statusConfirmation.original?.status === 'suspended' ? 'sospesa' : 'conclusa'} → {statusConfirmation.target === 'active' ? 'attiva' : statusConfirmation.target === 'suspended' ? 'sospesa' : 'conclusa'}. {statusConfirmation.target === 'completed' ? 'Data di conclusione' : 'Data della modifica'}: {formatCalendarDate(new Date(), 'dd/MM/yyyy')} (alla registrazione).</p>
                         </> : statusConfirmation.phase === 'uncertain' ? <>
                             <h3 className={`type-threshold ${styles.statusWarning}`}><span aria-hidden="true">▲</span> Esito da verificare</h3>
                             <p className="type-body">{statusConfirmation.legacy
