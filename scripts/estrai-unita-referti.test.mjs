@@ -4,17 +4,18 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { jsPDF } from 'jspdf';
+import { PageSizes, PDFDocument, StandardFonts } from 'pdf-lib';
 import { detectLaboratory, extractAnalyteUnitPairs, summarizeLabFolder } from './estrai-unita-referti.mjs';
 
 const SCRIPT = path.join(import.meta.dirname, 'estrai-unita-referti.mjs');
 
-function writePdf(filePath, lines) {
-    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    doc.setFont('courier', 'normal');
-    doc.setFontSize(9);
-    lines.forEach((line, index) => doc.text(line, 10, 20 + index * 7));
-    writeFileSync(filePath, Buffer.from(doc.output('arraybuffer')));
+async function writePdf(filePath, lines) {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Courier);
+    const page = pdf.addPage(PageSizes.A4);
+    const mm = 72 / 25.4;
+    lines.forEach((line, index) => page.drawText(line, { x: 10 * mm, y: page.getHeight() - (20 + index * 7) * mm, size: 9, font }));
+    writeFileSync(filePath, await pdf.save());
 }
 
 const ALFA = [
@@ -70,9 +71,9 @@ test('a folder of synthetic PDFs is aggregated per laboratory without leaking fi
     try {
         const patientFolder = path.join(dir, 'Mario Bianchi');
         mkdirSync(patientFolder);
-        writePdf(path.join(patientFolder, 'referto-alfa-01.pdf'), ALFA);
-        writePdf(path.join(dir, 'referto-alfa-02.pdf'), ALFA);
-        writePdf(path.join(dir, 'referto-beta-01.pdf'), BETA);
+        await writePdf(path.join(patientFolder, 'referto-alfa-01.pdf'), ALFA);
+        await writePdf(path.join(dir, 'referto-alfa-02.pdf'), ALFA);
+        await writePdf(path.join(dir, 'referto-beta-01.pdf'), BETA);
         writeFileSync(path.join(dir, 'referto-rotto.pdf'), 'non un pdf');
         const stdout = execFileSync(process.execPath, [SCRIPT, dir, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         const markdown = execFileSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -105,7 +106,7 @@ test('a folder of synthetic PDFs is aggregated per laboratory without leaking fi
 test('the same summary comes from the bundled PDF reader when pdftotext is missing', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'mediflow-lab-units-'));
     try {
-        writePdf(path.join(dir, 'referto.pdf'), ALFA);
+        await writePdf(path.join(dir, 'referto.pdf'), ALFA);
         const env = { ...process.env, PATH: path.dirname(process.execPath) };
         const summary = JSON.parse(execFileSync(process.execPath, [SCRIPT, dir, '--json'], { encoding: 'utf8', env }));
         assert.equal(summary.fileLetti, 1);
