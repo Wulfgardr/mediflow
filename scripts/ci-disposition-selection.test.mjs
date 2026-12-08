@@ -47,9 +47,9 @@ test('canonical prebuild reaches the real metadata CLI and denies a synthetic pr
 });
 
 test('production builds use complete checkouts and explicitly exercise prebuild', () => {
-  for (const [file, job] of [['web-core.yml', 'web-core'], ['e2e.yml', 'e2e-shard'], ['cross-platform.yml', 'build-start'], ['fhir-r4.yml', 'fhir-r4']]) {
+  for (const [file, job] of [['web-core.yml', null], ['e2e.yml', 'e2e-shard'], ['cross-platform.yml', 'build-start'], ['fhir-r4.yml', null]]) {
     const workflow = loadYaml(fs.readFileSync(path.join(root, '.github/workflows', file), 'utf8'));
-    const jobs = job === 'fhir-r4' ? Object.values(workflow.jobs) : [workflow.jobs[job]];
+    const jobs = job === null ? Object.values(workflow.jobs) : [workflow.jobs[job]];
     for (const entry of jobs) {
       for (const step of entry.steps.filter(step => step.uses?.startsWith('actions/checkout@'))) {
         assert.equal(step.with?.['sparse-checkout'], undefined);
@@ -58,7 +58,10 @@ test('production builds use complete checkouts and explicitly exercise prebuild'
     }
   }
   const web = loadYaml(fs.readFileSync(path.join(root, '.github/workflows/web-core.yml'), 'utf8'));
-  assert.ok(web.jobs['web-core'].steps.some(step => step.run === 'npm run prebuild'));
+  for (const job of ['web-core-static', 'web-core-runtime']) {
+    const steps = web.jobs[job].steps.map(step => step.run);
+    assert.ok(steps.indexOf('npm run prebuild') >= 0 && steps.indexOf('npm run prebuild') < steps.indexOf('npm run build'), job);
+  }
 });
 
 test('shared group selections have actual ordinary or Apple conditional CI consumers', () => {
@@ -93,12 +96,12 @@ test('shared npm CI boundary rejects missing command, disabled step and duplicat
   const script = 'test:fixture-generators';
   const command = 'node scripts/conditional-local-groups.mjs --group fixture-generators';
   const original = fs.readFileSync(path.join(root, workflow), 'utf8');
-  const collect = () => collectNpmScriptBinding(temp, { script, workflow, job: 'web-core' }, command);
+  const collect = () => collectNpmScriptBinding(temp, { script, workflow, job: 'web-core-runtime' }, command);
   const reset = () => {
     fs.writeFileSync(path.join(temp, 'package.json'), JSON.stringify({ scripts: { [script]: command } }));
     fs.writeFileSync(path.join(temp, workflow), original);
   };
-  reset(); assert.equal(collect().job, 'web-core');
+  reset(); assert.equal(collect().job, 'web-core-runtime');
   for (const change of [
     source => source.replace(`run: npm run ${script}`, 'run: echo not-selected'),
     source => source.replace(`run: npm run ${script}`, `if: false\n        run: npm run ${script}`),
