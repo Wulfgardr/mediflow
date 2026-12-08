@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createSocket } from 'node:dgram';
 import { existsSync } from 'node:fs';
-import { chromium, type LaunchOptions } from '@playwright/test';
+import { chromium, type Browser, type LaunchOptions } from '@playwright/test';
 import { isolatedChromeLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import { deny } from '../contract.ts';
 
@@ -9,6 +9,14 @@ const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google 
 
 const switches = ['--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND'];
+
+export async function confinedContext(browser: Browser) {
+    const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+    context.setDefaultTimeout(2500); context.setDefaultNavigationTimeout(2500);
+    return context;
+}
+
+export type ConfinedBrowserRuntime = { browser: { isConnected(): boolean }; context: Awaited<ReturnType<typeof confinedContext>>; close(): Promise<void> };
 
 export async function launchConfinedBrowser() {
     const proxy = createServer((_request, response) => { response.writeHead(403).end(); });
@@ -29,8 +37,7 @@ export async function launchConfinedBrowser() {
         const { arguments: actual } = await cdp.send('Browser.getBrowserCommandLine');
         if (actual.includes('--no-sandbox') || ![proxySwitch, ...switches].every(value => actual.includes(value))) deny();
         await cdp.detach();
-        const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
-        context.setDefaultTimeout(2500); context.setDefaultNavigationTimeout(2500);
+        const context = await confinedContext(browser);
         const probe = await context.newPage(), udp = createSocket('udp4');
         let packets = 0; udp.on('message', () => packets++);
         await new Promise<void>(resolve => udp.bind(0, '127.0.0.1', resolve));
