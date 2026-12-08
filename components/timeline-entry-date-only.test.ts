@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { format } from 'date-fns';
-import { it } from 'date-fns/locale';
+import * as calendar from '../lib/calendar-format.ts';
 import * as metadata from '../lib/patient-diary-metadata.ts';
 import * as scaleHistory from '../lib/scale-history.ts';
 import { element, find, mountContract, text } from './settings/settings-presentation.test-support.ts';
@@ -14,7 +13,7 @@ function margin(extra: Record<string, unknown>) {
             title: 'Contesto sintetico', content: 'Testo clinico sintetico', createdAt: new Date('2026-11-18T09:12:00Z'), ...extra } },
         imports: {
             './patient-entry-revisions': { PatientEntryRevisions: ({ children }: { children: unknown }) => children },
-            'date-fns': { format }, 'date-fns/locale': { it }, '@/lib/scale-history': scaleHistory,
+            '@/lib/calendar-format': calendar, '@/lib/scale-history': scaleHistory,
             '@/lib/db': {}, '@/components/ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
             '@/components/patient-sheet-menu': {}, '@/components/ui/lume-filo': {},
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
