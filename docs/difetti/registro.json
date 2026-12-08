@@ -1,0 +1,582 @@
+{
+  "schemaVersion": 1,
+  "classi": {
+    "K1": {
+      "invariante": "Ogni scrittura punta all'identità verificata del destinatario (paziente, documento, appuntamento): un cambio di selezione, un omonimo o un identificativo ambiguo non sposta la scrittura su un altro record.",
+      "condizione": [
+        1
+      ],
+      "proprieta": [
+        "lib/patient-identity.property.test.ts#property: valid Italian fiscal codes starting with STP or ENI are inferred as cf, never stp or eni",
+        "lib/patient-workspace.property.test.ts#property: identical times and titles retain distinct appointment identities",
+        "lib/domain/documents/dossier-import.property.test.ts#property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber"
+      ],
+      "modelli": [
+        "docs/formal/first-visit-recipient/FirstVisitRecipient.tla",
+        "docs/formal/agent-item-decision/ItemDecision.tla",
+        "docs/formal/document-create-tuple/DocumentCreateTuple.tla",
+        "docs/formal/patient-import-reconciliation/PatientImportReconciliation.tla"
+      ]
+    },
+    "K2": {
+      "invariante": "Una richiesta negata, revocata, scaduta, stantia o duplicata lascia l'archivio invariato (delta nullo).",
+      "condizione": [
+        2
+      ],
+      "proprieta": [
+        "lib/blind-rewrite.property.test.ts#property (K2): a stale version or a removed record leaves the store untouched",
+        "lib/entry-write-operation.property.test.ts#property (D02/D08): diary create, idempotent replay, version conflict, denial, and revision history match the in-memory model",
+        "lib/ai-providers/fabric/document-synthesis-fabric-admission.property.test.ts#property (AI fabric contract): admitDocumentSynthesisFabric denies every invalid input fail-closed with reviewOnly and zero writes",
+        "lib/ai-providers/fabric/document-synthesis-fabric-admission.property.test.ts#property (AI fabric contract): opaque handoff and disposal operations fail closed on arbitrary unknown tokens",
+        "lib/sqlite-schema-open.property.test.ts#property: defensive denial refuses symlinked archive or sidecar paths before SQLite opens and leaves target untouched"
+      ],
+      "modelli": [
+        "docs/formal/agent-unlock/AgentUnlock.tla",
+        "docs/formal/manual-web-lock/ManualWebLock.tla",
+        "docs/formal/ambulatory-destructive-flow/AmbulatoryDestructiveFlow.tla",
+        "docs/formal/agent-visit-confirmation/VisitConfirmation.tla",
+        "docs/formal/durable-therapy-command/DurableTherapyCommand.tla",
+        "docs/formal/cassette-review-expiry/CassetteReviewExpiry.tla",
+        "docs/formal/credential-generation/CredentialGeneration.tla",
+        "docs/formal/agent-item-decision/ItemDecision.tla"
+      ]
+    },
+    "K3": {
+      "invariante": "Riscrittura cieca: un campo non letto, letto in forma ridotta o illeggibile (segnaposto, lista ridotta, spread con undefined) non viene sovrascritto; la scrittura tocca solo ciò che è stato letto per intero.",
+      "condizione": [
+        3,
+        6
+      ],
+      "proprieta": [
+        "lib/blind-rewrite.property.test.ts#property (K3): appending a code keeps every stored item of a readable list and writes only that list and the version",
+        "lib/blind-rewrite.property.test.ts#property (K3): a list the session cannot read is never rewritten, whatever the other list holds",
+        "lib/blind-rewrite.property.test.ts#property (K3): a write carrying the unreadable placeholder in any encrypted field is refused and names that field",
+        "lib/api-schemas/attachments.property.test.ts#property: attachmentUpdateSchema and attachmentDeleteSchema require valid observed currentness preconditions"
+      ],
+      "modelli": []
+    },
+    "K4": {
+      "invariante": "Un retry con la stessa chiave di comando è idempotente e una versione superata produce un conflitto, mai una seconda scrittura.",
+      "condizione": [
+        2
+      ],
+      "proprieta": [
+        "lib/entry-write-operation.property.test.ts#property (D02/D08): diary create, idempotent replay, version conflict, denial, and revision history match the in-memory model",
+        "lib/api-schemas/attachments.property.test.ts#property: attachmentUpdateSchema and attachmentDeleteSchema require valid observed currentness preconditions"
+      ],
+      "modelli": [
+        "docs/formal/durable-therapy-command/DurableTherapyCommand.tla",
+        "docs/formal/local-operation/LocalOperation.tla",
+        "docs/formal/local-operation/CompactingLocalOperation.tla",
+        "docs/formal/cassette-deposit-revision/CassetteDepositRevision.tla",
+        "docs/formal/therapy-status/paired-create/PairedTherapyCreate.tla"
+      ]
+    },
+    "K5": {
+      "invariante": "Atomicità: l'esito mostrato coincide con lo stato salvato, tutto o niente.",
+      "condizione": [
+        3
+      ],
+      "proprieta": [
+        "lib/entry-write-operation.property.test.ts#property (D02/D08): diary create, idempotent replay, version conflict, denial, and revision history match the in-memory model",
+        "lib/sqlite-repair.property.test.ts#property: backupSqliteDatabase and copySqliteDatabaseSync preserve committed WAL rows",
+        "lib/sqlite-schema-open.property.test.ts#property: opening a versioned SQLite archive enforces owner-only permissions on DB and live WAL without losing committed data",
+        "lib/sqlite-first-install.property.test.ts#property: archive remnants block first installation without changing the directory"
+      ],
+      "modelli": [
+        "docs/formal/agent-visit-confirmation/VisitConfirmation.tla",
+        "docs/formal/local-operation/LocalOperation.tla",
+        "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla"
+      ]
+    },
+    "K6": {
+      "invariante": "Ogni modifica clinica scrive il proprio evento di audit nello stesso commit.",
+      "condizione": [
+        4
+      ],
+      "proprieta": [
+        "lib/entry-write-operation.property.test.ts#property (D02/D08): diary create, idempotent replay, version conflict, denial, and revision history match the in-memory model"
+      ],
+      "modelli": []
+    },
+    "K7": {
+      "invariante": "Uscita dichiarata: nessun dato clinico lascia il processo senza un egress previsto e locale quando promesso tale.",
+      "condizione": [
+        5
+      ],
+      "proprieta": [
+        "lib/ai-providers/ollama-locality.property.test.ts#property (AI fabric locality): assertLocalOllamaModelReference rejects cloud suffixes, empty names, and non-strings",
+        "lib/ai-providers/ollama-locality.property.test.ts#property (AI fabric locality): strictOllamaLoopbackBaseUrl accepts loopback HTTP URLs and rejects credentials, non-HTTP schemes, or unexpected paths",
+        "lib/ai-providers/ollama-locality.property.test.ts#property: stable releases from 0.40.16 require closed-schema attestation",
+        "lib/ai-providers/ollama-supported-version-label.property.test.ts#property: local runtime support text retains ${version} and earlier qualified versions",
+        "lib/intelligence-overview.test.ts#proprietà: «No» richiede tutte e quattro le letture riuscite e nessun percorso aperto",
+        "lib/terminology.property.test.ts#property: validateAifaManifestInput admits only official HTTPS aifa.gov.it URLs without credentials"
+      ],
+      "modelli": [
+        "docs/formal/desktop-chat-release/DesktopChatRelease.tla"
+      ]
+    },
+    "K8": {
+      "invariante": "Ripristino, migrazione e primo avvio conservano righe, relazioni, chiavi e storico, confrontati per contenuto.",
+      "condizione": [
+        6
+      ],
+      "proprieta": [
+        "lib/backup-artifact.property.test.ts#property (D03/D10): backup serialize and parse preserve per-table SHA-256 digests and decryptable values with synthetic key",
+        "lib/backup-artifact.property.test.ts#property: parseBackupArtifact rejects non-plain-object roots",
+        "lib/backup-artifact.property.test.ts#property: backup artifact rejects partial attachment currentness tuples",
+        "lib/backup-artifact.property.test.ts#property: backup artifact rejects patients with unknown ambulatory memberships or invalid membership timestamps",
+        "lib/sqlite-repair.property.test.ts#property: sqlite backup and replace preserve committed WAL rows and enforce owner-only permissions",
+        "lib/sqlite-repair.property.test.ts#property: createVerifiedSqliteSnapshotSync produces an intact owner-only snapshot when exported",
+        "lib/sqlite-legacy-orphans.property.test.ts#property: a verified original preserves preexisting orphan rows",
+        "lib/sqlite-legacy-orphans.property.test.ts#property: migration preserves preexisting orphan rows and keeps the archive usable",
+        "lib/sqlite-first-install.property.test.ts#property: first installation accepts unrelated runtime files and leaves them intact",
+        "lib/sqlite-schema-shape.property.test.ts#property: equivalent SQLite DDL quoting, built-in type casing, and default FK actions produce zero schema differences",
+        "lib/sqlite-schema-shape.property.test.ts#property: equivalent SQLite NOT NULL DEFAULT ordering and index quoting produce zero schema differences",
+        "lib/sqlite-schema-shape.property.test.ts#property: quoted SQLite temporal column names stay distinct from unquoted special CHECK expressions",
+        "lib/db-server-first-start.property.test.ts#property: a first start creates the tables used by the workspace"
+      ],
+      "modelli": [
+        "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla",
+        "docs/formal/archive-maintenance/ArchiveMaintenance.tla",
+        "docs/formal/credential-generation/CredentialGeneration.tla"
+      ]
+    },
+    "K9": {
+      "invariante": "Cifratura e buste fanno andata e ritorno con la chiave del contesto giusto; una chiave diversa viene rifiutata.",
+      "condizione": [
+        6
+      ],
+      "proprieta": [
+        "lib/backup-restore-key-check.property.test.ts#property: defensive denial when any sealed contract field uses a different key after valid records",
+        "lib/backup-restore-key-check.property.test.ts#property: ordinary restore admits archives with literal ENC-prefixed plaintext outside encrypted contract",
+        "lib/backup-artifact.property.test.ts#property (D03/D10): backup serialize and parse preserve per-table SHA-256 digests and decryptable values with synthetic key"
+      ],
+      "modelli": [
+        "docs/formal/credential-generation/CredentialGeneration.tla"
+      ]
+    },
+    "K10": {
+      "invariante": "Illeggibile non equivale a vuoto: liste e testi cifrati non leggibili restano distinti da un valore assente.",
+      "condizione": [
+        3
+      ],
+      "proprieta": [
+        "lib/blind-rewrite.property.test.ts#property (K3): a list the session cannot read is never rewritten, whatever the other list holds",
+        "lib/patient-diary-registration.property.test.ts#property (D22): Web patientDiaryRegistration omits unreadable placeholders and ciphertext with or without createdAt",
+        "lib/patient-diary-registration.property.test.ts#property (D22): Web patientDiaryRegistration omits absent authors with or without createdAt",
+        "lib/patient-diary-registration.property.test.ts#property (D22): Web patientDiaryRegistration renders trimmed readable authors consistently",
+        "lib/worklist-todo.property.test.ts#property: any pending control with a coerced non-date or invalid date fails closed as unavailable",
+        "lib/intelligence-overview.test.ts#proprietà: «No» richiede tutte e quattro le letture riuscite e nessun percorso aperto"
+      ],
+      "modelli": []
+    },
+    "K11": {
+      "invariante": "Al confine, validazione e normalizzazione sono idempotenti e rifiutano ciò che è fuori contratto senza troncare o indovinare.",
+      "condizione": [],
+      "proprieta": [
+        "lib/api-schemas/prescriptions.property.test.ts#property: prescription create schemas reject empty or non-string supplied IDs and preserve opaque IDs",
+        "lib/api-schemas/prescriptions.property.test.ts#property: service prescription item schemas accept only exact safe integer ordinals without truncating fractions or prefixes",
+        "lib/api-schemas/prescriptions.property.test.ts#property: readBoundedJsonBody enforces exact UTF-8 byte limits without accepting oversized payloads",
+        "lib/api-schemas/prescriptions.property.test.ts#property: readBoundedJsonBody handles empty-object mode and aborted signals",
+        "lib/api-schemas/prescriptions.property.test.ts#property: parseStrictJson rejects duplicate keys when exported",
+        "lib/api-schemas/attachments.property.test.ts#property: attachmentCreateSchema rejects empty or non-string explicit IDs and admits valid synthetic payloads",
+        "lib/terminology.property.test.ts#property: normalizeAifaSearchText and normalizeTerminologySystem are idempotent across arbitrary strings",
+        "lib/terminology.property.test.ts#property: static catalog search is deterministic, bounded by limit, and every result resolves back by code",
+        "lib/patient-identity.property.test.ts#property: exact STP/ENI 13-digit codes are inferred as stp/eni and normalizeIdentifierValue is idempotent",
+        "lib/patient-diary-metadata.property.test.ts#property: patientDiaryWorkflowState always returns a closed state string for any string including inherited object keys",
+        "lib/patient-diary-metadata.property.test.ts#property: patientDiarySource always returns a closed source label string for any setting including inherited object keys",
+        "lib/patient-diary-metadata.property.test.ts#property: therapy and checkup status normalizers always return closed status values for any string including inherited object keys",
+        "lib/patient-diary-metadata.property.test.ts#property: presentAccount planLabel always returns a closed string label for any plan string including inherited object keys",
+        "lib/ai-task-contracts.property.test.ts#property: fragment scan character visits remain linearly bounded on unclosed opener families",
+        "lib/ai-task-contracts.property.test.ts#property: duplicate reserved task keys are rejected across all task parsers without legacy rescue",
+        "lib/ai-task-contracts.property.test.ts#property: smart import degrades missing confidence to low and keeps envelope usability strict",
+        "lib/ai-task-contracts.property.test.ts#property: valid modern envelopes embedded in markdown fences are detected and parsed deterministically",
+        "lib/fhir/clinical-adapter.property.test.ts#property: toFhirObservation rejects every non-integer scale score",
+        "lib/fhir/clinical-adapter.property.test.ts#property: toFhirObservation preserves every valid int32 scale score including zero",
+        "lib/fhir/clinical-adapter.property.test.ts#property: toFhirCondition omits code.coding for unsupported diagnosis systems and emits coding only for ICD-9/10/11",
+        "components/clinical-markdown.property.test.ts#un testo accettato come paragrafo semplice produce lo stesso HTML di react-markdown",
+        "components/clinical-markdown.property.test.ts#i testi clinici comuni senza sintassi Markdown restano paragrafi semplici",
+        "components/clinical-markdown.property.test.ts#la sintassi Markdown passa sempre da react-markdown"
+      ],
+      "modelli": []
+    },
+    "K12": {
+      "invariante": "Nel Dossier una voce (identità, data, codice) è attribuita al paziente solo con riscontro nel documento, mai per vicinanza o etichetta di un altro soggetto.",
+      "condizione": [
+        1
+      ],
+      "proprieta": [
+        "lib/domain/documents/dossier-import.property.test.ts#property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber",
+        "lib/domain/documents/dossier-import.property.test.ts#property: labeled prescriber blocks exclude only the prescriber tax code and match the patient",
+        "lib/domain/documents/dossier-import.property.test.ts#property: TXT filenames and text/plain media types are rejected before dossier extraction",
+        "lib/domain/documents/dossier-import.property.test.ts#property: collectDossierTaxCodes is deterministic across repeated evaluations on synthetic documents",
+        "lib/domain/documents/dossier-import.property.test.ts#property: a tax code repeated outside any explicit professional label is never excluded as professional_cf",
+        "lib/domain/documents/dossier-import.property.test.ts#property: a professional label separated from the tax code by unrelated lines never marks it as professional_cf",
+        "lib/domain/documents/dossier-import.property.test.ts#property: clinical abbreviations preserve the family subject of a diagnosis",
+        "lib/domain/documents/dossier-import.property.test.ts#property: punctuation alone cannot attribute family ICD codes to the patient",
+        "lib/pdf-service.property.test.ts#property: birth labels do not borrow a later report or checkup date",
+        "lib/pdf-service.property.test.ts#property: two consecutive date markers do not act as one birth-date marker"
+      ],
+      "modelli": [
+        "docs/formal/document-create-tuple/DocumentCreateTuple.tla"
+      ]
+    },
+    "K13": {
+      "invariante": "Date e fusi: un istante o un giorno civile resta lo stesso attraverso fusi e formati, e un valore non data non viene mai convertito in una data.",
+      "condizione": [],
+      "proprieta": [
+        "lib/worklist-todo.property.test.ts#property: any pending control with a coerced non-date or invalid date fails closed as unavailable",
+        "lib/worklist-todo.property.test.ts#property: valid worklist controls conserve pending counts per patient and pick the earliest due date",
+        "lib/api-v1-clinical-write-normalization.property.test.ts#property: clinical write normalizers reject coerced non-date input types instead of turning them into 1970 timestamps",
+        "lib/api-v1-clinical-write-normalization.property.test.ts#property: clinical write normalizers accept valid ISO dates across leap years and preserve exact timestamps",
+        "lib/fhir/bundle-mapper.property.test.ts#property: FHIR bundles preserve the supplied export instant across UTC and local offsets",
+        "lib/population-demographics.property.test.ts#property: population demographics conserve active patient counts across civil time zones and age ranges",
+        "lib/pdf-service.property.test.ts#property: labelled birth dates with a place keep the exact UTC civil day",
+        "lib/pdf-service.property.test.ts#property: an impossible birth day is never rolled into the following month",
+        "lib/db-attachment-create.property.test.ts#property: an attachment creation leaves any client date out of the request"
+      ],
+      "modelli": []
+    },
+    "K14": {
+      "invariante": "Ciò che il medico legge è testo tipizzato e coerente con lo stato: niente messaggi tecnici grezzi, conteggi, flessioni e destinazioni fedeli.",
+      "condizione": [],
+      "proprieta": [
+        "lib/format-count.property.test.ts#property: count templates substitute every placeholder and choose the right inflection",
+        "lib/domain/documents/patient-review-queue-summary.property.test.ts#property: review queue counts agree with the singular or plural across document rows",
+        "lib/patient-module-rail-mapping.property.test.ts#property: every patient section preserves its visible destination and optional counters",
+        "lib/patient-module-rail-mapping.property.test.ts#property: the combined identity rail cannot omit the clinical and administrative sections",
+        "lib/patient-workspace.property.test.ts#property: appointment completion and cancellation consistently map to distinct semantic signals",
+        "lib/settings-navigation.property.test.ts#property: quick-jump finds the WHO catalogue across acronyms, case and spacing",
+        "lib/settings-navigation.property.test.ts#property: every previous label or keyword finds its page across case and spacing",
+        "lib/settings-navigation.property.test.ts#property: the product name Intelligence Fabric still leads to its page",
+        "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results"
+      ],
+      "modelli": []
+    }
+  },
+  "difetti": [
+    {
+      "sha": "16346a5a414638f43d8b18083a18683498b676bc",
+      "classe": "K1",
+      "stato": "provato",
+      "proprieta": "lib/patient-workspace.property.test.ts#property: identical times and titles retain distinct appointment identities",
+      "seme": 2026112993
+    },
+    {
+      "sha": "4ac3c987f80106c20258bac5f89140137149c244",
+      "classe": "K1",
+      "stato": "provato",
+      "proprieta": "lib/patient-identity.property.test.ts#property: valid Italian fiscal codes starting with STP or ENI are inferred as cf, never stp or eni",
+      "seme": 2026112934
+    },
+    {
+      "sha": "0ec64b803144f081af7b4e91fcf9dbf2a4127f19",
+      "classe": "K7",
+      "stato": "provato",
+      "proprieta": "lib/terminology.property.test.ts#property: validateAifaManifestInput admits only official HTTPS aifa.gov.it URLs without credentials",
+      "seme": 2026112940
+    },
+    {
+      "sha": "12b18ebbf86b05e58f20335fe171e7576806279b",
+      "classe": "K7",
+      "stato": "provato",
+      "proprieta": "lib/ai-providers/ollama-supported-version-label.property.test.ts#property: local runtime support text retains ${version} and earlier qualified versions",
+      "seme": 2026113001
+    },
+    {
+      "sha": "3372837fc85885c91c1897bada957454af32bc3c",
+      "classe": "K7",
+      "stato": "provato",
+      "proprieta": "lib/ai-providers/ollama-supported-version-label.property.test.ts#property: local runtime support text retains ${version} and earlier qualified versions",
+      "seme": 2026113001
+    },
+    {
+      "sha": "3d68332a5ad6d0a03ce000149683db241106f0ad",
+      "classe": "K7",
+      "stato": "provato",
+      "proprieta": "lib/ai-providers/ollama-supported-version-label.property.test.ts#property: local runtime support text retains ${version} and earlier qualified versions",
+      "seme": 2026113001
+    },
+    {
+      "sha": "0ee3d6478ceb08c5494c6c6acff4124918b70e78",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-legacy-orphans.property.test.ts#property: migration preserves preexisting orphan rows and keeps the archive usable",
+      "seme": 2026113002
+    },
+    {
+      "sha": "5b90917f4015cc1547ae0753876f4d7335a9f254",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/db-server-first-start.property.test.ts#property: a first start creates the tables used by the workspace",
+      "seme": 2026113004
+    },
+    {
+      "sha": "60f309dc485fe0a31fa5015705159236608d1212",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/backup-artifact.property.test.ts#property: parseBackupArtifact rejects non-plain-object roots",
+      "seme": 2026112956
+    },
+    {
+      "sha": "7545ad79e10d044f99bc927e5f24360039d7f3d5",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/backup-artifact.property.test.ts#property: backup artifact rejects partial attachment currentness tuples",
+      "seme": 2026112957
+    },
+    {
+      "sha": "a647cafb9f112008bf17de939ccb650e1dcfd61e",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/backup-artifact.property.test.ts#property: backup artifact rejects patients with unknown ambulatory memberships or invalid membership timestamps",
+      "seme": 2026112956
+    },
+    {
+      "sha": "b39eb4ebed8266be8cea4e523ac2b789e8fca02d",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-repair.property.test.ts#property: sqlite backup and replace preserve committed WAL rows and enforce owner-only permissions",
+      "seme": 2026112975
+    },
+    {
+      "sha": "bc3db5fead810174e0e4b381b161ef10effc4563",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-schema-shape.property.test.ts#property: quoted SQLite temporal column names stay distinct from unquoted special CHECK expressions",
+      "seme": 2026112954
+    },
+    {
+      "sha": "ce1f03515bf6705e032394a74bd04b83af23b2b8",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-schema-shape.property.test.ts#property: equivalent SQLite NOT NULL DEFAULT ordering and index quoting produce zero schema differences",
+      "seme": 2026112953
+    },
+    {
+      "sha": "d80876011ded327b2a425f08f46b0f2cd45095ac",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-first-install.property.test.ts#property: first installation accepts unrelated runtime files and leaves them intact",
+      "seme": 2026112998
+    },
+    {
+      "sha": "ea49372394c512df973ed0e7c664d672bcfdbc42",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/backup-artifact.property.test.ts#property: backup artifact rejects partial attachment currentness tuples",
+      "seme": 2026112956
+    },
+    {
+      "sha": "f835b61436ddc89b3b4221d393f6c0dfca68fa73",
+      "classe": "K8",
+      "stato": "provato",
+      "proprieta": "lib/sqlite-schema-shape.property.test.ts#property: equivalent SQLite DDL quoting, built-in type casing, and default FK actions produce zero schema differences",
+      "seme": 2026112953
+    },
+    {
+      "sha": "e43ce13e6d867212f037d4411fbae1d92085f0e0",
+      "classe": "K9",
+      "stato": "provato",
+      "proprieta": "lib/backup-restore-key-check.property.test.ts#property: defensive denial when any sealed contract field uses a different key after valid records",
+      "seme": 2026112903
+    },
+    {
+      "sha": "25d910d986fc379a2430dc93d85be342a6d8c7b7",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/fhir/clinical-adapter.property.test.ts#property: toFhirObservation preserves every valid int32 scale score including zero",
+      "seme": 2026112938
+    },
+    {
+      "sha": "3ba383a431f15fc8c85b7810c46085eac10ac5ab",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/fhir/clinical-adapter.property.test.ts#property: toFhirObservation rejects every non-integer scale score",
+      "seme": 2026112936
+    },
+    {
+      "sha": "5b28c14b304bc9b7d2a07b09715ac779181f2c0a",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/api-schemas/attachments.property.test.ts#property: attachmentCreateSchema rejects empty or non-string explicit IDs and admits valid synthetic payloads",
+      "seme": 2026112951
+    },
+    {
+      "sha": "ea42f64a2bd4858f2fc1bf4a3b2b61ebb7ee707e",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/fhir/clinical-adapter.property.test.ts#property: toFhirCondition omits code.coding for unsupported diagnosis systems and emits coding only for ICD-9/10/11",
+      "seme": 2026112937
+    },
+    {
+      "sha": "ef6c4f9f77a05fdc9985dbc5ede7a8829c5d9d88",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/ai-task-contracts.property.test.ts#property: duplicate reserved task keys are rejected across all task parsers without legacy rescue",
+      "seme": 2026112972
+    },
+    {
+      "sha": "fabc82401f4c567e88637011b322065f0351325f",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/api-schemas/prescriptions.property.test.ts#property: prescription create schemas reject empty or non-string supplied IDs and preserve opaque IDs",
+      "seme": 2026112931
+    },
+    {
+      "sha": "fee27674f7625cfbd9bdab742b650fcef1a91492",
+      "classe": "K11",
+      "stato": "provato",
+      "proprieta": "lib/api-schemas/prescriptions.property.test.ts#property: service prescription item schemas accept only exact safe integer ordinals without truncating fractions or prefixes",
+      "seme": 2026112931
+    },
+    {
+      "sha": "0b2c4a4719d7ca141bd4dc8a84bfc45038748662",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: labeled prescriber blocks exclude only the prescriber tax code and match the patient",
+      "seme": 2026112903
+    },
+    {
+      "sha": "2e3408f1a4cd925d48426e88a5ef0d85e267e9d7",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/pdf-service.property.test.ts#property: two consecutive date markers do not act as one birth-date marker",
+      "seme": 2026112993
+    },
+    {
+      "sha": "40099de8f29e53654d1acfcc530fed50092e423a",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: TXT filenames and text/plain media types are rejected before dossier extraction",
+      "seme": 2026112904
+    },
+    {
+      "sha": "4578b971ccc3349f4a05b53ec97b01db85af3c44",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber",
+      "seme": 2026112901
+    },
+    {
+      "sha": "53912224750de33eda16ac8891ef37e35fd391c0",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: punctuation alone cannot attribute family ICD codes to the patient",
+      "seme": 2026112908
+    },
+    {
+      "sha": "5a8210c771d8df04362b4a9449fe220ee886e959",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: a tax code repeated outside any explicit professional label is never excluded as professional_cf",
+      "seme": 2026112903
+    },
+    {
+      "sha": "88cb12c9faec92d1d8cc9acc07383b165a45f4e2",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/dossier-import.property.test.ts#property: clinical abbreviations preserve the family subject of a diagnosis",
+      "seme": 2026112907
+    },
+    {
+      "sha": "dc53b83553bbd3f8c1d1c65aabc6aa87651d413a",
+      "classe": "K12",
+      "stato": "provato",
+      "proprieta": "lib/pdf-service.property.test.ts#property: birth labels do not borrow a later report or checkup date",
+      "seme": 2026112992
+    },
+    {
+      "sha": "4b19a1e78198507ba1dc7f7049e4ca349d262997",
+      "classe": "K13",
+      "stato": "provato",
+      "proprieta": "lib/api-v1-clinical-write-normalization.property.test.ts#property: clinical write normalizers reject coerced non-date input types instead of turning them into 1970 timestamps",
+      "seme": 2026112940
+    },
+    {
+      "sha": "5be4b1cefd82f934d2352ef501457e1c6bfbfafb",
+      "classe": "K13",
+      "stato": "provato",
+      "proprieta": "lib/db-attachment-create.property.test.ts#property: an attachment creation leaves any client date out of the request",
+      "seme": 2026113005
+    },
+    {
+      "sha": "81087f35a9c87493e9510f4c9dfbbd9df02c4097",
+      "classe": "K13",
+      "stato": "provato",
+      "proprieta": "lib/worklist-todo.property.test.ts#property: any pending control with a coerced non-date or invalid date fails closed as unavailable",
+      "seme": 2026112902
+    },
+    {
+      "sha": "9600667fcd4819ccfdf5e901d819ebd738918b2a",
+      "classe": "K13",
+      "stato": "provato",
+      "proprieta": "lib/fhir/bundle-mapper.property.test.ts#property: FHIR bundles preserve the supplied export instant across UTC and local offsets",
+      "seme": 2026112996
+    },
+    {
+      "sha": "ccb3a196cd72a4bd7d620849b0f1bc938dbcea87",
+      "classe": "K13",
+      "stato": "provato",
+      "proprieta": "lib/pdf-service.property.test.ts#property: an impossible birth day is never rolled into the following month",
+      "seme": 2026112990
+    },
+    {
+      "sha": "1112c57ee302654659c331c3e957f174c1c0f863",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/format-count.property.test.ts#property: count templates substitute every placeholder and choose the right inflection",
+      "seme": 2026112992
+    },
+    {
+      "sha": "116da439ecccbbbc555a0d2837264fe7661ca4c9",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/settings-navigation.property.test.ts#property: quick-jump finds the WHO catalogue across acronyms, case and spacing",
+      "seme": 2026112991
+    },
+    {
+      "sha": "39bc5f1960ee567e0de1a7dc8f4a25fd8cdfb4fb",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/patient-workspace.property.test.ts#property: appointment completion and cancellation consistently map to distinct semantic signals",
+      "seme": 2026112994
+    },
+    {
+      "sha": "3c0db2f74738d1e1fdd135187b1b4a1a1c6db316",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/patient-module-rail-mapping.property.test.ts#property: every patient section preserves its visible destination and optional counters",
+      "seme": 2026112994
+    },
+    {
+      "sha": "52466dc922d5aa8e9777b0c6f8e559d15dfb776b",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/settings-navigation.property.test.ts#property: the product name Intelligence Fabric still leads to its page",
+      "seme": 2026112992
+    },
+    {
+      "sha": "804a789e7cc6dd6a4a909bd048344276cd287bd8",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results",
+      "seme": 2026112993
+    },
+    {
+      "sha": "abf7f90f33bd523743464420edaf371fbda5e47e",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/domain/documents/patient-review-queue-summary.property.test.ts#property: review queue counts agree with the singular or plural across document rows",
+      "seme": 2026112997
+    },
+    {
+      "sha": "c8570d4069755fea7928e2c61cd12d01e560884c",
+      "classe": "K14",
+      "stato": "provato",
+      "proprieta": "lib/patient-module-rail-mapping.property.test.ts#property: the combined identity rail cannot omit the clinical and administrative sections",
+      "seme": 2026112994
+    }
+  ]
+}

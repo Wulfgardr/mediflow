@@ -15,6 +15,7 @@ export const guardManifest = 'scripts/repository-guards.json';
 const setup = 'npm ci && npm run prepare:dependencies';
 const baseRefDefault = 'origin/main';
 const baseRefCommands = new Set([
+    'npm run check:defect-registry -- --base-ref origin/main',
     'npm run check:openapi:drift -- --base-ref origin/main',
     'npm run check:privacy-sentinels -- --base-ref origin/main',
     'git diff --check --merge-base origin/main',
