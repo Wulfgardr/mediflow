@@ -45,7 +45,7 @@ export type OrdinaryGovernanceSnapshot = Readonly<{ settings: OrdinaryCloudSetti
 /** Installation is an operator-owned local artifact, never an HTTP parameter.
  * File contents locate already installed assets; pins and worker observation
  * determine identity. This function neither installs nor promotes a model. */
-export function readOrdinaryRedactionInstallation(): Readonly<{ configuration: OrdinaryRunnerConfiguration; identity: RedactionRuntimeIdentity; descriptorSha256: string }> {
+function readOrdinaryRedactionInstallation(): Readonly<{ configuration: OrdinaryRunnerConfiguration; identity: RedactionRuntimeIdentity; descriptorSha256: string }> {
     const readiness = getAiRolloutReadinessArtifactPaths('redaction');
     const descriptor = json(path.join(readiness.directory, 'runtime.json'));
     const c = descriptor.value;

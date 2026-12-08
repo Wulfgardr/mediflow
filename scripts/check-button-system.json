@@ -1,6 +1,5 @@
 {
   "app/mockups/commands/page.tsx": 4,
-  "app/mockups/scheda/page.tsx": 1,
   "app/patients/[id]/edit/page.tsx": 4,
   "components/ai-patient-insight.tsx": 7,
   "components/app-startup-screen.tsx": 1,

@@ -376,9 +376,6 @@
   "app/diary/page.tsx": {
     "exact-optional-property-types": 1
   },
-  "app/mockups/scheda/page.tsx": {
-    "type-assertion": 2
-  },
   "app/page.tsx": {
     "exact-optional-property-types": 1,
     "type-assertion": 2
@@ -4926,14 +4923,6 @@
     "no-unchecked-indexed-access": 3,
     "type-assertion": 4
   },
-  "lib/reference-data/icd11-who-credential-lease.test.ts": {
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 6
-  },
-  "lib/reference-data/icd11-who-credential-lease.ts": {
-    "catch-discards-error": 11,
-    "type-assertion": 22
-  },
   "lib/reference-data/icd11-who-http-route.test.ts": {
     "type-assertion": 1
   },
@@ -4967,13 +4956,6 @@
   "lib/reference-data/icd11-who-official-search-parser.ts": {
     "catch-discards-error": 3
   },
-  "lib/reference-data/icd11-who-production-runtime.test.ts": {
-    "type-assertion": 5
-  },
-  "lib/reference-data/icd11-who-production-runtime.ts": {
-    "catch-discards-error": 6,
-    "type-assertion": 7
-  },
   "lib/reference-data/icd11-who-production.test.ts": {
     "no-unchecked-indexed-access": 20,
     "type-assertion": 4
@@ -4982,13 +4964,6 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 4,
     "type-assertion": 1
-  },
-  "lib/reference-data/icd11-who-service.test.ts": {
-    "type-assertion": 4
-  },
-  "lib/reference-data/icd11-who-service.ts": {
-    "catch-discards-error": 7,
-    "type-assertion": 8
   },
   "lib/reference-data/prosthetics-catalog-backup.ts": {
     "catch-discards-error": 1,
