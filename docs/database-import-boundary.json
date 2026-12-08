@@ -644,17 +644,6 @@
       "classification": "legacy-node-http"
     },
     {
-      "file": "app/api/v1/exemptions/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
       "file": "app/api/v1/patients/[id]/checkups/[checkupId]/route.ts",
       "target": "lib/db-server.ts",
       "capability": "server:lib/db-server.ts",

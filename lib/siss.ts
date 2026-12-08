@@ -135,17 +135,3 @@ export async function completeSissPortalHandoff(input: SissPortalHandoffInput): 
         message: input.successMessage ?? `CF "${normalizedText}" copiato! Incollalo nel modulo SISS (Cmd+V).`,
     };
 }
-
-/**
- * Opens the official Prescrittivo Regionale (PRREG) web application and copies
- * the patient's CF to clipboard.
- * @param codiceFiscale - The patient's Codice Fiscale
- * @returns Result object with success status and user-friendly message
- */
-export async function openSissPrescrizione(codiceFiscale: string): Promise<OpenSissResult> {
-    return await completeSissPortalHandoff({
-        handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
-        clipboardText: codiceFiscale,
-        successMessage: `CF "${codiceFiscale.trim().toUpperCase()}" copiato! Incollalo nel Prescrittivo Regionale (PRREG) (Cmd+V).`,
-    });
-}

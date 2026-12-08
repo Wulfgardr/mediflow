@@ -212,17 +212,3 @@ export async function getAIInsightRuntimeSettings(options: {
         patientComplexityScore: options.patientComplexityScore,
     });
 }
-
-export async function saveAIInsightStoredSettings(settings: {
-    mode: AIInsightMode;
-    manualConfig: AIInsightManualConfig;
-}): Promise<void> {
-    const { db } = await import('./db');
-    const sanitizedManualConfig = sanitizeAIInsightManualConfig(settings.manualConfig);
-
-    await db.settings.put({ key: AI_INSIGHT_MODE_KEY, value: settings.mode });
-    await db.settings.put({
-        key: AI_INSIGHT_MANUAL_CONFIG_KEY,
-        value: JSON.stringify(sanitizedManualConfig),
-    });
-}

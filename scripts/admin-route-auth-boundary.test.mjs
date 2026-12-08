@@ -74,7 +74,6 @@ test('backup restore rejects cross-port and text/plain transport before prefligh
             ['../blocked-restore-response', responseUrl],
             ['@/lib/server-error-log', ${JSON.stringify(toDataModule(`export { logServerError } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib/server-error-log.ts')).href)};`))}],
             ['@/lib/backup-restore-receipt', ${JSON.stringify(toDataModule("export function parseRestoreIntent() { return { id: 'synthetic', expectedSnapshot: 'a'.repeat(64), expectedSourceChecksum: 'b'.repeat(64) }; } export function readRestorePreview() { return { expectedSnapshot: 'a'.repeat(64), excludedRetiredPatients: 0 }; }"))}],
-            ['@/lib/security/loopback-ingress.mjs', ${JSON.stringify(toDataModule("export function isLocalClientSession() { return false; }"))}],
             ['next/server', ${JSON.stringify(toDataModule("export const NextResponse = Response;"))}],
             ['@/lib/db-server', ${JSON.stringify(toDataModule("export const dbServer = { transaction() { globalThis.dbCalls = (globalThis.dbCalls ?? 0) + 1; throw new Error('database touched'); } };"))}],
             ['@/lib/schema', ${JSON.stringify(toDataModule(`export const ${[

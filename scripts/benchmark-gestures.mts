@@ -468,7 +468,7 @@ async function httpGestures(origin: string, requests: ServerRequest[], cohort: C
       const deriveStart = performance.now();
       const material = await deriveUnlockMaterial(passphrase, Buffer.from(bootstrap.unlock.salt, 'base64'));
       phases.kdfMs = performance.now() - deriveStart;
-      const login = await readJson(await client.post('/api/auth/local-client/login', {
+      const login = await readJson(await client.post('/api/auth/login', {
         headers: { ...admission, 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() },
         data: JSON.stringify({ username, verifier: material.verifier }),
       }), 200, phases);

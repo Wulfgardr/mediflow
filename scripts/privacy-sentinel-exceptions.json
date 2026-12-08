@@ -58,5 +58,10 @@
     "file": "lib/reference-data/icd11-who-service.test.ts",
     "sentinel": "diabetes",
     "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoReferenceDataService non esiste più."
+  },
+  {
+    "file": "lib/document-router-control-flow-audit.test.ts",
+    "sentinel": "/rawMarkdown|fileName|summary|Mario Rossi/i",
+    "reason": "Rimosso insieme a lib/document-router-control-flow-audit.ts e alla rotta ai/document-router-audit senza client (WUL-1004): il registro ombra del router documentale non esiste più."
   }
 ]
