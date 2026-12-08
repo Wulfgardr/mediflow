@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
+import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
 import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from '../lib/domain/documents/fixtures/dossier-prescription-fixture.ts';
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
@@ -1100,7 +1100,7 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e lascia in revis
         const narrative = 'Riscontro documentale sintetico.';
         const xml = CDA_XML.replace(' Data referto: 10/01/2025.', '')
             .replace('Passo <content>sintetico</content>. Valore XQ-17.', narrative)
-            .replace('</title>', '</title><statusCode code="completed"/><effectiveTime value="20250110"/>');
+            .replace('</title>', `</title>${CDA_SIGNED_FIRST_VERSION}<effectiveTime value="20250110"/>`);
         const cda = await syntheticCdaPdf([xml], ['Data del referto: 10/01/2025', 'Sezione principale', narrative]);
         const prescription = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
         const cases = [

@@ -13,6 +13,7 @@ const codeSchema = z.strictObject({
     displayName: label.nullable(),
     quantity: z.strictObject({ value: label.min(1), unit: label.min(1) }).optional(),
 });
+const instanceIdentifier = z.strictObject({ root: label.min(1), extension: label.min(1).optional() });
 const sectionSchema = z.strictObject({
     path: xmlPath,
     title: label,
@@ -33,7 +34,13 @@ const structuredSchema = z.strictObject({
         birthTime: label.nullable(),
     }),
     documentDate: cdaHeaderDateSchema.optional(),
-    completion: z.strictObject({ path: z.literal('/ClinicalDocument[1]/statusCode[1]/@code'), value: z.literal('completed') }).optional(),
+    lifecycle: z.strictObject({
+        signature: z.strictObject({ path: z.literal('/ClinicalDocument[1]/legalAuthenticator[1]/signatureCode[1]/@code'), code: z.literal('S') }).optional(),
+        id: instanceIdentifier.optional(),
+        setId: instanceIdentifier.optional(),
+        versionNumber: z.int().min(1).max(999_999_999).optional(),
+        relatedDocuments: z.array(z.string().min(1).max(16)).max(8),
+    }).optional(),
     sections: z.array(sectionSchema).min(1).max(96),
 }).refine((value) => {
     const paths = value.sections.flatMap((section) => [section.path, ...section.codes.map((code) => code.path)]);
@@ -54,6 +61,23 @@ export type DossierCda = z.infer<typeof dossierCdaSchema>;
 export type StructuredCda = z.infer<typeof structuredSchema>;
 export type CdaSection = z.infer<typeof sectionSchema>;
 export type CdaCode = z.infer<typeof codeSchema>;
+
+export type CdaLifecycleReason = 'not_definitive' | 'document_revision';
+
+export function cdaLifecycleReason(source: StructuredCda): CdaLifecycleReason | undefined {
+    const { signature, id, setId, versionNumber, relatedDocuments } = source.lifecycle ?? {};
+    if (!signature || !setId || !versionNumber) return 'not_definitive';
+    if (versionNumber > 1 || relatedDocuments?.length) return 'document_revision';
+    if (id?.root === setId.root && id.extension !== setId.extension) return 'not_definitive';
+}
+
+export function cdaSupersedes(newer: DossierCda | undefined, older: DossierCda | undefined): boolean {
+    if (newer?.status !== 'structured' || older?.status !== 'structured') return false;
+    const [next, previous] = [newer.lifecycle, older.lifecycle];
+    return Boolean(next?.setId && previous?.setId && next.versionNumber && previous.versionNumber
+        && next.setId.root === previous.setId.root && next.setId.extension === previous.setId.extension
+        && next.versionNumber > previous.versionNumber);
+}
 
 export function cdaPassageId(source: StructuredCda, passage: CdaSection | CdaCode): string {
     return `cda2:v1:${source.sourceSha256}:${source.attachmentSha256}:${passage.path}`;

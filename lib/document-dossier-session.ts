@@ -11,7 +11,7 @@ import { cdaDossierFacts, cdaFactIsSupported, dossierCdaReferences } from './dom
 import { readDossierPrescription, verifyDossierPrescriptionRow, type DossierPrescriptionRead,
     type DossierPrescriptionRow } from './domain/documents/dossier-prescription';
 import { cdaIdentityBlock, withCdaTaxCodes } from './domain/documents/dossier-cda-identity';
-import { cdaFactEvidenceSchema, cdaForDossier, type DossierCda } from './domain/documents/pdf-cda-source';
+import { cdaFactEvidenceSchema, cdaForDossier, cdaSupersedes, type DossierCda } from './domain/documents/pdf-cda-source';
 import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
@@ -608,10 +608,11 @@ export async function acquireDossierGroup(
                 : source.unverifiedIdentity === 'pending'
                 ? { key: source.key, status: 'skipped', reason: 'identity_unverified' }
                 : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard, patients, physicianTaxCode);
+        const superseded = group.sources.some(other => other !== source && cdaSupersedes(other.cda, source.cda));
         const acquired = outcome.status === 'stored' || outcome.status === 'reused'
-            ? await acquireStoredDocument(ports, patientId, source, outcome, signal, guard)
+            ? await acquireStoredDocument(ports, patientId, source, outcome, signal, guard, superseded)
             : outcome.status === 'skipped' && outcome.reason === 'already_imported' && ports.acquisition
-                ? await resumeStoredDocument(ports, patientId, source, outcome, signal, guard)
+                ? await resumeStoredDocument(ports, patientId, source, outcome, signal, guard, superseded)
                 : outcome;
         outcomes.push(acquired);
         input.onProgress?.(acquired);
@@ -1584,14 +1585,16 @@ export async function acceptVerifiedAndApply(
 }
 
 async function acquireStoredDocument(ports: DossierPorts, patientId: string, source: DossierDraftSource,
-    outcome: Extract<DossierAcquireOutcome, { status: 'stored' | 'reused' }>, signal: AbortSignal, guard: Guard): Promise<DossierAcquireOutcome> {
+    outcome: Extract<DossierAcquireOutcome, { status: 'stored' | 'reused' }>, signal: AbortSignal, guard: Guard,
+    superseded: boolean): Promise<DossierAcquireOutcome> {
     if (!ports.acquisition || !outcome.verified) return outcome;
     const { attachmentId } = outcome;
     const target = { patientId, attachmentId, sourceSha256: source.sha256 };
     const scope = AbortSignal.any([ports.sessionSignal(), signal]);
-    const review = (reason: 'source_changed' | 'session_changed' | 'write_failed' | 'comparison_changed') =>
+    const review = (reason: 'source_changed' | 'session_changed' | 'write_failed' | 'comparison_changed' | 'superseded_version') =>
         ({ ...outcome, acquisition: { ...target, revision: 0, items: [dossierReview(reason)] } });
     guard();
+    if (superseded) return review('superseded_version');
     if (scope.aborted) return review('session_changed');
     const attachment = (await ports.listAttachments(patientId, scope)).find(item => item.id === attachmentId);
     guard();
@@ -1614,11 +1617,11 @@ async function acquireStoredDocument(ports: DossierPorts, patientId: string, sou
 }
 
 async function resumeStoredDocument(ports: DossierPorts, patientId: string, source: DossierDraftSource,
-    outcome: DossierAcquireOutcome, signal: AbortSignal, guard: Guard): Promise<DossierAcquireOutcome> {
+    outcome: DossierAcquireOutcome, signal: AbortSignal, guard: Guard, superseded: boolean): Promise<DossierAcquireOutcome> {
     const attachments = await ports.listAttachments(patientId, signal);
     const stored = recordsBySha(attachments).get(source.sha256);
     guard();
     if (!stored) return outcome;
     return acquireStoredDocument(ports, patientId, source, { key: source.key, status: 'reused',
-        attachmentId: stored.id, verified: true }, signal, guard);
+        attachmentId: stored.id, verified: true }, signal, guard, superseded);
 }

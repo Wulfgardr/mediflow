@@ -11,6 +11,7 @@ import {
 } from './document-dossier-session';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
+import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
 import { decideByPhysician, readDossierRecord, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
@@ -289,6 +290,42 @@ test('a partially mapped source confirmed by the physician never enters the char
     const applied = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
     assert.equal(applied.stopped, null);
     assert.ok(fixture.counts().clinicalCreates > 0);
+});
+
+test('a CDA2 version superseded by a later one in the same import is kept for review and never reaches the automatic writer', async () => {
+    const narrative = 'Conclusione sintetica da conservare.';
+    const signed = (header: string) => CDA_XML.replace('  <title>', `  ${header}<effectiveTime value="20240229"/><title>`)
+        .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', narrative);
+    const lines = ['Sezione principale', narrative, 'Data del referto: 29/02/2024'];
+    const parent = '<parentDocument><id root="2.25.7001" extension="DOC-1"/></parentDocument>';
+    const later = CDA_SIGNED_FIRST_VERSION.replace('<id root="2.25.7001" extension="DOC-1"/>', '<id root="2.25.7001" extension="DOC-2"/>')
+        .replace('<versionNumber value="1"/>', `<versionNumber value="2"/><relatedDocument typeCode="RPLC">${parent}</relatedDocument>`);
+    const extractions = new Map<string, DossierHostExtraction>();
+    const files: DossierInputFile[] = [];
+    for (const [name, header] of [['prima.pdf', CDA_SIGNED_FIRST_VERSION], ['seconda.pdf', later]] as const) {
+        const bytes = await syntheticCdaPdf([signed(header)], lines);
+        extractions.set(sha(bytes), await extractDossierSourceBytes(bytes));
+        files.push(file(`D/R/${name}`, bytes));
+    }
+    const patients: DossierPatient[] = [{ id: 'pc', firstName: 'Ada', lastName: 'Sintetica', taxCode: CDA_CF, version: 1, diagnoses: [], exemptions: [] }];
+    const { ports } = archive(patients, extractions);
+    const runs: string[] = [];
+    ports.acquisition = {
+        async load() { return null; },
+        async withdraw() { return null; },
+        async run(input) {
+            runs.push(input.fileName);
+            return { patientId: input.patientId, attachmentId: input.attachmentId, sourceSha256: input.sourceSha256, revision: 1,
+                items: [{ itemId: 'section-1', status: 'review', reason: 'document_revision' }] };
+        },
+    };
+    const [group] = await buildDossierInventory(ports, files, live);
+    assert.deepEqual(group.sources.map((item) => item.status), ['ready', 'ready']);
+    const outcomes = await acquireDossierGroup(ports, { group, patientId: 'pc', confirmed: true, ...live });
+    const receipts = outcomes.map((item) => item.status === 'stored' || item.status === 'reused' ? item.acquisition : undefined);
+    assert.deepEqual(receipts[0]?.items, [{ itemId: 'document', status: 'review', reason: 'superseded_version' }]);
+    assert.deepEqual(receipts[1]?.items.map((item) => item.reason), ['document_revision']);
+    assert.deepEqual(runs, ['seconda.pdf']);
 });
 
 test('lock during acquisition stops the batch: no further originals are written', async () => {

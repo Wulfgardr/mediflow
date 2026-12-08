@@ -8,6 +8,10 @@ export const CDA_SUBJECT = `<recordTarget><patientRole>
   <patient><name><given>Ada</given><family>Sintetica</family></name></patient>
 </patientRole></recordTarget>`;
 
+export const CDA_SIGNED_FIRST_VERSION = `<id root="2.25.7001" extension="DOC-1"/><setId root="2.25.7001" extension="DOC-1"/>
+  <versionNumber value="1"/><legalAuthenticator><time value="20240229"/><signatureCode code="S"/>
+  <assignedEntity><id root="2.25.7002" extension="FIRMA-1"/></assignedEntity></legalAuthenticator>`;
+
 export const CDA_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <ClinicalDocument xmlns="urn:hl7-org:v3">
   <typeId root="2.16.840.1.113883.1.3" extension="POCD_HD000040"/>
