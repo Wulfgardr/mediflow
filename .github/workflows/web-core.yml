@@ -59,6 +59,7 @@ jobs:
           npm run verify:local-operation
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run check:strict-types-ratchet
       # La prova di installabilità sul Mac compila con webpack; il launcher ordinario con Turbopack.
       - name: Build with webpack
         run: npm run build -- --webpack

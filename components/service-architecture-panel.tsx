@@ -102,7 +102,7 @@ export default function ServiceArchitecturePanel() {
     }, []);
 
     useEffect(() => {
-        checkServices();
+        void checkServices();
         const interval = setInterval(checkServices, 30000); // Check every 30s
         return () => clearInterval(interval);
     }, [checkServices]);

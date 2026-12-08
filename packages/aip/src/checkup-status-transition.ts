@@ -103,7 +103,7 @@ function opaque(value: unknown): value is object {
 function discardPromise(value: unknown): boolean {
     try {
         if (!isPromise(value)) return false;
-        reflectApply(promiseThen, value, [() => undefined, () => undefined]);
+        void reflectApply(promiseThen, value, [() => undefined, () => undefined]);
         return true;
     } catch { return true; }
 }

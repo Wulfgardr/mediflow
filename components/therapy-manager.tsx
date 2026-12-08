@@ -177,7 +177,7 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
     useEffect(() => {
         if (!therapies || !patient || patient.id !== patientId) return;
         const age = patient.birthDate ? ageInYears(new Date(), new Date(patient.birthDate)) : NaN;
-        statusChange.recover(therapies, `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`);
+        void statusChange.recover(therapies, `${patientDisplayName(patient)}, ${Number.isFinite(age) ? formatCountLabel(age, 'anno', 'anni') : 'età non disponibile'}`);
     }, [therapies, patient, patientId, statusChange]);
 
     useEffect(() => {

@@ -218,7 +218,7 @@ export function createAipOperationRpcHostV1(sourcesValue: unknown) {
             const result = definition.execute(input, controller.signal);
             const value = !types.isProxy(result) && types.isPromise(result)
                 ? await Promise.race([new Promise<unknown>((resolve, reject) => {
-                    Promise.prototype.then.call(result, resolve, reject);
+                    void Promise.prototype.then.call(result, resolve, reject);
                 }), new Promise<never>((_resolve, reject) => controller.signal.addEventListener('abort',
                     () => reject(new Error('terminal')), { once: true }))])
                 : result;

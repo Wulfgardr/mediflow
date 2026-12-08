@@ -110,7 +110,7 @@ export class LocalVoiceRecorder {
     private enqueue = (pcm: Uint8Array) => {
         if (this.disposed) { pcm.fill(0); return; }
         this.blocks.push(pcm);
-        if (this.sending) this.pump();
+        if (this.sending) void this.pump();
     };
 
     private pump() {

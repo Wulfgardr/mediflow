@@ -13,6 +13,7 @@
   ["npm run check:api-error-leak","npm run check:api-error-leak -- --self-test"],
   ["npm run test:raw-error-message","npm run check:raw-error-message"],
   ["npm run test:defect-registry","npm run check:defect-registry -- --base-ref origin/main"],
+  ["npm run test:strict-ai-ratchet","npm run check:strict-ai-ratchet"],
   ["npm run check:never-regress","node --test scripts/html-sink-guard.test.mjs"],
   ["npm run test:new-comments","npm run check:new-comments"],
   ["npm run test:use-effect-ratchet","npm run check:use-effect-ratchet"],

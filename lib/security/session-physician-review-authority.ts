@@ -85,7 +85,7 @@ function fail(code: SessionPhysicianReviewAuthorityErrorCode): never {
 const promiseThen = Promise.prototype.then;
 function synchronous<T>(value: T): T {
     if (types.isPromise(value)) {
-        Reflect.apply(promiseThen, value, [undefined, () => undefined]);
+        void Reflect.apply(promiseThen, value, [undefined, () => undefined]);
         return fail('storage_unavailable');
     }
     if (value !== null && (typeof value === 'object' || typeof value === 'function')
