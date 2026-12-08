@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { format } from 'date-fns';
-import { it } from 'date-fns/locale';
+import * as calendar from '../lib/calendar-format.ts';
 import * as metadata from '../lib/patient-diary-metadata.ts';
 import * as scaleHistory from '../lib/scale-history.ts';
 import { prepareScaleSubmission } from '../lib/scale-submission.ts';
@@ -16,7 +15,7 @@ function render(recordedBy?: string | null, extra: Record<string, unknown> = {})
             date: new Date('2020-01-01T08:00:00Z'), createdAt, recordedBy, ...extra } },
         imports: {
             './patient-entry-revisions': { PatientEntryRevisions: ({ children }: { children: unknown }) => children },
-            'date-fns': { format }, 'date-fns/locale': { it }, '@/lib/scale-history': scaleHistory,
+            '@/lib/calendar-format': calendar, '@/lib/scale-history': scaleHistory,
             '@/lib/db': {}, '@/components/ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
             '@/components/patient-sheet-menu': {}, '@/components/ui/lume-filo': {},
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) =>
@@ -29,7 +28,7 @@ function render(recordedBy?: string | null, extra: Record<string, unknown> = {})
         },
     }).render();
 }
-const timestamp = `il ${format(createdAt, 'dd MMMM yyyy', { locale: it })} alle ${format(createdAt, 'HH:mm', { locale: it })}`;
+const timestamp = `il ${calendar.formatCalendarDate(createdAt, 'dd MMMM yyyy')} alle ${calendar.formatCalendarDate(createdAt, 'HH:mm')}`;
 
 test('la scheda riassume il POMA-28 registrato e conserva testo e versione nei dettagli', () => {
     const stored = prepareScaleSubmission(TINETTI_POMA28.id, Object.fromEntries(
