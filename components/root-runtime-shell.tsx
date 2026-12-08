@@ -16,7 +16,7 @@ import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { useAnchorEntryTraversal } from '@/lib/hooks/effects/use-anchor-entry-traversal';
 
-const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8', '/mockups/scheda']);
+const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8']);
 
 const AgentIncomingRunner = dynamic(() => import('@/components/agent-incoming-runner').then(module => module.AgentIncomingRunner), { ssr: false, loading: () => null });
 

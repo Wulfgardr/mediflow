@@ -1,14 +1,5 @@
 [
   {
-    "file": "app/mockups/scheda/page.tsx",
-    "removed": [
-      "Sintesi AI"
-    ],
-    "added": [
-      "Quadro paziente"
-    ]
-  },
-  {
     "file": "app/settings/ai/fabric/page.tsx",
     "removed": [
       "Ollama segue la configurazione e l’ammissione locali. Le preferenze mostrano soltanto le opzioni del catalogo host; salvarle non prova che una funzione sia pronta."

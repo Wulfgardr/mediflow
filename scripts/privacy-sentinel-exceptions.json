@@ -1,1 +1,27 @@
-[]
+[
+  {
+    "file": "lib/reference-data/icd11-who-credential-lease.test.ts",
+    "sentinel": "http",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoCredentialLeaseManager non esiste più."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/synthetic-client|SYNTHETIC_WHO|secret|token/iu",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoProductionRuntime non esiste più."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/icd11-who-server-owner|icd11-who-production-runtime|icd11-who-credential|createIcd11WhoNodeHttpsClient/u",
+    "reason": "Il test della facciata di produzione è spostato invariato in lib/reference-data/icd11-who-production.test.ts (WUL-987)."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/receipt\\.(?:query|entries|description|code)|console\\.|\\bfetch\\b/iu",
+    "reason": "Il test della facciata di produzione è spostato invariato in lib/reference-data/icd11-who-production.test.ts (WUL-987)."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-service.test.ts",
+    "sentinel": "diabetes",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoReferenceDataService non esiste più."
+  }
+]

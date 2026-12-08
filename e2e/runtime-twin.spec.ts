@@ -62,7 +62,7 @@ test.describe('Copertura estesa del gemello', () => {
             await page.waitForTimeout(350);
             await expect(page.getByText('This page could not be found.', { exact: true })).toHaveCount(0);
             await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toHaveCount(0);
-            if (route.includes(patient) && !/\/(?:notes-review|review-pilot)$/.test(route)) {
+            if (route.includes(patient) && !/\/notes-review$/.test(route)) {
                 await expect(page.getByText(patientLabel).filter({ visible: true })
                     .and(page.locator(':not(nav[aria-label="Cartelle aperte"] *)')).first()).toBeVisible();
             }

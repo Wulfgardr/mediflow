@@ -212,7 +212,6 @@ export function decodeProstheticsDocument(base64: string): Buffer {
     if (bytes.toString('base64') !== base64 || bytes.length > Math.min(resolveMaxAttachmentBytes(), 25 * 1024 * 1024)) throw new ProstheticsCatalogError('INVALID_DOCUMENT', 'Originale non valido o superiore al limite consentito.');
     return bytes;
 }
-export type ProstheticsCatalog = ReturnType<typeof createProstheticsCatalog>;
 
 function currentSourceImport(connection: Database.Database, sourceId: string): string {
     const source = connection.prepare('SELECT * FROM prosthetics_catalog_sources WHERE id=?').get(sourceId) as ProstheticsSourceRecord;
