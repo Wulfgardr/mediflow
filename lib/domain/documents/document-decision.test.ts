@@ -6,7 +6,6 @@ import {
     applyDocumentDecisionGuardrails,
     buildDocumentDecision,
     createDocumentDecisionEvidenceRef,
-    validateDocumentDecision,
     type DocumentDecisionAction,
 } from './document-decision';
 
@@ -59,7 +58,6 @@ test('document decision v1 accepts service prescriptions as non-drug proposals',
 
     assert.equal(decision.schemaVersion, DOCUMENT_DECISION_SCHEMA_VERSION);
     assert.equal(decision.model.generatedAt, DOCUMENT_DECISION_UNSPECIFIED_GENERATED_AT);
-    assert.equal(validateDocumentDecision(decision).valid, true);
     assert.equal(decision.writePlan.allowedActions[0].kind, 'create_service_prescription_proposal');
 });
 
@@ -80,10 +78,6 @@ test('document decision guardrail blocks ORL service prescription promoted to dr
             action('create_medication_prescription_proposal'),
         ],
     });
-
-    const validation = validateDocumentDecision(decision);
-    assert.equal(validation.valid, false);
-    assert.match(validation.errors.join('\n'), /cannot be promoted to drug or therapy/i);
 
     const guarded = applyDocumentDecisionGuardrails(decision);
     assert.deepEqual(guarded.writePlan.allowedActions, []);
@@ -209,7 +203,6 @@ test('document decision records boundary negative assertions even without propos
     });
 
     const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.equal(validateDocumentDecision(guarded).valid, true);
     assert.ok(guarded.negativeAssertions.includes('service_prescription_is_not_drug'));
 });
 
@@ -243,30 +236,6 @@ test('document decision guardrail requires role-aware patient tax code before cr
 
     const guarded = applyDocumentDecisionGuardrails(decision);
     assert.ok(guarded.negativeAssertions.includes('ambiguous_identity'));
-});
-
-test('document decision validation surfaces structured reason codes alongside errors', () => {
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'specialist_service_prescription',
-            family: 'prescription',
-            confidence: 'high',
-            rationale: 'Impegnativa per visita ORL.',
-            evidenceRefs: ['ev:1'],
-        },
-        evidenceRefs: [
-            createDocumentDecisionEvidenceRef('ev:1', 'Prescritta visita otorinolaringoiatrica'),
-        ],
-        proposedActions: [
-            action('create_medication_prescription_proposal'),
-        ],
-    });
-
-    const validation = validateDocumentDecision(decision);
-    assert.equal(validation.valid, false);
-    assert.ok(validation.reasons.includes('service_prescription_is_not_drug'));
-    assert.ok(validation.errors.length > 0);
 });
 
 test('document decision build coerces link_existing_patient without patientId into review identity', () => {

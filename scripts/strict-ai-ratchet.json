@@ -3476,9 +3476,6 @@
   "lib/domain/documents/document-evidence-pack.ts": {
     "exact-optional-property-types": 2
   },
-  "lib/domain/documents/document-excerpt.ts": {
-    "no-unchecked-indexed-access": 4
-  },
   "lib/domain/documents/document-flow-browser-boundaries.test.ts": {
     "exact-optional-property-types": 1,
     "type-assertion": 2
@@ -3487,22 +3484,13 @@
     "no-unchecked-indexed-access": 21
   },
   "lib/domain/documents/document-identity-resolution.ts": {
-    "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 7,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 7
   },
   "lib/domain/documents/document-input-normalization.ts": {
     "no-unchecked-indexed-access": 11
   },
   "lib/domain/documents/document-insights-archive.ts": {
     "exact-optional-property-types": 1
-  },
-  "lib/domain/documents/document-intelligence-case-pack.test.ts": {
-    "type-assertion": 2
-  },
-  "lib/domain/documents/document-intelligence-case-pack.ts": {
-    "exact-optional-property-types": 3,
-    "type-assertion": 1
   },
   "lib/domain/documents/document-ocr-queue.ts": {
     "type-assertion": 2
@@ -3513,21 +3501,11 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 3
   },
-  "lib/domain/documents/document-router-control-flow.test.ts": {
-    "type-assertion": 1
-  },
   "lib/domain/documents/document-source-provenance-audit.test.ts": {
     "no-unchecked-indexed-access": 10
   },
   "lib/domain/documents/document-source-provenance-audit.ts": {
     "type-assertion": 2
-  },
-  "lib/domain/documents/document-synthesis-parser.test.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 2
-  },
-  "lib/domain/documents/document-synthesis-parser.ts": {
-    "exact-optional-property-types": 1
   },
   "lib/domain/documents/document-upload-queue.ts": {
     "catch-discards-error": 2
@@ -3681,16 +3659,11 @@
   "lib/domain/documents/patient-document-decision.ts": {
     "exact-optional-property-types": 5
   },
-  "lib/domain/documents/patient-document-review.ts": {
-    "exact-optional-property-types": 10,
-    "no-unchecked-indexed-access": 1
-  },
   "lib/domain/documents/patient-import-decision.test.ts": {
     "no-unchecked-indexed-access": 1
   },
   "lib/domain/documents/patient-import-decision.ts": {
-    "exact-optional-property-types": 10,
-    "no-unchecked-indexed-access": 1
+    "exact-optional-property-types": 10
   },
   "lib/domain/documents/patient-review-queue-summary.test.ts": {
     "exact-optional-property-types": 1,
@@ -3717,9 +3690,6 @@
   },
   "lib/domain/documents/patient-smart-import-matching.test.ts": {
     "no-unchecked-indexed-access": 1
-  },
-  "lib/domain/documents/patient-smart-import-matching.ts": {
-    "exact-optional-property-types": 3
   },
   "lib/domain/documents/patient-smart-import-projection-capture-input.test.ts": {
     "exact-optional-property-types": 3,
@@ -4779,12 +4749,8 @@
     "exact-optional-property-types": 1,
     "type-assertion": 12
   },
-  "lib/pdf-service.test.ts": {
-    "type-assertion": 2
-  },
   "lib/pdf-service.ts": {
-    "exact-optional-property-types": 8,
-    "no-explicit-any": 1,
+    "exact-optional-property-types": 6,
     "no-unchecked-indexed-access": 10
   },
   "lib/plugin-local-ui-work.ts": {
