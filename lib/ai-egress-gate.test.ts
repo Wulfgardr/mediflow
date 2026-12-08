@@ -126,3 +126,10 @@ test('layer one restores each original spelling and literal replacement characte
     const prepared = evaluateEgress({ text, lane: 'clinical', knownIdentifiers: { names: ['Ada', 'A$&B'] } });
     assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
 });
+
+test('an ISO date is redacted like a day/month/year date, also when a time follows it', () => {
+    const text = 'Visita 2026-02-08 alle 10, esame 2026-02-09T08:00, referto 2026/02/10, codice 12026-02-0899, misto 2026/02-11.';
+    const prepared = evaluateEgress({ text, lane: 'clinical' });
+    assert.equal(prepared.redactedText, 'Visita {{DATA_NASCITA_1}} alle 10, esame {{DATA_NASCITA_2}}T08:00, referto {{DATA_NASCITA_3}}, codice 12026-02-0899, misto 2026/02-11.');
+    assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
+});
