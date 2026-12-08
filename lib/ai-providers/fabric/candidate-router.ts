@@ -28,6 +28,7 @@ import {
     type FabricResolution,
     type HostResolvedFabricRequest,
 } from './resolver';
+import { isRecord } from '../../is-record';
 
 type FabricResolutionRequest = Parameters<typeof observeAndResolve>[1];
 
@@ -95,10 +96,6 @@ type CandidateRoutingGateInput = Readonly<{
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VENUE_VALUES: ReadonlySet<string> = new Set(FABRIC_VENUES);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 function snapshotCandidateRoutingInput(input: CandidateRoutingInput): CandidateRoutingInput {
     if (!isRecord(input)) {

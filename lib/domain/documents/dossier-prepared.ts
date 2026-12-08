@@ -30,6 +30,7 @@ import {
     DOSSIER_FACT_TARGET, dossierFactBlockers, dossierFactId, dossierServiceItems, latestAppliedOutcome, unitText,
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
+import { isRecord } from '../../is-record';
 
 export const DOSSIER_PREPARED_SCHEMA = 'mediflow.dossier_prepared_extraction.v1' as const;
 /** Limite del file letto dal browser. */
@@ -95,7 +96,6 @@ export type PreparedCheck = keyof typeof PREPARED_CHECK_LABELS;
 
 const SHA256 = /^[a-f0-9]{64}$/u;
 const ISO = /^\d{4}-\d{2}-\d{2}$/u;
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const str = (value: unknown, max = 20000): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
 function validIso(value: string): boolean {

@@ -3574,7 +3574,6 @@
     "type-assertion": 4
   },
   "lib/domain/documents/dossier-step-entries-contract.ts": {
-    "catch-discards-error": 1,
     "no-unchecked-indexed-access": 3
   },
   "lib/domain/documents/dossier-step-entries-verifier.test.ts": {
@@ -4668,9 +4667,6 @@
   },
   "lib/patient-summary-synthesis-contract.test.ts": {
     "no-unchecked-indexed-access": 2
-  },
-  "lib/patient-summary-synthesis-contract.ts": {
-    "catch-discards-error": 1
   },
   "lib/patient-summary-synthesis-prompt.ts": {
     "type-assertion": 1

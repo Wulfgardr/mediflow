@@ -112,6 +112,7 @@ const nextConfig: NextConfig = {
       "./lib/reference-data/prosthetics-catalog-backup.ts",
       "./lib/reference-data/prosthetics-catalog-contract.ts",
       "./lib/reference-data/prosthetics-import-options.ts",
+      "./lib/is-record.ts",
       "./lib/reference-data/prosthetics-snapshot.ts",
       "./lib/attachment-path.ts",
       "./node_modules/better-sqlite3/package.json",

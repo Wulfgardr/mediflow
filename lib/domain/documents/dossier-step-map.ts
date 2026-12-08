@@ -1,3 +1,5 @@
+import { isRecord } from '../../is-record';
+
 export interface DossierStepBounds {
     readonly x: number;
     readonly y: number;
@@ -38,11 +40,8 @@ export const DOSSIER_MAP_MAX_PAGES = 500;
 export const DOSSIER_MAP_MAX_STEPS = 4_000;
 export const DOSSIER_MAP_MAX_CONTENT_BYTES = 512 * 1024;
 
-const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 export function readDossierStepBounds(value: unknown): value is DossierStepBounds {
-    if (!record(value)) return false;
+    if (!isRecord(value)) return false;
     const { x, y, width, height } = value;
     return typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number'
         && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 && y + height <= 1;
@@ -67,7 +66,7 @@ export function dossierPagedMap(sourceSha256: string, pages: readonly DossierSte
 }
 
 export function readDossierStepMap(value: unknown, sourceSha256?: string): DossierStepMap | undefined {
-    if (!record(value) || value.schemaVersion !== 1 || typeof value.sourceSha256 !== 'string'
+    if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.sourceSha256 !== 'string'
         || !SHA256.test(value.sourceSha256)
         || (sourceSha256 !== undefined && value.sourceSha256 !== sourceSha256)) return undefined;
     const digest = value.sourceSha256;
@@ -84,7 +83,7 @@ export function readDossierStepMap(value: unknown, sourceSha256?: string): Dossi
         const steps: DossierStep[] = [];
         let variant: string | null | undefined;
         for (const [index, item] of raw.entries()) {
-            if (!record(item) || typeof item.id !== 'string' || typeof item.text !== 'string'
+            if (!isRecord(item) || typeof item.id !== 'string' || typeof item.text !== 'string'
                 || item.text.length > DOSSIER_MAP_MAX_CONTENT_BYTES
                 || (textBytes += encoder.encode(item.text).byteLength) > DOSSIER_MAP_MAX_CONTENT_BYTES || !item.text.trim()
                 || (item.bounds !== null && (!readDossierStepBounds(item.bounds) || page === null))) return undefined;
@@ -107,7 +106,7 @@ export function readDossierStepMap(value: unknown, sourceSha256?: string): Dossi
         let previousEnd = 0;
         for (const [index, raw] of (value.steps as unknown[]).entries()) {
             const step = steps[index];
-            if (!record(raw) || typeof raw.start !== 'number' || typeof raw.end !== 'number'
+            if (!isRecord(raw) || typeof raw.start !== 'number' || typeof raw.end !== 'number'
                 || !Number.isSafeInteger(raw.start) || !Number.isSafeInteger(raw.end)
                 || raw.start < previousEnd || raw.end !== raw.start + step.text.length
                 || raw.end > DOSSIER_MAP_MAX_CONTENT_BYTES) return undefined;
@@ -122,7 +121,7 @@ export function readDossierStepMap(value: unknown, sourceSha256?: string): Dossi
     const pages: DossierStepPage[] = [];
     for (const [index, item] of value.pages.entries()) {
         const page = index + 1;
-        if (!record(item) || item.page !== page || (item.coverage !== undefined && item.coverage !== 'partial')) return undefined;
+        if (!isRecord(item) || item.page !== page || (item.coverage !== undefined && item.coverage !== 'partial')) return undefined;
         const steps = readSteps(item.steps, page);
         if (!steps) return undefined;
         const status = dossierStepPageStatus(steps);

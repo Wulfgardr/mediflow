@@ -32,6 +32,7 @@ import {
     buildDocumentParseEvidenceArtifact,
     parseDocumentParseEvidenceArtifactSnapshot,
 } from './document-parse-evidence-artifact';
+import { isRecord } from '../../is-record';
 
 export const DOSSIER_SCHEMA_VERSION = 'mediflow.document_dossier.v1' as const;
 export const DOSSIER_RECEIPT_SCHEMA_VERSION = 'mediflow.document_dossier_receipt.v1' as const;
@@ -1294,7 +1295,6 @@ export interface DossierRecord {
 }
 
 const SHA256 = /^[a-f0-9]{64}$/u;
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Impronta sincrona del contenuto deciso di un fatto (non è una firma: rileva cambiamenti). */
 export function dossierFactFingerprint(fact: DossierFact): string {
