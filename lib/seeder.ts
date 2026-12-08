@@ -128,49 +128,49 @@ function generateTaxCode(): string {
 // --- Generators ---
 
 async function generatePDF(type: string, patientName: string, date: Date): Promise<Blob> {
-    // Dynamic import for robustness
-    const mod = await import('jspdf');
-    const JsPDF = (mod as any).jsPDF ?? (mod as any).default ?? mod;
-    const doc = new JsPDF();
-
-    // Ensure fonts/setup if needed
-    // ... existing generation logic ...
+    const { PageSizes, PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const page = pdf.addPage(PageSizes.A4);
+    const mm = 72 / 25.4;
+    const pageHeight = page.getHeight();
+    const black = rgb(0, 0, 0);
+    const gray = rgb(100 / 255, 100 / 255, 100 / 255);
+    let size = 12;
+    let color = black;
+    const text = (value: string, x: number, y: number) => page.drawText(value, { x: x * mm, y: pageHeight - y * mm, size, font, color });
+    const line = (y: number, thickness: number) => page.drawLine({ start: { x: 20 * mm, y: pageHeight - y * mm }, end: { x: 190 * mm, y: pageHeight - y * mm }, thickness: thickness * mm, color: black });
 
     const dateStr = date.toLocaleDateString('it-IT');
 
-    // Header
-    doc.setFontSize(22);
-    doc.setTextColor(40, 40, 100);
-    doc.text("Struttura Sanitaria Sintetica", 20, 20);
+    size = 22;
+    color = rgb(40 / 255, 40 / 255, 100 / 255);
+    text("Struttura Sanitaria Sintetica", 20, 20);
 
-    doc.setFontSize(12);
-    doc.setTextColor(100);
-    doc.text("Dipartimento di Medicina Generale", 20, 28);
+    size = 12;
+    color = gray;
+    text("Dipartimento di Medicina Generale", 20, 28);
 
-    doc.setLineWidth(0.5);
-    doc.line(20, 35, 190, 35);
+    line(35, 0.5);
 
-    // Patient Info
-    doc.setFontSize(14);
-    doc.setTextColor(0);
-    doc.text(`REFERTO: ${type.toUpperCase()}`, 20, 50);
+    size = 14;
+    color = black;
+    text(`REFERTO: ${type.toUpperCase()}`, 20, 50);
 
-    doc.setFontSize(11);
-    doc.text(`Paziente: ${patientName}`, 20, 60);
-    doc.text(`Data Esame: ${dateStr}`, 20, 66);
-    doc.text(`ID Referto: REF-${randomInt(10000, 99999)}`, 140, 60);
+    size = 11;
+    text(`Paziente: ${patientName}`, 20, 60);
+    text(`Data Esame: ${dateStr}`, 20, 66);
+    text(`ID Referto: REF-${randomInt(10000, 99999)}`, 140, 60);
 
-    // Body based on type
-    doc.setFont("helvetica", "normal");
-    doc.text("Quesito Clinico:", 20, 80);
+    text("Quesito Clinico:", 20, 80);
     if (type === 'Esami Ematici') {
-        doc.text("Controllo routine patologia cronica.", 60, 80);
+        text("Controllo routine patologia cronica.", 60, 80);
 
-        doc.setFontSize(10);
+        size = 10;
         let y = 100;
-        doc.text("ESAME", 20, y); doc.text("RISULTATO", 80, y); doc.text("UNITÀ", 120, y); doc.text("RIFERIMENTO", 150, y);
+        text("ESAME", 20, y); text("RISULTATO", 80, y); text("UNITÀ", 120, y); text("RIFERIMENTO", 150, y);
         y += 5;
-        doc.line(20, y, 190, y);
+        line(y, 0.5);
         y += 10;
 
         const labs = [
@@ -183,35 +183,34 @@ async function generatePDF(type: string, patientName: string, date: Date): Promi
 
         labs.forEach((lab) => {
             const isHigh = Number(lab.val) > lab.max;
-            if (isHigh) doc.setTextColor(200, 0, 0); // Red if high
-            doc.text(lab.name, 20, y);
-            doc.text(`${lab.val} ${isHigh ? '*' : ''}`, 80, y);
-            doc.setTextColor(0);
-            doc.text(lab.u, 120, y);
-            doc.text(`< ${lab.max}`, 150, y);
+            color = isHigh ? rgb(200 / 255, 0, 0) : black;
+            text(lab.name, 20, y);
+            text(`${lab.val} ${isHigh ? '*' : ''}`, 80, y);
+            color = black;
+            text(lab.u, 120, y);
+            text(`< ${lab.max}`, 150, y);
             y += 8;
         });
 
-        doc.text("Conclusioni: Parametri sostanzialmente nella norma, salvo evidenziati.", 20, y + 20);
+        text("Conclusioni: Parametri sostanzialmente nella norma, salvo evidenziati.", 20, y + 20);
     } else if (type === 'Visita Specialistica') {
-        doc.text("Valutazione internistica.", 60, 80);
-        doc.text("Anamnesi:", 20, 100);
-        doc.text("Paziente in buone condizioni generali. Riferisce lieve astenia.", 20, 106);
-        doc.text("Esame Obiettivo:", 20, 120);
-        doc.text("Torace: MV fisiologico. Cuore: toni ritmici, pause libere.", 20, 126);
-        doc.text("Addome: trattabile, non dolente. Arti inf: no edemi.", 20, 132);
-        doc.text("Conclusioni:", 20, 145);
-        doc.text("Si consiglia prosecuzione terapia in atto.", 20, 151);
+        text("Valutazione internistica.", 60, 80);
+        text("Anamnesi:", 20, 100);
+        text("Paziente in buone condizioni generali. Riferisce lieve astenia.", 20, 106);
+        text("Esame Obiettivo:", 20, 120);
+        text("Torace: MV fisiologico. Cuore: toni ritmici, pause libere.", 20, 126);
+        text("Addome: trattabile, non dolente. Arti inf: no edemi.", 20, 132);
+        text("Conclusioni:", 20, 145);
+        text("Si consiglia prosecuzione terapia in atto.", 20, 151);
     }
 
-    // Footer
-    doc.line(20, 260, 190, 260);
-    doc.setFontSize(8);
-    doc.setTextColor(100);
-    doc.text(`Generato da MediFlow Data Seeder il ${new Date().toLocaleDateString()}`, 20, 270);
-    doc.text("Documento firmato digitalmente", 150, 270);
+    line(260, 0.5);
+    size = 8;
+    color = gray;
+    text(`Generato da MediFlow Data Seeder il ${new Date().toLocaleDateString()}`, 20, 270);
+    text("Documento firmato digitalmente", 150, 270);
 
-    return doc.output('blob');
+    return new Blob([new Uint8Array(await pdf.save())], { type: 'application/pdf' });
 }
 
 // --- Main Seeder Options ---

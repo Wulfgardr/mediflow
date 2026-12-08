@@ -230,6 +230,10 @@ confermano la correzione. L'endpoint npm audit non ha restituito il rollup
 post-fix per timeout, quindi questo documento non dichiara un audit corrente a
 zero.
 
+Da dicembre 2026 il report PDF è generato con `pdf-lib`: `jspdf`,
+`jspdf-autotable` e i loro override (`dompurify`, `fflate`) non fanno più parte
+del grafo. `fflate@0.8.3` resta come dipendenza diretta.
+
 Un candidato di aggiornamento portava l'audit a zero, ma forzava versioni
 transitive fuori dai range dichiarati e falliva l'installazione
 `strict-peer-deps`. La release 0.8 non assorbe quel workaround.

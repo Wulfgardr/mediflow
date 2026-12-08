@@ -1,90 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import Module from 'node:module';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { buildPatientReport } from './report-service';
 
-type AutoTableCall = {
-    startY: number;
-    head: string[][];
-    body: string[][];
-};
-
-class FakeJsPDF {
-    static instances: FakeJsPDF[] = [];
-    static pageHeight = 160;
-
-    internal = {
-        pageSize: {
-            width: 210,
-            height: FakeJsPDF.pageHeight,
-        },
-    };
-
-    lastAutoTable = { finalY: 0 };
-    pageCount = 1;
-    texts: string[] = [];
-    autoTableCalls: AutoTableCall[] = [];
-    savedFilename?: string;
-
-    constructor() {
-        this.internal.pageSize.height = FakeJsPDF.pageHeight;
-        FakeJsPDF.instances.push(this);
+async function renderReport(
+    patient: unknown,
+    entries: unknown[],
+    lastScales: unknown[],
+    therapies: unknown[],
+    observations: unknown[],
+) {
+    const report = await buildPatientReport(
+        patient as never,
+        entries as never,
+        lastScales as never,
+        therapies as never,
+        observations as never,
+    );
+    const pdf = await getDocument({ data: report.bytes.slice(), verbosity: 0 }).promise;
+    const pages: string[] = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const content = await (await pdf.getPage(pageNumber)).getTextContent();
+        pages.push(content.items.flatMap((item: { str?: string }) => item.str?.trim() ? [item.str.trim()] : []).join(' '));
     }
-
-    setFillColor() { return this; }
-    rect() { return this; }
-    setFontSize() { return this; }
-    setTextColor() { return this; }
-    setFont() { return this; }
-    setDrawColor() { return this; }
-    line() { return this; }
-    roundedRect() { return this; }
-
-    text(value: string | string[]) {
-        this.texts.push(Array.isArray(value) ? value.join('\n') : value);
-        return this;
-    }
-
-    splitTextToSize(value: string, _width: number) {
-        return value.length > 48 ? value.match(/.{1,48}/g) ?? [value] : [value];
-    }
-
-    addPage() {
-        this.pageCount += 1;
-        return this;
-    }
-
-    save(filename: string) {
-        this.savedFilename = filename;
-    }
+    await pdf.destroy();
+    return { filename: report.filename, pages, text: pages.join(' ') };
 }
 
-const moduleWithLoad = Module as unknown as {
-    _load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
-};
-
-const originalLoad = moduleWithLoad._load;
-moduleWithLoad._load = function load(request: string, parent: NodeModule | null, isMain: boolean) {
-    if (request === 'jspdf') {
-        return FakeJsPDF;
-    }
-
-    if (request === 'jspdf-autotable') {
-        return (doc: FakeJsPDF, options: AutoTableCall) => {
-            doc.autoTableCalls.push({
-                startY: options.startY,
-                head: options.head,
-                body: options.body,
-            });
-            doc.lastAutoTable.finalY = options.startY + 10 + (options.body.length * 8);
-        };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-};
-
-process.on('exit', () => {
-    moduleWithLoad._load = originalLoad;
-});
+const count = (text: string, part: string) => text.split(part).length - 1;
 
 test('scale report preserves stored wording and shows only the recorded interpretation version', async () => {
     const { prepareScaleSubmission } = await import('./scale-submission');
@@ -96,38 +39,15 @@ test('scale report preserves stored wording and shows only the recorded interpre
         const legacy = { ...current, id: 'synthetic-legacy', content: 'Originale',
             metadata: { title: 'GDS', score: 6, interpretation: 'Depressione Lieve (6-10)' } };
         const before = JSON.stringify([current, legacy]);
-        const doc = await renderReport({ firstName: 'Synthetic', lastName: 'Scale', diagnoses: [] }, [], [current, legacy], [], []);
-        const rows = doc.autoTableCalls.find(call => call.head[0].includes('Interpretazione'))!.body;
-        assert.equal(rows[0][3], `${submission.metadata.interpretation}\nVersione interpretazione: ${submission.metadata.interpretationVersion}`);
-        assert.equal(rows[1][3], 'Depressione Lieve (6-10)');
+        const { text } = await renderReport({ firstName: 'Synthetic', lastName: 'Scale', taxCode: 'SYNSCL80A01H501U', diagnoses: [] }, [], [current, legacy], [], []);
+        assert.ok(text.includes(`${submission.metadata.interpretation} Versione interpretazione: ${submission.metadata.interpretationVersion}`));
+        assert.ok(text.endsWith('GDS 6 Depressione Lieve (6-10)'));
+        assert.equal(count(text, 'Versione interpretazione:'), 1);
         assert.equal(JSON.stringify([current, legacy]), before);
     }
 });
 
-async function renderReport(
-    patient: unknown,
-    entries: unknown[],
-    lastScales: unknown[],
-    therapies: unknown[],
-    observations: unknown[],
-) {
-    FakeJsPDF.instances = [];
-    const { generatePatientReport } = await import('./report-service');
-    generatePatientReport(
-        patient as never,
-        entries as never,
-        lastScales as never,
-        therapies as never,
-        observations as never,
-    );
-    const doc = FakeJsPDF.instances.at(-1);
-    assert.ok(doc, 'expected one PDF document instance');
-    return doc;
-}
-
 test('generatePatientReport renders ICD, therapy, diary, observations and scales across pages', async () => {
-    FakeJsPDF.pageHeight = 140;
-
     const patient = {
         firstName: 'GIULIA',
         lastName: 'bianchi',
@@ -153,7 +73,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
         date: new Date(`2025-03-${String((index % 9) + 10).padStart(2, '0')}T08:00:00Z`),
         type: 'note',
         title: `Nota ${index}`,
-        content: `Contenuto diario ${index}`,
+        content: `Contenuto diario ${index}.`,
         createdAt: new Date('2025-03-10T00:00:00Z'),
         updatedAt: new Date('2025-03-10T00:00:00Z'),
     }));
@@ -235,42 +155,37 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
         },
     ];
 
-    const doc = await renderReport(patient, diaryEntries, lastScales, therapies, observations);
+    const { filename, pages, text } = await renderReport(patient, diaryEntries, lastScales, therapies, observations);
 
-    assert.ok(doc.texts.includes('Bianchi Giulia'));
-    assert.match(doc.savedFilename ?? '', /^Report_Bianchi_Giulia_\d{4}-\d{2}-\d{2}\.pdf$/);
-    assert.ok(doc.pageCount > 1, 'expected report pagination to add at least one page');
-    assert.ok(doc.texts.includes('Diagnosi ICD'));
-    assert.ok(doc.texts.includes('Terapia Farmacologica Attiva'));
-    assert.ok(doc.texts.includes('Diario Clinico (Ultime Attività)'));
-    assert.ok(doc.texts.includes('Osservazioni Codificate (LOINC + UCUM)'));
-    assert.ok(doc.texts.includes('Valutazioni Recenti (Scale)'));
-    assert.equal(doc.autoTableCalls.length, 5);
-    assert.deepEqual(doc.autoTableCalls[0].body[0], ['ICD-10', 'I10', 'Ipertensione essenziale', '10/03/2025']);
-    assert.equal(doc.autoTableCalls[1].body.length, 1);
-    assert.equal(doc.autoTableCalls[1].body[0][0], 'Ramipril');
-    assert.equal(doc.autoTableCalls[2].body.length, 30);
-    assert.ok(doc.autoTableCalls[2].body.every((row) => row[1] !== 'SCALE'));
-    assert.equal(doc.autoTableCalls[3].body[0][2], '8480-6');
-    assert.equal(doc.autoTableCalls[4].body[0][1], 'MMSE');
-    // P2 records the existing PDF subset, including the 30-entry cap.
-    assert.ok(doc.texts.includes(patient.taxCode));
-    assert.ok(doc.texts.includes(patient.address));
-    assert.ok(doc.texts.includes(patient.phone));
-    assert.ok(doc.texts.includes(patient.caregiver));
-    assert.ok(doc.texts.includes('Note Globali:'));
-    assert.deepEqual(doc.autoTableCalls[1].body[0],
-        ['Ramipril', 'Ramipril', '5 mg/die', 'Controllo pressorio']);
-    assert.deepEqual(doc.autoTableCalls[2].body.map((row) => row[2]),
-        entries.slice(0, 30).map((entry) => entry.content));
-    assert.equal(doc.autoTableCalls[3].body[0][4], '138');
-    assert.equal(doc.autoTableCalls[3].body[0][6], 'Controllo domiciliare');
-}
-);
+    assert.match(filename, /^Report_Bianchi_Giulia_\d{4}-\d{2}-\d{2}\.pdf$/);
+    assert.ok(pages.length > 1, 'expected report pagination to add at least one page');
+    assert.ok(text.includes('Scheda Clinica'));
+    assert.ok(text.includes('Bianchi Giulia'));
+    for (const field of ['Codice Fiscale: BNCGLI80A41H501T', 'Telefono: 3331234567', 'Caregiver: Mario Bianchi',
+        'Indirizzo: Via Roma 1', 'Profilo: Presa in Carico', 'Note Globali:', patient.notes.trim()]) {
+        assert.ok(text.includes(field), field);
+    }
+    const sections = ['Diagnosi ICD', 'Terapia Farmacologica Attiva', 'Diario Clinico (Ultime Attività)',
+        'Osservazioni Codificate (LOINC + UCUM)', 'Valutazioni Recenti (Scale)'];
+    const sectionPositions = sections.map((section) => text.indexOf(section));
+    assert.ok(sectionPositions.every((position, index) => position > (sectionPositions[index - 1] ?? -1)), 'sections keep their order');
+
+    assert.ok(text.includes('Sistema Codice Descrizione Registrata il ICD-10 I10 Ipertensione essenziale 10/03/2025'));
+    assert.ok(text.includes('Ramipril Ramipril 5 mg/die Controllo pressorio'));
+    assert.ok(!text.includes('Farmaco chiuso'));
+    assert.ok(text.includes('13/03/2025 LOINC 8480-6 Pressione sistolica 138 mm[Hg] Controllo domiciliare'));
+    assert.ok(text.includes('11/03/2025 MMSE 28/30 Nella norma'));
+
+    const diaryPositions = entries.slice(0, 30).map((entry) => text.indexOf(entry.content));
+    assert.ok(diaryPositions.every((position, index) => position > (diaryPositions[index - 1] ?? -1)), 'diary rows keep their order');
+    assert.ok(!text.includes(entries[30].content), 'the diary keeps at most 30 entries');
+    assert.equal(count(text, 'NOTE Contenuto diario'), 30);
+    assert.ok(!text.includes('Non deve finire nel diario'));
+    assert.ok(!text.includes('SCALE'));
+    assert.ok(count(text, 'Data Tipo Contenuto') > 1, 'the diary header repeats on every page it spans');
+});
 
 test('generatePatientReport renders explicit empty states when data is missing', async () => {
-    FakeJsPDF.pageHeight = 220;
-
     const patient = {
         firstName: 'Mario',
         lastName: 'Rossi',
@@ -281,22 +196,21 @@ test('generatePatientReport renders explicit empty states when data is missing',
         diagnoses: [],
     };
 
-    const doc = await renderReport(patient, [], [], [], []);
+    const { pages, text } = await renderReport(patient, [], [], [], []);
 
-    assert.equal(doc.autoTableCalls.length, 0);
-    assert.ok(doc.texts.includes('Estemporanea'));
-    assert.ok(doc.texts.includes('Nessuna diagnosi ICD presente.'));
-    assert.ok(doc.texts.includes('Nessuna terapia attiva registrata.'));
-    assert.ok(doc.texts.includes('Nessun elemento nel diario clinico.'));
-    assert.ok(doc.texts.includes('Nessuna osservazione codificata disponibile.'));
-    assert.ok(doc.texts.includes('Nessuna valutazione recente disponibile.'));
-}
-);
+    assert.equal(pages.length, 1);
+    assert.ok(text.includes('Profilo: Estemporanea'));
+    assert.ok(text.includes('Indirizzo: N/D'));
+    assert.ok(text.includes('Nessuna diagnosi ICD presente.'));
+    assert.ok(text.includes('Nessuna terapia attiva registrata.'));
+    assert.ok(text.includes('Nessun elemento nel diario clinico.'));
+    assert.ok(text.includes('Nessuna osservazione codificata disponibile.'));
+    assert.ok(text.includes('Nessuna valutazione recente disponibile.'));
+    assert.ok(!text.includes('Sistema Codice'));
+});
 
 /* WUL-327: lo zero è un punteggio valido e non deve degradare a '-'. */
 test('generatePatientReport rende lo zero valido e conserva il segnaposto per i punteggi assenti', async () => {
-    FakeJsPDF.pageHeight = 220;
-
     const patient = {
         firstName: 'Anna',
         lastName: 'Verdi',
@@ -328,20 +242,29 @@ test('generatePatientReport rende lo zero valido e conserva il segnaposto per i 
         scaleWith('scale-whitespace', '   '),
     ];
 
-    const doc = await renderReport(patient, [], lastScales, [], []);
+    const { text } = await renderReport(patient, [], lastScales, [], []);
 
-    assert.equal(doc.autoTableCalls.length, 1);
-    const scores = doc.autoTableCalls[0].body.map((row) => row[2]);
-    assert.deepEqual(scores, [0, '0', 28, '28/30', '-', '-', '-', '   ']);
+    const scores = text.split('11/03/2025 PPS ').slice(1).map((row) => row.replace(/ ?Stabile.*$/u, ''));
+    assert.deepEqual(scores, ['0', '0', '28', '28/30', '-', '-', '-', '']);
 });
 
 test('the report says the diagnoses cannot be read instead of reporting none', async () => {
     const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
     const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
-    const unreadable = await renderReport({ firstName: 'Synthetic', lastName: 'Locked', diagnoses: LOCKED_DATA_PLACEHOLDER }, [], [], [], []);
-    assert.ok(unreadable.texts.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
-    assert.ok(!unreadable.texts.includes('Nessuna diagnosi ICD presente.'));
-    assert.ok(!unreadable.autoTableCalls.some(call => call.head[0].includes('Sistema')));
-    const empty = await renderReport({ firstName: 'Synthetic', lastName: 'Empty' }, [], [], [], []);
-    assert.ok(empty.texts.includes('Nessuna diagnosi ICD presente.'));
+    const unreadable = await renderReport({ firstName: 'Synthetic', lastName: 'Locked', taxCode: 'SYNLCK80A01H501U', diagnoses: LOCKED_DATA_PLACEHOLDER }, [], [], [], []);
+    assert.ok(unreadable.text.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
+    assert.ok(!unreadable.text.includes('Nessuna diagnosi ICD presente.'));
+    assert.ok(!unreadable.text.includes('Sistema Codice'));
+    const empty = await renderReport({ firstName: 'Synthetic', lastName: 'Empty', taxCode: 'SYNEMP80A01H501U' }, [], [], [], []);
+    assert.ok(empty.text.includes('Nessuna diagnosi ICD presente.'));
+});
+
+test('Italian accents survive and symbols outside the PDF font become readable text instead of failing the report', async () => {
+    const { text } = await renderReport(
+        { firstName: 'Niccolò', lastName: 'Città', taxCode: 'CTTNCC80A01H501U', diagnoses: [] },
+        [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, α più è già' }],
+        [], [], [],
+    );
+    assert.ok(text.includes('Città Niccolò'));
+    assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, ? più è già'));
 });
