@@ -9,7 +9,8 @@
       "proprieta": [
         "lib/patient-identity.property.test.ts#property: valid Italian fiscal codes starting with STP or ENI are inferred as cf, never stp or eni",
         "lib/patient-workspace.property.test.ts#property: identical times and titles retain distinct appointment identities",
-        "lib/domain/documents/dossier-import.property.test.ts#property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber"
+        "lib/domain/documents/dossier-import.property.test.ts#property: a patient label after a prescriber heading never attributes the patient tax code to the prescriber",
+        "lib/agent-local-kit-context-contract.property.test.ts#la richiesta passa solo se il codice fiscale della fonte coincide con quello dell’identità"
       ],
       "modelli": [
         "docs/formal/first-visit-recipient/FirstVisitRecipient.tla",
@@ -197,7 +198,13 @@
         "lib/fhir/clinical-adapter.property.test.ts#property: toFhirCondition omits code.coding for unsupported diagnosis systems and emits coding only for ICD-9/10/11",
         "components/clinical-markdown.property.test.ts#un testo accettato come paragrafo semplice produce lo stesso HTML di react-markdown",
         "components/clinical-markdown.property.test.ts#i testi clinici comuni senza sintassi Markdown restano paragrafi semplici",
-        "components/clinical-markdown.property.test.ts#la sintassi Markdown passa sempre da react-markdown"
+        "components/clinical-markdown.property.test.ts#la sintassi Markdown passa sempre da react-markdown",
+        "lib/agent-local-kit-context-contract.property.test.ts#una chiave estranea in cima o nel paziente rifiuta il contesto",
+        "lib/agent-local-kit-context-contract.property.test.ts#nessun valore arbitrario fa lanciare i lettori del contesto",
+        "lib/domain/documents/dossier-step-entries-contract.property.test.ts#ogni risposta ben formata è accettata uguale da oggetto e da JSON",
+        "lib/domain/documents/dossier-step-entries-contract.property.test.ts#una chiave in più nella risposta o in una voce chiude la lettura",
+        "lib/patient-summary-synthesis-contract.property.test.ts#una chiave in più o in meno chiude la risposta con il codice del livello toccato",
+        "lib/patient-summary-synthesis-contract.property.test.ts#nessun valore arbitrario fa lanciare il lettore, e ogni rifiuto usa un codice dichiarato"
       ],
       "modelli": []
     },
