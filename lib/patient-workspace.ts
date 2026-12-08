@@ -19,7 +19,7 @@ import type {
   SemanticSignal,
 } from '@/lib/ui-semantic-signal';
 
-import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
+import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
 
 export type InboxList = 'attivi' | 'archivio';
 
