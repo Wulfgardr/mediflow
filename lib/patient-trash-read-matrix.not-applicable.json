@@ -52,6 +52,7 @@
   "settings/ai/chatgpt/ordinary/[...operation]": "in GET legge solo stato e impostazioni del servizio",
   "settings/ai/chatgpt/status": "stato e configurazione dei modelli e delle funzioni",
   "settings/ai/chatgpt/synthesis/status": "stato e configurazione dei modelli e delle funzioni",
+  "settings/ai/provider-egress": "stato e configurazione dei provider esterni",
   "settings/ai/functions": "stato e configurazione dei modelli e delle funzioni",
   "siss/session-status": "stato della sessione SISS",
   "system/ai-parliament": "stato e configurazione dei modelli e delle funzioni",
