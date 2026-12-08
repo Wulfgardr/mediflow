@@ -526,7 +526,9 @@ async function ambulatorioFixture() {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {},
             'io.modelcontextprotocol/clientInfo': { name: 'synthetic-ambulatorio-test', version: '1' },
         } } }) + '\n');
-        const { value } = await replies.next();
+        const reply = await replies.next();
+        if (reply.done) throw new Error(`Ambulatorio closed before replying to ${name}`);
+        const { value } = reply;
         const response = JSON.parse(value);
         assert.equal(response.id, id);
         assert.ok(response.result, value);
