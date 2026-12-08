@@ -90,7 +90,7 @@ const REVIEWED_UNRELATED_LOADER_DIAGNOSTICS = new Map([
         diagnostics: ['reserved-loader-identity:*', 'protected-loader-unsupported:*'],
     }],
     ['lib/patient-create-service.test.ts', {
-        sha256: '4802a2b63e4e5f2d8148062602a165fed2eca181e3460dd27eaca07f12d2e2e0',
+        sha256: '20cc1d281bd9c0314c0124a224c9173b6e293fec419f1a0b2767bddd2797e751',
         diagnostics: ['protected-loader-unsupported:*', 'unsupported-expression:*'],
     }],
     ['lib/security/patient-create-context.test.ts', {
