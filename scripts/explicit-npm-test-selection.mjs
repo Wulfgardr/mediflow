@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { load, JSON_SCHEMA } from 'js-yaml';
+import { PLAYWRIGHT_SHARD_COUNT, PLAYWRIGHT_SHARD_ENV } from './playwright-test-selection.mjs';
 import { guardJob, guardManifest, guardWorkflow, repositoryGuardBinding, repositoryGuardGroups } from './repository-guards.mjs';
 
 export const EXPLICIT_NPM_SUITES = Object.freeze([
@@ -30,7 +31,7 @@ export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:dossier-conformance-corpus', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:fabric-generative-runtime-crosswalk', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:anydoc-diagnostics', workflow: '.github/workflows/e2e.yml', job: 'e2e-shard' },
-  { script: 'test:lume-tokens', workflow: '.github/workflows/web-core.yml', job: 'web-core' },
+  { script: 'test:lume-tokens', workflow: '.github/workflows/web-core.yml', job: 'web-core-static' },
 ].map(suite => Object.freeze({ ...suite, id: `npm:${suite.script}` })));
 
 export const GUARD_SELF_TEST_SUITES = Object.freeze([
@@ -196,23 +197,50 @@ export function collectNpmScriptBinding(root, suite, expectedCommand) {
   return ciBinding(root, suite);
 }
 
+export function shardMatrix(total) {
+  return { 'fail-fast': false, matrix: { shard: Array.from({ length: total }, (_, index) => index + 1) } };
+}
+
+function requireAggregateGate(gate, name, checks) {
+  const env = Object.fromEntries(checks.map(([variable, job]) => [variable, `\${{ needs.${job}.result }}`]));
+  const run = checks.map(([variable]) => `test "$${variable}" = success`).join(' && ');
+  if (!isDeepStrictEqual(gate, {
+    if: 'always()', needs: checks.map(([, job]) => job), 'runs-on': 'ubuntu-latest', 'timeout-minutes': 2,
+    steps: [{ name, env, run }],
+  })) throw new Error(`Aggregate must require success from every job: ${checks.map(([, job]) => job).join(', ')}`);
+}
+
 export function collectShardedPlaywrightBinding(root) {
   const workflowPath = '.github/workflows/e2e.yml';
   const binding = collectNpmScriptBinding(root, {
-    script: 'test:e2e', workflow: workflowPath, job: 'e2e-shard',
-    ciCall: 'npm run test:e2e -- --shard=${{ matrix.shard }}/4',
+    script: 'test:e2e', workflow: workflowPath, job: 'e2e-shard', ciCall: 'npm run test:e2e',
   }, 'playwright test --workers=1');
   const workflow = load(readText(root, workflowPath), { schema: JSON_SCHEMA });
   const shard = workflow.jobs['e2e-shard'];
-  const gate = workflow.jobs.e2e;
-  if (!isDeepStrictEqual(shard.strategy, { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } })
+  if (!isDeepStrictEqual(shard.strategy, shardMatrix(PLAYWRIGHT_SHARD_COUNT))
     || binding.jobIf !== null || binding.stepIf !== null) throw new Error('Incomplete Playwright shard matrix');
-  if (!isDeepStrictEqual(gate, {
-    if: 'always()', needs: ['e2e-shard'], 'runs-on': 'ubuntu-latest', 'timeout-minutes': 2,
-    steps: [{ name: 'Require every shard to succeed',
-      env: { SHARD_RESULT: '${{ needs.e2e-shard.result }}' }, run: 'test "$SHARD_RESULT" = success' }],
-  })) throw new Error('E2E aggregate must require success from every shard');
+  if (shard.steps[binding.stepIndex].env?.[PLAYWRIGHT_SHARD_ENV] !== `\${{ matrix.shard }}/${PLAYWRIGHT_SHARD_COUNT}`
+    || shard.env?.[PLAYWRIGHT_SHARD_ENV] !== undefined || workflow.env?.[PLAYWRIGHT_SHARD_ENV] !== undefined) {
+    throw new Error('Playwright suite must select its balanced shard from the matrix');
+  }
+  requireAggregateGate(workflow.jobs.e2e, 'Require every shard to succeed', [['SHARD_RESULT', 'e2e-shard']]);
   return binding;
+}
+
+export const WEB_CORE_JOBS = Object.freeze(['web-core-static', 'web-core-unit', 'web-core-runtime']);
+
+export function collectWebCoreAggregate(root) {
+  const workflow = load(readText(root, '.github/workflows/web-core.yml'), { schema: JSON_SCHEMA });
+  checkYamlTree(workflow);
+  for (const name of WEB_CORE_JOBS) {
+    const owner = workflow?.jobs?.[name];
+    if (!object(owner) || owner.if !== undefined || owner['continue-on-error'] !== undefined) {
+      throw new Error(`Web Core job missing or conditional: ${name}`);
+    }
+  }
+  requireAggregateGate(workflow.jobs['web-core'], 'Require every Web Core job to succeed',
+    [['STATIC_RESULT', 'web-core-static'], ['UNIT_RESULT', 'web-core-unit'], ['RUNTIME_RESULT', 'web-core-runtime']]);
+  return workflow;
 }
 
 /** Only stat the guard and inspect its npm/CI binding; never import its source. */

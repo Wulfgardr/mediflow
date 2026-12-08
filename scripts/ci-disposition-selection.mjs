@@ -15,7 +15,7 @@ const appleCustodianSuites = [
 ];
 const hooks = [
   ['headless-browser', 'test:inventory-browser', 'e2e', 'e2e-shard'],
-  ['fixture-generators', 'test:fixture-generators', 'web-core', 'web-core'],
+  ['fixture-generators', 'test:fixture-generators', 'web-core', 'web-core-runtime'],
 ];
 export function verifyDispositionConsumer(source, fragments) {
   const tokens = consumerTokens(source);
@@ -66,7 +66,7 @@ export function collectCiDispositionSelections(root) {
       'runPortableLocalCommands(root, requested.length ? commands.filter(command => requested.includes(command.id)) : commands)',
       'spawn(command.executable, command.args,',
     ]);
-    const binding = collectNpmScriptBinding(root, { script: 'test:portable-local', workflow: '.github/workflows/web-core.yml', job: 'web-core' }, 'node scripts/run-portable-local-tests.mjs');
+    const binding = collectNpmScriptBinding(root, { script: 'test:portable-local', workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' }, 'node scripts/run-portable-local-tests.mjs');
     if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('Portable CI hook acquired a condition');
     out['npm:test:portable-local'] = { files: portableLocalTestCommands(root).flatMap(command => command.files), mode: 'ordinary', errors: [], binding };
   } catch (error) { out['npm:test:portable-local'] = { files: [], mode: 'ordinary', errors: [error.message] }; }
@@ -78,7 +78,7 @@ export function collectCiDispositionSelections(root) {
         'for (const recipe of invocations)',
         'spawn(recipe.executable, recipe.args,',
       ]);
-      const binding = collectNpmScriptBinding(root, { script, workflow: '.github/workflows/web-core.yml', job: 'web-core' },
+      const binding = collectNpmScriptBinding(root, { script, workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' },
         `node scripts/run-owned-synthetic-http-suite.mjs${standalone ? ' --standalone' : ''}`);
       if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('HTTP CI hook acquired a condition');
       if (standalone) {

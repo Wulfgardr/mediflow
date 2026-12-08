@@ -59,7 +59,7 @@ export function collectAdditionalInventorySelections(root) {
   });
   add('npm:test:clinical-http', 'ordinary', 'scripts/run-clinical-http-suite.mjs', () => ({
     files: CLINICAL_HTTP_TEST_FILES,
-    binding: collectNpmScriptBinding(root, { script: 'test:clinical-http', workflow: '.github/workflows/web-core.yml', job: 'web-core' }, 'node scripts/run-clinical-http-suite.mjs'),
+    binding: collectNpmScriptBinding(root, { script: 'test:clinical-http', workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' }, 'node scripts/run-clinical-http-suite.mjs'),
   }));
   const chatgpt = () => source(root, 'scripts/chatgpt-product-focused-tests.mjs', [
     "import { collectChatgptFocusedTests } from './additional-test-selection.mjs';",
