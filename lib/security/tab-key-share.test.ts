@@ -6,7 +6,7 @@ import { createWebSessionProofBindings } from './web-session-proof';
 class SignallingChannel extends BroadcastChannel {
     readonly sent: string[][] = [];
 
-    postMessage(packet: Record<string, unknown>) {
+    override postMessage(packet: Record<string, unknown>) {
         this.sent.push(Object.keys(packet).sort());
         super.postMessage(packet);
     }
