@@ -42,3 +42,13 @@ MEDIFLOW_PROPERTY_SEED=random MEDIFLOW_PROPERTY_NUM_RUNS=500 npm run test:proper
   - Funzioni pure sincrone (parser, date, validatori, normalizzatori): `numRuns: 100–150`, `interruptAfterTimeLimit: 5000`.
   - Proprietà asincrone con Web Crypto (`asyncProperty`): `numRuns: 40`, `interruptAfterTimeLimit: 10000`.
 - **Controesempi minimizzati:** quando `fast-check` trova un fallimento, stampa `Seed`, `Path` e `Counterexample` ridotto. Prima di chiudere la correzione, conserva il controesempio nel test di regressione del modulo (o in `examples` di `fc.assert`) così non può più regredire con alcun seme futuro.
+
+## Registro dei difetti
+
+`docs/difetti/registro.json` lega ogni difetto corretto alla classe di invariante che lo cattura e alla proprietà che lo prova.
+
+- `classi`: le classi `K1`…`K14`, ciascuna con l'invariante, le condizioni bloccanti (1–6) che protegge, le proprietà nel formato `file#titolo del test` e i modelli TLA+ in `docs/formal/`.
+- `difetti`: un elemento per commit di correzione, con `stato` `provato` (richiede una proprietà della propria classe e il seme che la rende rossa sul codice prima della correzione), `non_catturato` o `fuori_portata` (richiede un `motivo`).
+- Ogni nuovo file che importa `fast-check` va citato da almeno una classe.
+
+`npm run check:defect-registry` verifica file, titoli dei test e modelli citati; con `-- --base-ref origin/main`, come in `repository-guards`, rifiuta anche una classe che perde tutte le proprietà e un difetto provato che sparisce o cambia classe. `-- --verify-commits` controlla in locale che ogni commit sia nella storia.
