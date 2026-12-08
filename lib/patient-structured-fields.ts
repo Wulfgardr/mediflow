@@ -1,4 +1,5 @@
 import { parseClinicalDate } from './clinical-date';
+import { readEncryptedList } from './encrypted-list';
 
 export type PatientDatedRecord<T> = Omit<T, 'date'> & { date: Date | null };
 
@@ -35,6 +36,11 @@ export function parsePatientDatedRecords<T extends object>(value: unknown): Pati
             ...item,
             date: parseClinicalDate(item.date),
         } as PatientDatedRecord<T>));
+}
+
+export function readPatientDatedRecords<T extends object>(value: unknown): PatientDatedRecord<T>[] | null {
+    const list = readEncryptedList(parseArrayField(value) ?? value);
+    return list && parsePatientDatedRecords<T>(list);
 }
 
 export function revivePatientStructuredFields<T extends object>(item: T): T {

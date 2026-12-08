@@ -81,7 +81,8 @@
 .chip[data-state='negated'],
 .chip[data-state='suspected'] { border-style: dotted; opacity: 0.8; }
 .chip[data-state='negated'] b { text-decoration: line-through; }
-.chip[data-state='missing'] { border-color: var(--lume-warning, var(--lume-ink-pencil)); color: var(--lume-warning, var(--lume-ink-pencil)); }
+.chip[data-state='missing'],
+.chip[data-state='unreadable'] { border-color: var(--lume-warning, var(--lume-ink-pencil)); color: var(--lume-warning, var(--lume-ink-pencil)); }
 .chip[data-state='accepted'],
 .chip[data-state='present'] { border-style: solid; border-color: var(--lume-rule-strong); color: var(--lume-ink-muted); }
 

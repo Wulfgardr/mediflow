@@ -14,6 +14,7 @@ import textwrap
 
 ODD = dict(zip('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', [1,0,5,7,9,13,15,17,19,21,1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23]))
 CF_RE = re.compile(r'(?<![A-Z0-9])[A-Z]{6}[0-9LMNPQRSTUV]{2}[ABCDEHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z](?![A-Z0-9])')
+CF_FOUND_RE = re.compile(CF_RE.pattern, re.IGNORECASE)
 
 
 def checksum(s):
@@ -166,8 +167,17 @@ def collect(folder, manifest, scans, claimed, config):
     save(folder / 'manifest.json', manifest)
 
 
+def presented(result):
+    composed = json.dumps({key: value for key, value in result.items() if key != 'pdf_accettati'}, ensure_ascii=False)
+    if CF_FOUND_RE.search(composed) or '\u2014' in composed:
+        raise VisitError('RISPOSTA_NON_PRESENTABILE')
+    return result
+
+
 def view(folder, manifest):
-    result = {key: manifest[key] for key in ('cf_origine', 'cf_proposto', 'avvisi')}
+    proposed = manifest['cf_proposto']
+    result = {'cf_origine': manifest['cf_origine'], 'cf_proposto_suffisso': proposed[-4:] if proposed else None,
+              'avvisi': manifest['avvisi']}
     cf = manifest['cf']
     accepted = manifest['pdf_accettati']
     documents = []
@@ -182,7 +192,7 @@ def view(folder, manifest):
                   ultime_4=cf[-4:] if cf else None,
                   pdf_esclusi=len(manifest['pdf']) - len(accepted) if cf else 0,
                   pdf_accettati=documents)
-    return result
+    return presented(result)
 
 
 def verify(folder, cf, extraction, config, transcript):

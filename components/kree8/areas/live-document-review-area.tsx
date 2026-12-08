@@ -14,6 +14,7 @@ import type { AreaId } from '../cockpit-shared';
 import { db } from '@/lib/db';
 import { useLiveQuery } from '@/lib/live-query';
 import { buildPatientWorkspace, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
+import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import styles from '../kree8-clinical-cockpit-document-review.module.css';
 
 /* Issue 109, riferimento 68 */
@@ -54,12 +55,14 @@ function LiveDocumentReviewArea({
   const isWorkspaceLoading = workspace === undefined;
   const codingHints = workspace?.codingHints ?? [];
   const documentNames = workspace?.recentAttachmentNames ?? [];
+  const insightsUnreadable = workspace?.documentInsightCount === null;
   const documentInsightCount = workspace?.documentInsightCount ?? 0;
-  const hasEvidence = documentNames.length > 0 || codingHints.length > 0 || documentInsightCount > 0;
+  const insightsLabel = insightsUnreadable ? 'sintesi non leggibili' : formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali');
+  const hasEvidence = documentNames.length > 0 || codingHints.length > 0 || documentInsightCount > 0 || insightsUnreadable;
   const reason = isWorkspaceLoading
     ? 'Il contesto locale è ancora in caricamento.'
     : hasEvidence
-      ? `${formatCountLabel(documentNames.length, 'documento recente', 'documenti recenti')} · ${formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali')} · ${formatCountLabel(codingHints.length, 'richiamo da verificare', 'richiami da verificare')}.`
+      ? `${formatCountLabel(documentNames.length, 'documento recente', 'documenti recenti')} · ${insightsLabel} · ${formatCountLabel(codingHints.length, 'richiamo da verificare', 'richiami da verificare')}.`
       : 'Non risultano evidenze recenti o codifiche aperte per questo caso.';
 
   return (
@@ -89,7 +92,7 @@ function LiveDocumentReviewArea({
             {patient?.name ?? 'Caso non selezionato'}
           </h2>
           <p className={styles.register} data-lume-register="true">
-            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {documentInsightCount}
+            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsUnreadable ? 'non leggibili' : documentInsightCount}
           </p>
           <div className={styles.rows} aria-label="Evidenze documentali">
             {isWorkspaceLoading ? (
@@ -116,7 +119,16 @@ function LiveDocumentReviewArea({
                     <span className={styles.status}>Da verificare</span>
                   </div>
                 ) : null}
-                {documentNames.length === 0 && documentInsightCount === 0 ? (
+                {insightsUnreadable ? (
+                  <div className={styles.row}>
+                    <div className={styles.rowMain}>
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span className={styles.rowTitle}>{UNREADABLE_LIST_SUMMARY.documentInsights}</span>
+                    </div>
+                    <span className={styles.status}>Dato protetto</span>
+                  </div>
+                ) : null}
+                {documentNames.length === 0 && documentInsightCount === 0 && !insightsUnreadable ? (
                   <p className={styles.empty}>Nessuna evidenza documentale agganciata al caso.</p>
                 ) : null}
               </>

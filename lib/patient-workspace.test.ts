@@ -63,3 +63,17 @@ test('il filtro Manuali raggiunge il settimo appuntamento prima del limite di se
     assert.equal(mapCheckupsForKree8(input, []).length, 6);
     assert.deepEqual(input, before);
 });
+
+test('una scheda con diagnosi o sintesi illeggibili lo dice invece di contarle come assenti', async () => {
+  const { buildPatientWorkspace } = await import('./patient-workspace');
+  const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+  const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
+  const build = (raw: Kree8Patient['raw']) => buildPatientWorkspace({ patient: { raw }, entries: [], therapies: [], checkups: [], observations: [], attachments: [] });
+  const locked = build(Object.assign({ id: 'p', diagnoses: [], documentInsights: [] }, { diagnoses: LOCKED_DATA_PLACEHOLDER, documentInsights: LOCKED_DATA_PLACEHOLDER }));
+  assert.ok(UNREADABLE_LIST_SUMMARY.diagnoses);
+  assert.equal(locked.documentInsightCount, null);
+  assert.deepEqual(locked.codingHints, [UNREADABLE_LIST_SUMMARY.diagnoses]);
+  const empty = build({ id: 'p' });
+  assert.equal(empty.documentInsightCount, 0);
+  assert.deepEqual(empty.codingHints, ['Diagnosi da collegare a codifica clinica']);
+});

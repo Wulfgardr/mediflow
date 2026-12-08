@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,5 +38,43 @@ test('Ambulatorio refuses physical aliases of synchronized destinations before w
         }
     } finally {
         fs.rmSync(home, { recursive: true, force: true });
+    }
+});
+
+test('the visit worker returns only the last four characters of a proposed tax code and no em dash', {
+    skip: process.platform === 'win32',
+}, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-cf-test-'));
+    try {
+        fs.chmodSync(root, 0o700);
+        const proposed = 'RSSMRA85T10A562S';
+        const dettato = 'Visita sintetica senza codice fiscale.';
+        const today = new Date();
+        const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+        const cases = [
+            { id: '11111111-1111-4111-8111-111111111111', cf: null, cf_origine: null, cf_proposto: proposed },
+            { id: '22222222-2222-4222-8222-222222222222', cf: proposed, cf_origine: 'dettato valido', cf_proposto: null },
+        ];
+        for (const [index, visit] of cases.entries()) {
+            const text = dettato + ' ' + index;
+            const folder = path.join(root, visit.id);
+            fs.mkdirSync(folder, { mode: 0o700 });
+            fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ ...visit, date, from: 0, closed: 0, until: 0,
+                pdf: {}, pdf_accettati: [], frozen: false, dossier: null, raccolta_completa: true, avvisi: [],
+                dettatoSha256: createHash('sha256').update(text).digest('hex') }), { mode: 0o600 });
+            const result = spawnSync('python3', ['-I', '-B', 'plugins/mediflow-ambulatorio/visit.py'], {
+                input: JSON.stringify({ root, config: {}, action: 'acquire', args: { dettato: text, visitId: visit.id } }), encoding: 'utf8',
+            });
+            assert.equal(result.status, 0, result.stderr);
+            const response = JSON.parse(result.stdout);
+            assert.equal(response.visitId, visit.id, result.stdout);
+            assert.equal(response.cf_proposto_suffisso, visit.cf_proposto ? '562S' : null);
+            assert.equal(response.ultime_4, visit.cf ? '562S' : null);
+            assert.equal('cf_proposto' in response, false);
+            assert.doesNotMatch(result.stdout, /[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]/iu);
+            assert.doesNotMatch(result.stdout, /\u2014|\\u2014/u);
+        }
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
     }
 });

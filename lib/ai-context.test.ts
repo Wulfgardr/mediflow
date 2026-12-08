@@ -62,6 +62,7 @@ function patientInsightFabricModelInfo(model = 'synthetic') {
 interface HarnessOptions {
     attachments?: unknown[];
     documentInsights?: unknown;
+    diagnoses?: unknown;
     therapyUpdatedAt?: Date;
     observationUpdatedAt?: Date;
 }
@@ -90,7 +91,7 @@ async function withHarness(options: HarnessOptions = {}) {
                 taxCode: 'BNCGLI80A41H501T',
                 notes: '**Quadro attuale:** stale ai output [S1]',
                 monitoringProfile: 'Controllo PA domiciliare',
-                diagnoses: [
+                diagnoses: options.diagnoses ?? [
                     {
                         code: 'I10',
                         description: 'Ipertensione essenziale',
@@ -2078,6 +2079,24 @@ test('archived summaries without valid dates cannot displace dated sources in th
         assert.deepEqual(documents.map(ref => ref.promptLine?.match(/dated-synthetic-\d\.pdf/)?.[0]),
             ['dated-synthetic-3.pdf', 'dated-synthetic-2.pdf', 'dated-synthetic-1.pdf']);
         assert.match(snapshot.prompt, /Ipertensione essenziale \(registrata il 10\/02\/2025\)/);
+    } finally {
+        restore();
+    }
+});
+
+test('buildPatientInsightContext tells the model and the clinician that unreadable lists are unreadable, not empty', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
+    const restore = await withHarness({ diagnoses: LOCKED_DATA_PLACEHOLDER, documentInsights: LOCKED_DATA_PLACEHOLDER });
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        const snapshot = await buildPatientInsightContext('patient-1');
+        assert.ok(UNREADABLE_LIST_SUMMARY.diagnoses);
+        assert.ok(snapshot.prompt.includes(`[DIAGNOSI CODIFICATE]\n[S4] ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`), snapshot.prompt);
+        assert.ok(!snapshot.prompt.includes('Nessuna diagnosi codificata registrata.'));
+        assert.ok(!snapshot.prompt.includes(LOCKED_DATA_PLACEHOLDER));
+        assert.ok(snapshot.limitations.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
+        assert.ok(snapshot.limitations.includes(UNREADABLE_LIST_SUMMARY.documentInsights));
     } finally {
         restore();
     }

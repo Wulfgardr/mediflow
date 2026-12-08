@@ -1,5 +1,6 @@
 import { formatPatientNamePart, patientDisplayName } from './patient-identity';
-import { parsePatientDatedRecords } from './patient-structured-fields';
+import { readPatientDatedRecords } from './patient-structured-fields';
+import { UNREADABLE_LIST_SUMMARY } from './encrypted-list';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { scaleInterpretationVersionLabel } from './scale-history';
@@ -156,11 +157,13 @@ export const generatePatientReport = (
     }
 
     // --- ICD DIAGNOSES ---
-    const diagnoses = parsePatientDatedRecords<Diagnosis>(patient.diagnoses);
+    const diagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);
 
     startSection("Diagnosi ICD", 28);
 
-    if (diagnoses.length > 0) {
+    if (!diagnoses) {
+        renderEmptyState(UNREADABLE_LIST_SUMMARY.diagnoses);
+    } else if (diagnoses.length > 0) {
         const diagnosisData = diagnoses.map((diagnosis) => [
             diagnosis.system || '-',
             diagnosis.code || '-',

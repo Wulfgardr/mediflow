@@ -565,7 +565,8 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         assert.deepEqual(await send('mediflow_apri_conferma_visita', { visitId }), { error: 'DEPOSITO_NON_AVVIATO' });
         assert.equal(acquired.stato, 'CF da confermare');
         assert.deepEqual(acquired.pdf_accettati, []);
-        assert.equal(acquired.cf_proposto, cf);
+        assert.equal(acquired.cf_proposto_suffisso, cf.slice(-4));
+        assert.ok(!JSON.stringify(acquired).includes(cf));
         await pdf('discordante.pdf', ['Codice fiscale paziente: ' + cf, 'Altro paziente codice fiscale: ' + foreign, 'DOCUMENTO_DA_ESCLUDERE']);
         await pdf('ruoli-discordanti.pdf', ['Codice fiscale paziente: ' + cf, 'CODICE FISCALE DEL MEDICO: ' + physician,
             'Altro paziente codice fiscale: ' + physician, 'DOCUMENTO_DA_ESCLUDERE']);

@@ -1,5 +1,5 @@
 import type { Bundle } from 'fhir/r4';
-import { buildFhirBundleFromRecords } from './bundle-mapper';
+import { buildFhirBundleFromRecords, readFhirDiagnoses } from './bundle-mapper';
 import { fhirDiagnosisSystem } from './clinical-adapter';
 import type { FhirBundleInput } from './types';
 import { FhirScaleScoreError, FhirScaleTitleError, validateFhirScaleEntry } from './scale-validation';
@@ -43,7 +43,7 @@ export async function prepareFhirBundleFromRecords(
     }
     const bundle = buildFhirBundleFromRecords(input);
     const warnings: FhirDiagnosisCodingWarning[] = [];
-    (input.patient.diagnoses ?? []).forEach((diagnosis, index) => {
+    readFhirDiagnoses(input.patient).forEach((diagnosis, index) => {
         if (fhirDiagnosisSystem(diagnosis.system)) return;
         // Patient is first, followed by diagnoses in source order in the legacy mapper.
         const condition = bundle.entry?.[index + 1]?.resource;

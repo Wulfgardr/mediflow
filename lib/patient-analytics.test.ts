@@ -4,6 +4,7 @@ import {
     buildAnalyticsStats, diagnosisKey, isAnalyticsPatient, normalizeAgeRange,
     type AnalyticsDiagnosis, type AnalyticsPatient,
 } from './patient-analytics.ts';
+import { LEGACY_LOCKED_DATA_PLACEHOLDER, LOCKED_DATA_PLACEHOLDER } from './locked-field-guard.ts';
 
 // Synthetic projections only. Age policy is injected, not reimplemented here.
 const NOW = new Date('2026-09-05T12:00:00.000Z');
@@ -145,4 +146,12 @@ test('aggregation does not mutate inputs or leak state between calls', () => {
     assert.equal(aggregate(cohort).ageDist['19-64'], 1);
     assert.deepEqual(cohort, before);
     assert.equal(aggregate([]).totalInRange, 0);
+});
+
+test('a record whose diagnoses cannot be read is counted as unreadable, never as diagnoses made of characters', () => {
+    const locked = [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER].map(value => Object.assign(patient(), { diagnoses: value }));
+    const stats = aggregate([...locked, patient([diagnosis()])]);
+    assert.equal(stats.withUnreadableDiagnoses, 2);
+    assert.equal(stats.withDiagnoses, 1);
+    assert.deepEqual(stats.topDiagnoses.map(row => [row.code, row.count]), [['SYN-1', 1]]);
 });
