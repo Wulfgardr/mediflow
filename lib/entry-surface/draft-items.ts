@@ -1,5 +1,6 @@
 import type { ClinicalCandidate, UnavailableScale } from '../clinical-entry-matcher';
 import type { VisitDraft } from '../visit-commit-prepare';
+import { readEncryptedList } from '../encrypted-list';
 
 type ItemBase = { id: string; included: boolean; chip?: string; label: string };
 export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; description: string; canonicalUri: string; datasetSnapshotId: string };
@@ -69,7 +70,7 @@ export function draftItemsEditState(current: 'pristine' | 'dirty', action: Draft
 }
 
 export type ChipAction = 'add-diagnosis' | 'add-exemption' | 'find-drug' | 'find-prosthetic' | 'find-diagnosis' | 'find-exemption' | 'open-scale' | 'none';
-export type ChipState = 'proposal' | 'negated' | 'suspected' | 'accepted' | 'present' | 'missing';
+export type ChipState = 'proposal' | 'negated' | 'suspected' | 'accepted' | 'present' | 'missing' | 'unreadable';
 export type SurfaceChip = {
     key: string;
     category: ClinicalCandidate['category'];
@@ -83,7 +84,20 @@ export type SurfaceChip = {
     start: number;
     candidates: ClinicalCandidate[];
 };
-export type ExistingRecords = { diagnosisCodes: ReadonlySet<string>; therapyAtc: ReadonlySet<string>; exemptionCodes: ReadonlySet<string> };
+export type ExistingRecords = { diagnosisCodes: ReadonlySet<string> | null; therapyAtc: ReadonlySet<string>; exemptionCodes: ReadonlySet<string> | null };
+
+function codesOf<T>(list: T[] | null, code: (item: T) => string | undefined): ReadonlySet<string> | null {
+    return list && new Set(list.flatMap(item => { const value = code(item); return value ? [value] : []; }));
+}
+
+export function existingRecordsOf(patient: { diagnoses?: unknown; exemptions?: unknown } | undefined,
+    activeTherapies: readonly { atc?: string }[]): ExistingRecords {
+    return {
+        diagnosisCodes: codesOf(readEncryptedList<{ code?: string }>(patient?.diagnoses), diagnosis => diagnosis.code),
+        therapyAtc: new Set(activeTherapies.flatMap(therapy => therapy.atc ? [therapy.atc] : [])),
+        exemptionCodes: codesOf(readEncryptedList<unknown>(patient?.exemptions), code => typeof code === 'string' ? code : undefined),
+    };
+}
 
 const CATEGORY_DESTINATION: Record<ClinicalCandidate['category'], string> = {
     diagnosis: 'Problemi', drug: 'Terapie', exemption: 'Esenzioni', prosthetic: 'Protesica', scale: 'Scale',
@@ -119,19 +133,19 @@ export function projectChips(text: string, matches: { candidates: ClinicalCandid
     for (const candidate of matches.candidates) {
         if (candidate.category === 'prosthetic') continue;
         const key = chipKey(candidate);
-        const present = candidate.category === 'diagnosis' ? existing.diagnosisCodes.has(candidate.code)
-            : candidate.category === 'drug' ? existing.therapyAtc.has(candidate.code)
-                : candidate.category === 'exemption' ? existing.exemptionCodes.has(candidate.code) : false;
+        const known = candidate.category === 'diagnosis' ? existing.diagnosisCodes
+            : candidate.category === 'drug' ? existing.therapyAtc
+                : candidate.category === 'exemption' ? existing.exemptionCodes : new Set<string>();
         const context = mentionState(candidate);
-        const state: ChipState = accepted.has(key) ? 'accepted' : present ? 'present' : context;
+        const state: ChipState = accepted.has(key) ? 'accepted' : !known ? 'unreadable' : known.has(candidate.code) ? 'present' : context;
         const proposal = state === 'proposal';
-        const action: ChipAction = state === 'accepted' || state === 'present' ? 'none'
+        const action: ChipAction = state === 'accepted' || state === 'present' || state === 'unreadable' ? 'none'
             : candidate.category === 'scale' ? 'open-scale'
                 : candidate.category === 'drug' ? 'find-drug'
                     : candidate.category === 'diagnosis' ? proposal ? 'add-diagnosis' : 'find-diagnosis'
                         : proposal ? 'add-exemption' : 'find-exemption';
         const destination = CATEGORY_DESTINATION[candidate.category];
-        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda'
+        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda' : state === 'unreadable' ? 'scheda non leggibile'
             : state === 'negated' ? 'esclusa nel testo' : state === 'suspected' ? 'sospetta nel testo' : `→ ${destination}`;
         const verb = action === 'open-scale' ? 'apri la scala' : action === 'find-drug' ? 'scegli la confezione'
             : action === 'none' ? note : action.startsWith('find') ? 'cerca nel catalogo' : `aggiungi a ${destination}`;

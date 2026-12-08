@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTreatmentReasoningContextBundle } from './treatment-reasoning-context';
 import type { ClinicalEntry, Patient, Therapy } from './db';
+import { UNREADABLE_LIST_SUMMARY } from './encrypted-list';
+import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 
 const patient: Patient = {
     id: 'patient-1',
@@ -100,4 +102,16 @@ test('treatment reasoning context ignores deleted entries and non-active therapi
     assert.equal(bundle.sourceSummary.clinicalEntries, 1);
     assert.equal(bundle.sources.some((source) => source.id === 'therapy:therapy-2'), false);
     assert.equal(bundle.sources.some((source) => source.id === 'entry:entry-deleted'), false);
+});
+
+test('treatment reasoning context says the diagnoses cannot be read instead of reporting none', () => {
+    const locked = Object.assign({ ...patient }, { diagnoses: LOCKED_DATA_PLACEHOLDER, documentInsights: LOCKED_DATA_PLACEHOLDER });
+    const bundle = buildTreatmentReasoningContextBundle({ patient: locked, therapies, entries, now: new Date('2026-07-01T00:00:00Z') });
+    assert.ok(UNREADABLE_LIST_SUMMARY.diagnoses);
+    assert.ok(bundle.patientContext.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
+    assert.ok(bundle.patientContext.includes(UNREADABLE_LIST_SUMMARY.documentInsights));
+    assert.doesNotMatch(bundle.patientContext, /Nessuna diagnosi codificata/);
+    assert.equal(bundle.sourceSummary.diagnoses, 0);
+    assert.equal(bundle.sourceSummary.documentInsights, 0);
+    assert.deepEqual(bundle.diagnoses, []);
 });

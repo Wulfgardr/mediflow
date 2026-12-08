@@ -24,6 +24,11 @@ Le guardie sono costanti del modello. Con TLC 1.7.4, dalla cartella del modello:
 java -cp "$TLA_JAR" tlc2.TLC -config MC.cfg ItemDecision.tla
 ```
 
+Il comando generale è `npm run verify:formal-models`: controlla le impronte di
+`coverage.json`, esegue il modello, le quattro mutazioni della tabella e il
+testimone `ReachPartial`, poi toglie dal codice il controllo della scheda in
+`decideAgentVisitItem` e richiede che la prova della seconda scheda fallisca.
+
 Il 25/11/2026 TLC ha esplorato 5.516 stati distinti senza violazioni.
 Mettendo a `FALSE` una guardia per volta:
 

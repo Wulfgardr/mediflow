@@ -8,9 +8,17 @@ import {
     toFhirObservation,
     toFhirStructuredObservation,
 } from './clinical-adapter';
-import type { FhirBundleInput } from './types';
+import { readEncryptedList } from '../encrypted-list';
+import { FhirExportPrecheckError } from './export-precheck-error';
+import type { FhirBundleInput, FhirDiagnosisInput, FhirPatientInput } from './types';
 
 type BundleResource = NonNullable<NonNullable<Bundle['entry']>[number]['resource']>;
+
+export function readFhirDiagnoses(patient: FhirPatientInput): FhirDiagnosisInput[] {
+    const diagnoses = readEncryptedList<FhirDiagnosisInput>(patient.diagnoses);
+    if (!diagnoses) throw new FhirExportPrecheckError('UNREADABLE_DIAGNOSES', patient.id, 'diagnosis');
+    return diagnoses;
+}
 
 export function buildFhirBundleFromRecords(input: FhirBundleInput): Bundle {
     const patientResource = toFhirPatient(input.patient, input.generatedAt);
@@ -29,11 +37,9 @@ export function buildFhirBundleFromRecords(input: FhirBundleInput): Bundle {
 
     append(patientResource);
 
-    if (input.patient.diagnoses) {
-        input.patient.diagnoses.forEach((diagnosis, index) => {
-            append(toFhirCondition(diagnosis, patientReference, index + 1));
-        });
-    }
+    readFhirDiagnoses(input.patient).forEach((diagnosis, index) => {
+        append(toFhirCondition(diagnosis, patientReference, index + 1));
+    });
 
     input.entries.forEach(entry => {
         if (entry.deletedAt) return;
