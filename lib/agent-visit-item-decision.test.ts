@@ -192,7 +192,7 @@ test('the proposals of one visit never reach a second chart', async () => {
     const f = await visit();
     decideAgentVisitItem(request, fixture.session, f.keep('therapy'));
     const before = fullSnapshot();
-    assert.throws(() => decideAgentVisitItem(request, fixture.session, f.keep('observation', otherPatientId)), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => decideAgentVisitItem(request, fixture.session, f.keep('observation', otherPatientId)), /AGENT_APPLICATION_DENIED/, 'a kept proposal must never reach a second chart');
     assert.throws(() => applyAgentVisit(request, fixture.session, { ...f.rest('therapy'), patientId: otherPatientId, expectedVersion: version(otherPatientId) }), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(fullSnapshot(), before);
     assert.deepEqual(database.prepare('SELECT count(*) AS n FROM observations WHERE patient_id=?').get(otherPatientId), { n: 0 });

@@ -334,3 +334,14 @@ test('generatePatientReport rende lo zero valido e conserva il segnaposto per i 
     const scores = doc.autoTableCalls[0].body.map((row) => row[2]);
     assert.deepEqual(scores, [0, '0', 28, '28/30', '-', '-', '-', '   ']);
 });
+
+test('the report says the diagnoses cannot be read instead of reporting none', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
+    const unreadable = await renderReport({ firstName: 'Synthetic', lastName: 'Locked', diagnoses: LOCKED_DATA_PLACEHOLDER }, [], [], [], []);
+    assert.ok(unreadable.texts.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
+    assert.ok(!unreadable.texts.includes('Nessuna diagnosi ICD presente.'));
+    assert.ok(!unreadable.autoTableCalls.some(call => call.head[0].includes('Sistema')));
+    const empty = await renderReport({ firstName: 'Synthetic', lastName: 'Empty' }, [], [], [], []);
+    assert.ok(empty.texts.includes('Nessuna diagnosi ICD presente.'));
+});
