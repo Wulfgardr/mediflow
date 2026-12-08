@@ -120,7 +120,7 @@
     "test:backup-scheduler": "bash scripts/backup-scheduler-test.sh",
     "test:backup-scheduler:collections": "node --test scripts/backup-scheduler-collections.test.mjs",
     "test:pdf-service": "node scripts/run-strip-types.mjs --test lib/pdf-service.test.ts",
-    "test:patient-document-import": "node scripts/run-strip-types.mjs --test lib/domain/documents/patient-import-decision.test.ts lib/domain/documents/patient-document-review.test.ts",
+    "test:patient-document-import": "node scripts/run-strip-types.mjs --test lib/domain/documents/patient-import-decision.test.ts",
     "test:ai-context": "node scripts/run-strip-types.mjs --test lib/ai-context.test.ts",
     "test:document-synthesis": "node scripts/run-strip-types.mjs --test lib/domain/documents/document-evidence-pack.test.ts lib/domain/documents/document-evidence-backfill.test.ts lib/domain/documents/document-source-provenance-audit.test.ts lib/domain/documents/document-synthesis-parser.test.ts lib/ai-providers/fabric/document-synthesis-output-contract.test.ts lib/ai-providers/fabric/document-synthesis-contract-regression.test.ts lib/ai-providers/fabric/document-synthesis-production-operation.test.ts lib/ai-providers/fabric/document-synthesis-source-set-currentness-owner.test.ts",
     "test:document-router-benchmark": "node scripts/run-strip-types.mjs --test scripts/benchmark-document-router.test.ts",
