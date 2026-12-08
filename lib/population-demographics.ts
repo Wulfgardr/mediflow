@@ -1,5 +1,4 @@
-import { differenceInYears } from 'date-fns';
-import { tz } from '@date-fns/tz';
+import { ageInYears } from './calendar-format';
 import { buildAnalyticsStats, isAnalyticsPatient, normalizeAgeRange, type AnalyticsPatient } from './patient-analytics';
 
 export const POPULATION_DEMOGRAPHICS_OPERATION = 'population-demographics.read.v1';
@@ -45,10 +44,9 @@ export function parsePopulationDemographicsQuery(url: URL): PopulationDemographi
 export function buildPopulationDemographics(
     patients: DemographicsPatient[], query: PopulationDemographicsQuery, observedAt: Date,
 ): PopulationDemographicsStats {
-    const context = tz(query.timeZone);
     const { totalInRange, withBirthDate, withoutBirthDate, adiCount, ageDist } = buildAnalyticsStats(
         patients.filter(isAnalyticsPatient), [...query.ageRange],
-        (now, birthDate) => differenceInYears(now, birthDate, { in: context }), observedAt,
+        (now, birthDate) => ageInYears(now, birthDate, query.timeZone), observedAt,
     );
     // Omit diagnostic counts: this projection never read or decrypted diagnoses.
     return { totalInRange, withBirthDate, withoutBirthDate, adiCount, ageDist };

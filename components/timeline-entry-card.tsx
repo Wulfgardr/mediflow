@@ -1,9 +1,8 @@
 import { PatientEntryRevisions } from './patient-entry-revisions';
-import { format } from 'date-fns';
+import { formatCalendarDate } from '@/lib/calendar-format';
 import { useMemo } from 'react';
 import { presentTinettiResult, scaleHistoryNotice } from '@/lib/scale-history';
 
-import { it } from 'date-fns/locale';
 import { ClinicalEntry, Attachment, db } from '@/lib/db';
 import { FileText, Stethoscope, Activity, Trash2, AlertCircle, Undo, Phone, Home, Building2, Paperclip, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -198,8 +197,8 @@ export function TimelineEntryCard({
             />}
 
             {diaryPresentation ? <time className={twin.margin} dateTime={moment.dateTime}>
-                <span>{format(moment.day, reading ? (moment.day.getFullYear() === new Date().getFullYear() ? 'dd/MM' : 'dd/MM/yyyy') : 'dd MMM yyyy', { locale: it })}</span>
-                {moment.timed ? <span>{format(moment.day, 'HH:mm', { locale: it })}</span> : null}
+                <span>{formatCalendarDate(moment.day, reading ? (moment.day.getFullYear() === new Date().getFullYear() ? 'dd/MM' : 'dd/MM/yyyy') : 'dd MMM yyyy')}</span>
+                {moment.timed ? <span>{formatCalendarDate(moment.day, 'HH:mm')}</span> : null}
             </time> : null}
 
             {/* Content */}
@@ -218,7 +217,7 @@ export function TimelineEntryCard({
                                 {!diaryPresentation ? <span className="rounded-md border border-[color:var(--lume-border-color)] px-1.5 py-0.5 font-semibold uppercase">
                                     {presentation.stateLabel}
                                 </span> : null}
-                                {!diaryPresentation ? <span className="lume-registro">{format(moment.day, moment.timed ? 'dd MMMM yyyy HH:mm' : 'dd MMMM yyyy', { locale: it })}</span> : null}
+                                {!diaryPresentation ? <span className="lume-registro">{formatCalendarDate(moment.day, moment.timed ? 'dd MMMM yyyy HH:mm' : 'dd MMMM yyyy')}</span> : null}
                                 {diaryPresentation && !reading ? <span>{settingLabel ?? 'Luogo non registrato'}</span> : null}
                                 {reading && settingLabel ? <span>{settingLabel}</span> : null}
                                 {!diaryPresentation || (presentation.source !== settingLabel && presentation.source !== 'Diario locale') ? <span>{proposal && !diaryPresentation ? '' : 'Fonte: '}{presentation.source}</span> : null}
@@ -279,7 +278,7 @@ export function TimelineEntryCard({
                             {/* Window check to prevent hydration mismatch if SSR (though this is Client Component) */}
                             {typeof window !== 'undefined' && <span className="italic">{entry.deletionReason}</span>}
                             <div className="text-xs opacity-70 mt-0.5">
-                                {entry.deletedAt && <span className="lume-registro">{format(new Date(entry.deletedAt), 'dd/MM/yyyy HH:mm', { locale: it })}</span>}
+                                {entry.deletedAt && <span className="lume-registro">{formatCalendarDate(new Date(entry.deletedAt), 'dd/MM/yyyy HH:mm')}</span>}
                             </div>
                         </div>
                     </div>

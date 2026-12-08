@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { differenceInYears } from 'date-fns';
+import { ageInYears } from '../lib/calendar-format';
 import { mkdir } from 'node:fs/promises';
 import { bootstrapUnlockedSession, openPatientSection, assertNoHorizontalOverflow, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { documentRequests, fetchInterceptedRequest } from './fixtures/trusted-web-request';
@@ -10,7 +10,7 @@ test.beforeEach(({ baseURL }) => {
 
 type Fixture = { patientId: string; therapyId: string; secondId: string };
 const birthDate = '1972-04-12T00:00:00.000Z';
-const patientLabel = (now: Date) => `Sintetica Ada, ${differenceInYears(now, new Date(birthDate))} anni`;
+const patientLabel = (now: Date) => `Sintetica Ada, ${ageInYears(now, new Date(birthDate))} anni`;
 const threshold = (page: Page) => page.getByRole('region', { name: 'Cambio di stato della terapia', exact: true });
 const row = (page: Page, secondary = false) => page.locator('#terapie').getByRole('row').filter({ has: page.getByText(secondary ? 'Farmaco sintetico secondario' : 'Ramipril sintetico 5 mg', { exact: true }) });
 const confirm = (page: Page) => threshold(page).getByRole('button', { name: /^(Sospendi|Concludi|Riattiva) (Ramipril sintetico 5 mg|Farmaco sintetico secondario)$/ });

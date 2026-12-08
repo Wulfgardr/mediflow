@@ -253,7 +253,6 @@
     "test:agent-visita": "node scripts/run-strip-types.mjs --test packages/agent-client/src/credentials.test.ts packages/agent-client/src/visit-client.test.ts"
   },
   "dependencies": {
-    "@date-fns/tz": "1.5.0",
     "@firecrawl/anydoc": "0.2.4",
     "@hookform/resolvers": "^5.2.2",
     "@mediflow/web-auth-lifecycle-owner": "file:packages/web-auth-lifecycle-owner/artifacts/mediflow-web-auth-lifecycle-owner-0.8.11.tgz",
@@ -264,7 +263,6 @@
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.6.2",
     "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
     "drizzle-orm": "^0.45.1",
     "jspdf": "4.2.1",
     "jspdf-autotable": "^5.0.2",
