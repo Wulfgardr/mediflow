@@ -238,7 +238,8 @@ jobs:
           # clinical-scales-validation scrive scale vere: gira solo su questo
           # archivio sintetico isolato e su loopback.
           E2E_SCALES_SYNTHETIC_ONLY: "1"
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+          MEDIFLOW_E2E_SHARD: ${{ matrix.shard }}/4
+        run: npm run test:e2e
 
       - name: Synthetic Web gesture ratchet
         if: matrix.shard == 2

@@ -19,6 +19,7 @@ function fixture(unit, { preserveUnitArgs = false } = {}) {
   fs.writeFileSync(path.join(scripts, 'prepare-e2e-db.mjs'), "process.exit(Number(process.env.TEST_BOOTSTRAP_STATUS ?? 0));\n");
   fs.writeFileSync(path.join(scripts, 'test-data-dir.mjs'), dataDirSource.replaceAll('os.tmpdir()', JSON.stringify(sandbox)));
   fs.writeFileSync(path.join(scripts, 'unit-test-selection.mjs'), selectionSource);
+  fs.copyFileSync(path.join(root, 'scripts', 'test-shard-selection.mjs'), path.join(scripts, 'test-shard-selection.mjs'));
   const runnerSource = preserveUnitArgs ? source
     : source.replace(/const unitInvocations = .*;\n/u, `const unitInvocations = [['--eval', ${JSON.stringify(unit)}]];\n`);
   fs.writeFileSync(path.join(scripts, 'run-unit-suite.mjs'), runnerSource.replaceAll('os.tmpdir()', JSON.stringify(sandbox)));
@@ -178,3 +179,34 @@ for (const testFile of [
     }
   });
 }
+
+test('the four unit shards run every selected file exactly once and reject a malformed shard', () => {
+  const value = defaultSelectionFixture('run-unit-suite.test.mjs');
+  try {
+    const log = path.join(value.sandbox, 'selected-args.jsonl');
+    const selected = [];
+    for (let index = 1; index <= 4; index += 1) {
+      fs.rmSync(log, { force: true });
+      const result = spawnSync(process.execPath, [value.runner, `--shard=${index}/4`], { cwd: value.sandbox, encoding: 'utf8',
+        env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'MEDIFLOW_DATA_DIR')) });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      const invocations = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+      for (const args of invocations) {
+        assert.equal(args[0], '--test');
+        assert.ok(!args.some(arg => arg.startsWith('--shard')));
+        selected.push(...args.slice(1));
+      }
+    }
+    const expected = [...UNIT_TEST_GROUPS.map(group => path.join(fs.realpathSync(value.sandbox), group, 'fixture.test.ts')), ...UNIT_SCRIPT_TESTS];
+    assert.equal(selected.length, expected.length);
+    assert.deepEqual(new Set(selected), new Set(expected));
+    assert.equal(fs.readFileSync(path.join(value.sandbox, 'selected-test-ran'), 'utf8'), 'once\n');
+    for (const shard of ['--shard=5/4', '--shard=0/4', '--shard', '--shard=1/4 --shard=2/4']) {
+      const result = spawnSync(process.execPath, [value.runner, ...shard.split(' ')], { cwd: value.sandbox, encoding: 'utf8' });
+      assert.notEqual(result.status, 0, shard);
+    }
+    assert.deepEqual(implicitDirs(value), []);
+  } finally {
+    fs.rmSync(value.sandbox, { recursive: true, force: true });
+  }
+});

@@ -12,6 +12,7 @@
     "verify:formal-models": "node scripts/verify-formal-models.mjs",
     "verify:local-operation": "node scripts/verify-local-operation.mjs",
     "verify:specialist-operation": "node scripts/verify-specialist-operation.mjs",
+    "verify:diff": "node scripts/verify-diff.mjs",
     "test:clinical-http": "node scripts/run-clinical-http-suite.mjs",
     "preinstall": "node scripts/node-runtime-contract.mjs verify-node",
     "postinstall": "node scripts/node-runtime-contract.mjs verify",

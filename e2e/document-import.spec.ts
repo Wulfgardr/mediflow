@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 
 import { openDocumentActions, bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
+import { syntheticArchiveSealer } from './fixtures/synthetic-sheet';
 
 const SYNTHETIC_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9X8gAAAABJRU5ErkJggg==',
@@ -53,21 +55,22 @@ test('document upload saves its source before any local extraction request', asy
 
 
 test('reviewed attachment HTTP creates race without a second record', async ({ page }) => {
-  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  const archive = process.env.MEDIFLOW_DATA_DIR;
+  if (!archive) throw new Error('Serve l’archivio sintetico del banco E2E.');
+  const pin = process.env.E2E_PIN || '1234';
+  await bootstrapUnlockedSession(page, pin);
+  const profile = await documentRequests(page).get('/api/auth/profile');
+  expect(profile.status()).toBe(200);
+  const { userId } = await profile.json() as { userId: string };
+  const sealWithArchiveKey = await syntheticArchiveSealer(join(archive, 'medical.db'), userId, pin);
   const patient = await documentRequests(page).post('/api/patients', { data: {
     firstName: 'Collezione', lastName: 'Sintetica', taxCode: 'COL' + randomUUID().replaceAll('-', '').slice(0, 13),
   } });
   expect(patient.status()).toBe(201);
   const patientId = (await patient.json() as { id: string }).id;
-  const key = await webcrypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-  const seal = async (text: string) => {
-    const iv = randomBytes(12);
-    const bytes = await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text));
-    return 'ENC:' + iv.toString('base64') + ':' + Buffer.from(bytes).toString('base64');
-  };
-  const path = await seal('synthetic.txt');
-  const data = { patientId, name: await seal('synthetic.txt'), path,
-    data: await seal('data:text/plain;base64,dGVzdA=='), type: 'text/plain', size: 4, expectedCollection: [] };
+  const path = await sealWithArchiveKey('synthetic.txt');
+  const data = { patientId, name: await sealWithArchiveKey('synthetic.txt'), path,
+    data: await sealWithArchiveKey('data:text/plain;base64,dGVzdA=='), type: 'text/plain', size: 4, expectedCollection: [] };
   const responses = await Promise.all([0, 1].map(() => documentRequests(page).post('/api/attachments', { data })));
   expect(responses.map(response => response.status()).sort()).toEqual([201, 409]);
   const listed = await documentRequests(page).get('/api/attachments?metadata=true');

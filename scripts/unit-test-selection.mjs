@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { balancedShards, estimatedSeconds } from './test-shard-selection.mjs';
 
 export const UNIT_TEST_GROUPS = Object.freeze(['lib', 'components']);
 export const UNIT_SCRIPT_TESTS = Object.freeze([
@@ -79,6 +80,8 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/report-xcuitest-retries.test.mjs',
   'scripts/prove-a-mano.test.mjs',
   'scripts/explicit-npm-test-selection.test.mjs',
+  'scripts/playwright-test-selection.test.mjs',
+  'scripts/verify-diff.test.mjs',
   // Portable Node suites use the same local/CI strip-types runner.
   'scripts/anydoc-desktop-renderer-trace.test.mjs',
   'scripts/anydoc-pdf-smoke-diagnostics.test.mjs',
@@ -162,14 +165,49 @@ export function collectUnitTestFiles(root) {
   return files;
 }
 
-export function unitTestArguments(root) {
-  // Preserve the old glob expansion's absolute group paths and literal script paths.
-  return ['scripts/run-strip-types.mjs', '--test', ...collectUnitTestFiles(root).map(file =>
-    UNIT_TEST_GROUPS.some(group => file.startsWith(`${group}/`)) ? path.resolve(root, file) : file)];
+export const UNIT_SHARD_COUNT = 4;
+
+export const UNIT_KNOWN_SECONDS = Object.freeze({
+  'scripts/audit-quality-gate.test.mjs': 140,
+  'lib/local-operation/specialist/vertical.test.ts': 130,
+  'lib/security/account-reset-http.test.ts': 75,
+  'scripts/launcher-helpers.test.mjs': 60,
+  'lib/patient-document-create-process.test.ts': 45,
+  'lib/security/plugin-local-ui-boundary.test.ts': 45,
+  'lib/security/server-session.test.ts': 36,
+  'lib/sqlite-swap-startup.test.ts': 29,
+  'lib/security/web-auth-control-record.test.ts': 28,
+  'lib/db-server-attachment-currentness-bootstrap.test.ts': 20,
+  'lib/backup-audit-recovery.test.ts': 19,
+  'components/document-viewer-pdf-glyphs.test.ts': 18,
+  'lib/attachment-currentness-host.test.ts': 15,
+  'packages/agent-client/src/visit-client.test.ts': 15,
+});
+
+export function unitTestWeight(root) {
+  return file => estimatedSeconds(root, file, { knownSeconds: UNIT_KNOWN_SECONDS, baseSeconds: 1, bytesPerSecond: 4000 });
 }
 
-export function unitTestInvocationArguments(root) {
-  const args = unitTestArguments(root);
-  return [args.filter(file => !UNIT_SERIAL_SCRIPT_TESTS.includes(file)),
-    ...UNIT_SERIAL_SCRIPT_TESTS.map(file => ['scripts/run-strip-types.mjs', '--test', file])];
+export function unitTestShards(root, total = UNIT_SHARD_COUNT, files = collectUnitTestFiles(root)) {
+  return balancedShards(files, total, unitTestWeight(root), { together: [UNIT_SERIAL_SCRIPT_TESTS] });
+}
+
+function unitTestArgument(root, file) {
+  return UNIT_TEST_GROUPS.some(group => file.startsWith(`${group}/`)) ? path.resolve(root, file) : file;
+}
+
+export function unitTestArguments(root) {
+  return ['scripts/run-strip-types.mjs', '--test', ...collectUnitTestFiles(root).map(file => unitTestArgument(root, file))];
+}
+
+export function unitTestInvocationArguments(root, shard = null) {
+  const files = collectUnitTestFiles(root);
+  const selected = shard ? unitTestShards(root, shard.total, files)[shard.index - 1] : files;
+  const parallel = selected.filter(file => !UNIT_SERIAL_SCRIPT_TESTS.includes(file));
+  const invocations = [
+    ...(parallel.length ? [['scripts/run-strip-types.mjs', '--test', ...parallel.map(file => unitTestArgument(root, file))]] : []),
+    ...UNIT_SERIAL_SCRIPT_TESTS.filter(file => selected.includes(file)).map(file => ['scripts/run-strip-types.mjs', '--test', file]),
+  ];
+  if (!invocations.length) throw new Error(`Unit shard ${shard.index}/${shard.total} is empty`);
+  return invocations;
 }
