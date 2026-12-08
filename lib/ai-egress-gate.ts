@@ -45,6 +45,7 @@ const EMAIL_REGEX = /\b[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.){1,8}[A-Z]{2,24}
 const NOSOLOGICO_REGEX = /\b(?:n(?:\.|r\.?|umero)?\s+)?nosologico\s*(?:n(?:\.|r\.?|umero)?)?\s*:?\s*\d{5,12}\b/gi;
 const PHONE_REGEX = /(?<![\w+])(?:(?:\+|00)39[\s.-]?)?(?:0\d{1,4}|3\d{2})[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w)/g;
 const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])[/.\-](?:0[1-9]|1[0-2])[/.\-](?:19|20)\d{2}\b/g;
+const YEAR_FIRST_DATE_REGEX = /(?<!\d)(?:19|20)\d{2}([/.-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?!\d)/g;
 
 export const isValidItalianTaxCodeChecksum = isValidItalianTaxCode;
 
@@ -70,6 +71,7 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     redact('email', EMAIL_REGEX);
     redact('phone', PHONE_REGEX);
     redact('birth_date', DATE_REGEX);
+    redact('birth_date', YEAR_FIRST_DATE_REGEX);
 
     for (const match of birthDateMentions(input.text, birthDateDays(input.knownIdentifiers?.birthDates))) {
         matches.push({ start: match.index, end: match.index + match[0].length, entity: 'birth_date' });
