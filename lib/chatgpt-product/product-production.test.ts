@@ -216,6 +216,7 @@ if (process.argv[1]?.replaceAll('\\', '/').endsWith('/product-production.test.ts
         f.transport.override = (method, params) => {
             if (corruption === 'tool' && method === 'turn/start') { f.transport.emit('item/started', { threadId: 'fixture-thread', turnId: 'fixture-turn', item: { type: 'commandExecution' } }); return { turn: { id: 'fixture-turn', status: 'inProgress', items: [] } }; }
             if ((corruption === 'model-readback' || corruption === 'effort-readback') && method === 'thread/start') return { thread: { id: 'fixture-thread', ephemeral: true, turns: [] }, model: corruption === 'model-readback' ? 'wrong' : params.model, reasoningEffort: corruption === 'effort-readback' ? 'low' : params.reasoningEffort, modelProvider: 'openai', cwd: f.transport.cwd, sandbox: { type: 'readOnly', networkAccess: false }, instructionSources: [], approvalPolicy: 'never', serviceTier: 'priority' };
+            return undefined;
         };
         const response = await f.call('generate', selection(state)); assert.notEqual(response.status, 200);
         assert.equal((await f.request('status')).snapshot.result, null);

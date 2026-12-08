@@ -65,6 +65,7 @@ function encounterClass(entry: FhirClinicalEntryInput): string | undefined {
         case 'scale':
             return undefined;
     }
+    return undefined;
 }
 
 export function toFhirEncounter(entry: FhirClinicalEntryInput, patientReference: string): Encounter | null {

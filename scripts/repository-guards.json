@@ -17,6 +17,7 @@
   ["npm run check:never-regress","node --test scripts/html-sink-guard.test.mjs"],
   ["npm run test:new-comments","npm run check:new-comments"],
   ["npm run test:use-effect-ratchet","npm run check:use-effect-ratchet"],
+  ["npm run test:size-ratchet","npm run check:size-ratchet"],
   ["npm run test:button-system","npm run check:button-system"],
   ["npm run test:pairing-state-writers","npm run check:pairing-state-writers"],
   ["npm run test:test-fake-schema-ratchet","npm run check:test-fake-schema-ratchet"],

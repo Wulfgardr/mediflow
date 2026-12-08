@@ -68,6 +68,8 @@
     "test:new-comments": "node --test scripts/check-new-comments.test.mjs",
     "check:use-effect-ratchet": "node scripts/use-effect-ratchet.mjs",
     "test:use-effect-ratchet": "node --test scripts/use-effect-ratchet.test.mjs",
+    "check:size-ratchet": "node scripts/check-size-ratchet.mjs --base-ref origin/main",
+    "test:size-ratchet": "node --test scripts/check-size-ratchet.test.mjs",
     "check:pairing-state-writers": "node scripts/check-pairing-state-writers.mjs",
     "test:pairing-state-writers": "node --test scripts/check-pairing-state-writers.test.mjs",
     "check:test-fake-schema-ratchet": "node scripts/check-test-fake-schema-ratchet.mjs",

@@ -33,4 +33,5 @@ export function compareDossierCandidate(candidate: DossierAcquisitionCandidate, 
     }
     if (named.length === 1 && equal.length === 1) return equal[0];
     if (named.length) return 'conflicting_record';
+    return undefined;
 }

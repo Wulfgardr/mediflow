@@ -86,6 +86,7 @@ export async function createSyntheticSpecialistBrowser(input: {
                     authority.census = census;
                     await Promise.all([page.waitForURL(url => url.pathname === (phase === 'prepare' ? '/draft' : '/submit')), inputEvents.command('click', selector)]);
                     if (phase === 'act') return JSON.parse(await inputEvents.readBody()) as unknown;
+                    return undefined;
                 });
             } catch (error) { await page.close().catch(() => {}); throw error; }
             finally { await token.close(); }

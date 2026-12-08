@@ -1,0 +1,30 @@
+{
+  "schema": "mediflow-size-ratchet/1",
+  "revision": "421aef34e8787113d0c7369ead3f2fcf94a2a32e",
+  "method": {
+    "source": "git cat-file --batch sui blob della revisione",
+    "extensions": "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$",
+    "scopeRoots": [
+      "lib",
+      "scripts",
+      "components",
+      "app",
+      "hooks",
+      "packages",
+      "plugins",
+      "tools",
+      "proxy.ts",
+      "instrumentation.ts",
+      "instrumentation-client.ts"
+    ],
+    "testExclusion": "(^|\\/)(__tests__|__mocks__|tests?|e2e|fixtures?|test-fixtures|test-support)\\/|\\.(test|spec|e2e)\\.[cm]?[jt]sx?$|[.-](test-support|test-fixture|fixture)\\.[cm]?[jt]sx?$|\\.d\\.[cm]?ts$",
+    "lines": "lines = righe fisiche (newline finale non conta); nonEmpty = righe con almeno un carattere non di spaziatura",
+    "branchPoints": "IfStatement (else if incluso), For/ForIn/ForOf/While/Do, CaseClause (default escluso), CatchClause, ConditionalExpression, BinaryExpression con && || ?? &&= ||= ??=",
+    "parser": "typescript 5.9.3"
+  },
+  "totals": {
+    "files": 1900,
+    "nonEmpty": 241239,
+    "branches": 73161
+  }
+}
