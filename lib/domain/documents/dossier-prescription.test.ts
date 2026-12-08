@@ -299,7 +299,8 @@ test('a configured table handles uneven spacing, continuation lines, a missing q
     assert.equal(second.fields.kind?.value, 'medication');
     assert.ok(missing.issues.some(({ field, code }) => field === 'quantity' && code === 'missing'));
     assert.equal(verifyDossierPrescriptionRow(result, missing), null);
-    assert.equal(verifyDossierPrescriptionRow(result, last), last);
+    assert.deepEqual([second, last].map(({ issues }) => issues.map(({ code }) => code)), [['unresolved_table_text'], ['unresolved_table_text']]);
+    assert.equal(verifyDossierPrescriptionRow(result, last), null);
     for (const row of [first, second, last]) checkCitations(map, { ...result, rows: [row] });
 });
 
@@ -372,7 +373,8 @@ test('a configured code column derives a type only from the allowed format in th
     const [valid, missing, displaced] = result.rows;
     assert.equal(valid.fields.code?.value, '99.12.A');
     assert.equal(valid.role, 'requested_service');
-    assert.equal(verifyDossierPrescriptionRow(result, valid), valid);
+    assert.deepEqual(valid.issues.map(({ code }) => code), ['unresolved_table_text']);
+    assert.equal(verifyDossierPrescriptionRow(result, valid), null);
     assert.equal(missing.fields.code, null);
     assert.equal(displaced.role, null);
     assert.equal(displaced.fields.code, null);
@@ -405,7 +407,7 @@ test('the local host reads seven cited fields from a native reminder with typed 
             map.pages[index].steps.find(({ id }) => id === stepId)?.text);
         assert.deepEqual(cited('subject'), [`*${SYNTHETIC_SUBJECT}*`]);
         assert.deepEqual(cited('nre'), ['*000ZZ*', index === 0 ? '*0000000001*' : '*0000000002*']);
-        assert.equal(cited('date')?.join(' '), `Giorno di emissione ${SYNTHETIC_DATE}`);
+        assert.deepEqual(cited('date'), [SYNTHETIC_DATE]);
         assert.equal(verifyDossierPrescriptionRow(result, row), row);
     }
     const [service] = result.rows;
@@ -455,7 +457,14 @@ test('a positioned date label printed with a trailing colon still names the emis
     const { map } = await read(relabel('Giorno di emissione:'), relabel('Giorno di emissione :'), relabel('Giorno di emissione:9'));
     const result = readDossierPrescription(map, [typedPrescriptionProfile]);
     assert.deepEqual(result.rows.map((row) => row.fields.date?.value ?? null), ['2025-04-03', '2025-04-03', null]);
-    assert.ok((result.rows[0].fields.date?.citations.length ?? 0) > 1);
+    assert.equal(result.rows[0].fields.date?.citations.length, 1);
+});
+
+test('the positioned date label locates the value but is not cited as a passage of the date', async () => {
+    const { map } = await read(typedPrescriptionSheet('service'));
+    const [row] = readDossierPrescription(map, [typedPrescriptionProfile]).rows;
+    const texts = row.fields.date?.citations.map(({ stepId }) => map.pages[0].steps.find(({ id }) => id === stepId)?.text);
+    assert.deepEqual(texts, [SYNTHETIC_DATE]);
 });
 
 test('a dash that only separates the description from a removed code is not part of the description', async () => {
@@ -493,4 +502,71 @@ test('a unique number interleaved by a qualified profile is cited without granti
     assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), null);
     assert.ok(result.rows[1].issues.some(({ field, code }) => field === 'code' && code === 'conflict'));
     assert.equal(readDossierPrescription(map, [typedPrescriptionProfile]).rows[0].fields.code, null);
+});
+
+test('an equivalence group printed before an active ingredient names a medication only beside a single AIC', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const rows = [
+        '1AB Principio 10MG 30 unita 000000011 Marca*30CPR 10MG -',
+        'ABC Principio 10MG 30 unita 000000011 Marca*30CPR 10MG -',
+        '1AB Principio 10MG 30 unita uso orale',
+        '1AB Principio 000000011 Marca 000000022 confezione',
+        '99.99.A Prestazione fittizia',
+    ];
+    const { map } = await read(...rows.map((row, index) => base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: row }
+        : step.text === '*0000000001*' ? { ...step, text: `*000000000${index + 1}*` } : step)));
+    const profile: DossierPrescriptionProfile = { ...typedPrescriptionProfile, inlineCode: 'aic',
+        bareCode: { position: 'prefix', formats: ['service_dotted', 'equivalence_group'] } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.kind?.value, fields.code?.value, fields.description?.value]), [
+        ['medication', '000000011', '1AB Principio 10MG 30 unita Marca*30CPR 10MG'],
+        ['medication', '000000011', 'ABC Principio 10MG 30 unita Marca*30CPR 10MG'],
+        [undefined, undefined, rows[2]],
+        [undefined, undefined, rows[3]],
+        ['service', '99.99.A', 'Prestazione fittizia'],
+    ]);
+    assert.deepEqual(result.rows[0].issues, []);
+    assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), result.rows[0]);
+    assert.ok(result.rows[3].issues.some(({ field, code }) => field === 'code' && code === 'conflict'));
+    const ambiguous = readDossierPrescription(map, [{ ...profile, bareCode: { position: 'prefix', formats: ['service_local', 'equivalence_group'] } }]);
+    assert.equal(ambiguous.rows[0].fields.kind, null);
+    assert.equal(readDossierPrescriptionProfiles([{ ...profile, inlineCode: undefined }]), undefined);
+    assert.equal(readDossierPrescriptionProfiles([{ ...profile, bareCode: { position: 'suffix', formats: ['equivalence_group'] } }]), undefined);
+});
+
+test('a dotted service code may carry a letter after the second group of digits', async () => {
+    const base = typedPrescriptionSheet('service');
+    const rows = ['89.7A.3 Visita fittizia', '89.7 Visita fittizia', '89.AB.3 Visita fittizia', '89.7AB.3 Visita fittizia'];
+    const { map } = await read(...rows.map((row) => base.map((step) => step.text.startsWith('EX-52') ? { ...step, text: row } : step)));
+    const result = readDossierPrescription(map, [{ ...typedPrescriptionProfile, regionalCode: undefined,
+        bareCode: { position: 'prefix', formats: ['service_dotted'] } }]);
+    assert.deepEqual(result.rows.map(({ fields }) => [fields.kind?.value, fields.code?.value]), [
+        ['service', '89.7A.3'], ['service', '89.7'], [undefined, undefined], [undefined, undefined],
+    ]);
+});
+
+test('a dash closing a physical line of a wrapped description separates it like a dash at its edge', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const wrapped = (first: string) => [...base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: first } : step),
+        { ...base.find((step) => step.y === 0.41 && step.x === 0.12)!, text: 'di prova', y: 0.422 }];
+    const { map } = await read(wrapped('Prodotto Alfa [AIC: 000000011] soluzione -'), wrapped('Prodotto Alfa [AIC: 000000011] soluzione - x'));
+    const profile = { ...typedPrescriptionProfile, table: { ...typedPrescriptionProfile.table!, maxLineGap: 0.015 } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => fields.description?.value),
+        ['Prodotto Alfa soluzione di prova', 'Prodotto Alfa soluzione - x di prova']);
+    assert.equal(verifyDossierPrescriptionRow(result, result.rows[0]), result.rows[0]);
+});
+
+test('only a lone dash at the edge of a physical line is a separator, also at the end of the description', async () => {
+    const base = typedPrescriptionSheet('medication');
+    const wrapped = (first: string, last: string) => [...base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: first } : step),
+        { ...base.find((step) => step.y === 0.41 && step.x === 0.12)!, text: last, y: 0.422 }];
+    const { map } = await read(
+        wrapped('Prodotto Alfa [AIC: 000000011] soluzione', 'di prova -'),
+        wrapped('Prodotto Alfa- [AIC: 000000011] soluzione --', '-di prova (orale).'),
+    );
+    const profile = { ...typedPrescriptionProfile, table: { ...typedPrescriptionProfile.table!, maxLineGap: 0.015 } };
+    const result = readDossierPrescription(map, [profile]);
+    assert.deepEqual(result.rows.map(({ fields }) => fields.description?.value),
+        ['Prodotto Alfa soluzione di prova', 'Prodotto Alfa- soluzione -- -di prova (orale).']);
 });

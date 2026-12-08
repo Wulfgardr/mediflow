@@ -24,6 +24,7 @@ const REASON = {
     superseded_version: 'Nell’import c’è una versione più recente di questo documento.',
     map_unavailable: 'Il testo e la sua posizione nell’originale non sono verificabili.',
     passage_missing: 'Il passo che sostiene il dato non è localizzato nell’originale.',
+    table_text_unresolved: 'Accanto alla riga c’è testo che potrebbe farne parte.',
     date_unverified: 'Data della voce non verificata nel documento.',
     no_readable_rows: 'Nessuna riga di prescrizione leggibile.',
     source_values_conflict: 'Nel documento i valori o i ruoli non concordano.',
