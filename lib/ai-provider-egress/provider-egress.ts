@@ -1,0 +1,184 @@
+import 'server-only';
+import { createHash } from 'node:crypto';
+import { appendProviderEgressAudit } from '../ai-egress-audit';
+import { ANTHROPIC_MESSAGES_OFFICIAL_URL } from '../ai-providers/v2/anthropic-messages-official-transport';
+import { OPENAI_RESPONSES_OFFICIAL_URL } from '../ai-providers/v2/openai-responses-official-transport';
+import { egressIdentifierSpans, type EvaluateEgressInput } from '../ai-egress-gate';
+import { buildDossierStepEntriesRequest, DOSSIER_STEP_ENTRIES_JSON_SCHEMA } from '../domain/documents/dossier-step-entries-contract';
+import { dossierStepEntriesPrompt } from '../domain/documents/dossier-step-entries-prompt';
+import type { DossierStepMap } from '../domain/documents/dossier-step-map';
+import { fixtureStepMap } from '../domain/documents/fixtures/dossier-step-entries-fixture';
+
+export type ProviderEgressProvider = 'openai' | 'anthropic';
+export const PROVIDER_EGRESS_PROVIDERS: readonly ProviderEgressProvider[] = ['openai', 'anthropic'];
+export type SyntheticTrialDocument = 'referto-endocrinologia' | 'dimissione-cardiologia' | 'consulenza-pneumologia';
+export const SYNTHETIC_TRIAL_DOCUMENTS: readonly SyntheticTrialDocument[] = ['referto-endocrinologia', 'dimissione-cardiologia', 'consulenza-pneumologia'];
+export const PROVIDER_MODELS: Readonly<Record<ProviderEgressProvider, Readonly<{ model: string; clinicalMeasure: string | null }>>> = {
+    openai: { model: 'gpt-6.2-astra', clinicalMeasure: null },
+    anthropic: { model: 'claude-opus-5-5', clinicalMeasure: null },
+};
+
+export type OwnerDeclaration = Readonly<{ legalBasis: string; processorAgreement: string; retention: string }>;
+export type ProviderEgressSettings = Readonly<{ enabled: Readonly<Record<ProviderEgressProvider, boolean>>; declaration: OwnerDeclaration | null }>;
+export type ProviderEgressSettingsChange =
+    | Readonly<{ kind: 'provider'; provider: ProviderEgressProvider; enabled: boolean }>
+    | Readonly<{ kind: 'declare'; declaration: OwnerDeclaration }>
+    | Readonly<{ kind: 'withdraw' }>;
+
+type KnownIdentifiers = NonNullable<EvaluateEgressInput['knownIdentifiers']>;
+type Outgoing = Readonly<{ provider: ProviderEgressProvider; model: string; body: string; known: KnownIdentifiers }>;
+export type ProviderEgressDenial = 'input_invalid' | 'provider_disabled' | 'identifiers_in_clear' | 'declaration_missing' | 'model_unmeasured';
+export type ProviderEgress =
+    | (Outgoing & Readonly<{ kind: 'synthetic' }>)
+    | (Outgoing & Readonly<{ kind: 'pseudonymized'; measure: string }>)
+    | Readonly<{ kind: 'denied'; reason: ProviderEgressDenial }>;
+export type ProviderEgressFailure = 'egress_changed' | 'credential_missing' | 'provider_failed' | 'response_invalid';
+export class ProviderEgressError extends Error {
+    constructor(readonly code: ProviderEgressFailure) {
+        super(`Provider egress failed: ${code}`);
+        this.name = 'ProviderEgressError';
+    }
+}
+
+const OFF: ProviderEgressSettings = { enabled: { openai: false, anthropic: false }, declaration: null };
+const SETTINGS_KEY = Symbol.for('mediflow.provider-egress.settings.v1');
+const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const denied = (reason: ProviderEgressDenial): ProviderEgress => ({ kind: 'denied', reason });
+
+function processSettings(): Map<'current', ProviderEgressSettings> {
+    const existing: unknown = Reflect.get(globalThis, SETTINGS_KEY);
+    if (existing instanceof Map) return existing;
+    const created = new Map<'current', ProviderEgressSettings>();
+    Reflect.set(globalThis, SETTINGS_KEY, created);
+    return created;
+}
+
+export function readProviderEgressSettings(): ProviderEgressSettings {
+    return processSettings().get('current') ?? OFF;
+}
+
+export function providerEgressStatus() {
+    const settings = readProviderEgressSettings();
+    return { declaration: settings.declaration,
+        providers: PROVIDER_EGRESS_PROVIDERS.map((provider) => ({ provider, model: PROVIDER_MODELS[provider].model, enabled: settings.enabled[provider] })) };
+}
+export type ProviderEgressStatus = ReturnType<typeof providerEgressStatus>;
+
+export function changeProviderEgressSettings(change: ProviderEgressSettingsChange): ProviderEgressSettings {
+    const before = readProviderEgressSettings();
+    const next = ((): ProviderEgressSettings => {
+        switch (change.kind) {
+            case 'provider': return { ...before, enabled: { ...before.enabled, [change.provider]: change.enabled } };
+            case 'declare': return { ...before, declaration: { ...change.declaration } };
+            case 'withdraw': return { ...before, declaration: null };
+        }
+    })();
+    processSettings().set('current', next);
+    return next;
+}
+
+function providerSchema(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(providerSchema);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'minItems' && key !== 'maxItems')
+        .map(([key, child]) => [key, providerSchema(child)]));
+}
+const OUTPUT_SCHEMA = providerSchema(DOSSIER_STEP_ENTRIES_JSON_SCHEMA);
+
+function requestBody(provider: ProviderEgressProvider, input: string): string {
+    const { model } = PROVIDER_MODELS[provider];
+    switch (provider) {
+        case 'openai': return JSON.stringify({ model, input, store: false,
+            text: { format: { type: 'json_schema', name: 'dossier_step_entries', schema: OUTPUT_SCHEMA, strict: true } } });
+        case 'anthropic': return JSON.stringify({ model, max_tokens: 16_000, messages: [{ role: 'user', content: input }],
+            output_config: { format: { type: 'json_schema', schema: OUTPUT_SCHEMA } } });
+    }
+}
+
+export function syntheticTrialInput(document: SyntheticTrialDocument): Readonly<{ input: string; map: DossierStepMap; restore: ReadonlyMap<string, string> }> {
+    const map = fixtureStepMap(document);
+    const built = buildDossierStepEntriesRequest(map, { documentType: 'Documento sintetico di prova', verifiedDocumentDate: null });
+    if (built.kind === 'abstained') throw new Error(`Synthetic trial document unavailable: ${built.reason}`);
+    const text = dossierStepEntriesPrompt(built.request);
+    const tokens = new Map<string, string>();
+    let input = '', cursor = 0;
+    for (const span of egressIdentifierSpans({ text })) {
+        const value = text.slice(span.start, span.end);
+        const token = tokens.get(value) ?? `{{DATA_${tokens.size + 1}}}`;
+        tokens.set(value, token);
+        input += text.slice(cursor, span.start) + token;
+        cursor = span.end;
+    }
+    return { input: input + text.slice(cursor), map, restore: new Map([...tokens].map(([value, token]) => [token, value])) };
+}
+
+let syntheticBodies: ReadonlySet<string> | undefined;
+function isSyntheticBody(body: string): boolean {
+    syntheticBodies ??= new Set(PROVIDER_EGRESS_PROVIDERS.flatMap((provider) => SYNTHETIC_TRIAL_DOCUMENTS
+        .map((document) => sha256(requestBody(provider, syntheticTrialInput(document).input)))));
+    return syntheticBodies.has(sha256(body));
+}
+
+function bodyTexts(value: unknown): string[] {
+    if (typeof value === 'string') return [value.normalize('NFKC').replace(/\p{Cf}/gu, '')];
+    if (Array.isArray(value)) return value.flatMap(bodyTexts);
+    if (!value || typeof value !== 'object') return [];
+    return Object.entries(value).flatMap(([key, child]) => [...bodyTexts(key), ...bodyTexts(child)]);
+}
+
+function classify(provider: ProviderEgressProvider, body: string, known: KnownIdentifiers): ProviderEgress {
+    const settings = readProviderEgressSettings();
+    if (!settings.enabled[provider]) return denied('provider_disabled');
+    let texts: string[];
+    try { texts = bodyTexts(JSON.parse(body)); } catch { return denied('input_invalid'); }
+    if (texts.some((text) => egressIdentifierSpans({ text, knownIdentifiers: known }).length > 0)) return denied('identifiers_in_clear');
+    const { model, clinicalMeasure } = PROVIDER_MODELS[provider];
+    if (isSyntheticBody(body)) return { kind: 'synthetic', provider, model, body, known };
+    if (!settings.declaration) return denied('declaration_missing');
+    if (!clinicalMeasure) return denied('model_unmeasured');
+    return { kind: 'pseudonymized', provider, model, body, known, measure: clinicalMeasure };
+}
+
+export function prepareProviderEgress(request: Readonly<{ provider: ProviderEgressProvider; input: string; known?: KnownIdentifiers }>): ProviderEgress {
+    if (typeof request.input !== 'string' || !PROVIDER_EGRESS_PROVIDERS.includes(request.provider)) return denied('input_invalid');
+    return classify(request.provider, requestBody(request.provider, request.input), request.known ?? {});
+}
+
+function field(value: unknown, key: string): unknown {
+    return value && typeof value === 'object' ? Reflect.get(value, key) : undefined;
+}
+function list(value: unknown, key: string): unknown[] {
+    const found = field(value, key);
+    return Array.isArray(found) ? found : [];
+}
+function textOf(value: unknown, type: string): string[] {
+    const text = field(value, 'text');
+    return field(value, 'type') === type && typeof text === 'string' ? [text] : [];
+}
+
+export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'denied' }>, confirmedSha256: string, signal?: AbortSignal): Promise<string> {
+    const current = classify(egress.provider, egress.body, egress.known);
+    if (current.kind === 'denied' || current.kind !== egress.kind || sha256(current.body) !== confirmedSha256) throw new ProviderEgressError('egress_changed');
+    const target = ((): Readonly<{ url: string; key: string | undefined }> => {
+        switch (current.provider) {
+            case 'openai': return { url: OPENAI_RESPONSES_OFFICIAL_URL, key: process.env.OPENAI_API_KEY };
+            case 'anthropic': return { url: ANTHROPIC_MESSAGES_OFFICIAL_URL, key: process.env.ANTHROPIC_API_KEY };
+        }
+    })();
+    if (!target.key) throw new ProviderEgressError('credential_missing');
+    const headers: Record<string, string> = current.provider === 'openai'
+        ? { 'content-type': 'application/json', authorization: `Bearer ${target.key}` }
+        : { 'content-type': 'application/json', 'x-api-key': target.key, 'anthropic-version': '2023-06-01' };
+    appendProviderEgressAudit({ payload: current.body, provider: current.provider, model: current.model, dataClass: current.kind });
+    let reply: unknown;
+    try {
+        const response = await fetch(target.url, { method: 'POST', headers, body: current.body, signal: signal ?? AbortSignal.timeout(120_000) });
+        if (!response.ok) throw new ProviderEgressError('provider_failed');
+        reply = await response.json();
+    } catch { throw new ProviderEgressError('provider_failed'); }
+    const texts = current.provider === 'openai'
+        ? list(reply, 'output').flatMap((item) => list(item, 'content')).flatMap((part) => textOf(part, 'output_text'))
+        : list(reply, 'content').flatMap((part) => textOf(part, 'text'));
+    if (texts.length !== 1) throw new ProviderEgressError('response_invalid');
+    return texts[0];
+}
