@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { physicalRecord, physicalFiles, sha256 } from './launch-bundled-headless-supervisor.mjs';
-import { appLayout, checkHeadlessRuntime, headlessTraceReadPath, privateDatabaseDependency, sharedRuntimeDependency, traceSourceText } from './stage-headless-runtime.mjs';
+import { appLayout, checkHeadlessRuntime, headlessTraceReadPath, isOptionalCompilerTraceWarning, privateDatabaseDependency, sharedRuntimeDependency, traceSourceText } from './stage-headless-runtime.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const template = fs.readFileSync(new URL('./launch-bundled-headless-supervisor.mjs', import.meta.url), 'utf8');
@@ -394,3 +394,20 @@ for (const lane of ['source', 'app']) {
     await assert.rejects(f.stage()); assert.deepEqual(accesses, []);
   });
 }
+
+test('headless trace admits only TypeScript optional source-map-support warning', () => {
+  const posixRoot = '/repo/mediflow';
+  const winRoot = 'D:\\repo\\mediflow';
+  assert.equal(isOptionalCompilerTraceWarning({
+    message: `Failed to resolve dependency "source-map-support":\nCannot find module 'source-map-support' loaded from ${posixRoot}/node_modules/typescript/lib/typescript.js`,
+  }, posixRoot), true);
+  assert.equal(isOptionalCompilerTraceWarning({
+    message: `Failed to resolve dependency "source-map-support":\nCannot find module 'source-map-support' loaded from ${winRoot}\\node_modules\\typescript\\lib\\typescript.js`,
+  }, winRoot), true);
+  assert.equal(isOptionalCompilerTraceWarning({
+    message: `Failed to resolve dependency "source-map-support":\nCannot find module 'source-map-support' loaded from ${posixRoot}/scripts/mediflow-headless-supervisor.mjs`,
+  }, posixRoot), false);
+  assert.equal(isOptionalCompilerTraceWarning({
+    message: `Failed to resolve dependency "other-pkg":\nCannot find module 'other-pkg' loaded from ${posixRoot}/node_modules/typescript/lib/typescript.js`,
+  }, posixRoot), false);
+});
