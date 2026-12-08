@@ -38,6 +38,7 @@ const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
 const SETTING_PLACES = [
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Collegamento a Ollama e scelta dei modelli' },
     { href: '/settings/ai/chatgpt', title: 'ChatGPT (servizio esterno)', description: 'Collegamento dell’account e prova con dati dimostrativi' },
+    { href: '/settings/ai/provider-esterni', title: 'OpenAI e Anthropic (servizi esterni)', description: 'Accensione, dichiarazione del titolare e prova con un documento sintetico' },
     { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
     { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
 ] as const;
