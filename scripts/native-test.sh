@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGE_DIR="$ROOT_DIR/native/MediFlowMac"
 
 if [[ "$(xcode-select -p 2>/dev/null)" == *CommandLineTools* ]] || ! xcrun --sdk macosx --find xctest >/dev/null 2>&1; then
-  for dev in /Applications/Xcode.app/Contents/Developer /Applications/Xcode-beta.app/Contents/Developer; do
+  for dev in /Applications/Xcode.app/Contents/Developer; do
     if [[ -d "$dev" ]]; then export DEVELOPER_DIR="$dev"; break; fi
   done
 fi
