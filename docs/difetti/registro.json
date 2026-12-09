@@ -67,8 +67,6 @@
       ],
       "modelli": [
         "docs/formal/durable-therapy-command/DurableTherapyCommand.tla",
-        "docs/formal/local-operation/LocalOperation.tla",
-        "docs/formal/local-operation/CompactingLocalOperation.tla",
         "docs/formal/cassette-deposit-revision/CassetteDepositRevision.tla",
         "docs/formal/therapy-status/paired-create/PairedTherapyCreate.tla"
       ]
@@ -86,7 +84,6 @@
       ],
       "modelli": [
         "docs/formal/agent-visit-confirmation/VisitConfirmation.tla",
-        "docs/formal/local-operation/LocalOperation.tla",
         "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla"
       ]
     },

@@ -275,12 +275,6 @@ function verifyDurableCommands(jar, outputDir, dataDir) {
         [['RetryAbsent = FALSE', 'RetryAbsent = TRUE', 'NoSecondSend']], ['NoLateCommitWitness']);
     checkTest('patient-import-code-current', 'lib/patient-bulk-import-session.test.ts', 'absent import row can commit late');
 
-    checkModel(jar, outputDir, 'local-operation', 'LocalOperation', [
-        ['UnsafePreparation = FALSE', 'UnsafePreparation = TRUE', 'NoUnreconciledPreparation'],
-        ['UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE', 'NoDispatchBeforeMarker'],
-    ], ['NoAutomaticWitness'], { coveragePath: 'local-operation/reconciliation-coverage.json' });
-    checkTest('local-operation-marker-code-current', 'lib/local-operation/review-regressions.test.ts', 'dispatch unico vincolato a marker');
-    checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
 }
 
 function checkRuntimePair(outputDir, dataDir, { name, file, title, source, anchor, replacement, assertion }) {

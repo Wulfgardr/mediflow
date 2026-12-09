@@ -4029,68 +4029,6 @@
   "lib/local-absorption-telemetry.ts": {
     "type-assertion": 2
   },
-  "lib/local-operation/approval-expiry.test.ts": {
-    "no-unchecked-indexed-access": 2
-  },
-  "lib/local-operation/host.test.ts": {
-    "type-assertion": 1
-  },
-  "lib/local-operation/host.ts": {
-    "exact-optional-property-types": 1
-  },
-  "lib/local-operation/journal-cipher.ts": {
-    "catch-discards-error": 1
-  },
-  "lib/local-operation/journal-history.test.ts": {
-    "type-assertion": 1
-  },
-  "lib/local-operation/remote-host.ts": {
-    "catch-discards-error": 2
-  },
-  "lib/local-operation/review-regressions.test.ts": {
-    "type-assertion": 2
-  },
-  "lib/local-operation/service.ts": {
-    "catch-discards-error": 3,
-    "type-assertion": 5
-  },
-  "lib/local-operation/specialist/browser-adapter.ts": {
-    "await-thenable": 2,
-    "catch-discards-error": 1,
-    "type-assertion": 2
-  },
-  "lib/local-operation/specialist/browser-census.ts": {
-    "catch-discards-error": 3,
-    "exact-optional-property-types": 2
-  },
-  "lib/local-operation/specialist/browser-input.ts": {
-    "type-assertion": 1
-  },
-  "lib/local-operation/specialist/outcome-service.ts": {
-    "type-assertion": 1
-  },
-  "lib/local-operation/specialist/synthetic-demo.test-support.ts": {
-    "type-assertion": 1
-  },
-  "lib/local-operation/specialist/synthetic-portal.ts": {
-    "catch-discards-error": 1,
-    "no-misused-promises": 1,
-    "type-assertion": 2
-  },
-  "lib/local-operation/specialist/vertical.test.ts": {
-    "empty-catch": 1,
-    "type-assertion": 13
-  },
-  "lib/local-operation/sqlite-journal.ts": {
-    "type-assertion": 4
-  },
-  "lib/local-operation/synthetic.fixture.ts": {
-    "no-misused-promises": 1,
-    "type-assertion": 1
-  },
-  "lib/local-operation/wire.test.ts": {
-    "type-assertion": 3
-  },
   "lib/local-target.ts": {
     "catch-discards-error": 1
   },
@@ -6408,13 +6346,6 @@
   "packages/mcp/src/desktop-chat-server.ts": {
     "catch-discards-error": 4
   },
-  "packages/mcp/src/local-operation-client.ts": {
-    "catch-discards-error": 2
-  },
-  "packages/mcp/src/local-operation-server.ts": {
-    "catch-discards-error": 1,
-    "empty-catch": 1
-  },
   "packages/mcp/src/local-ui-client.ts": {
     "catch-discards-error": 2,
     "empty-catch": 1
@@ -6865,9 +6796,6 @@
   "scripts/local-chat-runtime.ts": {
     "catch-discards-error": 1,
     "type-assertion": 2
-  },
-  "scripts/local-operation-specialist-demo.mjs": {
-    "catch-discards-error": 1
   },
   "scripts/local-provider-cold-start.test.ts": {
     "type-assertion": 1

@@ -28,7 +28,6 @@ export type SettingsKeyPolicy = {
 // Every key the app actually reads or writes today. Grep provenance is recorded
 // in the notes so the classification can be re-audited when a key moves.
 export const SETTINGS_WRITE_REGISTRY: Record<string, SettingsKeyPolicy> = {
-    'localOperationJournal.v1': { write: [], note: 'ADR 0162 local operation service only; encrypted durable journal' },
     'territorial.packs': { write: [], note: 'ADR 0158 host territorial pack manager only' },
     'territorial.packs.initialization': { write: [], note: 'ADR 0158 one-time host admission only' },
     'retention.windows': { write: [], note: 'ADR 0178 retention route with revision CAS only' },

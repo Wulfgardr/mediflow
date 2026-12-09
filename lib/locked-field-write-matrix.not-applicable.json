@@ -362,10 +362,6 @@
       "entries": 2,
       "entry_revisions": 1
     },
-    "lib/local-operation/specialist/outcome-service.ts": {
-      "service_prescription_items": 1,
-      "service_prescriptions": 1
-    },
     "lib/network-attachment-write.ts": {
       "attachments": 1
     },

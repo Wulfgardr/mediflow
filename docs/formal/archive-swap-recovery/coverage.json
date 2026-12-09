@@ -4,13 +4,12 @@
     "docs/formal/archive-swap-recovery/ArchiveSwapRecovery.tla": "da996f96afed02c81e1e84c81a6b5c9f5b9f9f00e877f42b0260eab82067a222",
     "docs/formal/archive-swap-recovery/MC.cfg": "6ba4af606bebd11d081797308d2f88ffe7561e2c51c1c82c80437dc961d03743",
     "lib/db-server.ts": "599d7156be4fdb35887391486c680a65e5554645fc71f13b9df0b8c94f0e2aa5",
-    "lib/local-operation/journal-snapshot.ts": "841a580d3d6f013f25c74b37526477ec39a103757a9c4f991fcc4d48736e18a7",
     "lib/security/archive-maintenance-owner.ts": "37b3bfdf933d684e95300bd3a4abc686353ae9e171861b5a14af74f280bad1d9",
     "lib/security/security.ts": "955a523ba8a72be25d7876aa9bdaa831359ace956bd34f6dec7f01dc8d246140",
     "lib/sqlite-maintenance-admission.mjs": "8b1281ad54f76ab7ce6588611fdd4beb7e1058b1f241bbbf0d1ce76227ca30e5",
-    "lib/sqlite-repair.ts": "e84cb37f01c41a4c3ec7951cab94d7a118b6f16d0ec2cd8a019618833fed94cc",
+    "lib/sqlite-repair.ts": "806de92020749ebba68cbf087353b570572cbb3ac5b874691199d75771a6b647",
     "lib/sqlite-swap-recovery.test.ts": "4d2ec5ab6a67d1ade48489dcd10c775547ebaf80a6700790f503604bdded5b04",
     "lib/sqlite-swap-startup.test.ts": "28b460a9ed89fa6253c701394f2e7b6eef8ad508cce29a8a3dbc93c935796008"
   },
-  "filesSha256": "251cf4cfb4d310f182834c9ec31d9b62147e4bdd52d8d4a2052871abc761b680"
+  "filesSha256": "db7dd4ff2b285f3605b212b67a056875e82fa01a3cf2116ba23eee8de73c4bdc"
 }
