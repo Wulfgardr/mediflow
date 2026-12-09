@@ -117,7 +117,7 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
 
         await insight.click();
         await bar.getByRole('button', { name: 'Applica', exact: true }).click();
-        await expect(surface.getByRole('status').filter({ hasText: 'Impostazioni salvate e rilette' })).toBeVisible();
+        await expect(surface.getByRole('status').filter({ hasText: 'Impostazioni salvate.' })).toBeVisible();
         expect(mock.preferenceWrites).toHaveLength(1);
         expect(mock.config.aiPatientInsightKillSwitch).toBe('disabled');
         await expect(insight).toHaveAttribute('aria-checked', 'false');
@@ -228,8 +228,9 @@ test('Intelligenza: mentre si applica, lo switch in attesa non si può più usar
         await expect.poll(() => applyStarted).toBe(true);
         await expect(insight).toBeDisabled();
         await expect(bar.getByRole('button', { name: 'Annulla', exact: true })).toBeDisabled();
+        await expect(bar.getByRole('button', { name: 'Salvataggio…', exact: true })).toBeDisabled();
         releaseApply();
-        await expect(page.getByTestId('settings-intelligence-section').getByRole('status').filter({ hasText: 'Impostazioni salvate e rilette' })).toBeVisible();
+        await expect(page.getByTestId('settings-intelligence-section').getByRole('status').filter({ hasText: 'Impostazioni salvate.' })).toBeVisible();
         await expect(insight).toHaveAttribute('aria-checked', 'false');
         expect(mock.preferenceWrites).toHaveLength(1);
         expect(mock.blocked).toEqual([]);

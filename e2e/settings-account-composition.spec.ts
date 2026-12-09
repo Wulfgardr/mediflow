@@ -111,7 +111,7 @@ test('access and profile settings preserve form drafts and denied outcomes', asy
             await route.fulfill({ status: 403, json: { error: 'Diniego sintetico cambio PIN' } });
         });
         await page.locator('#confirm-pin').fill('5678'); await page.getByRole('button', { name: 'Aggiorna PIN', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Aggiornamento...', exact: true })).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Aggiornamento…', exact: true })).toBeDisabled();
         releasePin(); await expect(access.getByRole('status')).toContainText('Diniego sintetico cambio PIN');
         expect(pinPosts).toBe(1);
         await stateCapture(page, zoom, 'accesso-diniego', access.getByRole('status'));
@@ -155,12 +155,7 @@ test('access and profile settings preserve form drafts and denied outcomes', asy
         await expect(save).toHaveAttribute('data-settings-primary', 'true'); await expect(name).toHaveValue('Bozza W19 inventata non salvata');
         await page.getByRole('button', { name: 'Il tuo modo di lavorare', exact: true }).click(); await expect(activity).toBeChecked();
         await page.getByRole('button', { name: 'Il tuo modo di lavorare', exact: true }).click();
-        failRead = true; await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza', exact: true }).click();
-        await expect(profile.getByRole('status')).toContainText('Lettura non riuscita.'); await expect(save).toBeDisabled();
-        await expect(name).toHaveValue('Bozza W19 inventata non salvata'); await stateCapture(page, zoom, 'profilo-lettura-negata', profile.getByRole('status'));
-        await keepDraft();
-        failRead = false; await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza', exact: true }).click();
-        await expect(save).toBeEnabled(); await keepDraft();
+        await expect(page.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
         await page.unroute('**/api/auth/profile');
         const sibling = await page.context().newPage();
         try {
@@ -178,10 +173,16 @@ test('access and profile settings preserve form drafts and denied outcomes', asy
             expect((await readback).status()).toBe(200);
             await expect(name).toHaveValue('Bozza W19 inventata non salvata');
             await expect(save).toBeDisabled();
-            await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza', exact: true }).click();
+            await page.route('**/api/auth/profile', route => route.request().method() === 'GET' && failRead
+                ? route.fulfill({ status: 503, json: { error: 'Lettura sintetica indisponibile' } }) : route.continue());
+            failRead = true; await page.getByRole('button', { name: 'Ricarica', exact: true }).click();
+            await expect(profile.getByRole('status')).toContainText('Lettura non riuscita.'); await expect(save).toBeDisabled();
+            await expect(name).toHaveValue('Bozza W19 inventata non salvata'); await stateCapture(page, zoom, 'profilo-lettura-negata', profile.getByRole('status'));
+            failRead = false; await page.getByRole('button', { name: 'Ricarica', exact: true }).click();
             await expect(save).toBeEnabled(); await keepDraft();
+            await expect(page.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
         } finally { await sibling.close(); }
-        await save.click(); await expect(profile.getByRole('status')).toHaveText('Profilo aggiornato.');
+        await save.click(); await expect(profile.getByRole('status')).toHaveText('Profilo salvato.');
         await back.click(); await expect(page).toHaveURL(new URL('/settings', baseURL!).href); await expect(page.getByRole('dialog')).toHaveCount(0);
         await page.getByRole('link', { name: 'Profilo', exact: true }).click(); await expect(name).toHaveValue('Bozza W19 inventata non salvata');
         await name.fill('Bozza W19 da abbandonare'); await back.click();

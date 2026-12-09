@@ -162,8 +162,8 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'sviluppo',
                 href: '/settings/sviluppo',
                 label: 'Strumenti di collaudo',
-                description: 'Dati dimostrativi, apertura dell’app nativa',
-                keywords: ['dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo', 'collaudo'],
+                description: 'Dati dimostrativi per il collaudo',
+                keywords: ['dati demo', 'dati dimostrativi', 'sviluppo', 'collaudo'],
             },
             {
                 id: 'zona-pericolo',

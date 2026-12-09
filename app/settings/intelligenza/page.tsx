@@ -181,7 +181,7 @@ export default function SettingsIntelligencePage() {
     return (
         <section className={lume.page} data-testid="settings-intelligence-section">
             <p className={styles.readLine} data-testid="intelligence-read-line">
-                {ready ? <>Letto dalla configurazione alle <time dateTime={new Date(ready.readAt).toISOString()}>{formatTime(ready.readAt)}</time>. Dice cosa è permesso; non prova che una funzione sia pronta.</>
+                {ready ? <>Letto alle <time dateTime={new Date(ready.readAt).toISOString()}>{formatTime(ready.readAt)}</time>.</>
                     : <span role="status">Lettura della configurazione…</span>}{' '}
                 <RereadButton onReread={reread} />
             </p>
@@ -203,7 +203,7 @@ export default function SettingsIntelligencePage() {
                 {overview ? <WhoDoesWhatTable rows={overview.rows} control={control} /> : null}
                 {!active ? <p>Sblocca MediFlow per accendere o spegnere le funzioni.</p> : null}
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
-                {active && view.saved ? <p role="status">Impostazioni salvate e rilette. Nessuna modifica clinica.</p> : null}
+                {active && view.saved ? <p role="status">Impostazioni salvate.</p> : null}
                 <details className={styles.disclosure} data-testid="intelligence-fixed-rules">
                     <summary>{overview?.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
                     {overview?.fixedRules
@@ -215,7 +215,7 @@ export default function SettingsIntelligencePage() {
             {active && view.proposed ? <div className={styles.confirmBar} role="region" aria-label="Modifiche da confermare" data-testid="intelligence-confirm-bar">
                 <span>{changes === 1 ? '1 modifica da confermare' : `${changes} modifiche da confermare`}</span>
                 <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla</button>
-                <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>Applica</button>
+                <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>{view.busy ? 'Salvataggio…' : 'Applica'}</button>
             </div> : null}
 
             {dictationView ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}

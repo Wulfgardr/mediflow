@@ -33,18 +33,18 @@ test('two profile editors retain a conflicting draft, reread explicitly and save
         await expect(saveB).toBeDisabled();
         await expect(b.getByText('Valori salvati:', { exact: false })).toContainText('Medico sintetico primo client');
         await testInfo.attach('profile-conflict', { body: await b.screenshot({ fullPage: true }), contentType: 'image/png' });
-        await b.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza' }).click();
+        await b.getByRole('button', { name: 'Ricarica' }).click();
         await expect(saveB).toBeEnabled();
         await expect(b.getByLabel('Nome medico', { exact: true })).toHaveValue('Bozza sintetica secondo client');
         await saveB.click();
-        await expect(b.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+        await expect(b.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
         await b.reload(); await unlockIfNeeded(b, process.env.E2E_PIN || '1234');
         await expect(b.getByLabel('Nome medico', { exact: true })).toHaveValue('Bozza sintetica secondo client');
         await expect(saveB).toBeEnabled();
         await saveB.click();
         await expect(b.getByRole('status').filter({ hasText: 'Il profilo è già aggiornato.' })).toBeVisible();
         await b.setViewportSize({ width: 390, height: 844 });
-        await expect(b.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza' })).toBeVisible();
+        await expect(b.getByRole('button', { name: 'Ricarica' })).toBeVisible();
         expect(await b.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await testInfo.attach('profile-phone', { body: await b.screenshot({ fullPage: true }), contentType: 'image/png' });
     } finally {
@@ -77,7 +77,7 @@ test('a lost save response preserves draft and requires reread without a second 
     await expect(page.getByLabel('Nome medico', { exact: true })).toHaveValue(draft);
     expect(puts).toBe(1);
     await page.unroute('**/api/auth/profile');
-    await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza' }).click();
+    await page.getByRole('button', { name: 'Ricarica' }).click();
     await expect(save).toBeEnabled();
     await expect(page.getByText('Valori salvati:', { exact: false })).toContainText(draft);
     expect(puts).toBe(1);
@@ -115,12 +115,12 @@ test('shared lock hides the profile draft until explicit renewal and a fresh pro
         await expect(save).toBeDisabled();
         expect(reads).toBe(1);
         expect(writes).toBe(0);
-        await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza' }).click();
+        await page.getByRole('button', { name: 'Ricarica' }).click();
         await expect(save).toBeEnabled();
         expect(reads).toBe(2);
         expect(writes).toBe(0);
         await save.click();
-        await expect(page.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+        await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
         expect(writes).toBe(1);
     } finally { await other.close(); }
 });
@@ -136,13 +136,13 @@ test('physician tax code is validated, saved and reread from the profile', async
     await expect(page.getByRole('status').filter({ hasText: 'Codice fiscale non valido.' })).toBeVisible();
     await code.fill('rssmra85t10a562s');
     await save.click();
-    await expect(page.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
     await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await expect(code).toHaveValue('RSSMRA85T10A562S');
     await testInfo.attach('physician-tax-code', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     await code.fill('');
     await save.click();
-    await expect(page.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
     await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await expect(code).toHaveValue('');
 });

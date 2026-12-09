@@ -188,7 +188,7 @@ test.describe('Qualifica Q-8', () => {
       const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/auth/profile' && res.request().method() === 'PUT');
       await page.getByRole('button', { name: 'Salva profilo', exact: true }).click();
       expect((await response).status()).toBe(200);
-      await expect(page.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
       const result = await page.evaluate(async () => {
         const res = await fetch('/api/auth/profile');
         return { status: res.status, displayName: (await res.json()).displayName };

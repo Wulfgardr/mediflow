@@ -44,7 +44,7 @@ export function ChatGptSynthesisCard({ active }: { active: boolean }) {
         {snapshot?.receipt.cleanup === 'unconfirmed' ? <p className={styles.error}>La pulizia della prova precedente non è confermata. Un nuovo consenso resta bloccato: controlla la configurazione.</p> : null}
         {snapshot?.receipt.remoteLogout === 'unconfirmed' ? <p className={styles.error}>Lo scollegamento remoto non è confermato. La chiusura locale non revoca gli altri accessi OpenAI.</p> : null}
         <div className={styles.actions}>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!!view.busy} onClick={() => invoke('status')}>Rileggi stato locale</button>
+            <button type="button" className="mf-button-text" disabled={!!view.busy} onClick={() => invoke('status')}>Rileggi stato locale</button>
             {!snapshot || snapshot.state === 'held' || snapshot.state === 'error' || snapshot.qualification.state !== 'qualified' || snapshot.receipt.cleanup === 'unconfirmed' ?
                 <Link href="/settings/ai/modelli" prefetch={false} className={SETTINGS_SECONDARY_BUTTON_CLASS}>Apri Modelli e hardware</Link> : null}
         </div>
@@ -52,7 +52,7 @@ export function ChatGptSynthesisCard({ active }: { active: boolean }) {
             <p>Prepara un ambiente dedicato con verifiche locali. Questo passaggio non apre collegamenti a OpenAI e non usa il tuo account.</p>
             <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!!view.busy} onClick={() => invoke('prepare')}>Prepara postazione</button>
         </div> : null}
-        {preparing || snapshot?.preparation.state === 'ready' ? <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => invoke('cancel')}>Annulla preparazione</button> : null}
+        {preparing || snapshot?.preparation.state === 'ready' ? <button type="button" className="mf-button-text" onClick={() => invoke('cancel')}>Annulla preparazione</button> : null}
         {snapshot?.preparation.state === 'blocked' ? <p className={styles.error}>La chiusura dell’ambiente precedente non è confermata. La preparazione resta sospesa: riavviare l’app non risolve questa verifica.</p> : null}
         {snapshot ? <>
             <details className={styles.disclosure}>
@@ -80,11 +80,11 @@ export function ChatGptSynthesisCard({ active }: { active: boolean }) {
                 <p>Codice monouso: <strong>{view.login.userCode}</strong>. Non viene salvato da questa pagina.</p>
             </div> : null}
             {loginPending ? <div className={styles.actions}>
+                <button type="button" className="mf-button-text" onClick={() => invoke('login/cancel')}>Annulla accesso</button>
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!!view.busy || snapshot.state === 'starting'} onClick={() => invoke('login/complete')}>Verifica accesso</button>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => invoke('login/cancel')}>Annulla accesso</button>
             </div> : null}
             {canRead ? <div className={styles.actions}>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!!view.busy} onClick={() => invoke('read')}>Aggiorna account e quota</button>
+                <button type="button" className="mf-button-text" disabled={!!view.busy} onClick={() => invoke('read')}>Aggiorna account e quota</button>
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!!view.busy} onClick={() => invoke('models')}>Leggi modelli disponibili</button>
             </div> : null}
             {snapshot.limits ? <p>Quota osservata: finestra primaria {snapshot.limits.primaryUsedPercent === null ? 'non disponibile' : `${snapshot.limits.primaryUsedPercent}% usato`}; secondaria {snapshot.limits.secondaryUsedPercent === null ? 'non disponibile' : `${snapshot.limits.secondaryUsedPercent}% usato`}. {executionQuotaMessage(snapshot.limits)}</p> : null}
@@ -99,7 +99,7 @@ export function ChatGptSynthesisCard({ active }: { active: boolean }) {
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!view.selection || !!view.busy || snapshot.state !== 'ready'} onClick={() => invoke('generate')}>Genera sintesi DEMO</button>
                 <p className={styles.hint}>Cambiare scelta durante la generazione annulla l’operazione; non ne avvia un’altra.</p>
             </fieldset> : null}
-            {snapshot.state === 'generating' || view.busy === 'generate' || view.busy === 'login/start' || snapshot.state === 'starting' ? <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => invoke('cancel')}>Annulla operazione</button> : null}
+            {snapshot.state === 'generating' || view.busy === 'generate' || view.busy === 'login/start' || snapshot.state === 'starting' ? <button type="button" className="mf-button-text" onClick={() => invoke('cancel')}>Annulla operazione</button> : null}
             {snapshot.result ? <article className={styles.result} data-testid="synthesis-result">
                 <h3>Proposta da revisionare</h3><p>{snapshot.result.summary}</p>
                 <h4>Spiegazione basata sulle fonti</h4><p>{snapshot.result.explanation}</p>
@@ -110,7 +110,7 @@ export function ChatGptSynthesisCard({ active }: { active: boolean }) {
                 <p>Modello utilizzato: {snapshot.result.provenance.model} · effort: {snapshot.result.provenance.effort}.</p>
                 <p>Solo proposta. Scritture cliniche: {snapshot.result.clinicalWrites}. Completare la DEMO non abilita l’uso clinico.</p>
             </article> : null}
-            {!canConsent && snapshot.consentExpiresAt ? <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => invoke('logout')}>Scollega e ritira consenso</button> : null}
+            {!canConsent && snapshot.consentExpiresAt ? <button type="button" className="mf-button-text" onClick={() => invoke('logout')}>Scollega e ritira consenso</button> : null}
             <details className={styles.disclosure} data-testid="synthesis-receipt">
                 <summary>Ricevuta di chiusura e limiti</summary>
                 <div className={styles.detailBody}>
