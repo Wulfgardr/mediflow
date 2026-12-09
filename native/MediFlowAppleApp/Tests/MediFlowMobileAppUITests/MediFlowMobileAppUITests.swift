@@ -1102,7 +1102,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(readingFrame.contains(row.frame))
 
         let connection = toolbarAction("patient-worklist-connection-button")
-        XCTAssertEqual(connection.label, "Collegamento, Home-base non configurato")
+        XCTAssertEqual(connection.label, "Collegamento, Computer non configurato")
         connection.tap()
         XCTAssertTrue(sectionView("homebase-configuration-sheet").waitForExistence(timeout: 5))
         XCTAssertTrue(sectionView("homebase-connection-state").exists)
@@ -1313,7 +1313,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         agendaTab.tap()
         let agenda = app.staticTexts["clinical-workspace-agenda-message"]
         waitForUIReady(agenda, in: app)
-        XCTAssertEqual(agenda.label, "Collega l'home-base.")
+        XCTAssertEqual(agenda.label, "Collega il computer.")
         try performAuditNamingElements(screen: "agenda")
     }
 
@@ -1331,7 +1331,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertTrue(openSection("Agenda"), "the Agenda must open at \(size)")
             let message = app.staticTexts["clinical-workspace-agenda-message"]
             XCTAssertTrue(message.waitForExistence(timeout: 20), "the message must be shown at \(size)")
-            XCTAssertEqual(message.label, "Collega l'home-base.", "the unconnected state at \(size)")
+            XCTAssertEqual(message.label, "Collega il computer.", "the unconnected state at \(size)")
             heights.append(message.frame.height)
             attachScreenshot(named: "agenda-message-\(size)")
             app.terminate()
@@ -1368,7 +1368,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     private func ignoresAgendaDynamicTypeIssue(type: XCUIAccessibilityAuditType, identifier: String, label: String, screen: String) -> Bool {
         screen == "agenda" && type == .dynamicType
             && identifier == "clinical-workspace-agenda-message"
-            && label == "Collega l'home-base."
+            && label == "Collega il computer."
     }
 
     private static let textsLeavingWithTheIPadSecondColumn: Set<String> = [
@@ -1395,11 +1395,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
     }
 
     func testAgendaAuditExceptionIsLimitedToOneIssueAndElement() {
-        XCTAssertTrue(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "clinical-workspace-agenda-message", label: "Collega l'home-base.", screen: "agenda"))
-        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .textClipped, identifier: "clinical-workspace-agenda-message", label: "Collega l'home-base.", screen: "agenda"))
-        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "other-message", label: "Collega l'home-base.", screen: "agenda"))
+        XCTAssertTrue(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "clinical-workspace-agenda-message", label: "Collega il computer.", screen: "agenda"))
+        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .textClipped, identifier: "clinical-workspace-agenda-message", label: "Collega il computer.", screen: "agenda"))
+        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "other-message", label: "Collega il computer.", screen: "agenda"))
         XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "clinical-workspace-agenda-message", label: "Other text", screen: "agenda"))
-        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "clinical-workspace-agenda-message", label: "Collega l'home-base.", screen: "worklist"))
+        XCTAssertFalse(ignoresAgendaDynamicTypeIssue(type: .dynamicType, identifier: "clinical-workspace-agenda-message", label: "Collega il computer.", screen: "worklist"))
     }
 
     private func performAuditNamingElements(screen: String) throws {
@@ -1459,7 +1459,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openSection("Agenda")
         XCTAssertTrue(sectionView("clinical-workspace-agenda-view").waitForExistence(timeout: 15))
         let agendaUnread = app.staticTexts["clinical-workspace-agenda-message"]
-        if agendaUnread.waitForExistence(timeout: 5), agendaUnread.label == "Collega l'home-base." {
+        if agendaUnread.waitForExistence(timeout: 5), agendaUnread.label == "Collega il computer." {
             XCTAssertFalse(
                 app.staticTexts["Nessuna visita pianificata."].exists,
                 "L'agenda dichiara che non ci sono visite mentre dichiara anche di non avere letto l'archivio"
@@ -1469,7 +1469,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openSection("Diario")
         XCTAssertTrue(sectionView("clinical-workspace-diary-view").waitForExistence(timeout: 15))
         let diaryUnread = app.staticTexts["clinical-workspace-diary-message"]
-        if diaryUnread.waitForExistence(timeout: 5), diaryUnread.label == "Collega l'home-base." {
+        if diaryUnread.waitForExistence(timeout: 5), diaryUnread.label == "Collega il computer." {
             XCTAssertFalse(
                 app.staticTexts["Nessuna voce di diario."].exists,
                 "Il diario dichiara di essere vuoto mentre dichiara anche di non avere letto l'archivio"
@@ -1502,7 +1502,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Seleziona paziente"].waitForExistence(timeout: 10))
         let message = app.staticTexts["scale-patient-picker-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the picker must state why it is empty")
-        XCTAssertEqual(message.label, "Collega l'home-base.")
+        XCTAssertEqual(message.label, "Collega il computer.")
         XCTAssertFalse(app.buttons["scale-patient-picker-retry"].exists, "nothing to retry without a home-base")
         attachScreenshot(named: "scale-patient-picker-unconnected")
     }
@@ -1547,7 +1547,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let status = sectionView("mobile-paired-status")
         XCTAssertTrue(status.waitForExistence(timeout: 10),
                       "A blocking connection state should use a concise recovery banner")
-        XCTAssertTrue(status.staticTexts["Home-base non configurato"].exists)
+        XCTAssertTrue(status.staticTexts["Computer non configurato"].exists)
         XCTAssertFalse(
             app.textFields["homebase-server-url-field"].exists,
             "Connection credentials must not occupy the initial patient viewport"

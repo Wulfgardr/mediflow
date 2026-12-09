@@ -18,7 +18,7 @@ final class MobilePatientSpreadUITests: XCTestCase {
         actions.tap()
         let connection = app.buttons["patient-worklist-connection-button"]
         XCTAssertTrue(connection.waitForExistence(timeout: 5))
-        XCTAssertEqual(connection.label, "Collegamento, Home-base non configurato")
+        XCTAssertEqual(connection.label, "Collegamento, Computer non configurato")
         connection.tap()
         let close = app.buttons["homebase-configuration-close-button"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))

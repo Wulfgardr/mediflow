@@ -126,7 +126,7 @@ private struct NativeFabricExperience: View {
                 }.labelsHidden().accessibilityIdentifier("clinical-workspace-document-synthesis-document")
             }
             Picker("Esegui la funzione", selection: venue) {
-                Text("Locale sull’home-base").tag(false)
+                Text("Locale sul computer").tag(false)
                 Text("ChatGPT").tag(true)
             }.disabled(!owner.canChangeVenue)
                 .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-venue")
@@ -136,7 +136,7 @@ private struct NativeFabricExperience: View {
                 NativeFabricLocalExperience(workspaceModel: workspaceModel, function: function, model: owner.local)
             }
             if function == .documentSynthesis {
-                Text("Il documento deve essere estraibile localmente dall’home-base. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.")
+                Text("Il documento deve essere estraibile localmente dal computer. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -192,7 +192,6 @@ private struct NativeOrdinaryExperience: View {
             } else {
                 Text("\(function.title) con OpenAI").font(.headline)
             }
-            if model.phase != .completed { Text("La cartella non cambia.").font(.callout) }
             Text(model.message).font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-status")
             if model.isWorking { ProgressView(model.phase == .generating ? "Elaborazione e chiusura…" : "Verifica in corso…") }

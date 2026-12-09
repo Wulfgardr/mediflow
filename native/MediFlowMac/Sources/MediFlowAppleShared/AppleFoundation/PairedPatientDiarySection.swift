@@ -309,7 +309,7 @@ struct PairedPatientDiarySection: View {
                             // Says what is true: the note exists on the host, this
                             // device cannot read it. A blank line here reads as a
                             // visit with nothing written down.
-                            Text("Contenuto cifrato non leggibile con la chiave di questa sessione. La voce esiste sull'home-base.")
+                            Text("Contenuto cifrato non leggibile con la chiave di questa sessione. La voce esiste sul computer.")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

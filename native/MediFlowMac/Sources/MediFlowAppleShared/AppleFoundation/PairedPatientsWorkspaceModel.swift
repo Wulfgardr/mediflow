@@ -640,12 +640,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             tlsPin = synthetic.configuration.tlsPin
             ambulatoryId = "AMB-1"
             if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] == "1" {
-                statusMessage = "Fixture sintetica senza sessione home-base. Apri Visita senza rete per gli appunti già conservati."
+                statusMessage = "Fixture sintetica senza sessione del computer. Apri Visita senza rete per gli appunti già conservati."
                 return
             }
             configurePairedOnlineForTests(credentials: synthetic.credentials, sessionCookie: "mediflow_session=synthetic-prepared",
                 operatorId: "synthetic-operator", masterKey: MobileVisitSyntheticRuntime.key, patients: [synthetic.patient])
-            statusMessage = "Solo dati sintetici: home-base e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
+            statusMessage = "Solo dati sintetici: computer e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
             return
         }
         #endif
@@ -908,7 +908,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             self.discoveryMessage = candidate.reviewLine
                 + (candidate.tlsPin.map { " · Impronta candidata: \($0). Confrontala con quella mostrata sul Mac e inserisci l'impronta confermata." }
                     ?? " · Inserisci l'impronta mostrata sul Mac.")
-            self.statusMessage = "Home-base trovato in LAN."
+            self.statusMessage = "Computer trovato in rete locale."
         }
     }
 
@@ -1012,7 +1012,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             salt: salt,
             version: CryptoService.currentKdfVersion
         ) else {
-            errorMessage = "Cifratura della chiave non riuscita: il PIN non e stato modificato."
+            errorMessage = "Cifratura della chiave non riuscita: il PIN non è stato modificato."
             return
         }
 
@@ -1243,7 +1243,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     self.cacheReadsInvalidated = false
                 }
             } catch {
-                self.errorMessage = "Pazienti caricati, ma il salvataggio locale non e riuscito: \(error.localizedDescription)"
+                self.errorMessage = "Pazienti caricati, ma il salvataggio locale non è riuscito: \(error.localizedDescription)"
             }
             self.connectionState = .pairedOnline
             self.reconciliationLine = "Lettura online completata. Scritture con sessione operatore."
@@ -1482,7 +1482,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             errorMessage = nil
             statusMessage = editingEntryRequiresReconciliation
                 ? "Dati aggiornati. Confronta la voce corrente con la bozza prima di salvare."
-                : "Dati aggiornati dall'home-base. Riapplica la modifica."
+                : "Dati aggiornati dal computer. Riapplica la modifica."
             finishCurrentPatientLoad()
         } catch {
             guard canPublishPatientLoad(context) else { return }
@@ -1606,7 +1606,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             // text remains an explicitly unsaved new draft, never auto-submitted.
             self.diaryCreateRetry = .init()
             self.newEntryDraftId = UUID().uuidString
-            self.statusMessage = unchanged ? "Voce diario inviata all'home-base."
+            self.statusMessage = unchanged ? "Voce diario inviata al computer."
                 : "Voce inviata. Le modifiche successive restano in una nuova bozza non salvata."
             do {
                 let entries = try await self.fetchDecryptedEntries(
@@ -2128,7 +2128,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             self.patients = patients.map { PatientFieldCrypto.decryptSummary($0, masterKey: self.masterKey) }
             let draftUnchanged = self.patientCreateDraft == draft
             if draftUnchanged { self.cancelCreatingPatient() }
-            self.statusMessage = "Paziente creato sull'home-base (id \(created.id))."
+            self.statusMessage = "Paziente creato sul computer (id \(created.id))."
                 + (draftUnchanged ? "" : " Le modifiche successive nel modulo non sono state salvate.")
         }, canApplyFailure: { (try? validateCurrent()) != nil })
     }
@@ -2349,7 +2349,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             try validateCurrent()
             self.setSelectedPatient(fetchedDetail)
             self.cancelEditingPatient()
-            self.statusMessage = "Anagrafica aggiornata sull'home-base."
+            self.statusMessage = "Anagrafica aggiornata sul computer."
         }, canApplyFailure: { (try? validateCurrent()) != nil })
     }
 
@@ -2456,8 +2456,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             self.setSelectedPatient(fetchedDetail)
             self.patients = fetchedPatients.map { PatientFieldCrypto.decryptSummary($0, masterKey: self.masterKey) }
             self.statusMessage = isArchived
-                ? "Paziente archiviato sull'home-base."
-                : "Paziente riattivato sull'home-base."
+                ? "Paziente archiviato sul computer."
+                : "Paziente riattivato sul computer."
             completed = true
             self.cancelPatientArchive()
         }, canApplyFailure: { (try? validateCurrent()) != nil })
@@ -2592,7 +2592,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 includeDeleted: true
             )
             .map { PatientFieldCrypto.decryptSummary($0, masterKey: self.masterKey) }
-            self.statusMessage = "Paziente ripristinato dall'home-base."
+            self.statusMessage = "Paziente ripristinato dal computer."
         }
     }
 
@@ -2922,7 +2922,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 // rebase changes typed after the submitted snapshot.
                 self.requireEditingEntryReconciliation()
             }
-            self.statusMessage = unchanged ? "Voce diario aggiornata sull'home-base."
+            self.statusMessage = unchanged ? "Voce diario aggiornata sul computer."
                 : "Voce aggiornata. Le modifiche successive sono ancora nella bozza: confrontale prima di salvare."
             do {
                 let entries = try await self.fetchDecryptedEntries(
@@ -2975,7 +2975,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
             self.entriesPatientId = patientId
-            self.statusMessage = "Voce diario annullata sull'home-base."
+            self.statusMessage = "Voce diario annullata sul computer."
         }
     }
 
@@ -3011,7 +3011,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
             self.entriesPatientId = patientId
-            self.statusMessage = "Voce diario ripristinata sull'home-base."
+            self.statusMessage = "Voce diario ripristinata sul computer."
         }
     }
 
@@ -3128,7 +3128,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Terapia inviata all'home-base."
+            self.statusMessage = "Terapia inviata al computer."
         }
     }
 
@@ -3223,7 +3223,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Terapia aggiornata sull'home-base."
+            self.statusMessage = "Terapia aggiornata sul computer."
         }
     }
 
@@ -3259,7 +3259,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Terapia annullata sull'home-base."
+            self.statusMessage = "Terapia annullata sul computer."
         }
     }
 
@@ -3313,7 +3313,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Controllo inviato all'home-base."
+            self.statusMessage = "Controllo inviato al computer."
         }
     }
 
@@ -3377,7 +3377,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Controllo aggiornato sull'home-base."
+            self.statusMessage = "Controllo aggiornato sul computer."
         }
     }
 
@@ -3413,7 +3413,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Controllo annullato sull'home-base."
+            self.statusMessage = "Controllo annullato sul computer."
         }
     }
 
@@ -3471,7 +3471,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Osservazione inviata all'home-base."
+            self.statusMessage = "Osservazione inviata al computer."
         }
     }
 
@@ -3542,7 +3542,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Osservazione aggiornata sull'home-base."
+            self.statusMessage = "Osservazione aggiornata sul computer."
         }
     }
 
@@ -3578,7 +3578,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 sessionCookie: sessionCookie,
                 ambulatoryId: self.ambulatoryId.trimmedOrNil
             )
-            self.statusMessage = "Osservazione annullata sull'home-base."
+            self.statusMessage = "Osservazione annullata sul computer."
         }
     }
 
@@ -4146,7 +4146,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func prepareAttachmentShareFile() {
         guard let detail = selectedAttachmentDetail else { return }
         guard let dataURL = detail.data, let decoded = HomeBaseAttachmentDataURL.decode(dataURL) else {
-            errorMessage = "Condivisione non disponibile: il documento decifrato non e leggibile."
+            errorMessage = "Condivisione non disponibile: il documento decifrato non è leggibile."
             return
         }
         do {
@@ -4177,7 +4177,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func uploadAttachmentForSelectedPatient(patientId: String, fileName: String, mimeType: String, rawData: Data,
                                             onAcknowledged: ((String) -> Void)? = nil) async -> PairedAttachmentUploadOutcome {
         guard selectedPatient?.id == patientId else {
-            errorMessage = "Il paziente selezionato e cambiato: scegli di nuovo il documento."
+            errorMessage = "Il paziente selezionato è cambiato: scegli di nuovo il documento."
             return .unconfirmed
         }
         guard canUploadAttachment else { return .unconfirmed }
@@ -4236,7 +4236,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 return
             }
             guard isCurrent(), !Task.isCancelled else {
-                self.errorMessage = "Il paziente selezionato e cambiato: scegli di nuovo il documento."
+                self.errorMessage = "Il paziente selezionato è cambiato: scegli di nuovo il documento."
                 return
             }
             let created: HomeBaseCreatedResource
@@ -4277,7 +4277,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             self.attachmentsPatientId = patientId
             self.attachmentsLoadState = .loaded
             refreshed = true
-            self.statusMessage = "Documento caricato: in coda per elaborazione sull'home-base."
+            self.statusMessage = "Documento caricato: in coda per elaborazione sul computer."
         }, canApplyFailure: { isCurrent() })
         if collectionChanged { return .listChanged }
         return acknowledged ? (refreshed ? .uploaded : .uploadedNeedsRefresh) : .unconfirmed
@@ -5207,7 +5207,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 clearSelectedPatientWorkspace()
             }
             lastSeenNetworkFingerprint = revision.fingerprint
-            statusMessage = "Home-base aggiornato, dati ricaricati."
+            statusMessage = "Computer aggiornato, dati ricaricati."
             finishCurrentPatientLoad()
         } catch {
             guard canPublishPatientLoad(context) else { return }
@@ -5339,7 +5339,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             patients = snapshot.patients.map { PatientFieldCrypto.decryptSummary($0, masterKey: masterKey) }
             selectedPatientID = Self.reconciledPatientSelectionID(selection, in: patients)
             connectionState = markOffline ? .pairedOfflineDegraded : .cached
-            statusMessage = markOffline ? "Home-base non raggiungibile. Copia locale in sola lettura." : "Copia locale in sola lettura."
+            statusMessage = markOffline ? "Computer non raggiungibile. Copia locale in sola lettura." : "Copia locale in sola lettura."
             reconciliationLine = snapshot.metadata.reviewLine
             scheduleCacheExpiry()
             return true
@@ -5368,7 +5368,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             guard list.patients.contains(where: { $0.id == patientID }),
                   let profile = try cacheStore.loadPatientDetail(patientID: patientID, context: context) else {
-                statusMessage = "Profilo non disponibile nella cache. Ricollega l’home-base per aprirlo."
+                statusMessage = "Profilo non disponibile nella cache. Ricollega il computer per aprirlo."
                 return
             }
             cachedProfileMetadata = profile.metadata
@@ -5382,8 +5382,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             cachedPatientProfile = profile.patient.map { PatientFieldCrypto.decryptDetail($0, masterKey: masterKey) }
             reconciliationLine = profile.metadata.reviewLine
             statusMessage = profile.patient == nil
-                ? "Profilo locale scaduto. Ricollega l’home-base."
-                : "Profilo da cache, sola lettura. Le altre sezioni richiedono l’home-base collegato."
+                ? "Profilo locale scaduto. Ricollega il computer."
+                : "Profilo da cache, sola lettura. Le altre sezioni richiedono il computer collegato."
             scheduleCacheExpiry()
         } catch {
             errorMessage = "Profilo locale non leggibile: \(error.localizedDescription)"

@@ -22,7 +22,7 @@ final class MobilePairedStatusUITestOverrideTests: XCTestCase {
 
     func testEveryOverrideBuildsTheExpectedPresentation() {
         let expectations: [(MobilePairedStatusUITestOverride.State, MobilePairedStatusPresentation.Phase, String)] = [
-            (.online, .online, "Home-base collegato"),
+            (.online, .online, "Computer collegato"),
             (.cached, .cached, "Cache locale"),
             (.offline, .offline, "Offline, sola lettura"),
             (.sessionExpired, .sessionExpired, "Sessione scaduta"),
