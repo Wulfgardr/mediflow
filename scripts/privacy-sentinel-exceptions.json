@@ -93,5 +93,40 @@
     "file": "components/settings/settings-presentation.test.ts",
     "sentinel": "/OLD_REPORT_SENTINEL|HTTP 503/",
     "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "lib/ai-providers/fabric/treatment-reasoning-projection.test.ts",
+    "sentinel": "/Synthetic Person|SYNTHETIC0000000|Synthetic address|0000000000/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/ai-providers/fabric/treatment-reasoning-projection.test.ts",
+    "sentinel": "/server-only|AIService|generateWithAthena|fetch\\(|db\\.|\\/api\\/|provider-lifecycle|apply|write/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/chatgpt-execution/ordinary-preparation.test.ts",
+    "sentinel": "/lane locale/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-context.test.ts",
+    "sentinel": "/Ada|Lovelace|LVLDDA/i",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-context.test.ts",
+    "sentinel": "/Nessuna diagnosi codificata/",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-contract.test.ts",
+    "sentinel": "/lane locale|Contesto paziente sintetico|local_model|\"prefill\"/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-contract.test.ts",
+    "sentinel": "/chatgpt_subscription|sourceBindings/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
   }
 ]
