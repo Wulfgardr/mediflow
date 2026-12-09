@@ -66,7 +66,7 @@ const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
 
-export default function TherapyManager({ patientId, embedded = false, before, children, surfaceClassName = '' }: { patientId: string; embedded?: boolean; before?: ReactNode; children?: ReactNode; surfaceClassName?: string }) {
+export default function TherapyManager({ patientId, embedded = false, before, surfaceClassName = '' }: { patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
     const [isAdding, setIsAdding] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -764,6 +764,6 @@ export default function TherapyManager({ patientId, embedded = false, before, ch
     );
     return embedded ? <CollapsibleSection id="terapie" title="Terapie farmacologiche" icon={Pill} count={count}
         defaultOpen={isAdding} headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
-        <div className="space-y-4">{before}{content}{children}</div>
+        <div className="space-y-4">{before}{content}</div>
     </CollapsibleSection> : content;
 }

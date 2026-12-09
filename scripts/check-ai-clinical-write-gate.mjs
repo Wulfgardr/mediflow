@@ -16,7 +16,6 @@ const AI_PATH_GLOBS = [
     { dir: 'lib', prefix: 'network-ai-' },
     { dir: 'lib', prefix: 'patient-insight' },
     { dir: 'lib', prefix: 'patient-smart-import' },
-    { dir: 'lib', prefix: 'treatment-reasoning' },
     { dir: 'lib/ai-providers', prefix: '', ricorsiva: true },
     { dir: 'lib/domain/documents', prefix: '', ricorsiva: true },
 ];
@@ -71,10 +70,6 @@ const AI_PATH_WRITE_CONTRACTS = [
         reference: 'docs/adr/0086-intelligent-scaffold-and-graded-automation-boundary.md',
     },
 ];
-
-const TREATMENT_REASONING_CONTRACT = 'lib/treatment-reasoning-contract.ts';
-const ALLOWED_WRITE_POLICIES = ['no_write', 'review_only', 'form_prefill_only'];
-const FORBIDDEN_WRITE_POLICY = 'auto_apply';
 
 const DOSSIER_ROUTE = 'app/api/documents/dossier-acquisition/route.ts';
 const DOSSIER_PRODUCTION = 'lib/dossier-acquisition-production.ts';
@@ -355,26 +350,6 @@ function checkAllowlistIntegrity(findings, patientFields) {
     }
 }
 
-function checkWritePolicyClosedSet(findings) {
-    if (!exists(TREATMENT_REASONING_CONTRACT)) {
-        addFinding(findings, 'AI_WRITE_POLICY_CONTRACT_MISSING',
-            `Contratto assente: ${TREATMENT_REASONING_CONTRACT}`);
-        return;
-    }
-    const source = read(TREATMENT_REASONING_CONTRACT);
-    for (const policy of ALLOWED_WRITE_POLICIES) {
-        if (source.includes(`'${policy}'`)) continue;
-        addFinding(findings, 'AI_WRITE_POLICY_INCOMPLETE',
-            `Write policy mancante dal contratto Atena: ${policy}`,
-            { file: TREATMENT_REASONING_CONTRACT, policy });
-    }
-    if (source.includes(`'${FORBIDDEN_WRITE_POLICY}'`) || source.includes(`"${FORBIDDEN_WRITE_POLICY}"`)) {
-        addFinding(findings, 'AI_WRITE_POLICY_AUTO_APPLY',
-            `Il contratto Atena ammette \`${FORBIDDEN_WRITE_POLICY}\` come valore: ADR 0086 §4 limita le policy a ${ALLOWED_WRITE_POLICIES.join(', ')}`,
-            { file: TREATMENT_REASONING_CONTRACT });
-    }
-}
-
 function parseArgs(argv) {
     const options = { out: process.env.MEDIFLOW_AI_CLINICAL_WRITE_GATE_OUT || DEFAULT_OUT };
     for (let index = 0; index < argv.length; index += 1) {
@@ -394,7 +369,6 @@ function main() {
     const observed = checkDeclaredWrites(findings, files, schemaTableSymbols());
     checkDerivedProjections(findings, observed);
     checkAllowlistIntegrity(findings, schemaPatientFields());
-    checkWritePolicyClosedSet(findings);
     checkAcquisitionBoundary(findings, files);
 
     const report = {
@@ -478,11 +452,6 @@ function selfTest() {
         writesOf('inflight.delete(patientId); pendingRerun.delete(patientId);').length === 0);
     check('scrittura drizzle persa dopo il filtro sui simboli',
         writesOf('tx.delete(patients).where(c).run();').length === 1);
-
-    const policyFindings = [];
-    checkWritePolicyClosedSet(policyFindings);
-    check('il divieto di auto_apply viene segnalato come violazione',
-        !policyFindings.some((finding) => finding.code === 'AI_WRITE_POLICY_AUTO_APPLY'));
 
     check('spread non rilevato come opaco',
         writesOf('await db.patients.update(id, { ...payload });')[0]?.keys === null);

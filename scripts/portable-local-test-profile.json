@@ -9,6 +9,7 @@
     "local:lib/chatgpt-execution/execution-mac-readback.test.mjs",
     "chatgpt:local",
     "local:native/MediFlowMac/ExecutionCustodian/descriptor-close.test.mjs",
+    "local:test:ai-function-availability",
     "local:test:api-v1-contract-negative",
     "local:test:audit",
     "local:test:backup-restore:date-fields",
@@ -38,7 +39,6 @@
     "local:test:sqlite-repair",
     "local:scripts/stage-chatgpt-execution-mac-assets.test.mjs",
     "local:test:terminology-registry",
-    "local:test:treatment-reasoning",
     "ui06:domain:local",
     "local:tools/code-explorer/extract-files.test.mjs",
     "local:tools/code-explorer/generate.test.mjs"

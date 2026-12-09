@@ -84,7 +84,7 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
         for (const key of ['patientInsight', 'documentSynthesis', 'smartImport', 'treatmentReasoning']) {
             assert.ok(['enabled', 'disabled'].includes(pairedAiRuntime.json?.killSwitches?.[key]), `AI runtime kill switch ${key} must be enabled or disabled`);
         }
-        assert.ok(pairedAiRuntime.json?.surfaces?.includes('treatment-reasoning'), 'AI runtime must advertise treatment-reasoning');
+        assert.equal(pairedAiRuntime.json?.surfaces?.includes('treatment-reasoning'), false, 'AI runtime must not advertise the retired treatment-reasoning surface');
 
         const auditBeforeVisitDraft = await listAuditEvents(sessionHeaders);
         const patientScopedVisitDraft = await request('POST', '/api/v1/network/visit-draft', {

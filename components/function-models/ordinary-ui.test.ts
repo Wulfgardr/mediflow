@@ -25,7 +25,7 @@ function loadComponent(file: string, exportName: string, state: unknown[] = []) 
         if (id === '@/lib/function-models/browser') return { names: { patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita', document_synthesis: 'Sintesi dei documenti', treatment_reasoning: 'Ragionamento terapeutico' }, providerName: () => 'Locale' };
         if (id.endsWith('.module.css')) return { default: {} };
         if (id === '@/components/settings/settings-ui') return { SETTINGS_SECONDARY_BUTTON_CLASS: '', SETTINGS_PRIMARY_BUTTON_CLASS: '' };
-        if (['@/components/security-provider', '@/lib/function-models/preview-client', '@/lib/live-query', '@/lib/chatgpt-account/account-browser', '../treatment-reasoning-portable-setup'].includes(id)) return new Proxy({}, { get: () => never });
+        if (['@/components/security-provider', '@/lib/function-models/preview-client', '@/lib/live-query', '@/lib/chatgpt-account/account-browser'].includes(id)) return new Proxy({}, { get: () => never });
         throw new Error(`Unexpected UI import: ${id}`);
     };
     // Only the exact local component bytes above are evaluated; no user text.

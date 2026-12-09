@@ -34,7 +34,6 @@ export const surfaces = {
     Terapie: [
         'components/therapy-manager.tsx',
         'components/drug-autocomplete.tsx',
-        'components/treatment-reasoning-panel.tsx',
     ],
     'Esami e prestazioni': [
         'components/attention-group.tsx',

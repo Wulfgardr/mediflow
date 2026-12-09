@@ -5,15 +5,12 @@ import {
     createDocumentSynthesisOrdinaryTaskProfile,
     createPatientInsightOrdinaryTaskProfile,
     createSmartImportOrdinaryTaskProfile,
-    createTreatmentReasoningOrdinaryTaskProfile,
     readOrdinaryTaskProfile,
 } from './ordinary-task-profile';
-import type { TreatmentReasoningPromptInput } from '../treatment-reasoning-contract';
 import { captureDocumentSynthesisSourceSet } from '../ai-providers/fabric/document-synthesis-source-set-contract';
 
 const PI = { schemaVersion: 'mediflow.patient-insight.projection.v1', clinicalFocus: 'Controllo sintetico', activeConditions: ['Ipertensione'], currentTherapies: ['Farmaco sintetico'], recentClinicalEvents: ['Nessun evento'] } as const;
 const SI = { schemaVersion: 'mediflow.smart-import.projection.v1', capability: 'smart_import', patientRef: 'patient_synthetic', selectionEpoch: 1, patientRevision: 1, sourceRevision: 1, capturedAt: '2026-09-12T10:00:00.000Z', currentDiagnoses: [], currentActiveTherapies: [], therapyCandidateHints: [], sources: [{ id: 'source_synthetic', kind: 'clinical-entry', label: 'Fonte sintetica', date: null, content: 'Testo sintetico' }] } as const;
-const TR: TreatmentReasoningPromptInput = { question: 'Quale revisione e necessaria?', patientContext: 'Contesto sintetico.', sources: [{ id: 'source_synthetic', sourceKind: 'clinical-entry', label: 'Nota sintetica', excerpt: 'Dato sintetico' }] };
 
 function documentSources() {
     const captured = captureDocumentSynthesisSourceSet({ sources: [{ documentSourceRef: 'doc-synthetic', documentRevision: BigInt(1), documentFreshnessEpoch: BigInt(1), sourceText: 'Documento sintetico.' }], sourceSetEpoch: BigInt(1), revocationGeneration: BigInt(1) });
@@ -119,7 +116,6 @@ test('profiles deny getters, proxies, unsafe scalars and bounded snapshot overfl
     assert.throws(() => createPatientInsightOrdinaryTaskProfile(getter), /ordinary_task_input_invalid/u);
     assert.throws(() => createPatientInsightOrdinaryTaskProfile(new Proxy(PI, {})), /ordinary_task_input_invalid/u);
     assert.throws(() => createDocumentSynthesisOrdinaryTaskProfile({ rawText: 'x'.repeat(400_001) }), /ordinary_task_input_invalid/u);
-    assert.throws(() => createTreatmentReasoningOrdinaryTaskProfile(TR), /Non disponibile/u);
     assert.throws(() => createSmartImportOrdinaryTaskProfile({ projection: { ...SI, sources: [] }, generatedAt: SI.capturedAt }), /ordinary_task_input_invalid/u);
     assert.throws(() => createPatientInsightOrdinaryTaskProfile({ ...PI, selection: BigInt(1) } as unknown as typeof PI), /ordinary_task_input_invalid/u);
     assert.throws(() => createPatientInsightOrdinaryTaskProfile({ ...PI, activeConditions: [Number.NaN] } as unknown as typeof PI), /ordinary_task_input_invalid/u);

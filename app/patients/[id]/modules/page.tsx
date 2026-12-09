@@ -44,7 +44,6 @@ import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-
 import ServicePrescriptionManager from '@/components/service-prescription-manager';
 import sissStyles from '@/components/siss-workspace.module.css';
 import TherapyManager from '@/components/therapy-manager';
-import TreatmentReasoningPanel from '@/components/treatment-reasoning-panel';
 import Timeline from '@/components/timeline';
 import { Kree8WorkspaceShell, type Kree8WorkspaceNavItem } from '@/components/kree8/kree8-workspace-shell';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
@@ -919,10 +918,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 </CollapsibleSection>
 
                     <TherapyManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={<PluginPrescribingGuide />}>
-                        <TreatmentReasoningPanel patient={patient} entries={entries} therapies={therapies}
-                            observations={observations} attachments={attachments} />
-                    </TherapyManager>
+                        before={<PluginPrescribingGuide />} />
 
                     <ServicePrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={territorialPacks.lombardy ? <MountOnSectionOpen><ServicePackageProposals patientId={id}

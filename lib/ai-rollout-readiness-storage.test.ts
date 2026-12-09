@@ -12,7 +12,6 @@ import {
 import { AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY } from './ai-document-synthesis-kill-switch.ts';
 import { AI_PATIENT_INSIGHT_KILL_SWITCH_KEY } from './ai-patient-insight-kill-switch.ts';
 import { AI_SMART_IMPORT_KILL_SWITCH_KEY } from './ai-smart-import-kill-switch.ts';
-import { AI_TREATMENT_REASONING_KILL_SWITCH_KEY } from './ai-treatment-reasoning-kill-switch.ts';
 
 test('rollout readiness contract helper keeps all known lanes visible and marks missing artifacts explicitly', () => {
     const previousDataDir = process.env.MEDIFLOW_DATA_DIR;
@@ -41,12 +40,11 @@ test('rollout readiness contract helper keeps all known lanes visible and marks 
                 patient_insight: 'disabled',
                 smart_import: 'enabled',
                 document_synthesis: false,
-                treatment_reasoning: 'enabled',
             }),
         });
 
         assert.equal(payload.lanes.length, AI_ROLLOUT_READINESS_LANES.length);
-        assert.equal(payload.localControls.length, 4);
+        assert.equal(payload.localControls.length, 3);
 
         const patientInsight = payload.lanes.find((lane) => lane.lane === 'patient_insight');
         assert.equal(patientInsight?.available, true);
@@ -64,9 +62,6 @@ test('rollout readiness contract helper keeps all known lanes visible and marks 
 
         const documentSynthesisControl = payload.localControls.find((control) => control.lane === 'document_synthesis');
         assert.equal(documentSynthesisControl?.state, 'disabled');
-
-        const treatmentReasoningControl = payload.localControls.find((control) => control.lane === 'treatment_reasoning');
-        assert.equal(treatmentReasoningControl?.state, 'enabled');
 
         assert.equal(payload.localControls.some((control) => (control.lane as string) === 'ocr'), false);
 
@@ -131,15 +126,14 @@ test('corrupt rollout readiness JSON degrades only the affected lane', () => {
 
 test('rollout readiness local controls fail closed when settings are absent or malformed', () => {
     const absentControls = buildAiRolloutLocalControlsPayload({});
-    assert.deepEqual(absentControls.map((control) => control.state), ['disabled', 'disabled', 'disabled', 'disabled']);
+    assert.deepEqual(absentControls.map((control) => control.state), ['disabled', 'disabled', 'disabled']);
 
     const malformedControls = buildAiRolloutLocalControlsPayload({
         patient_insight: 'unexpected',
         smart_import: null,
         document_synthesis: 'true-ish',
-        treatment_reasoning: 'unexpected',
     });
-    assert.deepEqual(malformedControls.map((control) => control.state), ['disabled', 'disabled', 'disabled', 'disabled']);
+    assert.deepEqual(malformedControls.map((control) => control.state), ['disabled', 'disabled', 'disabled']);
 });
 
 test('rollout readiness local controls also accept canonical setting keys', () => {
@@ -147,9 +141,8 @@ test('rollout readiness local controls also accept canonical setting keys', () =
         [AI_PATIENT_INSIGHT_KILL_SWITCH_KEY]: 'enabled',
         [AI_SMART_IMPORT_KILL_SWITCH_KEY]: true,
         [AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY]: '1',
-        [AI_TREATMENT_REASONING_KILL_SWITCH_KEY]: 'enabled',
     });
-    assert.deepEqual(controls.map((control) => control.state), ['enabled', 'enabled', 'enabled', 'enabled']);
+    assert.deepEqual(controls.map((control) => control.state), ['enabled', 'enabled', 'enabled']);
 
     const canonicalNullWinsOverLaneFallback = buildAiRolloutLocalControlsPayload({
         [AI_PATIENT_INSIGHT_KILL_SWITCH_KEY]: null,

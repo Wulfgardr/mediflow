@@ -92,7 +92,7 @@ function payload() {
         report: index === 2 ? null : { status: index === 0 ? 'shadow-ready' : index === 1 ? 'rollback-required' : 'hold', currentState: 'synthetic-machine-state',
             selectedModel: 'synthetic-model', blockers: index === 1 ? [{ id: 'synthetic-block', message: 'Blocco sintetico da non nascondere' }] : [],
             warnings: [{ id: 'synthetic-warning', message: 'Avvertenza sintetica da non nascondere' }], evidence: { benchmarkFresh: index === 0, owner: 'synthetic-operator' } },
-    })), localControls: ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'].map((lane, index) => ({
+    })), localControls: ['patient_insight', 'smart_import', 'document_synthesis'].map((lane, index) => ({
         lane, label: `technical-${lane}`, key: `synthetic-key-${lane}`, uiDriven: true, state: index % 2 === 0 ? 'disabled' : 'enabled',
     })) };
 }
@@ -105,7 +105,7 @@ test('readiness preserves counts and codes while observation and non-disabled st
     for (const [id, count] of [['ready', '1'], ['hold', '1'], ['rollback', '1'], ['missing', '1']]) {
         assert.match(text(testId(tree, `ai-rollout-metric-${id}`)), new RegExp(`\\b${count}\\b`));
     }
-    assert.match(text(testId(tree, 'ai-rollout-local-control-summary')), /2[\s\S]*4/);
+    assert.match(text(testId(tree, 'ai-rollout-local-control-summary')), /2[\s\S]*3/);
     assert.match(visible, /osservazione[\s\S]*non autorizza l’uso clinico/i);
     assert.match(visible, /non garantisce disponibilità/i);
     assert.match(text(testId(tree, 'ai-rollout-lane-smart_import'), false), /blocco richiesto/i);
@@ -180,7 +180,7 @@ function functionPanel(state: unknown) {
 for (const state of Object.keys(FUNCTION_STATE_LABELS) as FunctionState[]) {
     test(`function status ${state}: preserves status/reason/action and does not infer execution or account readiness`, () => {
         const snapshot = functionSnapshot(state), tree = functionPanel({ kind: 'ready', snapshot }).render();
-        assert.equal(flatten(tree).filter(node => node.type === 'li').length, 6);
+        assert.equal(flatten(tree).filter(node => node.type === 'li').length, 5);
         assert.equal(flatten(tree).filter(node => node.props['data-testid'] === 'function-state-icd11').length, 0);
         for (const id of FUNCTION_IDS.filter(id => id !== 'icd11')) {
             const card = testId(tree, `function-state-${id}`);
