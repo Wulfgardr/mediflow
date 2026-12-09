@@ -16,7 +16,6 @@
     {
       "reason": "Estrazione, proiezione, proposta o trasporto. Non assegna valori del corpo ai campi classificati.",
       "methods": [
-        "POST ai/document-router-audit",
         "POST ai/document-synthesis/capture",
         "POST ai/document-synthesis/ingest",
         "POST ai/document-synthesis/preview",
@@ -44,7 +43,6 @@
         "POST proxy/ollama/generate",
         "POST siss/context",
         "POST siss/prescription",
-        "POST v1/fse/validate-document",
         "POST v1/network/ai/authority-retirement",
         "POST v1/network/ai/chatgpt/ordinary/cancel",
         "POST v1/network/ai/chatgpt/ordinary/consent",
@@ -104,8 +102,6 @@
         "POST auth/ambulatory-commands/receipt",
         "POST auth/ambulatory-commands/retire",
         "POST auth/change-pin",
-        "POST auth/local-client/login",
-        "POST auth/local-client/logout",
         "POST auth/lock",
         "POST auth/login",
         "POST auth/logout",
@@ -187,9 +183,7 @@
         "POST prosthetics/catalog/documents",
         "POST prosthetics/catalog/preview",
         "POST service-catalog",
-        "POST v1/drugs",
-        "POST v1/exemptions",
-        "DELETE v1/exemptions"
+        "POST v1/drugs"
       ]
     },
     {

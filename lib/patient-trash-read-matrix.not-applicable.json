@@ -76,7 +76,6 @@
   "therapy-status-commands/[commandId]/receipt": "ricevuta di un comando che solo chi lo ha emesso interroga con l'intera tupla; la storia resta leggibile",
   "v1/ambulatories": "elenco delle sedi",
   "v1/drugs": "catalogo dei farmaci",
-  "v1/exemptions": "catalogo delle esenzioni",
   "v1/network/ai-runtime": "stato e configurazione dei modelli e delle funzioni",
   "v1/network/ai/chatgpt/ordinary/status": "stato e configurazione dei modelli e delle funzioni",
   "v1/network/ai/fabric/status": "stato e configurazione dei modelli e delle funzioni",
@@ -99,8 +98,5 @@
   "v1/network/terminology/systems": "terminologie e classificazioni",
   "v1/network/terminology/who/code-check": "terminologie e classificazioni",
   "v1/network/terminology/who/readiness": "terminologie e classificazioni",
-  "v1/network/terminology/who/search": "terminologie e classificazioni",
-  "v1/terminology/resolve": "terminologie e classificazioni",
-  "v1/terminology/search": "terminologie e classificazioni",
-  "v1/terminology/systems": "terminologie e classificazioni"
+  "v1/network/terminology/who/search": "terminologie e classificazioni"
 }

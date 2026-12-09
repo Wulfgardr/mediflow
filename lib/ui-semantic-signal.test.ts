@@ -8,7 +8,6 @@ import {
   catalogFreshnessSignal,
   resolveSemanticSignal,
   sharedKillSwitchSignal,
-  smartImportReviewStateSignal,
   therapySuggestionStateSignal,
 } from './ui-semantic-signal.ts';
 
@@ -23,9 +22,6 @@ test('preserva i segnali clinici della freshness', () => {
 test('separa incertezza epistemica e transizione operativa', () => {
   assert.equal(therapySuggestionStateSignal('uncertain'), 'neutral');
   assert.equal(therapySuggestionStateSignal('transition'), 'warning');
-  assert.equal(smartImportReviewStateSignal('uncertain'), 'neutral');
-  assert.equal(smartImportReviewStateSignal('new'), 'neutral');
-  assert.equal(smartImportReviewStateSignal('update'), 'warning');
 });
 
 test('rende critico un kill-switch che blocca la funzione', () => {

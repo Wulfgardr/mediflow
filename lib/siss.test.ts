@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { completeSissPortalHandoff, isAllowedSissHandoffUrl, openSissPrescrizione, prepareSissPortalWindow } from './siss';
+import { completeSissPortalHandoff, isAllowedSissHandoffUrl, prepareSissPortalWindow } from './siss';
 
 type PopupStub = {
     opener: unknown;
@@ -140,44 +140,6 @@ test('completeSissPortalHandoff reuses provided popup without opening a second w
             success: true,
             opened: true,
             message: 'CF "CF_TEST_00000011" copiato! Incollalo nel modulo SISS (Cmd+V).',
-        });
-    } finally {
-        restoreDocument();
-        restoreNavigator();
-        restoreWindow();
-    }
-});
-
-test('openSissPrescrizione opens the PRREG dashboard and copies the fiscal code', async () => {
-    const popup = createPopupStub();
-    let copiedText: string | null = null;
-    const restoreWindow = replaceGlobal('window', {
-        open: () => popup,
-        focus: () => undefined,
-    });
-    const restoreNavigator = replaceGlobal('navigator', {
-        clipboard: {
-            writeText: async (value: string) => {
-                copiedText = value;
-            },
-        },
-    });
-    const restoreDocument = replaceGlobal('document', {
-        body: {
-            appendChild: () => undefined,
-            removeChild: () => undefined,
-        },
-    });
-
-    try {
-        const result = await openSissPrescrizione('cf_test_00000011');
-
-        assert.equal(copiedText, 'CF_TEST_00000011');
-        assert.equal(popup.location.href, 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard');
-        assert.deepEqual(result, {
-            success: true,
-            opened: true,
-            message: 'CF "CF_TEST_00000011" copiato! Incollalo nel Prescrittivo Regionale (PRREG) (Cmd+V).',
         });
     } finally {
         restoreDocument();

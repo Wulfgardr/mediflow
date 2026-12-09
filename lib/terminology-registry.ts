@@ -33,10 +33,6 @@ const DEFAULT_REGISTRY: TerminologyRegistryEntry[] = listTerminologySystems().ma
     ...(system.notes ? { notes: system.notes } : {}),
 }));
 
-function cloneRegistryEntry(entry: TerminologyRegistryEntry): TerminologyRegistryEntry {
-    return { ...entry };
-}
-
 function asText(value: unknown): string | null {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
@@ -74,10 +70,6 @@ function parseRegistryValue(value: unknown): unknown {
     }
 }
 
-export function listDefaultTerminologyRegistry(): TerminologyRegistryEntry[] {
-    return DEFAULT_REGISTRY.map(cloneRegistryEntry);
-}
-
 export function mergeTerminologyRegistryEntries(value: unknown): TerminologyRegistryEntry[] {
     const items = Array.isArray(parseRegistryValue(value)) ? parseRegistryValue(value) as unknown[] : [];
     const overrides = new Map<TerminologySystemCode, unknown>();
@@ -106,36 +98,6 @@ export function applyTerminologyRegistryVersion(
         ...item,
         version: entry?.version ?? item.version ?? null,
     };
-}
-
-export function upsertTerminologyRegistryEntry(
-    current: TerminologyRegistryEntry[],
-    value: unknown,
-    now = new Date().toISOString(),
-): TerminologyRegistryEntry[] {
-    const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-    const system = normalizeTerminologySystem(record.system);
-    if (!system) {
-        throw new Error('Invalid terminology system');
-    }
-
-    return current.map((entry) => {
-        if (entry.system !== system) return entry;
-
-        const next = sanitizeRegistryEntry(record, entry);
-        const changed = (
-            next.display !== entry.display
-            || next.version !== entry.version
-            || next.source !== entry.source
-            || next.status !== entry.status
-            || next.notes !== entry.notes
-        );
-
-        return {
-            ...next,
-            updatedAt: changed ? now : entry.updatedAt,
-        };
-    });
 }
 
 export async function loadTerminologyRegistry(): Promise<TerminologyRegistryEntry[]> {

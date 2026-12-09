@@ -76,15 +76,10 @@ test('home-base catalog read is paired, capability-gated and response-compatible
     assert.deepEqual(drugsNetwork.json[0], TERMINOLOGY_PARITY.webDrug);
     assertDrugSummary(drugsNetwork.json[0]);
 
-    const exemptionsHost = await request('GET', '/api/v1/exemptions?q=E01&limit=10', {
-        headers: localApiHeaders(),
-    });
     const exemptionsNetwork = await request('GET', '/api/v1/network/exemptions?q=E01&limit=10', {
         headers: authenticatedHeaders,
     });
-    assert.equal(exemptionsHost.response.status, 200);
     assert.equal(exemptionsNetwork.response.status, 200);
-    assert.deepEqual(exemptionsNetwork.json, exemptionsHost.json);
     assert.ok(Array.isArray(exemptionsNetwork.json));
     assertExemptionSummary(exemptionsNetwork.json[0]);
 
@@ -96,15 +91,10 @@ test('home-base catalog read is paired, capability-gated and response-compatible
             limit: '10',
         });
         const searchPath = `/terminology/search?${searchParams}`;
-        const terminologySearchHost = await request('GET', `/api/v1${searchPath}`, {
-            headers: localApiHeaders(),
-        });
         const terminologySearchNetwork = await request('GET', `/api/v1/network${searchPath}`, {
             headers: authenticatedHeaders,
         });
-        assert.equal(terminologySearchHost.response.status, 200);
         assert.equal(terminologySearchNetwork.response.status, 200);
-        assert.deepEqual(terminologySearchNetwork.json, terminologySearchHost.json);
         assert.ok(Array.isArray(terminologySearchNetwork.json));
         const matched = terminologySearchNetwork.json.find((item) => item.code === expected.code);
         assert.deepEqual(matched, expected);
@@ -113,27 +103,17 @@ test('home-base catalog read is paired, capability-gated and response-compatible
 
         const resolveParams = new URLSearchParams({ system: expected.system, code: expected.code });
         const resolvePath = `/terminology/resolve?${resolveParams}`;
-        const terminologyResolveHost = await request('GET', `/api/v1${resolvePath}`, {
-            headers: localApiHeaders(),
-        });
         const terminologyResolveNetwork = await request('GET', `/api/v1/network${resolvePath}`, {
             headers: authenticatedHeaders,
         });
-        assert.equal(terminologyResolveHost.response.status, 200);
         assert.equal(terminologyResolveNetwork.response.status, 200);
-        assert.deepEqual(terminologyResolveNetwork.json, terminologyResolveHost.json);
         assert.deepEqual(terminologyResolveNetwork.json, expected);
     }
 
-    const terminologySystemsHost = await request('GET', '/api/v1/terminology/systems', {
-        headers: localApiHeaders(),
-    });
     const terminologySystemsNetwork = await request('GET', '/api/v1/network/terminology/systems', {
         headers: authenticatedHeaders,
     });
-    assert.equal(terminologySystemsHost.response.status, 200);
     assert.equal(terminologySystemsNetwork.response.status, 200);
-    assert.deepEqual(terminologySystemsNetwork.json, terminologySystemsHost.json);
     assert.ok(Array.isArray(terminologySystemsNetwork.json));
     const focusedSystems = terminologySystemsNetwork.json
         .filter((item) => TERMINOLOGY_PARITY.systems.includes(item.system));
@@ -206,7 +186,7 @@ async function seedCatalogs(webHeaders) {
     assert.equal(drugs.json?.success, true);
     assert.equal(typeof drugs.json?.receipt?.auditEventId, 'string');
 
-    const exemptions = await request('POST', '/api/v1/exemptions', {
+    const exemptions = await request('POST', '/api/exemptions', {
         headers: localApiHeaders(),
         body: {
             code: 'E01',

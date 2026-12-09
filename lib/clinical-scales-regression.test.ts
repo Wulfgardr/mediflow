@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { SCALES, LEGACY_TINETTI } from './scale-definitions.ts';
+import { SCALES } from './scale-definitions.ts';
 import { calculateScaleResult, ScaleValidationError, withValidatedScoring, type ScaleAnswers, type ScaleInstrumentProvenance } from './scale-validation.ts';
 import { prepareScaleSubmission, submitScale } from './scale-submission.ts';
 import { isSourceBoundTinetti, scaleHistoryNotice, LEGACY_TINETTI_NOTICE, SOURCE_BOUND_TINETTI_NOTICE } from './scale-history.ts';
@@ -170,9 +170,6 @@ test('POMA source domains, maxima, new IDs and active library match the shared c
     }
     assert.equal(Object.values(vectors.sectionMaxima).reduce((sum, value) => sum + value, 0), 28);
     assert.equal(vectors.totalMaximum, 28);
-    assert.equal(LEGACY_TINETTI.questions.length, 17);
-    assert.equal(LEGACY_TINETTI.questions.reduce((total, q) => total + Math.max(...q.options!.map(o => o.value)), 0), 24);
-    assert.ok(poma.questions.every(q => !LEGACY_TINETTI.questions.some(old => old.id === q.id)));
 });
 
 for (const vector of vectors.valid) {
@@ -228,7 +225,6 @@ test('Web rejects coercion, nonfinite values, fractional choices and non-object 
 });
 
 test('Retired/unknown IDs are never active aliases and historic answer semantics remain untouched', async () => {
-    assert.throws(() => LEGACY_TINETTI.scoringLogic(vectors.legacy.answers), ScaleValidationError);
     await assertNoWrite('tinetti', vectors.legacy.answers);
     await assertNoWrite('scale-not-in-catalog', zero);
     const before = JSON.stringify(vectors.legacy);

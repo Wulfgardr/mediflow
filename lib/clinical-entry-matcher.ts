@@ -1,4 +1,4 @@
-import { clinicalWords, createDiagnosisLexiconIndex, type CatalogTerm, type ClinicalCategory, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
+import { clinicalWords, createDiagnosisLexiconIndex, type CatalogTerm, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
 
 export { createClinicalEntryIndex } from './clinical-entry-index';
 export type { ClinicalCatalogs, ClinicalCategory, ClinicalEntryIndex } from './clinical-entry-index';
@@ -52,16 +52,6 @@ function mentionContext(text: string, words: Words, start: number, span: TextSpa
     return 'mentioned';
 }
 
-function evidenceContext(text: string, words: Words, quote: string, span: TextSpan): Mention['context'] {
-    const evidence = quote.trim().toLowerCase();
-    const phrase = evidence.replace(/[.!?;:]+$/u, '');
-    if (!contextBoundary.test(phrase)) {
-        if (evidence.endsWith('?') || phrase.search(suspectedCue) === 0) return 'suspected';
-        if (phrase.search(negatedCue) === 0) return 'negated';
-    }
-    return mentionContext(text, words, words.findIndex(word => word.end > span.start), span);
-}
-
 function collector() {
     const candidates = new Map<string, ClinicalCandidate>();
     const missing = new Map<string, UnavailableScale>();
@@ -104,38 +94,4 @@ let diagnosisLexicon: ClinicalEntryIndex | undefined;
 export function mentionsLexiconDiagnosis(text: string): boolean {
     diagnosisLexicon ??= createDiagnosisLexiconIndex();
     return matchClinicalEntry(text, diagnosisLexicon).candidates.length > 0;
-}
-
-export type ClinicalTermProposal = {
-    category: ClinicalCategory;
-    term: string;
-    quote: string;
-    span: TextSpan;
-    code?: unknown;
-};
-
-export function resolveClinicalEntryProposals(text: string, proposals: readonly ClinicalTermProposal[], index: ClinicalEntryIndex): ClinicalMatches {
-    const matches = collector();
-    const words = clinicalWords(text);
-    let observed: ClinicalCandidate[] | undefined;
-    for (const { category, term, quote, span } of proposals) {
-        if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0
-            || span.end > text.length || span.end <= span.start || !quote.trim() || text.slice(span.start, span.end) !== quote) continue;
-        const proposedWords = clinicalWords(term);
-        const match = matchAt(term, proposedWords, 0, index);
-        if (!match || match.end !== proposedWords.length) continue;
-        for (const entry of match.terms) {
-            if (entry.category !== category) continue;
-            observed ??= scanClinicalEntry(text, words, index).candidates;
-            const candidate = entry.code === null ? undefined : observed.find(
-                item => item.category === category && item.catalogId === entry.catalogId);
-            const mentions = candidate?.mentions.filter(mention => mention.span.start >= span.start && mention.span.end <= span.end);
-            if (mentions?.length) {
-                for (const mention of mentions) matches.record(entry, mention);
-            } else {
-                matches.record(entry, { span, context: evidenceContext(text, words, quote, span) });
-            }
-        }
-    }
-    return matches.result();
 }

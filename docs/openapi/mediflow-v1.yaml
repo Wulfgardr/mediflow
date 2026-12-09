@@ -1310,8 +1310,7 @@ paths:
       operationId: listNetworkExemptions
       summary: List exemption catalog entries through the paired home-base data plane
       description: |
-        Returns the same global exemption reference catalog shape exposed by
-        the host `/api/v1/exemptions` read route. This paired route requires
+        Returns the global exemption reference catalog. This paired route requires
         the `network.catalogs.readonly` capability plus a valid paired client
         credential and operator session cookie. Exemption catalog data is
         global reference data and is not filtered by ambulatory scope.
@@ -1582,8 +1581,7 @@ paths:
       operationId: searchNetworkTerminology
       summary: Search terminology catalog entries through the paired home-base data plane
       description: |
-        Returns the same global terminology search shape exposed by the host
-        `/api/v1/terminology/search` read route. This paired route requires
+        Returns global terminology search results. This paired route requires
         the `network.catalogs.readonly` capability plus a valid paired client
         credential and operator session cookie. Terminology catalog data is
         global reference data and is not filtered by ambulatory scope.
@@ -1638,8 +1636,7 @@ paths:
       operationId: resolveNetworkTerminology
       summary: Resolve a terminology code through the paired home-base data plane
       description: |
-        Returns the same global terminology resolve shape exposed by the host
-        `/api/v1/terminology/resolve` read route. This paired route requires
+        Resolves one code in the global terminology catalog. This paired route requires
         the `network.catalogs.readonly` capability plus a valid paired client
         credential and operator session cookie. Terminology catalog data is
         global reference data and is not filtered by ambulatory scope.
@@ -1686,8 +1683,7 @@ paths:
       operationId: listNetworkTerminologySystems
       summary: List terminology systems through the paired home-base data plane
       description: |
-        Returns the same global terminology registry shape exposed by the host
-        `/api/v1/terminology/systems` read route. This paired route requires
+        Returns the global terminology registry. This paired route requires
         the `network.catalogs.readonly` capability plus a valid paired client
         credential and operator session cookie. Terminology catalog data is
         global reference data and is not filtered by ambulatory scope.

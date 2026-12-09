@@ -2,7 +2,6 @@ import { logServerError } from '@/lib/server-error-log';
 import { verifyRestoreCredentials } from '@/lib/security/host-credential-verification';
 import { isCurrentServerSession } from '@/lib/security/current-session-authority';
 import { parseRestoreIntent } from '@/lib/backup-restore-receipt';
-import { isLocalClientSession } from '@/lib/security/loopback-ingress.mjs';
 import { serializeProstheticsDocument } from '@/lib/reference-data/prosthetics-catalog-backup';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { assertArchiveGeneration } from '@/lib/archive-generation';
@@ -195,7 +194,7 @@ export async function POST(request: Request) {
     try {
         let intent;
         try { intent = parseRestoreIntent(request); } catch { return apiFailure('invalid_restore_intent', 'Confirmation and snapshot required.', 400); }
-        if (!intent || (!intent.expectedSourceChecksum && !isLocalClientSession(session.id))) {
+        if (!intent || !intent.expectedSourceChecksum) {
             return apiFailure('restore_intent_required', 'Verifica il file prima di confermare il ripristino.', 400);
         }
         return await withBackupRestoreRequest(request, async ({ artifact, result: preflight }) => {

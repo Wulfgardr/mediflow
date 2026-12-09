@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
     ICDClientError,
-    checkApiStatus,
     createICDReferenceDataClient,
     icdClientErrorMessage,
     icdReadinessMessage,
@@ -81,7 +80,6 @@ test('reads non-available readiness from a 503 body without claiming connectivit
         releaseId: '2026-01',
         language: 'en',
     });
-    assert.equal(await checkApiStatus(client), false);
 });
 
 test('requires an exact available readiness body before reporting the service online', async () => {
@@ -89,13 +87,13 @@ test('requires an exact available readiness body before reporting the service on
         schemaVersion: 'mediflow.reference-data.icd11-who-readiness.v1',
         status: 'available', releaseId: '2026-01', language: 'en',
     }));
-    assert.equal(await checkApiStatus(valid), true);
+    assert.equal((await valid.readiness()).status, 'available');
 
     const extra = createICDReferenceDataClient(async () => json({
         schemaVersion: 'mediflow.reference-data.icd11-who-readiness.v1',
         status: 'available', releaseId: '2026-01', language: 'en', vendor: 'WHO',
     }));
-    assert.equal(await checkApiStatus(extra), false);
+    await assert.rejects(extra.readiness());
 });
 
 test('maps only bounded public error codes and does not surface server content', async () => {
