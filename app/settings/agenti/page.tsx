@@ -150,8 +150,7 @@ export default function AgentSettingsPage() {
         return localKitButton ? 'Codex scollegato.' : 'Accesso revocato.';
     }
     async function revokeMandate(mandate: AgentMandate) {
-        const answer = await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' });
-        if (!answer.confirmed) return;
+        if (!(await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' })).confirmed) return;
         await run(`mandates:${mandate.id}`, async () => {
             const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
             if (!response.ok) throw new Error('denied'); await refresh();
