@@ -1,3 +1,4 @@
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 /* one ordinary diary create/update authority; no headless receipt or generic CRUD path. */
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -26,6 +27,7 @@ type UpdateInput = {
     entryId: string;
     expectedVersion: number;
     legacyRevisionProtection?: LegacyRevisionProtection;
+    request?: Request;
     values: Partial<typeof entries.$inferInsert>;
     changedFields: string[];
     mode: 'web' | 'v1' | 'network';
@@ -34,7 +36,7 @@ type UpdateInput = {
     authorizeCommit?: NetworkPatientCommitGuard;
 };
 
-type Result = { status: 200 | 201 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
+type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 
 function networkScopeContains(tx: Tx, patientId: string, ambulatoryId: string): boolean {
@@ -133,7 +135,7 @@ export function updateEntryOperation(input: UpdateInput): Result {
 }
 
 export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): Result {
-    const denial = input.authorizeCommit?.(tx);
+    const denial = input.authorizeCommit?.(tx) ?? rejectUnreadFieldWrite('entries', input.values, input.request, input.entryId);
     if (denial) return denial;
     const existing = input.mode === 'network'
         ? tx.select({ entry: entries }).from(entries)

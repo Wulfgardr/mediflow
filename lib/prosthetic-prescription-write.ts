@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { createProstheticsCatalog, ProstheticsCatalogError } from './reference-data/prosthetics-catalog-service';
 import { PROSTHETICS_WRITE_REFUSALS, type ProstheticsCatalogSelection } from './reference-data/prosthetics-catalog-contract';
@@ -282,8 +283,6 @@ export async function createHostProstheticPrescription(context: HostContext, raw
 }
 
 export async function updateHostProstheticPrescription(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
-    const refused = rejectLockedFieldWrite('prosthetic_prescriptions', rawBody);
-    if (refused) return refused;
     const parsed = prostheticPrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateProstheticPrescription(context, parsed.data, 'host');
@@ -296,6 +295,8 @@ async function updateProstheticPrescription(
 ): Promise<MutationResponse> {
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
     if (expectedVersion === null) return badRequest('Version is required');
+    const unread = rejectUnreadFieldWrite('prosthetic_prescriptions', body, context.request, context.id);
+    if (unread) return unread;
     const normalized = normalizeUpdate(body);
     if (!normalized.ok) return badRequest(normalized.error);
 

@@ -29,3 +29,9 @@ Le guardie del modello riassumono più confronti del prodotto. Il mutante esegui
 ## Raccordo WUL-976: rilettura senza riaprire le visite invariate
 
 `readAgentIncoming` riusa la revisione di una visita solo se la cassetta (revisione, stato, voci decise), le schede con lo stesso codice fiscale (id, versione, archiviazione, cancellazione), il medico, l’ambulatorio e la generazione dell’archivio non sono cambiati. Un ripristino con stesso id e stessa versione cambia la generazione e obbliga a una nuova revisione. `attemptNativeConfirmation` continua a rileggere cassetta e schede senza riuso. Una scrittura interrompe la rilettura automatica in corso; la decisione per singola voce aggiorna la coda dalla ricevuta. Il destinatario della prima scrittura non cambia.
+
+## Raccordo WUL-1006: prova di lettura sulle voci di diario
+
+`updateEntryOperationInTransaction` aggiunge, dopo l’autorità di rete, il diniego per un campo cifrato sostituito senza prova di lettura. `lib/agent-visit-confirmation-browser.ts` usa l’impronta SHA-256 condivisa al posto della copia locale, con lo stesso risultato. Destinatario, ordine e conferma della prima visita non cambiano.
+
+`commitAgentVisit` e `decideAgentVisitItem` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato non letto; `lib/agent-incoming.ts` allega le impronte della scheda del paziente destinatario all'applicazione, alla conferma nativa e alla decisione per voce. Il destinatario non cambia: la prova si calcola sulla scheda già scelta.

@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3300';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-api-v1-put-negative-token';
@@ -371,8 +372,14 @@ async function expectError({ name, pathname, body, status, error }) {
     scenarioResults.push({ name, pathname, status: result.status, error: result.json?.error });
 }
 
+function readProofs() {
+    const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_API_V1_PUT_NEGATIVE_DATA_DIR;
+    return dataDir ? { 'x-mediflow-read-proofs': storedReadProofs(path.join(dataDir, 'medical.db')) } : {};
+}
+
 async function request(method, pathname, body) {
     const headers = {
+        ...readProofs(),
         Authorization: `Bearer ${LOCAL_API_TOKEN}`,
         'Cache-Control': 'no-store',
     };

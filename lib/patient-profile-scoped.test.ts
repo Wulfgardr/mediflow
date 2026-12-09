@@ -1,5 +1,6 @@
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -337,7 +338,8 @@ for (const lane of ['web', 'network'] as const) test(`${lane}: scoped open, real
     reset(); if (lane === 'network') grant('ipados', ['network.replica.readonly-patients', 'network.replica.write-patient-profile']); select(lane);
     const initial = await (await query(lane, open(await epoch(lane)))).json() as ProfileResult;
     const writer = lane === 'web' ? writerWeb : writerNetwork;
-    const base = request(lane); const req = syntheticLoopbackRequest(base.url, { method: 'PUT', headers: base.headers,
+    const base = request(lane); base.headers.set('x-mediflow-read-proofs', createHash('sha256').update(String(initial.profile.notes)).digest('hex'));
+    const req = syntheticLoopbackRequest(base.url, { method: 'PUT', headers: base.headers,
         body: JSON.stringify({ version: initial.currentness.revision, notes: 'ENC:aXY=:dXBkYXRlZA==' }) });
     const update = await writer.PUT(req, { params: Promise.resolve({ id: patientA }) });
     assert.equal(update.status, 200, await update.clone().text());

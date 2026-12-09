@@ -3,6 +3,7 @@ import type { NetworkWriteContext } from './network-write-context';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* synthetic real-SQLite candidate oracle for required therapy audit and eight route contracts. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -498,7 +499,8 @@ test('v1/network PUT reject invalid tombstone types; v1 timestamp-only update au
             assert.deepEqual(rejected.after, rejected.before);
         }
         const restored = await capture(`${surface}-PUT-null-deletedAt`, surface, 'PUT',
-            { deletedTherapy: true, change: (body) => ({ ...body, deletedAt: null, deletionReason: null }) });
+            { deletedTherapy: true, change: (body) => ({ ...body, deletedAt: null, deletionReason: null }),
+                headers: { 'x-mediflow-read-proofs': createHash('sha256').update('ENC:synthetic:old-reason').digest('hex') } });
         assert.equal(restored.status, 200);
         assert.equal((restored.after.therapy as Record<string, unknown>).deleted_at, null);
         assert.equal(restored.auditDelta, 1);

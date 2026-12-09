@@ -52,3 +52,7 @@ di «Applica la visita» dopo uno scarto.
 
 Il modello non descrive l'identità della prima scheda: il server non legge il
 codice fiscale cifrato e la verifica resta nel browser sbloccato (ADR 0190).
+
+## Raccordo WUL-1006. Prova di lettura dei campi cifrati
+
+Nella stessa transazione `immediate`, dopo il controllo di versione della scheda, `decideAgentVisitItem` e `applyAgentVisit` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego senza effetti, come una scheda cambiata: voci, scheda e audit restano invariati e la consegna successiva vede lo stesso stato.

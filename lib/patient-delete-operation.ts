@@ -1,4 +1,4 @@
-import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 /* WUL-720 one authoritative patient tombstone and required audit commit. */
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -12,6 +12,7 @@ type PatientDeleteOperationInput = {
     patientId: string;
     expectedVersion: number;
     deletionReason: string;
+    request?: Request;
     audit: RequiredAuditContext;
 };
 
@@ -21,7 +22,7 @@ export type PatientDeleteOperationResult =
 
 /* IMMEDIATE acquires the writer lock before the active/version read. */
 export function deletePatientOperation(input: PatientDeleteOperationInput): PatientDeleteOperationResult {
-    const refused = rejectLockedFieldWrite('patients', input);
+    const refused = rejectUnreadFieldWrite('patients', input, input.request, input.patientId);
     if (refused) return refused;
     return dbServer.transaction((tx): PatientDeleteOperationResult => {
         const existing = tx.select({ id: patients.id, version: patients.version,

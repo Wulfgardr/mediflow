@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { decryptData, encryptData, unwrapMasterKeyVersioned } from '../lib/security/security.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+
+const proven = (headers, envelope) => ({ ...headers, 'x-mediflow-read-proofs': createHash('sha256').update(envelope).digest('hex') });
 
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
 const baseUrl = process.env.E2E_BASE_URL;
@@ -125,7 +127,7 @@ test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads
         const plain = `SYNTHETIC WUL-574 ${lane.label}: nota modificata con è, à, \"virgolette\" e\nseconda riga.`;
         const notes = await seal(plain);
         const body = { version: selected.version, notes };
-        const result = await request('PUT', `${lane.base}/${selected.id}`, lane.headers, body);
+        const result = await request('PUT', `${lane.base}/${selected.id}`, proven(lane.headers, previous.notes), body);
         assert.equal(result.status, 200, `${lane.label}: notes update`);
         assert.deepEqual(result.json, { success: true });
         const after = snapshot();
@@ -159,7 +161,7 @@ test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads
         assert.equal(await open(current.notes), plain, `${lane.label}: committed SQLite ciphertext is readable`);
 
         for (const replayLane of lanes) {
-            const replay = await request('PUT', `${replayLane.base}/${selected.id}`, replayLane.headers, body);
+            const replay = await request('PUT', `${replayLane.base}/${selected.id}`, proven(replayLane.headers, notes), body);
             assert.equal(replay.status, 409, `${replayLane.label}: stale replay after ${lane.label}`);
             assert.equal(replay.json.code, 'VERSION_CONFLICT');
             assert.equal(replay.json.recordId, selected.id);

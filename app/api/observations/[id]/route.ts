@@ -32,7 +32,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const normalized = normalizeObservationUpdateInput(parsed.body, { allowServicePrescriptionItemLink: true });
         if (!normalized.ok) return NextResponse.json({ error: normalized.error }, { status: 400 });
         const context = auditContextFromSession(session);
-        const result = updateObservationOperation({
+        const result = updateObservationOperation({ request,
             observationId: id, expectedVersion, values: normalized.values, mode: 'web',
             changedFields: observationChangedFields(normalized.values, parsed.body),
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
@@ -62,7 +62,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         const normalized = normalizeObservationUpdateInput(deletion.body);
         if (!normalized.ok) return NextResponse.json({ error: normalized.error }, { status: 400 });
         const context = auditContextFromSession(session);
-        const result = updateObservationOperation({
+        const result = updateObservationOperation({ request,
             observationId: id, expectedVersion: deletion.expectedVersion, values: normalized.values, mode: 'web',
             changedFields: ['deletedAt', 'deletionReason'],
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,

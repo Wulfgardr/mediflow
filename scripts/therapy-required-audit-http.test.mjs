@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -173,7 +173,8 @@ test('real paired therapy create and PUT rollback audit FAIL and IGNORE', async 
             assert.deepEqual(readBack(patientId, failedId), beforeCreate);
             const beforeUpdate = readBack(patientId, therapyId);
             const failedUpdate = await request('PUT', `${route}/${therapyId}`,
-                { headers, body: { version: 1, dosage: 'ENC:c3ludGhldGlj:Y2hhbmdlZC1kb3Nl' } });
+                { headers: { ...headers, 'x-mediflow-read-proofs': createHash('sha256').update(body.dosage).digest('hex') },
+                    body: { version: 1, dosage: 'ENC:c3ludGhldGlj:Y2hhbmdlZC1kb3Nl' } });
             assert.equal(failedUpdate.status, 500);
             assert.deepEqual(readBack(patientId, therapyId), beforeUpdate);
             observations.push({ surface: 'paired', fault, createStatus: failedCreate.status,

@@ -1,5 +1,6 @@
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 /* WUL-720 real synthetic SQLite and real Web/API-v1 DELETE route checks. */
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -87,7 +88,7 @@ function requestFor(route: Route, body: string) {
         headers: { 'content-type': 'application/json',
             authorization: route === v1 ? 'Bearer c05-delete-synthetic-token' : '',
             'x-request-id': 'c05-delete-request', 'x-mediflow-source-surface': 'job',
-            'x-actor-ref': 'spoofed',
+            'x-actor-ref': 'spoofed', 'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'patients'),
         } });
 }
 function del(route: Route, body: string | Request) {

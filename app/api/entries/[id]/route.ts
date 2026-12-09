@@ -29,7 +29,7 @@ export async function PUT(
         if (sealedError) return sealedError;
         const context = auditContextFromSession(session);
         const legacyRevisionProtection = localLegacyRevisionProtection(request, parsed.body.legacyRevisionProtection);
-        const result = updateEntryOperation({ entryId: id, expectedVersion: prepared.expectedVersion, legacyRevisionProtection,
+        const result = updateEntryOperation({ request, entryId: id, expectedVersion: prepared.expectedVersion, legacyRevisionProtection,
             values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: {
                 archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
                 requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],
@@ -63,7 +63,7 @@ export async function DELETE(
         const prepared = prepareEntryUpdate(parsedBody.body, 'web', true);
         if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: prepared.status });
         const context = auditContextFromSession(session);
-        const result = updateEntryOperation({ entryId: id, expectedVersion: prepared.expectedVersion,
+        const result = updateEntryOperation({ request, entryId: id, expectedVersion: prepared.expectedVersion,
             values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: {
                 archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
                 requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],

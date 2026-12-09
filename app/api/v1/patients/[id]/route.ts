@@ -1,5 +1,6 @@
 import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 // Codex: created 2026-02-01
 import { NextResponse } from 'next/server';
@@ -55,7 +56,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         if (invalidInput) return NextResponse.json(invalidInput.value, { status: invalidInput.status });
         const sealedError = rejectUnsealedV1Write('patients', body);
         if (sealedError) return sealedError;
-
+        const unread = rejectUnreadFieldWrite('patients', body, request, id);
+        if (unread) return NextResponse.json(unread.value, { status: unread.status });
         const commit = await updatePatientProfile({
             patientId: id, expectedVersion,
             audit: () => {
@@ -102,7 +104,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         /* resolve the API actor before the synchronous tombstone/audit commit. */
         const auditContext = auditContextFromRequest(request, archiveActorSession);
         const result = deletePatientOperation({
-            patientId: id, expectedVersion, deletionReason,
+            patientId: id, expectedVersion, deletionReason, request,
             audit: { archiveGeneration: auditContext.archiveGeneration, actorType: auditContext.actorType, actorRef: auditContext.actorRef,
                 sourceSurface: auditContext.sourceSurface, requestId: requestIdFromRequest(request),
                 flags: [`auth:${auditContext.authContext}`] },

@@ -3,16 +3,16 @@
     "docs/formal/first-visit-recipient/FirstVisitRecipient.tla": "1ed51b097911ba41c00abd60b261077cf8d72a32ef18b3231ef5ba4adef5974c",
     "docs/formal/first-visit-recipient/MC.cfg": "481615cf8ecc27e2df050098c4c0a569b8aa669ada8a6db71a9639faee97b4f9",
     "lib/agent-incoming.test.ts": "93c81d2595497c2c7432c605f974c7c260b668d3ef0fbc29bb5fb999f72b6296",
-    "lib/agent-incoming.ts": "00dcf57e6f75bbb8dba15b2896da3eeea15af79d0db9be5f7b32eb8e1a42389c",
-    "lib/agent-visit-application.ts": "8cb071e3b8af2245aa60db2f76af22908dde7990ea8c3cb665ab77975dbc28df",
-    "lib/agent-visit-confirmation-browser.ts": "8af9ccd34b00dc09fe969bf36d78e549b96d653d043c2ad260f291dbaa81f494",
+    "lib/agent-incoming.ts": "24d8716d4d83c629c2021a1aff5622b23363cb2ddfd4d98866cef300760cdf1d",
+    "lib/agent-visit-application.ts": "7f299574406fa2d678eaf0c603fd668908e1ff463b7f0a3d3ce0bf727aada502",
+    "lib/agent-visit-confirmation-browser.ts": "ee4ded5fd5feab3a3fd97f8aacc6c755f74ae26670bd53aa5b9001c9d7bda723",
     "lib/agent-visit-confirmation-proof.ts": "9aaea977a0939f4eee1c4ff32e5291f1c9e0a10ad6dcce04232ffeb32ccbf1ca",
     "lib/agent-visit-confirmation.ts": "f7db70791a212a4b6a874cd855bef20ab664903eb18a37b56b3ac234c08e3edd",
     "lib/agent-visit-review.ts": "4a53cb8abe5b4b6d344d73c3481df368b98b1fca04eaf7f0c5960303fbc8be0b",
     "lib/archive-generation.ts": "0e35f093dd5c20c6aa4f374b95aa2e775d7262d1c7a9e459bc82b494abbfa6e2",
     "lib/backup-restore-executor.ts": "a259c2c1908ea671826a0b7295648c211c507d24317da3f69f8e894269c753a8",
-    "lib/entry-write-operation.ts": "9ce0058693f8bc66027eee1d565564993f2a823fa13af6970a16416559da8652",
+    "lib/entry-write-operation.ts": "37aef23d02d06ae76af76d07a390704e885dcc245b5e45be6e8dec3e6e051be8",
     "lib/security/archive-session-generation.ts": "a2f58006964de24ec6452f383132ff9b7faf58f8b173c38e55fb48e65e187248"
   },
-  "filesSha256": "81b5a8d658b9d24d4533723bdc4d37aa4918e69d8299b347e93db66378e50442"
+  "filesSha256": "c0f808d4a17ea39293b8e2571f900137b187e554c1b1dfbddd8802ad4b0ab850"
 }

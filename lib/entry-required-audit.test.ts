@@ -1,4 +1,5 @@
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
 import { LEGACY_REVISION_REQUIRED, openLegacyDiaryRevision, prepareLegacyRevisionProtection } from './diary-revision-envelope';
 import { syntheticLoopbackRequest } from './security/loopback-ingress-test-fixture';
@@ -119,7 +120,7 @@ function readBack(patientId: string, entryId: string) {
 function request(method: string, body: unknown, surface: string, raw?: string, extraHeaders: Record<string, string> = {}) {
     return new Request('http://127.0.0.1/api/entries', { method,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', ...(surface === 'web' ? {} : { authorization: 'Bearer c05-diary-synthetic-token' }),
-            ...extraHeaders },
+            'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'entries'), ...extraHeaders },
         ...(method === 'GET' ? {} : { body: raw ?? JSON.stringify(body) }),
     });
 }
@@ -397,7 +398,7 @@ function streamedRequest(surface: Surface, operation: Operation, chunks: Uint8Ar
     const req = new Request('http://127.0.0.1/api/entries', { method: operation, body: stream,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
             ...(surface === 'v1' ? { authorization: 'Bearer c05-diary-synthetic-token' } : {}),
-            ...headers }, duplex: 'half' } as RequestInit);
+            'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'entries'), ...headers }, duplex: 'half' } as RequestInit);
     return { req, counts: () => ({ pulls, cancels }) };
 }
 
@@ -858,7 +859,8 @@ test('web client creates, edits and rereads a sealed diary note through the rout
     t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
         const method = options.method ?? 'GET';
         const req = new Request(new URL(url, 'http://127.0.0.1/'), { method,
-            headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json' },
+            headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
+                'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'entries') },
             ...(method === 'GET' ? {} : { body: options.body as string }) });
         if (method !== 'GET') bodies.push(JSON.parse(options.body as string));
         if (method === 'GET') return webCreate.GET(req);

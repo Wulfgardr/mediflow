@@ -28,6 +28,13 @@ function snapshot() {
         return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
     } finally { db.close(); }
 }
+function readProof(checkupId) {
+    const db = new Database(path.join(dataDir, 'medical.db'), { readonly: true });
+    try {
+        const { notes } = db.prepare('SELECT notes FROM checkups WHERE id = ?').get(checkupId);
+        return { 'x-mediflow-read-proofs': crypto.createHash('sha256').update(notes).digest('hex') };
+    } finally { db.close(); }
+}
 const sealedNotes = 'ENC:c3ludGhldGlj:bm90ZXM=';
 function notesBody(body, size, surface) {
     if (surface === 'v1') {
@@ -91,7 +98,7 @@ test('six local checkup POST/PUT/DELETE paths enforce their object/byte contract
             const unauthorized = await send(operation, url, { 'Content-Type': 'application/json' }, notesBody(body, cap + 1, surface));
             assert.equal(unauthorized.response.status, 401); assert.equal(snapshot(), beforeUnauthorized);
             const raw = notesBody(body, cap, surface);
-            const accepted = await send(operation, url, headers, raw, true);
+            const accepted = await send(operation, url, operation === 'PUT' ? { ...headers, ...readProof(checkupId) } : headers, raw, true);
             assert.equal(accepted.response.status, operation === 'POST' ? 201 : 200);
             if (operation === 'POST') assert.deepEqual(accepted.json, { id: checkupId, version: 1 });
             const detail = await fetch(`${base}/api/v1/patients/${patientId}/checkups/${checkupId}`, { headers: localHeaders });

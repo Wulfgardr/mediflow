@@ -4,6 +4,7 @@ import { clientArchiveGeneration } from './security/client-auth-api';
 import { db } from './db';
 import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
+import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
 import { openAgentVisit } from './agent-cassette-client';
 import { agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
@@ -106,7 +107,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     const input = await prepareAgentApplication(review, signal, identity, drafts, choices);
     if (!input) throw new Error(notApplied);
     signal.throwIfAborted();
-    const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
         body: JSON.stringify(input), signal }).catch(() => Response.error());
     if (!response.ok) throw new Error(notApplied);
     const receipt: AgentApplicationReceipt = await response.json();
@@ -128,7 +129,8 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     const existing = snapshot.visits.find(review => review.visit.cassette.id === ticket.visitId && review.visit.cassette.revision === ticket.revision);
     if (!existing?.patient?.version || existing.blockers.length || existing.proposalBlockers.length || existing.itemNeeds.size
         || existing.visit.items.some(item => agentItemDecided(existing, item.id))) return;
-    const send = (input: unknown) => fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const proofs = readProofsFor(encodeURIComponent(existing.patient.id));
+    const send = (input: unknown) => fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: proofs },
         signal, body: JSON.stringify(input) });
     const reference = ticket.reference;
     const prepare = await send({ action: 'prepare', reference, patientId: existing.patient.id, patientVersion: existing.patient.version });
@@ -386,7 +388,8 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             const reopened = decision === 'discard' ? review : await reopenForApplication(review, signal);
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
-            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal }).catch(() => Response.error());
+            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json',
+                [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(reopened.patient?.id ?? '')) }, body: JSON.stringify(input), signal }).catch(() => Response.error());
             if (!response.ok) throw new Error(notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();

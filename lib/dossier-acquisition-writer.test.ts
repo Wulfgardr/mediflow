@@ -196,8 +196,10 @@ test('concurrent chart versions trigger review and withdrawal preserves pre-exis
         const written = writer.commit(first, current.commit);
         const id = written.items[1].recordId!;
         const content = await seal('Correzione del medico');
+        const request = new Request('http://127.0.0.1/api/entries/' + id, { method: 'PUT',
+            headers: { 'x-mediflow-read-proofs': createHash('sha256').update(String(active(target.patientId).find(row => row.id === id)!.content)).digest('hex') } });
         assert.equal(dbServer.transaction(tx => updateEntryOperationInTransaction(tx, { entryId: id, expectedVersion: 1,
-            mode: 'web', values: { content }, changedFields: ['content'], audit: first.audit })).status, 200);
+            mode: 'web', values: { content }, changedFields: ['content'], audit: first.audit, request })).status, 200);
         const withdrawn = writer.withdraw(second, target)!;
         assert.deepEqual(withdrawn.items.map(item => item.status), ['already_present', 'withdrawal_blocked']);
         assert.equal(dbServer.transaction(tx => hasActiveDossierAcquisition(tx, target.patientId, target.attachmentId)), true);

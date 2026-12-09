@@ -1,4 +1,5 @@
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -106,9 +107,13 @@ function readBack(patientId: string, checkupId: string) {
 
 type Surface = 'web' | 'v1' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
+function readProofs(): string {
+    return storedReadProofs(join(dataDir, 'medical.db'), 'checkups');
+}
 function request(method: Operation, body: unknown, surface: Surface, raw?: string, headers: Record<string,string> = {}) {
     return new Request('http://127.0.0.1/api/checkups', { method,
-        headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', ...(surface === 'web' ? {} : { authorization: 'Bearer c05-checkup-synthetic-token' }), ...headers },
+        headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', 'x-mediflow-read-proofs': readProofs(),
+            ...(surface === 'web' ? {} : { authorization: 'Bearer c05-checkup-synthetic-token' }), ...headers },
         body: raw ?? JSON.stringify(body),
     });
 }

@@ -1,3 +1,4 @@
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 // Real SISS handlers, synthetic SQLite and an authenticated session seam.
 import assert from 'node:assert/strict';
@@ -75,7 +76,8 @@ function snapshot() {
 function invoke(method: 'POST' | 'PUT' | 'DELETE', raw?: string, id = 'synthetic-handoff') {
     const request = new Request('http://localhost/api/siss-handoffs', { method,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', 'authorization': 'Bearer c05-siss-synthetic-token',
-            'x-request-id': 'synthetic-siss-request' }, ...(raw === undefined ? {} : { body: raw }) });
+            'x-request-id': 'synthetic-siss-request', 'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'siss_handoff_events') },
+        ...(raw === undefined ? {} : { body: raw }) });
     return method === 'POST' ? createRoute.POST(request) : itemRoute[method](request, { params: Promise.resolve({ id }) });
 }
 const precondition = { patientId: 'synthetic-patient', version: 1 };
