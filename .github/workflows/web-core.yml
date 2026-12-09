@@ -52,11 +52,9 @@ jobs:
         env:
           MEDIFLOW_FORMAL_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: npm run verify:therapy-status
-      - name: Formal models for ambulatory pruning, agent unlock, visit confirmation, and local operation
+      - name: Formal models for ambulatory pruning, agent unlock, and visit confirmation
         timeout-minutes: 10
-        run: |
-          npm run verify:formal-models
-          npm run verify:local-operation
+        run: npm run verify:formal-models
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run check:strict-types-ratchet

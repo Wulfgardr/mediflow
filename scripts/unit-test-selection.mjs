@@ -169,7 +169,6 @@ export const UNIT_SHARD_COUNT = 4;
 
 export const UNIT_KNOWN_SECONDS = Object.freeze({
   'scripts/audit-quality-gate.test.mjs': 140,
-  'lib/local-operation/specialist/vertical.test.ts': 130,
   'lib/security/account-reset-http.test.ts': 75,
   'scripts/launcher-helpers.test.mjs': 60,
   'lib/patient-document-create-process.test.ts': 45,

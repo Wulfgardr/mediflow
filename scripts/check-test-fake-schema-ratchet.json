@@ -15,8 +15,6 @@
   "lib/exemption-import.test.ts": 1,
   "lib/historical-diagnosis-archive-audit.test.ts": 4,
   "lib/hooks/use-ai-settings-controller.test.ts": 1,
-  "lib/local-operation/host.test.ts": 1,
-  "lib/local-operation/review-regressions.test.ts": 1,
   "lib/patient-create-service.test.ts": 3,
   "lib/recovery-backup.test.ts": 3,
   "lib/security/host-credential-verification.test.ts": 1,
