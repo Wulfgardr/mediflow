@@ -59,7 +59,7 @@ type TherapyRecovery = {
     readComplete?: boolean;
 };
 
-const fieldLabelClassName = 'mf-field-label flex items-center justify-between gap-2';
+const fieldLabelClassName = 'mf-field-label';
 const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
@@ -521,7 +521,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <div className="space-y-1">
                                 <label className={fieldLabelClassName} htmlFor={`therapy-drug-${patientId}`}>
                                     <span>Farmaco</span>
-                                    {!isGalenic && <span className="inline-flex items-center gap-1 font-normal"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
+                                    {!isGalenic && <span className="ml-2 inline-flex items-center gap-1 font-normal"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
                                 </label>
 
                                 {isGalenic ? (
