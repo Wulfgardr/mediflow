@@ -101,9 +101,6 @@ struct PairedPatientClinicalSections: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createCheckupForSelectedPatient() } }
                 )
-                Text("Solo campi manuali non-IA. Nessuna coda offline o import documentale.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -186,9 +183,6 @@ struct PairedPatientClinicalSections: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createObservationForSelectedPatient() } }
                 )
-                Text("LOINC + UCUM manuali. Nessun IA plane remoto, OCR o coda offline.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }

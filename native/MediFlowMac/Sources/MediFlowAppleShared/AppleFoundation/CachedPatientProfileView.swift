@@ -15,7 +15,7 @@ struct CachedPatientProfileView: View {
             if let metadata {
                 Text(metadata.reviewLine).font(.subheadline).foregroundStyle(.secondary)
             }
-            Text("Versione \(profile.version) acquisita dall’home-base. Le altre sezioni della cartella richiedono il collegamento.")
+            Text("Versione \(profile.version) acquisita dal computer. Le altre sezioni della cartella richiedono il collegamento.")
                 .font(.subheadline)
             Divider()
             ForEach(PairedPatientsWorkspaceSupport.identityRows(taxCode: profile.taxCode, identifierType: profile.identifierType, birthDate: profile.birthDate, birthDatePrecision: profile.birthDatePrecision, birthYear: profile.birthYear), id: \.label) { row in

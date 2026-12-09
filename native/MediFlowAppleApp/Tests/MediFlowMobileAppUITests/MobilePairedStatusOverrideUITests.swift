@@ -6,7 +6,7 @@ final class MobilePairedStatusOverrideUITests: XCTestCase {
 
     func testDebugOverrideMountsEveryPairedStatusPresentation() {
         let expectedTitles = [
-            "online": "Home-base collegato",
+            "online": "Computer collegato",
             "cached": "Cache locale",
             "offline": "Offline, sola lettura",
             "sessionExpired": "Sessione scaduta",

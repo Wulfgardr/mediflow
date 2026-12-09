@@ -123,7 +123,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         let createdPatientId = await source.lastCreatePatientId
         XCTAssertEqual(createdPatientId, patient.id)
         let status = await model.statusMessage
-        XCTAssertEqual(status, "Documento caricato: in coda per elaborazione sull'home-base.")
+        XCTAssertEqual(status, "Documento caricato: in coda per elaborazione sul computer.")
     }
 
     func testUploadSendsTheListOnScreenAsTheCollectionPrecondition() async throws {
@@ -243,7 +243,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         let createCalls = await source.createAttachmentCalls
         let errorMessage = await model.errorMessage
         XCTAssertEqual(createCalls, 0)
-        XCTAssertEqual(errorMessage, "Il paziente selezionato e cambiato: scegli di nuovo il documento.")
+        XCTAssertEqual(errorMessage, "Il paziente selezionato è cambiato: scegli di nuovo il documento.")
     }
 
     func testFollowupSuggestionsDedupAgainstExistingCheckupsAndPrefillSetsFormFields() async {
@@ -297,7 +297,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
 
         let readonlyMessage = await store.unavailableMessage(for: "network.replica.readonly-documents")
         let writeMessage = await store.unavailableMessage(for: "network.replica.write-documents")
-        let repairStep = "Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento."
+        let repairStep = "Aggiorna MediFlow sul computer, poi ripeti l’abbinamento."
         XCTAssertTrue(readonlyMessage?.contains("archivio documenti") == true)
         XCTAssertTrue(readonlyMessage?.hasSuffix(repairStep) == true)
         XCTAssertTrue(writeMessage?.contains("caricamento documenti") == true)
