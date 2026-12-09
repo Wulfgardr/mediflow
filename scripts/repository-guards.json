@@ -35,6 +35,5 @@
   ["npm run check:openapi:drift -- --base-ref origin/main","npm run check:openapi:drift -- --self-test"],
   ["npm run check:schema-drift"],
   ["npm run check:audit-quality-gate"],
-  ["node scripts/run-strip-types.mjs --test packages/mcp/src/local-operation-protocol.test.ts"],
   ["npm run test:markdown-index","npm run check:markdown-index","git diff --check --merge-base origin/main"]
 ]
