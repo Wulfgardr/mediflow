@@ -14,16 +14,16 @@
       "Verifica dell'host in corso."
     ],
     "added": [
-      "Dati sintetici di esempio · Nessuna lettura dall’home-base",
-      "Impossibile verificare che cosa offre l'home-base: \\(error.localizedDescription)",
-      "L'home-base non offre ancora il diario di tutti i pazienti. Aggiorna MediFlow sull'home-base.",
-      "L'home-base non offre ancora l'agenda. Aggiorna MediFlow sull'home-base.",
-      "L'home-base non offre ancora l'archivio documenti. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento.",
-      "L'home-base non offre ancora la bozza visita. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento.",
-      "L'home-base non offre ancora questa sezione. Aggiorna MediFlow sull'home-base.",
-      "L'home-base non offre il caricamento documenti. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento.",
-      "L'home-base non offre la gestione ambulatori. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento.",
-      "Verifica dell'home-base in corso."
+      "Dati sintetici di esempio · Nessuna lettura dal computer",
+      "Impossibile verificare che cosa offre il computer: \\(error.localizedDescription)",
+      "Il computer non offre ancora il diario di tutti i pazienti. Aggiorna MediFlow sul computer.",
+      "Il computer non offre ancora l'agenda. Aggiorna MediFlow sul computer.",
+      "Il computer non offre ancora l'archivio documenti. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento.",
+      "Il computer non offre ancora la bozza visita. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento.",
+      "Il computer non offre ancora questa sezione. Aggiorna MediFlow sul computer.",
+      "Il computer non offre il caricamento documenti. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento.",
+      "Il computer non offre la gestione ambulatori. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento.",
+      "Verifica del computer in corso."
     ]
   },
   {
@@ -38,12 +38,12 @@
       "Sessione o pairing non più validi. Accedi nuovamente."
     ],
     "added": [
-      "Collega l’home-base e accedi con il PIN operatore.",
-      "Configurazione letta dall’home-base.",
-      "L’amministratore deve autorizzare questo operatore e questo Mac sull’home-base.",
-      "L’home-base è cambiato dopo il salvataggio. Mostro la configurazione riletta.",
-      "Preferenze salvate e rilette dall’home-base.",
-      "Questo home-base non espone ancora la configurazione IA nativa.",
+      "Collega il computer e accedi con il PIN operatore.",
+      "Configurazione letta dal computer.",
+      "L’amministratore deve autorizzare questo operatore e questo Mac sul computer MediFlow.",
+      "La configurazione sul computer è cambiata dopo il salvataggio. Mostro la configurazione riletta.",
+      "Preferenze salvate e rilette dal computer.",
+      "Questo computer non espone ancora la configurazione IA nativa.",
       "Sessione o abbinamento non più validi. Accedi nuovamente."
     ]
   },
@@ -62,13 +62,13 @@
     ],
     "added": [
       "Chiusura non confermata. Verifica la chiusura prima di avviare un’altra proposta.",
-      "Elaborazione locale sull’home-base…",
-      "Fonti pronte. Genera sul Mac con il modello configurato dall’home-base.",
-      "Home-base non raggiungibile.",
+      "Elaborazione locale sul computer…",
+      "Fonti pronte. Genera sul Mac con il modello configurato dal computer.",
+      "Computer non raggiungibile.",
       "Nessuna alternativa avviata.",
       "Proposta locale da verificare sulle fonti.",
-      "Usa la funzione locale già configurata sull’home-base.",
-      "Verifica delle fonti e della funzione locale sull’home-base…"
+      "Usa la funzione locale già configurata sul computer.",
+      "Verifica delle fonti e della funzione locale sul computer…"
     ]
   },
   {
@@ -78,19 +78,19 @@
       "Configurazione dell’host",
       "Da verificare sulle fonti. Nessuna applicazione automatica né salvataggio clinico da questa vista.",
       "Genera sul Mac",
+      "La cartella non cambia.",
       "Preferenza salvata sull’host",
       "Prepara sul Mac",
       "Verifica sull’host…",
       "\\(selection.model) · \\(selection.provider) · locale sull’host"
     ],
     "added": [
-      "Configurazione dell’home-base",
+      "Configurazione del computer",
       "Genera proposta",
-      "La cartella non cambia.",
       "Nuova proposta",
-      "Preferenza salvata sull’home-base",
-      "Verifica sull’home-base…",
-      "\\(selection.model) · \\(selection.provider) · locale sull’home-base"
+      "Preferenza salvata sul computer",
+      "Verifica sul computer…",
+      "\\(selection.model) · \\(selection.provider) · locale sul computer"
     ]
   },
   {
@@ -110,7 +110,7 @@
       "Operazione non completata (\\(failure.code.rawValue)): \\(reason). Operazione chiusa.",
       "Operazione non completata: \\(reason). Operazione chiusa.",
       "Prepara una proposta da rivedere.",
-      "home-base non raggiungibile",
+      "computer non raggiungibile",
       "sessione o abbinamento non più validi"
     ]
   },
@@ -122,6 +122,7 @@
       "Dettagli dell’invio",
       "Funzione: \\(function.title). L’autorizzazione scade con questa operazione; un nuovo contenuto richiede un nuovo consenso.",
       "Il documento deve essere estraibile localmente dall’host. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.",
+      "La cartella non cambia.",
       "Locale sull’host",
       "Prepara proposta",
       "Prepara una nuova proposta",
@@ -129,9 +130,8 @@
     ],
     "added": [
       "Autorizzi l’invio a OpenAI dei contenuti preparati e oscurati per questa sola proposta. Si applicano le condizioni del servizio ChatGPT.",
-      "Il documento deve essere estraibile localmente dall’home-base. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.",
-      "La cartella non cambia.",
-      "Locale sull’home-base",
+      "Il documento deve essere estraibile localmente dal computer. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.",
+      "Locale sul computer",
       "Nuova proposta",
       "Stato attuale"
     ]
@@ -140,13 +140,13 @@
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientClinicalSections.swift",
     "removed": [
       "LOINC + UCUM manuali. Nessun AI plane remoto, OCR o coda offline.",
+      "LOINC + UCUM manuali. Nessun IA plane remoto, OCR o coda offline.",
       "Misure",
-      "Solo campi manuali non-AI. Nessuna coda offline o import documentale."
+      "Solo campi manuali non-AI. Nessuna coda offline o import documentale.",
+      "Solo campi manuali non-IA. Nessuna coda offline o import documentale."
     ],
     "added": [
-      "LOINC + UCUM manuali. Nessun IA plane remoto, OCR o coda offline.",
-      "Parametri",
-      "Solo campi manuali non-IA. Nessuna coda offline o import documentale."
+      "Parametri"
     ]
   },
   {
@@ -165,11 +165,10 @@
   {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientTherapiesSection.swift",
     "removed": [
-      "Solo campi non-AI. Nessuna prescrizione SISS nativa o coda offline."
-    ],
-    "added": [
+      "Solo campi non-AI. Nessuna prescrizione SISS nativa o coda offline.",
       "Solo campi non-IA. Nessuna prescrizione SISS nativa o coda offline."
-    ]
+    ],
+    "added": []
   },
   {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientsWorklistView.swift",
@@ -187,8 +186,8 @@
       "Solo dati sintetici: host e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
     ],
     "added": [
-      "Fixture sintetica senza sessione home-base. Apri Visita senza rete per gli appunti già conservati.",
-      "Solo dati sintetici: home-base e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
+      "Fixture sintetica senza sessione del computer. Apri Visita senza rete per gli appunti già conservati.",
+      "Solo dati sintetici: computer e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
     ]
   },
   {
@@ -220,9 +219,9 @@
       "Stato dei servizi AI in sola lettura."
     ],
     "added": [
-      "Collega l'home-base e accedi con il PIN operatore per consultare le funzioni IA.",
+      "Collega il computer e accedi con il PIN operatore per consultare le funzioni IA.",
       "Funzioni IA",
-      "I dati sono cambiati sull'home-base. La lista è stata aggiornata.",
+      "I dati sono cambiati sul computer. La lista è stata aggiornata.",
       "Piano IA",
       "Quadro paziente",
       "Stato dei servizi IA in sola lettura."
