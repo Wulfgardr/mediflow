@@ -141,8 +141,8 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'ai-governance',
                 href: '/settings/ai/governance',
                 label: 'Verifiche dei modelli',
-                description: 'Confronto fra modelli e prontezza prima dell’uso',
-                keywords: ['governance', 'governance e rollout', 'parliament', 'rollout', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli', 'verifiche dei modelli'],
+                description: 'Prontezza delle funzioni assistite prima dell’uso',
+                keywords: ['governance', 'governance e rollout', 'rollout', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli', 'verifiche dei modelli'],
             },
             {
                 id: 'compliance-evidence',

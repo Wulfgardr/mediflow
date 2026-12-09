@@ -891,10 +891,6 @@
     "no-unchecked-indexed-access": 2,
     "type-assertion": 4
   },
-  "components/settings/ai-model-parliament-panel.tsx": {
-    "switch-default-over-union": 2,
-    "type-assertion": 1
-  },
   "components/settings/ai-model-selector.test.ts": {
     "type-assertion": 1
   },
@@ -983,8 +979,8 @@
     "type-assertion": 10
   },
   "components/settings/settings-presentation.test.ts": {
-    "no-unchecked-indexed-access": 10,
-    "type-assertion": 5
+    "no-unchecked-indexed-access": 7,
+    "type-assertion": 4
   },
   "components/settings/settings-search.tsx": {
     "no-unchecked-indexed-access": 2
@@ -1276,7 +1272,7 @@
     "type-assertion": 6
   },
   "e2e/fabric-governance-read-states.spec.ts": {
-    "no-unchecked-indexed-access": 24
+    "no-unchecked-indexed-access": 17
   },
   "e2e/fhir-diagnosis-warning.spec.ts": {
     "no-unchecked-indexed-access": 7,
@@ -1882,9 +1878,6 @@
   },
   "lib/ai-json-lexical.ts": {
     "catch-discards-error": 3
-  },
-  "lib/ai-model-parliament-storage.ts": {
-    "type-assertion": 1
   },
   "lib/ai-preparation/emission-plan.ts": {
     "no-unchecked-indexed-access": 7,
@@ -6550,15 +6543,6 @@
     "catch-discards-error": 1,
     "empty-catch": 1
   },
-  "scripts/benchmark-model-parliament.test.ts": {
-    "no-unchecked-indexed-access": 4
-  },
-  "scripts/benchmark-model-parliament.ts": {
-    "catch-discards-error": 1,
-    "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 12,
-    "type-assertion": 10
-  },
   "scripts/benchmark-model-stack.ts": {
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 6,
@@ -6591,7 +6575,7 @@
   },
   "scripts/benchmark-rollout-readiness.ts": {
     "no-unchecked-indexed-access": 6,
-    "type-assertion": 30
+    "type-assertion": 29
   },
   "scripts/benchmark-smart-import.ts": {
     "exact-optional-property-types": 3,

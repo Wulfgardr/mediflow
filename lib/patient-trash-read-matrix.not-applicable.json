@@ -55,7 +55,6 @@
   "settings/ai/provider-egress": "stato e configurazione dei provider esterni",
   "settings/ai/functions": "stato e configurazione dei modelli e delle funzioni",
   "siss/session-status": "stato della sessione SISS",
-  "system/ai-parliament": "stato e configurazione dei modelli e delle funzioni",
   "system/ai-rollout-readiness": "stato e configurazione dei modelli e delle funzioni",
   "system/audit": "registro di audit: deve conservare la storia anche delle schede nel cestino",
   "system/backup-restore": "backup e ripristino: per mestiere vedono tutto l'archivio",

@@ -11,7 +11,6 @@
     "components/patient-edit-form.tsx": 1,
     "components/prosthetics-catalog-manager.tsx": 1,
     "components/prosthetics-source-documents.tsx": 1,
-    "components/settings/ai-model-parliament-panel.tsx": 1,
     "components/settings/ai-rollout-readiness-panel.tsx": 1,
     "components/settings/drug-catalog-import-panel.tsx": 2,
     "components/settings/exemption-db-manager.tsx": 1,

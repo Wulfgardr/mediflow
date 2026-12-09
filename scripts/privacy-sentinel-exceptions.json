@@ -73,5 +73,25 @@
     "file": "lib/local-operation/local-operation.test.ts",
     "sentinel": "SENTINEL",
     "reason": "La prova sintetica local-operation (ADR 0162, CU-1) è stata tolta per decisione di Leonardo del 9/12/2026 (WUL-987, taglio T1b); il test che conteneva la sentinella è stato rimosso con il codice che verificava."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/HTTP 503|Report non disponibile/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/HTTP 503 synthetic/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/OLD_REPORT_SENTINEL/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/OLD_REPORT_SENTINEL|HTTP 503/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
   }
 ]

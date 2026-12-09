@@ -169,8 +169,6 @@
     "validate:clinical-entities:humadex": "node scripts/run-strip-types.mjs scripts/benchmark-clinical-entities-validate.ts --adapter-module scripts/humadex-clinical-entities-adapter.ts",
     "validate:clinical-entities:openmed": "node scripts/run-strip-types.mjs scripts/benchmark-clinical-entities-validate.ts --adapter-module scripts/openmed-clinical-entities-adapter.ts",
     "benchmark:model-stack": "node scripts/run-strip-types.mjs scripts/benchmark-model-stack.ts",
-    "benchmark:model-parliament": "node scripts/run-strip-types.mjs scripts/benchmark-model-parliament.ts",
-    "test:ai-model-parliament": "node scripts/run-strip-types.mjs --test scripts/benchmark-model-parliament.test.ts",
     "validate:ai-rollout-readiness": "node scripts/run-strip-types.mjs scripts/benchmark-rollout-readiness.ts",
     "validate:ai-task-contracts": "node scripts/run-strip-types.mjs scripts/benchmark-ai-task-contracts.ts --validate --min-contract-rate 0.9",
     "validate:patient-insight": "node scripts/run-strip-types.mjs scripts/benchmark-patient-insight.ts --validate --models qwen3.5:35b-a3b",
