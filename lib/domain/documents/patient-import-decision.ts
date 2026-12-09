@@ -1,4 +1,3 @@
-import { inferIdentifierType, normalizeIdentifierValue, type PatientIdentifierType } from '../../patient-identity';
 import type {
     PatientDocumentReviewDiagnosis,
     PatientDocumentReviewDraft,
@@ -9,24 +8,6 @@ import type {
 } from './patient-document-review';
 
 export const PATIENT_IMPORT_DECISION_SCHEMA_VERSION = 'mediflow.patient_import_decision.v1';
-
-export interface ExistingPatientIdentityCandidate {
-    id: string;
-    taxCode?: string;
-    identifierType?: PatientIdentifierType;
-    firstName?: string;
-    lastName?: string;
-    birthDate?: Date | string | null;
-}
-
-export interface DecidePatientImportTargetInput {
-    taxCode?: string;
-    identifierType?: PatientIdentifierType;
-    firstName?: string;
-    lastName?: string;
-    birthDate?: Date | string | null;
-    candidates: ExistingPatientIdentityCandidate[];
-}
 
 export type PatientImportTargetDecision =
     | {
@@ -137,26 +118,6 @@ export interface PatientImportDecision {
 export interface BuildPatientImportDecisionOptions {
     generatedAt?: Date;
     target?: PatientImportTargetDecision;
-}
-
-function normalizeText(value: string | undefined): string {
-    return (value || '')
-        .normalize('NFKD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
-}
-
-function normalizeTaxCode(value: string | undefined): string {
-    return (value || '').replace(/\s+/g, '').toUpperCase();
-}
-
-function normalizeDate(value: Date | string | null | undefined): string {
-    if (!value) return '';
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toISOString().slice(0, 10);
 }
 
 function isStructuredTherapyCandidate(
@@ -333,69 +294,6 @@ function buildServicePrescriptionDecision(item: PatientDocumentReviewServicePres
             evidence: child.evidence,
             action: child.included && child.serviceName.trim() ? 'propose_structured' : 'ignore',
         })),
-    };
-}
-
-export function decidePatientImportTarget(input: DecidePatientImportTargetInput): PatientImportTargetDecision {
-    const normalizedTaxCode = normalizeTaxCode(input.taxCode);
-    const taxCodeMatches = normalizedTaxCode
-        ? input.candidates.filter((candidate) => (candidate.identifierType ?? inferIdentifierType(candidate.taxCode)) === (input.identifierType ?? inferIdentifierType(input.taxCode)) && normalizeIdentifierValue(candidate.identifierType ?? inferIdentifierType(candidate.taxCode), candidate.taxCode ?? '') === normalizeIdentifierValue(input.identifierType ?? inferIdentifierType(input.taxCode), input.taxCode ?? ''))
-        : [];
-
-    if (taxCodeMatches.length === 1) {
-        return {
-            action: 'merge_existing_patient',
-            patientId: taxCodeMatches[0].id,
-            matchBasis: 'tax_code',
-            rationale: 'Codice fiscale coincidente con una sola scheda esistente: preferire merge/update invece di create.',
-        };
-    }
-
-    if (taxCodeMatches.length > 1) {
-        return {
-            action: 'review_identity',
-            candidatePatientIds: taxCodeMatches.map((candidate) => candidate.id),
-            matchBasis: 'tax_code_conflict',
-            rationale: 'Codice fiscale presente su piu schede: bloccare l auto-merge e richiedere review identitaria.',
-        };
-    }
-
-    const normalizedFirstName = normalizeText(input.firstName);
-    const normalizedLastName = normalizeText(input.lastName);
-    const normalizedBirthDate = normalizeDate(input.birthDate);
-    const demographicMatches = (
-        normalizedFirstName
-        && normalizedLastName
-        && normalizedBirthDate
-    )
-        ? input.candidates.filter((candidate) => (
-            normalizeText(candidate.firstName) === normalizedFirstName
-            && normalizeText(candidate.lastName) === normalizedLastName
-            && normalizeDate(candidate.birthDate) === normalizedBirthDate
-        ))
-        : [];
-
-    if (demographicMatches.length > 0) {
-        return {
-            action: 'review_identity',
-            candidatePatientIds: demographicMatches.map((candidate) => candidate.id),
-            matchBasis: 'demographics',
-            rationale: 'Anagrafica compatibile con scheda esistente, ma senza codice fiscale non basta per un merge automatico.',
-        };
-    }
-
-    if (!normalizedTaxCode && !(normalizedFirstName && normalizedLastName)) {
-        return {
-            action: 'review_identity',
-            candidatePatientIds: [],
-            matchBasis: 'insufficient_identity',
-            rationale: 'Identita documentale troppo debole: serve review manuale prima di decidere create o merge.',
-        };
-    }
-
-    return {
-        action: 'create_new_patient',
-        rationale: 'Nessuna corrispondenza forte rilevata: il create-flow puo proseguire come nuova anagrafica.',
     };
 }
 

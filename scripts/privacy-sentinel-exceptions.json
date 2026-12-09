@@ -1,5 +1,40 @@
 [
   {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Humalog/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Metformina/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/LIVIA ROBBIOLO/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/D\\.Lgs/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Dieta/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Medicazioni/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
     "file": "lib/reference-data/icd11-who-credential-lease.test.ts",
     "sentinel": "http",
     "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoCredentialLeaseManager non esiste più."

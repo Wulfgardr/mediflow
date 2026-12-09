@@ -225,12 +225,6 @@ export interface DocumentDecision {
     negativeAssertions: DocumentDecisionForbiddenReason[];
 }
 
-export interface ValidateDocumentDecisionResult {
-    valid: boolean;
-    errors: string[];
-    reasons: DocumentDecisionForbiddenReason[];
-}
-
 export interface DocumentDecisionIdentityInput {
     action?: DocumentDecisionIdentityAction;
     patientId?: string;
@@ -573,25 +567,6 @@ function buildActionReasonMap(violations: DocumentDecisionViolation[]): Map<stri
         }
     }
     return map;
-}
-
-export function validateDocumentDecision(decision: DocumentDecision): ValidateDocumentDecisionResult {
-    const errors: string[] = [];
-
-    if (decision.schemaVersion !== DOCUMENT_DECISION_SCHEMA_VERSION) {
-        errors.push(`Unsupported schemaVersion: ${decision.schemaVersion}`);
-    }
-
-    const violations = collectDocumentDecisionViolations(decision);
-    for (const violation of violations) {
-        if (violation.actionIds.length > 0) errors.push(violation.message);
-    }
-
-    return {
-        valid: errors.length === 0,
-        errors,
-        reasons: unique(violations.map((violation) => violation.code)),
-    };
 }
 
 export function applyDocumentDecisionGuardrails(decision: DocumentDecision): DocumentDecision {
