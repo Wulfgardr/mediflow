@@ -16,11 +16,11 @@ import css from './da-decidere.module.css';
 export type DaDecidereView = 'visite' | 'documenti' | 'seduta';
 
 function Filters({ view, visits }: { view: DaDecidereView; visits: number }) {
-    return <nav className={surface.segmented} aria-label="Filtri">
+    return <div className={css.filterRow}><nav className={surface.segmented} aria-label="Filtri">
         <Link href="/da-decidere" aria-current={view === 'visite' ? 'page' : undefined}>Visite{visits ? <span>{visits}</span> : null}</Link>
         <Link href="/da-decidere?vista=documenti" aria-current={view === 'documenti' ? 'page' : undefined}>Documenti</Link>
         <Link href="/da-decidere?vista=seduta" aria-current={view === 'seduta' ? 'page' : undefined}>Seduta del giorno</Link>
-    </nav>;
+    </nav>{view === 'visite' ? <Link href="/settings/agenti" className="mf-button-text">Agenti</Link> : null}</div>;
 }
 
 function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView; patientId: string | null; userId: string }) {
@@ -35,9 +35,8 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             title={view === 'seduta' ? 'Seduta del giorno' : 'Da decidere'}
             meta={meta}
             actions={view === 'visite' ? <>
-                <Link href="/settings/agenti" className="mf-button-secondary">Agenti</Link>
                 <button type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
-                {applicable.length > 0 ? <button type="button" className="mf-button-primary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
+                {applicable.length > 0 ? <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
                     {applicable.length === 1 ? 'Applica la visita pronta' : `Applica le ${applicable.length} visite pronte`}
                 </button> : null}
             </> : null}

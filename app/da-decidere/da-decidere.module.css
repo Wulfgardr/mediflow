@@ -1,5 +1,13 @@
 .page { gap: 16px; }
 
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
 .alert {
   margin: 0;
   padding: 10px 14px;
@@ -86,16 +94,23 @@
   gap: var(--surface-tray-inset, 10px);
 }
 
-.sourceLink.sourceLink {
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   max-width: 100%;
+  margin-inline-start: auto;
   padding: 0;
   border: 0;
   background: transparent;
+  color: var(--lume-accent);
   font: var(--type-meta);
   text-align: end;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+
+.sourceLink:hover:not(:disabled) { text-decoration: underline; }
 
 .sourceName { color: var(--lume-ink-muted); font: var(--type-meta); overflow-wrap: anywhere; }
 
@@ -211,7 +226,7 @@
   border-left: 1px solid var(--lume-record-island-rule);
 }
 
-.proposalSource > .sourceLink.sourceLink { text-align: start; justify-self: start; }
+.proposalSource > .sourceLink { text-align: start; justify-self: start; }
 .proposalSource > .quote { padding-left: 0; border-left: 0; color: var(--lume-ink); }
 
 .itemActions {
@@ -283,6 +298,7 @@
 @media (pointer: coarse) {
   .transcript > summary { min-height: 44px; }
   .statusChoice > label { min-height: 44px; }
+  .sourceLink { min-height: 44px; }
 }
 
 .newPatient { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px; }

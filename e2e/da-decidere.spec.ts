@@ -201,7 +201,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
             Array<{ id: string; patientId: string; drug: string; status: string; dosage: string }>;
         await proposal.getByRole('radio', { name: 'In corso', exact: true }).check();
         await expect(keep).toBeEnabled();
-        await expect(keep).toHaveClass(/mf-button-primary/u);
+        await expect(keep).toHaveClass(/mf-button-secondary/u);
         await expect(proposal.getByText('Manca lo stato', { exact: true })).toHaveCount(0);
         await shot('7-ricetta-stato-scelto');
         await keep.click();
