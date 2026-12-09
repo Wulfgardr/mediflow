@@ -137,7 +137,8 @@ test('WUL-949: la cartella del Fascicolo entra nell’import dalla scheda, si fe
         await expect(group.locator('[data-source-status="ready"]')).toHaveCount(1);
         await group.screenshot({ path: path.join(evidence, '4-seconda-importazione.png') });
         await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
+        await expect(group.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. 2 già presenti (saltati automaticamente) · 1 nuovo selezionato per l’importazione.');
+        await group.getByRole('button', { name: 'Importa solo 1 nuovo documento', exact: true }).click();
         await expect(group.locator('[data-source-status="ready"]').getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
         const advice = panel.getByTestId('fse-cleanup');
         await expect(advice).toHaveText('Tutti i 3 file della cartella sono in MediFlow, riletti identici. Puoi cancellare la cartella dai Download.');
@@ -161,6 +162,8 @@ test('WUL-949: la cartella del Fascicolo entra nell’import dalla scheda, si fe
         const reviewGroup = review.getByTestId('dossier-group');
         await expect(reviewGroup.locator('[data-source-status="already_imported"]')).toHaveCount(3, { timeout: 60_000 });
         await expect(reviewGroup.getByLabel('Scheda di destinazione')).toHaveValue(patientId);
+        await expect(reviewGroup.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. Tutti i 3 documenti sono già presenti in cartella: nulla da importare.');
+        await expect(reviewGroup.getByRole('button', { name: 'Nulla da importare', exact: true })).toBeDisabled();
         await expect(review.getByTestId('fse-cleanup')).toHaveText('Tutti i 3 file della cartella sono in MediFlow, riletti identici. Puoi cancellare la cartella dai Download.');
         await page.screenshot({ path: path.join(evidence, '8-da-decidere-documenti.png') });
         expect(await attachmentCount(page, patientId)).toBe(3);

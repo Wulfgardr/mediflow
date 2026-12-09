@@ -31,7 +31,8 @@ legacyArchive('Dossier senza CF: crea dalla fonte con PIN storico e richiede la 
         await expect(group).toHaveAttribute('data-identity', 'no_document_cf', { timeout: 60_000 });
         const destination = group.getByLabel('Scheda di destinazione');
         await expect(destination).toHaveValue('');
-        await group.getByRole('button', { name: 'Crea la scheda da questo documento' }).click();
+        await expect(group.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
+        await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
         const create = group.getByTestId('patient-document-create');
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
         await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
@@ -359,6 +360,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const nuovo = panel.locator('[data-testid="dossier-group"][data-group="Nuovo"]');
         await expect(rossi.getByTestId('dossier-source')).toHaveCount(6);
         await expect(rossi.locator('[data-source-status="duplicate_in_selection"]')).toHaveCount(1);
+        await expect(rossi.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. 1 già presente (saltato automaticamente) · 5 nuovi selezionati per l’importazione.');
         await expect(rossi.getByTestId('dossier-source').filter({ hasText: 'lettera.pdf' })).toContainText('attribuzione da verificare');
         await expect(rossi.getByTestId('dossier-source').filter({ hasText: 'lettera.pdf' })).not.toContainText('Nessun CF');
 
@@ -366,18 +368,22 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const destination = rossi.getByLabel('Scheda di destinazione');
         await expect(destination).toHaveValue(patientB);
         await expect(rossi).toHaveAttribute('data-identity', 'matched');
+        await expect(rossi.getByTestId('dossier-patient-match')).toContainText(`Scheda già presente trovata: Rossi Mario · ${CF_B}`);
+        await rossi.getByLabel('Cerca per cognome, nome o codice fiscale').fill(CF_A);
+        await expect(destination.locator('option')).toHaveCount(3);
         await destination.selectOption(patientA);
         await expect(rossi).toHaveAttribute('data-identity', 'discordant');
-        await expect(rossi.getByRole('button', { name: /^Salva .* nella scheda$/u })).toBeDisabled();
+        await expect(rossi.getByTestId('dossier-patient-match')).toHaveCount(0);
+        await expect(rossi.getByRole('button', { name: /^Importa solo i \d+ nuovi documenti$/u })).toBeDisabled();
         await destination.selectOption(patientB);
         const unreadable = rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
         await expect(unreadable).toHaveAttribute('data-source-status', 'ready');
         await expect(unreadable.getByTestId('dossier-source-unverified')).toHaveText('Identità dell’assistito non leggibile.');
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await expect(rossi.getByRole('button', { name: /^Salva 4 originali nella scheda$/u })).toBeEnabled();
+        await expect(rossi.getByRole('button', { name: 'Importa solo i 4 nuovi documenti', exact: true })).toBeEnabled();
         await unreadable.getByLabel('Appartiene alla scheda scelta').check();
         await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
+        await rossi.getByRole('button', { name: 'Importa solo i 5 nuovi documenti', exact: true }).click();
         await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Originale salvato e riletto identico' })).toHaveCount(5, { timeout: 60_000 });
         expect(await attachmentCount(page, patientA)).toBe(0);
         expect(await attachmentCount(page, patientB)).toBe(5);
@@ -437,7 +443,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
 
         // Nuova scheda da documento: proposta d'identità, revisione, PIN, poi lo stesso lotto riprende sulla scheda creata.
         await expect(nuovo).toHaveAttribute('data-identity', 'unmatched_cf');
-        await nuovo.getByRole('button', { name: 'Crea la scheda da questo documento' }).click();
+        await expect(nuovo.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
+        await nuovo.getByRole('button', { name: 'Crea nuova scheda' }).click();
         const create = nuovo.getByTestId('patient-document-create');
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
         await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
@@ -471,10 +478,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(panel.getByTestId('dossier-summary')).toContainText('1 di 5 documenti completi');
         await panel.getByTestId('dossier-folder').setInputFiles(path.join(root, 'Dossier'));
         await expect(rossi.getByTestId('dossier-source')).toHaveCount(6, { timeout: 180_000 });
-        await rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' }).getByLabel('Appartiene alla scheda scelta').check();
-        await rossi.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await rossi.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
-        await expect(rossi.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Già in MediFlow: riusato, non duplicato' })).toHaveCount(5, { timeout: 60_000 });
+        await expect(rossi.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. Tutti i 6 documenti sono già presenti in cartella: nulla da importare.');
+        await expect(rossi.getByRole('button', { name: 'Nulla da importare', exact: true })).toBeDisabled();
         expect(await attachmentCount(page, patientB)).toBe(5);
         expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(1);
 

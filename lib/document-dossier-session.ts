@@ -288,7 +288,7 @@ export async function buildDossierInventory(
     const icd11Checks: Record<string, NonNullable<PreparedFactsInput['icd11Checks']>[string]> = Object.create(null);
     const physicianTaxCode = await ports.physicianTaxCode?.(signal) ?? null;
     const exemptionCodes = await ports.exemptionCodes(signal);
-    const imported = options.skipImportedFor ? preservedBySha(await ports.listAttachments(options.skipImportedFor, signal)) : new Set<string>();
+    const imported = options.skipImportedFor ? await dossierImportedShas(ports, options.skipImportedFor, signal) : new Set<string>();
     assertLive(signal, isCurrent);
     const sources: DossierDraftSource[] = [];
     const firstBySha = new Map<string, string>();
@@ -560,6 +560,14 @@ function dataEqual(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 /** Impronte degli originali con conservazione verificata sulla fonte host attuale: solo questi si possono saltare. */
+export async function dossierImportedShas(ports: DossierPorts, patientId: string, signal: AbortSignal): Promise<ReadonlySet<string>> {
+    return preservedBySha(await ports.listAttachments(patientId, signal));
+}
+
+export function markImportedSources(group: DossierDraftGroup, imported: ReadonlySet<string> | undefined): DossierDraftGroup {
+    return { ...group, sources: group.sources.map((source) => source.status === 'ready' && imported?.has(source.sha256) ? { ...source, status: 'already_imported' } : source) };
+}
+
 function preservedBySha(attachments: readonly DossierAttachmentMeta[]): Set<string> {
     const preserved = new Set<string>();
     for (const attachment of attachments) {
