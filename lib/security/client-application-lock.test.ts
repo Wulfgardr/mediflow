@@ -618,15 +618,23 @@ let observed;
 globalThis.window={location:{href:'http://localhost/',origin:'http://localhost',reload(){}},dispatchEvent(){},fetch:async(_input,init)=>{observed=new Headers(init.headers);return Response.json({});}};
 api.observeArchiveGeneration('11111111-1111-4111-8111-111111111111'); const dispose=api.installArchiveGenerationTransport();
 const sealed='ENC:'+'A'.repeat(16)+':'+'B'.repeat(32);
-await ledger.noteDecryptedEnvelope('scheda sintetica', sealed);
-await ledger.noteDecryptedEnvelope('scheda sintetica', sealed);
-await ledger.noteDecryptedEnvelope(undefined, 'ENC:x:y');
+await ledger.noteDecryptedEnvelope('scheda sintetica', 'notes', 'ENC:vecchio:involucro');
+await ledger.noteDecryptedEnvelope('scheda sintetica', 'notes', sealed);
+await ledger.noteDecryptedEnvelope(undefined, 'notes', 'ENC:x:y');
 await window.fetch('/api/patients/scheda%20sintetica',{method:'PUT'});
+assert.equal(observed.get('x-mediflow-read-proofs'),createHash('sha256').update(sealed).digest('hex'));
+await window.fetch('/api/agent-mandates/incoming',{method:'POST',headers:{'x-mediflow-read-proofs':ledger.readProofsFor('scheda%20sintetica')}});
 assert.equal(observed.get('x-mediflow-read-proofs'),createHash('sha256').update(sealed).digest('hex'));
 await window.fetch('/api/patients/altra-scheda',{method:'DELETE'});
 assert.equal(observed.get('x-mediflow-read-proofs'),'');
 await window.fetch('/api/patients/scheda%20sintetica');
 assert.equal(observed.has('x-mediflow-read-proofs'),false);
+for (const path of ['/api/auth/lock','/api/auth/logout']) {
+  await ledger.noteDecryptedEnvelope('scheda sintetica', 'notes', sealed);
+  await window.fetch(path,{method:'POST'});
+  await window.fetch('/api/patients/scheda%20sintetica',{method:'PUT'});
+  assert.equal(observed.get('x-mediflow-read-proofs'),'');
+}
 dispose();`;
     execFileSync(process.execPath, ['--input-type=module', '--eval', script]);
 });

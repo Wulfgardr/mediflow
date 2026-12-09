@@ -98,9 +98,6 @@ export async function PUT(
         const parsedBody = parseApiBody(attachmentUpdateSchema, body);
         if (!parsedBody.ok) return parsedBody.response;
         const payload = parsedBody.data;
-        const refused = rejectUnreadFieldWrite('attachments', payload, request, id);
-        if (refused) return NextResponse.json(refused.value, { status: refused.status });
-
         const updateData: {
             summarySnapshot?: string | null;
             parseEvidenceArtifactSnapshot?: string | null;
@@ -116,6 +113,8 @@ export async function PUT(
         }
 
         const updated = dbServer.transaction((tx) => {
+            const refused = rejectUnreadFieldWrite('attachments', payload, request, id);
+            if (refused) return refused;
             assertAttachmentExpected(tx, id, payload.patientId, payload.expected);
             const currentness = transitionAttachmentMetadataCurrentness(id, {
                 summarySnapshot: updateData.summarySnapshot,
@@ -124,9 +123,9 @@ export async function PUT(
             });
             writeAttachmentWebAudit(tx, request, session, 'attachment.updated', id,
                 { changedFields: Object.keys(updateData), resourceVersion: currentness.revision });
-            return currentness;
+            return { status: 200, value: { success: true, currentness } };
         }, { behavior: 'immediate' });
-        return NextResponse.json({ success: true, currentness: updated });
+        return NextResponse.json(updated.value, { status: updated.status });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;

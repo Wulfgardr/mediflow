@@ -4,10 +4,12 @@ import { eq } from 'drizzle-orm';
 import { dbServer } from '../../lib/db-server.ts';
 import { patients } from '../../lib/schema.ts';
 import { updateHostServicePrescription } from '../../lib/service-prescription-write.ts';
+import { storedReadProofs } from '../../lib/test-fixtures/read-proofs.ts';
 
 const sessionId = `synthetic-child-${process.pid}`;
 bindSyntheticArchiveSessions(sessionId);
 const [mode, patientId, prescriptionId] = process.argv.slice(2);
+const read = new Request('http://localhost/test', { headers: { 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'service_prescriptions') } });
 if (mode === 'update') {
     process.stdout.write('READY\n');
     await new Promise<void>((resolve, reject) => {
@@ -17,7 +19,7 @@ if (mode === 'update') {
     try {
         const result = await updateHostServicePrescription({
             id: prescriptionId,
-            request: new Request('http://localhost/test'),
+            request: read,
             session: { id: sessionId, userId: 'synthetic-user', username: 'synthetic', role: 'admin', authChannel: 'web', createdAt: Date.now(), expiresAt: Date.now() + 60_000 },
         }, { version: 3, serviceName: 'ENC:synthetic:race' });
         process.stdout.write(JSON.stringify(result));

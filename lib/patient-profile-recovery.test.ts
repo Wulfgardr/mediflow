@@ -1,5 +1,6 @@
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 /* WUL-579: the real notes writer and complete C15 recovery, with synthetic data only. */
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -49,7 +50,7 @@ const destinations: string[] = [];
 function request(body: unknown) {
     return syntheticLoopbackRequest(`http://127.0.0.1/api/patients/${patientId}/notes-commit`, { method: 'POST', headers: {
         'content-type': 'application/json', origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin',
-        'x-mediflow-archive-generation': currentArchiveGeneration(),
+        'x-mediflow-archive-generation': currentArchiveGeneration(), 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'patients'),
     }, body: JSON.stringify(body) });
 }
 function login(suffix: string) {

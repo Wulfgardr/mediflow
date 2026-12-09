@@ -63,7 +63,7 @@ public enum PatientFieldCrypto {
     /// Return a copy of the summary with its ENCRYPTED_FIELDS decrypted. With no
     /// master key, ENC values become nil (hidden) and plaintext stays visible.
     public static func decryptSummary(_ summary: HomeBasePatientSummary, masterKey: SymmetricKey?) -> HomeBasePatientSummary {
-        ReadProofLedger.note(summary.id, [summary.deletionReason, summary.diagnoses], masterKey: masterKey)
+        ReadProofLedger.note(summary.id, ["deletionReason": summary.deletionReason, "diagnoses": summary.diagnoses], masterKey: masterKey)
         return HomeBasePatientSummary(
             id: summary.id,
             firstName: summary.firstName,
@@ -84,7 +84,7 @@ public enum PatientFieldCrypto {
     /// Return a copy of the detail with its ENCRYPTED_FIELDS decrypted. With no
     /// master key, ENC values become nil (hidden) and plaintext stays visible.
     public static func decryptDetail(_ detail: HomeBasePatientDetail, masterKey: SymmetricKey?) -> HomeBasePatientDetail {
-        ReadProofLedger.note(detail.id, [detail.address, detail.phone, detail.caregiver, detail.exemptions, detail.diagnoses, detail.statusReason, detail.notes, detail.aiSummary, detail.documentInsights, detail.deletionReason, detail.archiveReason, detail.archiveNote, detail.allergies], masterKey: masterKey)
+        ReadProofLedger.note(detail.id, ["address": detail.address, "phone": detail.phone, "caregiver": detail.caregiver, "exemptions": detail.exemptions, "diagnoses": detail.diagnoses, "statusReason": detail.statusReason, "notes": detail.notes, "aiSummary": detail.aiSummary, "documentInsights": detail.documentInsights, "deletionReason": detail.deletionReason, "archiveReason": detail.archiveReason, "archiveNote": detail.archiveNote, "allergies": detail.allergies], masterKey: masterKey)
         return HomeBasePatientDetail(
             id: detail.id,
             firstName: detail.firstName,

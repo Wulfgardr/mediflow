@@ -5,10 +5,12 @@ import { patients } from '../../lib/schema.ts';
 import { eq } from 'drizzle-orm';
 import { updateHostProstheticPrescription } from '../../lib/prosthetic-prescription-write.ts';
 import type { ServerSession } from '../../lib/security/server-session';
+import { storedReadProofs } from '../../lib/test-fixtures/read-proofs.ts';
 
 const sessionId = `synthetic-child-${process.pid}`;
 bindSyntheticArchiveSessions(sessionId);
 const [mode, patientId, id] = process.argv.slice(2);
+const read = new Request('http://localhost/test', { headers: { 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'prosthetic_prescriptions') } });
 /* both processes must finish startup before the parent releases either writer. */
 if (mode === 'update') {
     process.stdout.write('READY\n');
@@ -23,7 +25,7 @@ if (mode === 'tombstone') {
 } else if (mode === 'update') {
     const session: ServerSession = { id: sessionId, userId: 'synthetic-process-user', username: patientId, role: 'admin', authChannel: 'web', createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
     try {
-        const result = await updateHostProstheticPrescription({ request: new Request('http://localhost/test'), session, id }, { version: 3, description: 'ENC:synthetic:process' });
+        const result = await updateHostProstheticPrescription({ request: read, session, id }, { version: 3, description: 'ENC:synthetic:process' });
         process.stdout.write(JSON.stringify(result));
     } catch (error) {
         process.stdout.write(JSON.stringify({ error: String(error) }));

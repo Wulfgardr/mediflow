@@ -21,7 +21,7 @@ export const GET = createAgentIncomingReader({
 });
 
 export async function POST(request: Request): Promise<Response> {
-    const denied = (status: number) => Response.json({ status: 'not_applied', code: 'INCOMING_DENIED' }, { status, headers: { 'Cache-Control': 'no-store' } });
+    const denied = (status: number, refusal?: object) => Response.json({ status: 'not_applied', code: 'INCOMING_DENIED', ...refusal }, { status, headers: { 'Cache-Control': 'no-store' } });
     if (!hasAttestedLoopbackIngress(request) || request.headers.has('authorization') || !isTrustedWebMutationRequest(request)) return denied(403);
     try {
         const session = await readAuthenticatedWebSession();
@@ -33,5 +33,5 @@ export async function POST(request: Request): Promise<Response> {
         const current = await readAuthenticatedWebSession();
         if (current?.id !== session.id || current.userId !== session.userId) return denied(403);
         return Response.json(applyAgentVisit(request, current, body, selectedAmbulatoryId), { headers: { 'Cache-Control': 'no-store' } });
-    } catch (error) { return denied(error instanceof AgentApplicationDenied ? error.status : 409); }
+    } catch (error) { return error instanceof AgentApplicationDenied ? denied(error.status, error.refusal) : denied(409); }
 }

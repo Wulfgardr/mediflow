@@ -1,6 +1,6 @@
 import { WEB_TAB_DELIVERY_HEADER, WEB_CONTROL_LOCATOR_HEADER, WEB_SESSION_LOCATOR_HEADER, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header';
 import type { PassphraseAdoptionPayload, PassphraseChangePayload, PassphraseRecoveryPayload } from './passphrase-adoption-validation';
-import { READ_PROOF_HEADER, readProofsFor, sha256Hex } from '../read-proof-ledger';
+import { READ_PROOF_HEADER, clearReadProofLedger, readProofsFor, sha256Hex } from '../read-proof-ledger';
 
 export type AuthHealthErrorCategory =
     | 'native-dependency-invalid'
@@ -534,7 +534,7 @@ export function installArchiveGenerationTransport(): () => void {
         if (webSessionLocator) headers.set(WEB_SESSION_LOCATOR_HEADER, webSessionLocator);
         const archiveScoped = scopedEpochRead || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
         if (archiveScoped) {
-            headers.set(READ_PROOF_HEADER, readProofsFor(url.pathname));
+            if (!headers.has(READ_PROOF_HEADER)) headers.set(READ_PROOF_HEADER, readProofsFor(url.pathname));
             if (documentGeneration) headers.set('x-mediflow-archive-generation', documentGeneration);
             else headers.delete('x-mediflow-archive-generation');
         }
@@ -547,6 +547,7 @@ export function installArchiveGenerationTransport(): () => void {
                 const session = response.headers.get(WEB_SESSION_LOCATOR_HEADER);
                 if (session && SESSION_LOCATOR_PATTERN.test(session)) webSessionLocator = session;
             }
+            if (response.ok && ['/api/auth/logout', '/api/auth/lock'].includes(url.pathname)) clearReadProofLedger();
             if (response.ok && ['/api/auth/logout', '/api/auth/lock'].includes(url.pathname)
                 && headers.get(WEB_SESSION_LOCATOR_HEADER) === webSessionLocator) webSessionLocator = null;
             if (archiveScoped && response.status === 409) {

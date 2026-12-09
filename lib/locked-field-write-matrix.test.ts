@@ -91,7 +91,7 @@ type Seed = ReturnType<typeof ids>;
 type Body = Record<string, unknown>;
 type Cell = {
     route: string; method: Method; table: Table; fields: string[]; params?: (id: Seed) => Record<string, string>;
-    body: (id: Seed) => Body; legacyRefusal?: true; wire?: (body: Body, value: string, field: string, id: Seed) => Body;
+    body: (id: Seed) => Body; legacyRefusal?: true; wire?: (body: Body, value: string | null, field: string, id: Seed) => Body;
 };
 const when = '2026-01-01T00:00:00.000Z';
 const sealed = 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(32);
@@ -351,6 +351,7 @@ const disabledSyntheticPacks = new Set(['TERRITORIAL_PACK_DISABLED', 'PROSTHETIC
 function admittedPastReadProof(result: { status: number; value: Record<string, unknown> }, label: string) {
     assert.ok(result.status < 300 || disabledSyntheticPacks.has(String(result.value.code)), label + ': ' + JSON.stringify(result));
 }
+const emptiedReadProofs = new Set<string>();
 for (const cell of cells.filter(cell => cell.method !== 'POST')) {
     test(`${cell.method} ${cell.route} replaces a sealed field only with the digest of the envelope it read`, async t => {
         for (const field of cell.fields) {
@@ -363,7 +364,7 @@ for (const cell of cells.filter(cell => cell.method !== 'POST')) {
                     assert.ok(key, 'seeded row for ' + cell.table);
                     sql.prepare(`UPDATE "${cell.table}" SET ${field.replace(/[A-Z]/gu, c => '_' + c.toLowerCase())} = ? WHERE id = ?`).run(sealed, id[key]);
                     if (cell.table === 'entries') sql.prepare('UPDATE entries SET title = ?, content = ? WHERE id = ?').run(sealed, sealed, id.entry);
-                    const wire = (value: string) => cell.wire?.(cell.body(id), value, field, id) ?? { ...cell.body(id), [field]: value };
+                    const wire = (value: string | null) => cell.wire?.(cell.body(id), value, field, id) ?? { ...cell.body(id), [field]: value };
                     return { id, wire };
                 };
                 const refused = sealedCase();
@@ -375,6 +376,14 @@ for (const cell of cells.filter(cell => cell.method !== 'POST')) {
                     assert.deepEqual(snapshot(), before, 'no classified row or audit record changes');
                     assert.equal(countChanges(), changes, 'no SQLite row write even if rolled back');
                 }
+                for (const empty of [null, ''] as const) for (const proofs of [undefined, digest(replacement)]) {
+                    const before = snapshot(), changes = countChanges();
+                    const result = await call(cell, refused.id, refused.wire(empty), proofs);
+                    assert.ok(result.status >= 400, 'emptying ' + JSON.stringify(empty) + ': ' + JSON.stringify(result));
+                    if (result.status === 409) emptiedReadProofs.add(String(result.value.code));
+                    assert.deepEqual(snapshot(), before, 'emptying writes no classified row or audit record');
+                    assert.equal(countChanges(), changes);
+                }
                 const intact = await call(cell, refused.id, refused.wire(sealed));
                 admittedPastReadProof(intact, 'an untouched envelope needs no proof');
                 const proven = sealedCase();
@@ -383,6 +392,10 @@ for (const cell of cells.filter(cell => cell.method !== 'POST')) {
         }
     });
 }
+
+test('emptying a sealed field is refused by the read proof, not only by the body schema', () => {
+    assert.deepEqual([...emptiedReadProofs].sort(), ['READ_PROOF_CLIENT_OUTDATED', 'READ_PROOF_MISMATCH']);
+});
 
 test('ordinary Web patient text may include the locked words inside a longer note', async () => {
     const caseId = 'matrix-phrase';

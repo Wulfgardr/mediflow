@@ -9,6 +9,7 @@ import Database from 'better-sqlite3';
 
 import { ambulatories, patients, patientsToAmbulatories } from './schema';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-network-patient-write-'));
@@ -45,7 +46,9 @@ const SCOPE_AMBULATORY = 'amb-write-scope';
 const PATIENT_ID = 'patient-write-1';
 
 function makeContext() {
-    return { ...syntheticNetworkPatientAuthority(dbServer, SCOPE_AMBULATORY), patientId: PATIENT_ID };
+    const authority = syntheticNetworkPatientAuthority(dbServer, SCOPE_AMBULATORY);
+    authority.request.headers.set('x-mediflow-read-proofs', storedReadProofs(dbServer.$client, 'patients'));
+    return { ...authority, patientId: PATIENT_ID };
 }
 
 function resetDatabase(): void {

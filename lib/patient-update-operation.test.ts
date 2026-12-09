@@ -1,5 +1,6 @@
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 /* WUL-718 synthetic SQLite and real patient PUT routes; auth seams only. */
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -74,7 +75,8 @@ function reset() {
 
 async function put(route: typeof web | typeof v1, body: Record<string, unknown>) {
     return route.PUT(syntheticArchiveRequest(archiveGeneration, 'http://127.0.0.1/api/patients/c03-patient', {
-        method: 'PUT', headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json' }, body: JSON.stringify(body),
+        method: 'PUT', headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
+            'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'patients') }, body: JSON.stringify(body),
     }), { params: Promise.resolve({ id: 'c03-patient' }) });
 }
 
