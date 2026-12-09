@@ -1,4 +1,6 @@
 import type { DossierStep, DossierStepMap } from './dossier-step-map';
+import { z } from 'zod';
+import { closedObjectParser, parseJsonContent } from '../../closed-object-schema';
 
 export const DOSSIER_STEP_ENTRIES_REQUEST_SCHEMA = 'mediflow.dossier.step-entries.request.v1' as const;
 export const DOSSIER_STEP_ENTRIES_RESPONSE_SCHEMA = 'mediflow.dossier.step-entries.response.v1' as const;
@@ -11,7 +13,8 @@ const MAX_DOSE_CHARS = 80;
 const MAX_DATE_CHARS = 32;
 const MAX_STEP_REF_CHARS = 160;
 
-export type DossierStepEntryKind = 'diagnosis' | 'therapy' | 'service_prescription' | 'anamnesis';
+export const DOSSIER_STEP_ENTRY_KINDS = Object.freeze(['diagnosis', 'anamnesis', 'therapy', 'service_prescription'] as const);
+export type DossierStepEntryKind = (typeof DOSSIER_STEP_ENTRY_KINDS)[number];
 
 export const DOSSIER_STEP_ENTRY_STATUSES = Object.freeze({
     diagnosis: ['present', 'negated', 'hypothetical', 'past', 'undecided_by_source'],
@@ -162,7 +165,7 @@ export const DOSSIER_STEP_ENTRIES_JSON_SCHEMA = Object.freeze({
         documentDate: stringField,
         entries: {
             type: 'array',
-            items: { anyOf: (Object.keys(DOSSIER_STEP_ENTRY_STATUSES) as DossierStepEntryKind[]).map(entryVariant) },
+            items: { anyOf: DOSSIER_STEP_ENTRY_KINDS.map(entryVariant) },
         },
     },
     required: ['abstention', 'documentDate', 'entries'],
@@ -177,60 +180,43 @@ export type DossierStepEntriesParseResult =
     | Readonly<{ ok: true; response: DossierStepEntriesResponse }>
     | Readonly<{ ok: false; error: DossierStepEntriesParseError }>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
+const normalizedText = (max: number) => z.string().max(max).refine(value => value.trim() !== '');
 
-const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) => {
-    const actual = Object.keys(value).sort();
-    return actual.length === keys.length && [...keys].sort().every((key, index) => key === actual[index]);
-};
+const entries = z.array(z.strictObject({
+    kind: z.enum(DOSSIER_STEP_ENTRY_KINDS),
+    concept: normalizedText(MAX_CONCEPT_CHARS).transform(concept => concept.replace(/\s+/gu, ' ').trim()),
+    subject: z.enum(DOSSIER_STEP_ENTRY_SUBJECTS),
+    reportedBy: z.enum(DOSSIER_STEP_ENTRY_INFORMANTS),
+    status: z.enum(Object.values(DOSSIER_STEP_ENTRY_STATUSES).flat()),
+    eventDate: z.string().max(MAX_DATE_CHARS).transform(date => date.trim()),
+    dose: z.string().max(MAX_DOSE_CHARS).transform(dose => dose.replace(/\s+/gu, ' ').trim()),
+    steps: z.array(normalizedText(MAX_STEP_REF_CHARS)).min(1).max(DOSSIER_STEP_ENTRIES_MAX_STEPS_PER_ENTRY)
+        .transform(steps => Object.freeze([...new Set(steps.map(step => step.trim().replace(/^\[(.+)\]$/u, '$1')))])),
+}).refine(entry => DOSSIER_STEP_ENTRY_STATUSES[entry.kind].some(status => status === entry.status))
+    .transform(entry => Object.freeze(entry)));
 
-const boundedString = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max;
-
-const includes = <T extends string>(values: readonly T[], value: unknown): value is T =>
-    typeof value === 'string' && (values as readonly string[]).includes(value);
-
-function readEntry(value: unknown): DossierStepEntry | null {
-    if (!isRecord(value) || !exactKeys(value, ['kind', 'concept', 'subject', 'reportedBy', 'status', 'eventDate', 'dose', 'steps'])) return null;
-    const { kind, concept, subject, reportedBy, status, eventDate, dose, steps } = value;
-    if (!includes(Object.keys(DOSSIER_STEP_ENTRY_STATUSES) as DossierStepEntryKind[], kind)) return null;
-    if (!includes(DOSSIER_STEP_ENTRY_STATUSES[kind], status)) return null;
-    if (!boundedString(concept, MAX_CONCEPT_CHARS) || !concept.trim()) return null;
-    if (!includes(DOSSIER_STEP_ENTRY_SUBJECTS, subject) || !includes(DOSSIER_STEP_ENTRY_INFORMANTS, reportedBy)) return null;
-    if (!boundedString(eventDate, MAX_DATE_CHARS) || !boundedString(dose, MAX_DOSE_CHARS)) return null;
-    if (!Array.isArray(steps) || steps.length < 1 || steps.length > DOSSIER_STEP_ENTRIES_MAX_STEPS_PER_ENTRY
-        || !steps.every((step) => boundedString(step, MAX_STEP_REF_CHARS) && step.trim())) return null;
-    return Object.freeze({
-        kind, concept: concept.replace(/\s+/gu, ' ').trim(), subject, reportedBy, status,
-        eventDate: eventDate.trim(), dose: dose.replace(/\s+/gu, ' ').trim(),
-        steps: Object.freeze([...new Set(steps.map((step) => step.trim().replace(/^\[(.+)\]$/u, '$1')))]),
-    });
-}
+const parseResponseFields = closedObjectParser({
+    abstention: z.enum(DOSSIER_STEP_ENTRIES_ABSTENTIONS),
+    documentDate: z.string().max(MAX_DATE_CHARS),
+    entries: z.array(z.unknown()).max(DOSSIER_STEP_ENTRIES_MAX_ENTRIES),
+}, { abstention: 'abstention_invalid', documentDate: 'document_date_invalid', entries: 'entries_invalid' });
 
 export function parseDossierStepEntriesResponse(content: unknown): DossierStepEntriesParseResult {
-    let value: unknown = content;
-    if (typeof content === 'string') {
-        try { value = JSON.parse(content); } catch { return { ok: false, error: 'not_json' }; }
-    }
-    if (!isRecord(value)) return { ok: false, error: 'not_object' };
-    if (!exactKeys(value, ['abstention', 'documentDate', 'entries'])) return { ok: false, error: 'unexpected_fields' };
-    if (!includes(DOSSIER_STEP_ENTRIES_ABSTENTIONS, value.abstention)) return { ok: false, error: 'abstention_invalid' };
-    if (!boundedString(value.documentDate, MAX_DATE_CHARS)) return { ok: false, error: 'document_date_invalid' };
-    if (!Array.isArray(value.entries) || value.entries.length > DOSSIER_STEP_ENTRIES_MAX_ENTRIES) return { ok: false, error: 'entries_invalid' };
-    if (value.abstention !== 'none' && value.entries.length) return { ok: false, error: 'abstention_with_entries' };
-    const entries: DossierStepEntry[] = [];
-    for (const raw of value.entries) {
-        const entry = readEntry(raw);
-        if (!entry) return { ok: false, error: 'entry_invalid' };
-        entries.push(entry);
-    }
+    const json = parseJsonContent(content);
+    if (!json.ok) return { ok: false, error: json.error };
+    const fields = parseResponseFields(json.value);
+    if (!fields.ok) return fields;
+    const { abstention, documentDate } = fields.data;
+    if (abstention !== 'none' && fields.data.entries.length) return { ok: false, error: 'abstention_with_entries' };
+    const parsed = entries.safeParse(fields.data.entries);
+    if (!parsed.success) return { ok: false, error: 'entry_invalid' };
     return {
         ok: true,
         response: Object.freeze({
             schemaVersion: DOSSIER_STEP_ENTRIES_RESPONSE_SCHEMA,
-            abstention: value.abstention,
-            documentDate: value.documentDate.trim(),
-            entries: Object.freeze(entries),
+            abstention,
+            documentDate: documentDate.trim(),
+            entries: Object.freeze(parsed.data),
         }),
     };
 }
