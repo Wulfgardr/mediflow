@@ -8,4 +8,3 @@ const authenticatedWebSessionSelection = createAuthenticatedWebSessionSelectionS
 });
 
 export const acquireAuthenticatedWebSessionSelection = authenticatedWebSessionSelection.acquire;
-export const issueAuthenticatedWebSessionSelection = authenticatedWebSessionSelection.issue;

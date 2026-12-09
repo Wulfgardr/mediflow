@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { LocalVoiceRecorderPanel } from '@/components/local-voice-recorder';
 import { firstVisitSource } from '@/lib/local-voice/first-visit-source';
+import { buildLocalVoiceVocabulary } from '@/lib/local-voice/clinical-vocabulary';
 
 const DRAFT_KEY = 'mediflow:prima-visita';
 
@@ -21,6 +22,6 @@ function firstVisitDraft(): string {
 /** A first visit recorded on this tab: once reviewed, its text enters the new-sheet engine as one more source. */
 export function FirstVisitRecorder({ onSource }: { onSource: (file: File) => void }) {
     const [draft] = useState(firstVisitDraft);
-    return <LocalVoiceRecorderPanel subject={`prima-visita:${draft}`} vocabulary={[]} modes={['visit']} title="Registra la prima visita"
+    return <LocalVoiceRecorderPanel subject={`prima-visita:${draft}`} vocabulary={buildLocalVoiceVocabulary([])} modes={['visit']} title="Registra la prima visita"
         takeLabel="Usa per la nuova scheda" onTake={async (text) => onSource(await firstVisitSource(text, new Date()))} />;
 }
