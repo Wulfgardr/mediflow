@@ -22,15 +22,13 @@ export type RolloutReadinessArtifactLane =
     | 'patient_insight'
     | 'smart_import'
     | 'redaction'
-    | 'clinical_entities'
-    | 'generative_challenger';
+    | 'clinical_entities';
 
 export const AI_ROLLOUT_READINESS_LANES: RolloutReadinessArtifactLane[] = [
     'patient_insight',
     'smart_import',
     'redaction',
     'clinical_entities',
-    'generative_challenger',
 ];
 
 export type RolloutReadinessLocalControlLane =

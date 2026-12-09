@@ -44,7 +44,7 @@ test.beforeEach(() => {
     },
   }, '# Patient Insight\n\nStatus: `shadow-ready`');
 
-  writeArtifact('generative_challenger', {
+  writeArtifact('clinical_entities', {
     status: 'hold',
     currentState: 'hold',
     selectedModel: 'gemma4:e4b',
@@ -55,7 +55,7 @@ test.beforeEach(() => {
       owner: 'operatore-e2e',
       reportGeneratedAt: '2026-04-03T09:05:00.000Z',
     },
-  }, '# Generative Challenger\n\nStatus: `hold`');
+  }, '# Clinical Entities\n\nStatus: `hold`');
 });
 
 const restorers: Array<() => void> = [];
@@ -98,7 +98,7 @@ test('settings shows rollout readiness lanes, missing artifacts and markdown pre
 
   await expect(page.getByTestId('ai-rollout-metric-ready')).toContainText('1');
   await expect(page.getByTestId('ai-rollout-metric-hold')).toContainText('1');
-  await expect(page.getByTestId('ai-rollout-metric-missing')).toContainText('3');
+  await expect(page.getByTestId('ai-rollout-metric-missing')).toContainText('2');
   await expect(page.getByTestId('ai-rollout-local-control-summary')).toContainText('2 funzioni spente su 4 nelle impostazioni. Ragionamento terapeutico: Non disponibile in questa versione.');
   await expect(page.getByTestId('ai-rollout-local-control-patient_insight')).toContainText('disabled');
   await expect(page.getByTestId('ai-rollout-local-control-smart_import')).toContainText('enabled');
