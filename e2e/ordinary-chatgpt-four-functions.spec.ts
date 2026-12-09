@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { openUnlockedDocument, openDocumentActions, bootstrapUnlockedSession, openPatientSection, setAiLaneKillSwitch } from './utils';
 import { finishOrdinaryChatGpt, installOrdinaryChatGptTransport, remoteMetadata, selectOrdinaryChatGpt } from './ordinary-chatgpt-ui-fixture';
-import { openTreatmentReasoningDenial } from './fixtures/treatment-reasoning-denial';
 
 const HEX = { session: '1'.repeat(32), patient: '2'.repeat(32), ambulatory: '3'.repeat(32), lease: '4'.repeat(32), projection: '5'.repeat(32) };
 const AMBULATORY = { id: 'ambulatory.synthetic', name: 'Ambulatorio di prova', address: '', version: 1 };
@@ -182,20 +181,6 @@ test('Document Synthesis ordinary ChatGPT: encrypted fixture, source citation an
   await finishOrdinaryChatGpt(nextControls, remote.option());
   await expect(card).toContainText('Sintesi remota sintetica con fonte [S1].');
   remote.assertCompleted(2);
-});
-
-test('Treatment Reasoning ordinary ChatGPT: diniego senza preparazione, consenso o provider', async ({ page }) => {
-  const remote = await installOrdinaryChatGptTransport(page, 'treatment_reasoning', () => { throw new Error('Generazione vietata'); });
-  const run = await openTreatmentReasoningDenial(page);
-  try {
-    remote.arm();
-    await expect(run.proposals).toHaveCount(0);
-    await openPatientSection(page, 'quadro');
-    await openPatientSection(page, 'terapie');
-    await run.assertDenied();
-    expect(remote.previews).toEqual([]);
-    expect(remote.operations).toEqual([]);
-  } finally { run.restore(); }
 });
 
 test('ordinary ChatGPT preparation closes on patient-context navigation before consent', async ({ page }) => {

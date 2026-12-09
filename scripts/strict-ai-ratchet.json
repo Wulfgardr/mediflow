@@ -1311,12 +1311,6 @@
   "e2e/fixtures/synthetic-sheet.ts": {
     "type-assertion": 2
   },
-  "e2e/fixtures/treatment-reasoning-denial.ts": {
-    "type-assertion": 1
-  },
-  "e2e/fixtures/treatment-reasoning.ts": {
-    "type-assertion": 1
-  },
   "e2e/fixtures/trusted-web-request.ts": {
     "empty-catch": 1,
     "exact-optional-property-types": 1,
@@ -2273,12 +2267,6 @@
   },
   "lib/ai-providers/fabric/status.test.ts": {
     "no-unchecked-indexed-access": 2
-  },
-  "lib/ai-providers/fabric/treatment-reasoning-projection.test.ts": {
-    "type-assertion": 1
-  },
-  "lib/ai-providers/fabric/treatment-reasoning-projection.ts": {
-    "type-assertion": 18
   },
   "lib/ai-providers/generative-json-validation.ts": {
     "type-assertion": 1
@@ -4895,9 +4883,6 @@
     "exact-optional-property-types": 2,
     "type-assertion": 6
   },
-  "lib/retired-model-legacy-bootstrap.test.ts": {
-    "type-assertion": 1
-  },
   "lib/scale-agent-projection.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 2
@@ -6046,21 +6031,6 @@
   "lib/therapy-write-operation.ts": {
     "exact-optional-property-types": 3,
     "type-assertion": 3
-  },
-  "lib/treatment-reasoning-context.test.ts": {
-    "no-unchecked-indexed-access": 2
-  },
-  "lib/treatment-reasoning-context.ts": {
-    "catch-discards-error": 1,
-    "exact-optional-property-types": 6,
-    "type-assertion": 2
-  },
-  "lib/treatment-reasoning-contract.test.ts": {
-    "no-unchecked-indexed-access": 4
-  },
-  "lib/treatment-reasoning-contract.ts": {
-    "catch-discards-error": 1,
-    "exact-optional-property-types": 3
   },
   "lib/typed-projection-broker.test.ts": {
     "no-unchecked-indexed-access": 2,

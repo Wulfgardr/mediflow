@@ -15,7 +15,7 @@ export type AiRolloutGuardPayload = {
         } | null;
     }>;
     localControls?: Array<{
-        lane: 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+        lane: 'patient_insight' | 'smart_import' | 'document_synthesis';
         label: string;
         state: 'enabled' | 'disabled';
     }>;
@@ -36,7 +36,7 @@ export type AiRolloutModelGuard = {
 };
 
 export type AiRolloutLocalControlGuard = {
-    lane: 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+    lane: 'patient_insight' | 'smart_import' | 'document_synthesis';
     label: string;
     roles: string[];
     state: 'disabled';

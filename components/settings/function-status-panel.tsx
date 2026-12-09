@@ -10,7 +10,7 @@ import styles from './function-status-panel.module.css';
 /* Fabric presents intelligent functions; ICD-11 belongs to Repertori.
    The complete seven-row API snapshot is still validated without modification. */
 const FUNCTION_GROUPS: readonly { id: string; title: string; functions: readonly FunctionId[] }[] = [
-    { id: 'summaries', title: 'Sintesi, importazione e revisione del trattamento', functions: ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] },
+    { id: 'summaries', title: 'Sintesi e importazione', functions: ['patient_insight', 'smart_import', 'document_synthesis'] },
     { id: 'reading', title: 'Lettura dei documenti', functions: ['document_text', 'document_ocr'] },
 ];
 

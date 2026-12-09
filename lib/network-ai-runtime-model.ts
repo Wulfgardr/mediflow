@@ -9,8 +9,7 @@ import { resolveAiLaneKillSwitchState } from './ai-lane-kill-switch';
 type NetworkAiRuntimeKillSwitchSnapshot = Partial<Record<
     | 'aiPatientInsightKillSwitch'
     | 'aiDocumentSynthesisKillSwitch'
-    | 'aiSmartImportKillSwitch'
-    | 'aiTreatmentReasoningKillSwitch',
+    | 'aiSmartImportKillSwitch',
     string | null | undefined
 >>;
 
@@ -19,7 +18,7 @@ export function resolveNetworkAiRuntimeKillSwitches(snapshot: NetworkAiRuntimeKi
         patientInsight: resolveAiLaneKillSwitchState(snapshot.aiPatientInsightKillSwitch),
         documentSynthesis: resolveAiLaneKillSwitchState(snapshot.aiDocumentSynthesisKillSwitch),
         smartImport: resolveAiLaneKillSwitchState(snapshot.aiSmartImportKillSwitch),
-        treatmentReasoning: resolveAiLaneKillSwitchState(snapshot.aiTreatmentReasoningKillSwitch),
+        treatmentReasoning: 'disabled',
     } as const;
 }
 
@@ -37,7 +36,6 @@ const NETWORK_AI_RUNTIME_SURFACES = [
     'patient-insight',
     'smart-import',
     'document-synthesis',
-    'treatment-reasoning',
 ] as const;
 
 const NETWORK_AI_RUNTIME_GUARDRAILS = [

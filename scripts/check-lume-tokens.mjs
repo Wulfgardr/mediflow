@@ -48,7 +48,6 @@ const CLINICAL_COMPONENT_NAMES = new Set([
   'followup-suggestions',
   'scale-engine',
   'ai-patient-insight',
-  'treatment-reasoning-panel',
 ]);
 const CLINICAL_COMPONENT_PREFIXES = [
   'patient-',

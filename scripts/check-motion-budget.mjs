@@ -23,7 +23,6 @@ export const ALLOWLIST = [
   { path: 'components/prosthetic-prescription-manager.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatore limitato al salvataggio della prescrizione richiesto dall utente.' },
   { path: 'components/document-upload.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a caricamento e nuova elaborazione richiesti dall utente.' },
   { path: 'components/document-insights-panel.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a generazione e rimozione richieste dall utente.' },
-  { path: 'components/treatment-reasoning-panel.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatore limitato alla generazione locale richiesta dall utente.' },
   { path: 'components/drug-autocomplete.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatore limitato alla ricerca farmaco avviata dalla digitazione.' },
   { path: 'components/patient-entry-composer.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a elaborazione della bozza e salvataggio richiesti dall utente.' },
   { path: 'components/backup-restore-ui.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a scaricamento, verifica e ripristino del backup richiesti dall utente.' },

@@ -36,7 +36,6 @@ for (const scenario of [
                 '@/lib/function-models/preview-client': {},
                 '@/lib/function-models/browser': { providerName: () => 'Locale' },
                 '@/components/settings/settings-ui': { SETTINGS_SECONDARY_BUTTON_CLASS: '' },
-                '../treatment-reasoning-portable-setup': {},
             },
         });
         const tree = component.render();

@@ -135,7 +135,7 @@ test('Fabric: titolo del piano unico e titoli interni secondo la scala di sezion
     await page.locator('a[href="/settings/intelligenza"]:visible').first().click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await page.getByText('Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro', { exact: true }).click();
-    for (const name of ['Sintesi, importazione e revisione del trattamento', 'Lettura dei documenti']) {
+    for (const name of ['Sintesi e importazione', 'Lettura dei documenti']) {
         const heading = page.getByRole('heading', { level: 3, name, exact: true });
         await expect(heading).toBeVisible();
         await expect.poll(() => heading.evaluate(element => {

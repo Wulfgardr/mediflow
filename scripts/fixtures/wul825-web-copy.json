@@ -258,13 +258,6 @@
     ]
   },
   {
-    "file": "components/treatment-reasoning-panel.tsx",
-    "removed": [
-      "Ragionamento terapeutico"
-    ],
-    "added": []
-  },
-  {
     "file": "components/work-profile-onboarding.tsx",
     "removed": [
       "Configurazione AI facoltativa",

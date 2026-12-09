@@ -95,16 +95,6 @@
     "owner": "@Wulfgardr"
   },
   {
-    "path": "e2e/fixtures/treatment-reasoning-denial.ts",
-    "reason": "Fixture sintetica con seed e asserzioni condivise, consumata dalle spec selezionate treatment-proposal-composition, treatment-reasoning-fabric-review, treatment-reasoning-kill-switch e ordinary-chatgpt-four-functions; nessuna registrazione autonoma di test.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "e2e/fixtures/treatment-reasoning.ts",
-    "reason": "Synthetic patient and therapy factories consumed by e2e/fixtures/treatment-reasoning-denial.ts; no standalone test registration.",
-    "owner": "@Wulfgardr"
-  },
-  {
     "path": "e2e/fixtures/trusted-web-request.ts",
     "reason": "WUL-729: Shared request headers and session assertions consumed by selected Playwright specs; no standalone test registration.",
     "owner": "@Wulfgardr"

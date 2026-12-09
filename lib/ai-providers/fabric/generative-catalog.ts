@@ -61,7 +61,7 @@ export const GENERATIVE_CAPABILITY_DESCRIPTORS: Readonly<
         review: 'review_first',
         availabilityDisposition: 'unavailable',
         killSwitch: 'aiTreatmentReasoningKillSwitch',
-        contractSchema: 'mediflow.treatment_reasoning.v1',
+        contractSchema: null,
         entryPoint: null,
     }),
     dossier_step_entries: Object.freeze({
