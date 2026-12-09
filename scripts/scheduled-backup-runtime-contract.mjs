@@ -32,7 +32,7 @@ export const SCHEDULED_BACKUP_RUNTIME_ROSTER = Object.freeze([
   ['lib/backup-artifact.ts', 'e8e2d04c68872227e400d9eafe2dd9696160c597c8e19d82d1340011418cf5f6'],
   ['lib/backup-row-layout.ts', '5e423046fa0b666b50e1ad398a228ce2a5a79269d62cabcb761236bca483a9dc'],
   ['lib/entry-revision-backup.ts', 'e21fd3dc8f8d2c847695129fc25f617dab2218da567dd754ad9f163eed189edd'],
-  ['lib/diary-revision-envelope.ts', '4fc45b1aa7a61453a183fb6ee911c47e328c9875334c56360104f54e9f37757e'],
+  ['lib/diary-revision-envelope.ts', 'f96863d4e8a89339395878f8e43789d6ded6702688824801ee32ffdc12897ef4'],
   ['lib/security/attachment-file-envelope.ts', '4a87a1dbea779d97be8e8aece0bf9c8fe3dbef6caab1afab7237f79c6a098ff0'],
   ['lib/attachment-payload.ts', '2db6f0b35ef7fb41a527a7d83c91c10399e0351ad2057e43d99b52c3472bf9c8'],
   ['lib/backup-audit.ts', '439e8f380c60e1834f261db73492e85dcc3010f7fe7daee35501705d1c06a6db'],
