@@ -54,7 +54,7 @@ struct ClinicalRichTextEditorView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
-            Text("Struttura non modificabile in questo editor: viene mantenuta com'e' finche' non la rimuovi.")
+            Text("Struttura non modificabile qui: resta invariata finché non la rimuovi.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -328,9 +328,6 @@ struct VisitDraftComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Bozza da trascrizione", systemImage: "waveform")
                 .font(.caption.weight(.semibold))
-            Text("Nessun salvataggio automatico: la bozza va rivista prima di essere inserita nella voce.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             TextEditor(text: $model.newEntryVisitTranscript)
                 .inkRegister()
                 .scrollContentBackground(.hidden)
@@ -392,12 +389,12 @@ struct VisitDraftComposerView: View {
             }
 
             if draft.safety.reviewRequired {
-                Text("Revisione clinica obbligatoria prima dell'uso. La bozza non esegue scritture (\(draft.safety.forbiddenAutoWriteCount) candidate bloccate automaticamente).")
+                Text("Rivedi la bozza prima di inserirla nella voce.")
                     .font(.caption2)
                     .foregroundStyle(LumePalette.warning)
             }
 
-            Toggle("Ho rivisto la bozza ed e clinicamente corretta", isOn: $model.newEntryVisitDraftReviewed)
+            Toggle("Ho rivisto la bozza ed è clinicamente corretta", isOn: $model.newEntryVisitDraftReviewed)
                 .font(.caption)
                 .accessibilityIdentifier("visit-draft-review-toggle")
 
@@ -417,9 +414,6 @@ struct VisitDraftComposerView: View {
                 .disabled(!model.canInsertVisitDraftIntoNewEntry)
                 .accessibilityIdentifier("visit-draft-insert-button")
             }
-            Text("Senza la spunta di revisione l'inserimento resta bloccato, come sul web.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
     }
 

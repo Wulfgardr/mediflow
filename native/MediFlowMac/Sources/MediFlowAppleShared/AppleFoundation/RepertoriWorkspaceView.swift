@@ -94,7 +94,7 @@ final class RepertoriStore: ObservableObject {
         invalidate()
         lastOperation = operation
         guard let connection = connectionProvider() else {
-            failure = "Collega l’home-base per consultare i repertori."
+            failure = "Collega il computer per consultare i repertori."
             return
         }
         // No master key is retained by an outstanding reference-data lookup.

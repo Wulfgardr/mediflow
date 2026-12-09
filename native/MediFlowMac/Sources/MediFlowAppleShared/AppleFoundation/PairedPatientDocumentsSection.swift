@@ -412,7 +412,7 @@ struct PairedPatientDocumentsSection: View {
                             .font(.caption)
                     }
                     if let reason = insight.qualityReason {
-                        Text("Qualita documento: \(reason)")
+                        Text("Qualità documento: \(reason)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

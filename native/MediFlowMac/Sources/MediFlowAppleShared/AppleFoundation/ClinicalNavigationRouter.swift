@@ -181,7 +181,7 @@ final class ClinicalNavigationRouter: ObservableObject {
         case .patient: area = .patients
         }
         guard area.isAvailable(on: platform) else {
-            notice = "Questa area e disponibile solo sul Mac."
+            notice = "Questa area è disponibile solo sul Mac."
             return
         }
         guard let workspace else {
@@ -218,7 +218,7 @@ final class ClinicalNavigationRouter: ObservableObject {
             case .failed:
                 notice = "Impossibile aprire la cartella. Verifica la connessione e riapri il collegamento."
             case .superseded:
-                notice = "L'attività corrente e cambiata durante la lettura. Riapri il collegamento per continuare."
+                notice = "L'attività corrente è cambiata durante la lettura. Riapri il collegamento per continuare."
             }
         }
     }

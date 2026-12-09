@@ -810,7 +810,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
 
         let success = await MainActor.run { (model.isCreatingPatient, model.statusMessage, model.errorMessage) }
         XCTAssertFalse(success.0)
-        XCTAssertEqual(success.1, "Paziente creato sull'home-base (id created).")
+        XCTAssertEqual(success.1, "Paziente creato sul computer (id created).")
         XCTAssertNil(success.2)
         let capturedCreate = await source.lastCreate
         let payload = try XCTUnwrap(capturedCreate)
@@ -1538,7 +1538,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertEqual(state.0, 1); XCTAssertEqual(state.1, "b"); XCTAssertEqual(state.2, "Dettaglio Rossi aperto.")
         await model.checkNetworkRevisionOnForeground()
         state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.id, model.statusMessage) }
-        XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, "b"); XCTAssertEqual(state.2, "Home-base aggiornato, dati ricaricati.")
+        XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, "b"); XCTAssertEqual(state.2, "Computer aggiornato, dati ricaricati.")
     }
 
     func testForegroundRevisionDoesNotSupersedeActivePatientLoad() async {
@@ -1573,7 +1573,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         await gate.release("prosthetic:a"); await refresh.value
         state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.statusMessage, model.isWorking) }
         XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, 2)
-        XCTAssertEqual(state.2, "Home-base aggiornato, dati ricaricati."); XCTAssertFalse(state.3)
+        XCTAssertEqual(state.2, "Computer aggiornato, dati ricaricati."); XCTAssertFalse(state.3)
     }
 
     func testReloadSupersededBySelectionCannotOverwriteNewerConflictState() async {

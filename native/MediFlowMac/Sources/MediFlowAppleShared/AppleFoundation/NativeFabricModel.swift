@@ -6,7 +6,7 @@ import MediFlowCore
 final class NativeFabricModel: ObservableObject {
     enum Phase: Equatable { case idle, preparing, ready, generating, completed, closing, blocked }
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var message = "Usa la funzione locale già configurata sull’home-base."
+    @Published private(set) var message = "Usa la funzione locale già configurata sul computer."
     @Published private(set) var proposal: NativeOrdinaryJSON?
     @Published private(set) var selection: NativeFabricSelection?
     @Published private(set) var isWorking = false
@@ -81,7 +81,7 @@ final class NativeFabricModel: ObservableObject {
         do {
             let source = try snapshot().retained; original = source; generation &+= 1; let epoch = generation
             phase = .preparing; isWorking = true; preparationInFlight = true; expiry = .infinity
-            message = "Verifica delle fonti e della funzione locale sull’home-base…"
+            message = "Verifica delle fonti e della funzione locale sul computer…"
             let token = UUID(); authorityToken = token; preparationToken = token
             task = Task {
                 defer { if preparationToken == token { preparationInFlight = false; preparationToken = nil } }
@@ -108,7 +108,7 @@ final class NativeFabricModel: ObservableObject {
                     }
                     guard value.phase == "ready", value.attemptId != nil, let choice = value.selection, let deadline = value.expiresAt else { throw NativeOrdinaryContractError.invalid }
                     projection = nil; selection = choice; expiry = deadline; phase = .ready; isWorking = false
-                    message = "Fonti pronte. Genera sul Mac con il modello configurato dall’home-base."
+                    message = "Fonti pronte. Genera sul Mac con il modello configurato dal computer."
                     watch(epoch, source)
                 } catch { if generation == epoch { fail(error, source) } }
             }
@@ -118,7 +118,7 @@ final class NativeFabricModel: ObservableObject {
         guard phase == .ready, !isWorking, let source = original, let id = attemptId,
               let choice = selection, current(generation, source) else { invalidate(); return }
         let epoch = generation
-        phase = .generating; isWorking = true; message = "Elaborazione locale sull’home-base…"
+        phase = .generating; isWorking = true; message = "Elaborazione locale sul computer…"
         task = Task {
             do {
                 let response = try await services.command(.generate(id), source.connection)
@@ -171,7 +171,7 @@ final class NativeFabricModel: ObservableObject {
         let reason: String
         switch error {
         case let failure as NativeFabricFailure: reason = failure.code.message
-        case HomeBaseClientError.transport(.unreachable): reason = "Home-base non raggiungibile."
+        case HomeBaseClientError.transport(.unreachable): reason = "Computer non raggiungibile."
         case HomeBaseClientError.transport(.timeout): reason = "Tempo di risposta scaduto."
         case NativeOrdinaryContractError.stale: reason = "Il contesto è cambiato o è scaduto."
         default: reason = "Funzione locale non disponibile o risposta non verificata."
