@@ -158,6 +158,26 @@ test('decisioni e cartelle nella postazione Web', { timeout: 55_000 }, async t =
         } finally { await page.close(); }
     });
 
+    await t.test('WUL-976: ogni Tieni chiude l’attesa con un esito visibile, anche se la rete cade', async () => {
+        const page = await open();
+        try {
+            const row = page.getByRole('article').filter({ hasText: 'Farmaco sintetico' });
+            const keep = row.getByRole('button', { name: 'Tieni', exact: true });
+            const failing = await hold(page, '/decision');
+            await keep.click();
+            await expect(row.locator('[data-decision="saving"]')).toHaveText('In salvataggio…');
+            await (await failing.promise).abort('internetdisconnected');
+            await expect(page.locator('[data-decision]')).toHaveCount(0);
+            await expect(page.getByRole('alert').filter({ hasText: 'La voce non è stata salvata. Riprova.' })).toBeVisible();
+            await expect(keep).toBeEnabled();
+            await page.route(origin + '/decision', route => route.fulfill({ json: {} }));
+            await keep.click();
+            await expect(page.getByRole('status').filter({ hasText: 'Voci ancora da decidere in questa visita: 1.' })).toBeVisible();
+            await page.getByRole('button', { name: 'Tieni', exact: true }).click();
+            await expect(page.getByRole('status').filter({ hasText: 'Visita completata.' })).toBeVisible();
+        } finally { await page.close(); }
+    });
+
     await t.test('Blocca ritira anche una decisione che riceve la risposta a schermata chiusa', async () => {
         const page = await open();
         try {

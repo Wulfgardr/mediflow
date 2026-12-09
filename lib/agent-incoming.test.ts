@@ -24,7 +24,7 @@ fixture.seedComposition();
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { applyAgentVisit, agentAppliedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
+const { applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
 const { startVisitConfirmation, nextVisitConfirmation } = await import('./agent-visit-confirmation.ts');
 const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof.ts');
 const { createEntryOperationInTransaction } = await import('./entry-write-operation.ts');
@@ -50,7 +50,7 @@ const published: string[] = [];
 const inbox = '/api/agent-mandates/incoming';
 let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
-let beforeIndexRead: (() => Promise<void>) | undefined;
+let beforeIndexRead: ((signal?: AbortSignal | null) => Promise<void>) | undefined;
 
 db.setKey(masterKey);
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
@@ -72,8 +72,9 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         catch (error) { return Response.json({ status: 'not_applied' }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
     }
     const visit = url.searchParams.get('visit');
-    if (visit) return Response.json({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit) });
-    await beforeIndexRead?.();
+    if (visit) return Response.json({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit),
+        discardedItemIds: agentDiscardedItemIds(visit), correctedItemIds: agentCorrectedItemIds(visit) });
+    await beforeIndexRead?.(init?.signal);
     return Response.json(readAgentCassetteIndex(database, actor, url.searchParams.get('after')));
 });
 assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
@@ -174,6 +175,64 @@ test('la singola voce dà conferma dopo il commit con audit e conserva la propos
         confirmed++;
     }), true);
     assert.equal(confirmed, 1);
+});
+
+test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e la rilettura non riapre le visite invariate', async t => {
+    const { decideAgentVisitItem: save } = await import('./agent-incoming');
+    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+    const pdf = syntheticPdf('Paziente CF ' + cf + ' referto sintetico');
+    const f = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica' } },
+        { kind: 'transcription', value: { text: 'Dettato sintetico' } }, { kind: 'pdf', value: { name: 'referto.pdf' }, pdf }]);
+    let parsed = 0;
+    const reader = async (bytes: Uint8Array) => { parsed++; return contentReadPdf(bytes); };
+    const signal = db.getSessionReadSignal();
+    await refreshAgentIncoming(signal, reader);
+    const opened = parsed;
+    assert.ok(opened > 0);
+    await refreshAgentIncoming(signal, reader);
+    assert.equal(parsed, opened, 'una visita invariata non si riapre a ogni rilettura');
+    const original = globalThis.fetch;
+    let indexReads = 0, offline = true;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input === inbox) indexReads++;
+        if (input !== inbox + '/items') return original(input, init);
+        if (offline) throw new TypeError('Failed to fetch');
+        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body)))); }
+        catch { return Response.json({}, { status: 409 }); }
+    });
+    const held = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+    beforeIndexRead = readSignal => {
+        started.resolve();
+        readSignal?.addEventListener('abort', () => held.reject(readSignal.reason), { once: true });
+        return held.promise;
+    };
+    const reread = refreshAgentIncoming(signal, reader);
+    try {
+        await started.promise;
+        indexReads = 0;
+        const [noteId, transcriptionId, pdfId] = f.ids as [string, string, string];
+        const late = () => new Promise<'attesa'>(resolve => setTimeout(() => resolve('attesa'), 3000));
+        assert.equal(await Promise.race([save(shownVisit(f.visitId)!, noteId, 'keep', undefined, () => assert.fail('offline acknowledged')), late()]), false,
+            'Tieni non resta dietro la rilettura automatica');
+        assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId: noteId, message: 'La voce non è stata decisa. Rileggi la visita.' });
+        assert.equal(agentIncomingSnapshot().busy, false, 'un errore di rete non lascia la coda in attesa');
+        offline = false;
+        assert.equal(await save(shownVisit(f.visitId)!, noteId, 'keep'), true);
+        assert.equal(indexReads, 0, 'Tieni non rilegge tutta la coda');
+        const partial = agentIncomingSnapshot();
+        assert.equal(partial.busy, false);
+        assert.equal(partial.refreshing, false);
+        assert.deepEqual(shownVisit(f.visitId)?.appliedItemIds, [noteId]);
+        assert.equal(await save(shownVisit(f.visitId)!, transcriptionId, 'discard'), true);
+        assert.equal(await save(shownVisit(f.visitId)!, pdfId, 'keep'), true);
+        assert.equal(shownVisit(f.visitId), undefined, 'l’ultima voce chiude la visita senza rilettura');
+        assert.equal(indexReads, 0);
+        assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [noteId, pdfId].sort());
+    } finally {
+        beforeIndexRead = undefined;
+        held.resolve();
+        await reread.catch(() => undefined);
+    }
 });
 
 test('J5a: «Applica la visita» applies a cloud cassette without egress whole, PDFs included, without publishing their bytes', async () => {
@@ -717,3 +776,4 @@ test('first visit recipient follows the reviewed chart across selection and arch
         });
     }
 });
+
