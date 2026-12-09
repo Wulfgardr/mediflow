@@ -18,7 +18,7 @@ test('production consumers do not invoke legacy generative write paths', () => {
     for (const consumer of consumers) {
         assert.doesNotMatch(
             consumer,
-            /refreshPatientSummaryIfEnabled|synthesizeDocument/u,
+            /refreshPatientSummaryIfEnabled|generatePatientTreatmentReasoningDraft|synthesizeDocument/u,
         );
     }
 });
@@ -28,7 +28,7 @@ test('the frozen generative catalog points at the authenticated preview routes',
 
     assert.doesNotMatch(
         catalog,
-        /'lib\/ai-summary-service\.ts'|'lib\/domain\/documents\/document-synthesis-service\.ts'/u,
+        /'lib\/ai-summary-service\.ts'|'lib\/domain\/documents\/document-synthesis-service\.ts'|'lib\/treatment-reasoning-service\.ts'/u,
     );
 });
 
