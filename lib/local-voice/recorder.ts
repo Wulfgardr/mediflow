@@ -1,11 +1,12 @@
 import { LOCAL_VOICE_VISIT_HEADER, localVoiceHost } from './visit';
 import { MicrophoneUnavailable, openMicrophone, type OpenMicrophone } from './microphone';
-import { applySuggestion, rebaseSuggestions, swapSpeakers, type ReviewSuggestion } from './review-text';
+import { applySuggestion, rebaseSuggestions, soapSections, soapStructured, swapSpeakers, drugSuggestions, type ReviewSuggestion } from './review-text';
+import { AMBULATORY_DRUGS } from './clinical-vocabulary';
 import type { LocalVoiceAvailability, LocalVoiceForeign, LocalVoiceMode, LocalVoicePageSnapshot } from './web-bridge';
 
 export type RecorderNotice =
     | 'off' | 'unsupported' | 'model-missing' | 'model-incomplete' | 'model-invalid' | 'permission-denied' | 'audio-missing' | 'audio-lost'
-    | 'engine-failed' | 'no-microphone' | 'draining' | 'stop-retry' | 'subject-mismatch' | 'failed';
+    | 'engine-failed' | 'no-microphone' | 'draining' | 'stop-retry' | 'subject-mismatch' | 'failed' | 'microphone-switched' | 'microphone-paused';
 
 export type RecorderView = Readonly<{
     phase: 'checking' | 'unavailable' | 'idle' | 'opening' | 'live' | 'review' | 'foreign';
@@ -22,16 +23,12 @@ type Reply = { status: number; body: Record<string, unknown> | null };
 
 const POLL_MS = 500;
 const ACTIVE = new Set(['ready', 'preparing', 'recording', 'paused', 'finalizing']);
-const LISTENING = new Set(['preparing', 'recording']);
-const FAULTS = new Set<RecorderNotice>(['model-missing', 'model-invalid', 'permission-denied', 'audio-missing', 'audio-lost', 'engine-failed', 'unsupported']);
+const LISTENING = new Set<string | undefined>(['preparing', 'recording']);
+const REPORTED = new Set<unknown>(['off', 'subject-mismatch', 'model-missing', 'model-invalid', 'permission-denied', 'audio-missing', 'audio-lost', 'engine-failed', 'unsupported']);
 const INITIAL: RecorderView = { phase: 'checking', availability: null, foreign: null, snapshot: null, review: null, notice: null, pending: null, shared: false };
 
 function noticeOf(reply: Reply): RecorderNotice {
-    const code = typeof reply.body?.error === 'string' ? reply.body.error : '';
-    if (code === 'off') return 'off';
-    if (code === 'subject-mismatch') return 'subject-mismatch';
-    if (FAULTS.has(code as RecorderNotice)) return code as RecorderNotice;
-    return 'failed';
+    return REPORTED.has(reply.body?.error) ? reply.body?.error as RecorderNotice : 'failed';
 }
 
 /** One recording for one subject (a patient or a first visit): audio and text live only in this object and in the service. */
@@ -49,8 +46,9 @@ export class LocalVoiceRecorder {
 
     private visit?: string;
     private sharing: Promise<unknown> = Promise.resolve();
+    private terms: readonly string[] = [];
 
-    constructor(readonly subject: string) {}
+    constructor(readonly subject: string, private readonly catalog: () => readonly (string | null)[] = () => []) {}
 
     private async call(method: string, path: string, body?: unknown, audio?: Uint8Array): Promise<Reply> {
         if (typeof window !== 'undefined' && !localVoiceHost(window.location.hostname)) return { status: 403, body: null };
@@ -113,6 +111,8 @@ export class LocalVoiceRecorder {
         if (this.sending) void this.pump();
     };
 
+    private wipe() { this.blocks.forEach((item) => item.fill(0)); this.blocks = []; }
+
     private pump() {
         this.pumping = this.pumping.then(async () => {
             while (this.sending && this.blocks.length && this.session && !this.disposed) {
@@ -130,8 +130,7 @@ export class LocalVoiceRecorder {
                     continue;
                 }
                 this.sending = false;
-                this.blocks.forEach((item) => item.fill(0));
-                this.blocks = [];
+                this.wipe();
                 this.set({ notice: noticeOf(reply) });
             }
         });
@@ -151,7 +150,7 @@ export class LocalVoiceRecorder {
 
     private async openMicrophone(): Promise<boolean> {
         try {
-            const microphone = await openMicrophone(this.enqueue);
+            const microphone = await openMicrophone(this.enqueue, () => void this.detached());
             if (this.disposed) {
                 await microphone.close();
                 return false;
@@ -162,6 +161,14 @@ export class LocalVoiceRecorder {
             this.set({ notice: error instanceof MicrophoneUnavailable && error.reason === 'permission-denied' ? 'permission-denied' : 'no-microphone' });
             return false;
         }
+    }
+
+    private async detached() {
+        if (this.view.pending || !this.microphone || !LISTENING.has(this.view.snapshot?.state)) return;
+        this.set({ pending: 'pause' });
+        await this.drain();
+        if (await this.openMicrophone()) this.set({ pending: null, notice: 'microphone-switched' });
+        else if (await this.halt('pause')) this.set({ notice: 'microphone-paused' });
     }
 
     private schedule(delay = POLL_MS) {
@@ -205,11 +212,11 @@ export class LocalVoiceRecorder {
             this.stopTimer();
             this.schedule(30_000);
             if (this.view.review) return;
-            this.set({ phase: 'review', snapshot: view, review: { text: review.text, suggestions: review.drugSuggestions.map((item) => ({ ...item })), mode: snapshot.mode },
+            this.set({ phase: 'review', snapshot: view, review: { text: review.text, suggestions: drugSuggestions(review.text, [...this.terms, ...AMBULATORY_DRUGS, ...this.catalog()], review.drugSuggestions), mode: snapshot.mode },
                 notice: fault, pending: null });
             return;
         }
-        this.set({ phase: this.view.review ? 'review' : 'live', snapshot: view, notice: fault ?? (this.view.notice === 'stop-retry' || this.view.notice === 'draining' ? this.view.notice : null) });
+        this.set({ phase: this.view.review ? 'review' : 'live', snapshot: view, notice: fault ?? (['stop-retry', 'draining', 'microphone-switched', 'microphone-paused'].includes(String(this.view.notice)) ? this.view.notice : null) });
         if (LISTENING.has(snapshot.state) && this.microphone && !this.sending && this.view.pending === null) {
             this.sequence = snapshot.nextSequence;
             this.sending = true;
@@ -230,6 +237,7 @@ export class LocalVoiceRecorder {
     async start(mode: LocalVoiceMode, vocabulary: readonly string[]): Promise<void> {
         if (this.disposed || this.view.phase !== 'idle') return;
         this.set({ phase: 'opening', pending: 'start', notice: null });
+        this.terms = vocabulary;
         if (!await this.openMicrophone()) { this.set({ phase: 'idle', pending: null }); return; }
         let reply: Reply;
         try { reply = await this.call('POST', '/api/local-voice', { subject: this.subject, mode, vocabulary }); } catch { reply = { status: 0, body: { error: 'off' } }; }
@@ -241,8 +249,7 @@ export class LocalVoiceRecorder {
         }
         if (reply.status !== 200 || typeof reply.body?.id !== 'string') {
             await this.closeMicrophone(false);
-            this.blocks.forEach((item) => item.fill(0));
-            this.blocks = [];
+            this.wipe();
             this.set({ pending: null });
             if (reply.status === 409 && reply.body?.error === 'session-active') { await this.refresh(); return; }
             this.set({ phase: reply.status === 503 ? 'unavailable' : 'idle', notice: noticeOf(reply) });
@@ -259,7 +266,7 @@ export class LocalVoiceRecorder {
         if (reply.status !== 200) {
             const code = reply.body?.error;
             this.set({ pending: null, notice: code === 'draining' ? 'draining'
-                : command === 'stop' && code !== 'off' && code !== 'subject-mismatch' ? 'stop-retry' : noticeOf(reply) });
+                : command === 'stop' && !['off', 'subject-mismatch'].includes(String(code)) ? 'stop-retry' : noticeOf(reply) });
             if (reply.body?.error === 'subject-mismatch') await this.apply(reply);
             else this.schedule();
             return false;
@@ -269,13 +276,18 @@ export class LocalVoiceRecorder {
         return true;
     }
 
+    private async drain() { await this.closeMicrophone(true); await this.pump(); }
+
+    private async halt(command: 'pause' | 'stop') {
+        await this.drain();
+        this.sending = false;
+        return this.command(command);
+    }
+
     async pause(): Promise<void> {
         if (!this.session || this.view.pending) return;
         this.set({ pending: 'pause' });
-        await this.closeMicrophone(true);
-        await this.pump();
-        this.sending = false;
-        await this.command('pause');
+        await this.halt('pause');
     }
 
     async resume(): Promise<void> {
@@ -288,10 +300,7 @@ export class LocalVoiceRecorder {
     async stop(): Promise<void> {
         if (!this.session || this.view.pending) return;
         this.set({ pending: 'stop', notice: null });
-        await this.closeMicrophone(true);
-        await this.pump();
-        this.sending = false;
-        await this.command('stop');
+        await this.halt('stop');
     }
 
     private reviewedVisit(text: string | null): Promise<Reply> {
@@ -319,27 +328,17 @@ export class LocalVoiceRecorder {
         this.set({ pending: null, shared: current && reply.status === 204, notice: current && reply.status !== 204 ? noticeOf(reply) : this.view.notice });
     }
 
-    edit(text: string) {
-        const review = this.view.review;
-        if (!review) return;
+    private revise(change: (review: NonNullable<RecorderView['review']>) => Pick<NonNullable<RecorderView['review']>, 'text' | 'suggestions'> | null) {
+        const next = this.view.review && change(this.view.review);
+        if (!next) return;
         this.unshare();
-        this.set({ review: { ...review, text, suggestions: rebaseSuggestions(review.text, text, review.suggestions) } });
+        this.set({ review: { ...this.view.review!, ...next } });
     }
 
-    swap() {
-        const review = this.view.review;
-        if (!review || review.mode !== 'visit') return;
-        this.unshare();
-        this.set({ review: { ...review, ...swapSpeakers(review.text, review.suggestions) } });
-    }
-
-    suggest(index: number) {
-        const review = this.view.review;
-        const next = review && applySuggestion(review.text, review.suggestions, index);
-        if (!review || !next) return;
-        this.unshare();
-        this.set({ review: { ...review, ...next } });
-    }
+    edit(text: string) { this.revise((review) => ({ text, suggestions: rebaseSuggestions(review.text, text, review.suggestions) })); }
+    swap() { this.revise((review) => review.mode === 'visit' ? swapSpeakers(review.text, review.suggestions) : null); }
+    soap() { this.revise((review) => soapStructured(review.text) ? null : soapSections(review.text, review.suggestions)); }
+    suggest(index: number) { this.revise((review) => applySuggestion(review.text, review.suggestions, index)); }
 
     /** The reviewed text, handed over once and only for this subject; the service forgets it first. */
     async take(): Promise<string | null> {
@@ -375,8 +374,7 @@ export class LocalVoiceRecorder {
     private async forget() {
         this.stopTimer();
         this.sending = false;
-        this.blocks.forEach((item) => item.fill(0));
-        this.blocks = [];
+        this.wipe();
         this.session = null;
         this.sequence = 0;
         await this.closeMicrophone(false);

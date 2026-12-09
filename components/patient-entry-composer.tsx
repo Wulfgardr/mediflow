@@ -32,6 +32,7 @@ import { DraftElements, ReviewElements, itemDetail, useSurfaceChips } from '@/co
 import type { FinderKind } from '@/components/entry-surface/finder-kinds';
 import surfaceStyles from '@/components/entry-surface/entry-surface.module.css';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
+import { buildLocalVoiceVocabulary } from '@/lib/local-voice/clinical-vocabulary';
 import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, existingRecordsOf, type DraftItemsAction, type DraftItemsState } from '@/lib/entry-surface/draft-items';
 import { runVisitCommit, type PreparedVisitCommit } from '@/lib/entry-surface/visit-commit-flow';
 import { sendVisitCommit } from '@/lib/visit-commit-client';
@@ -382,8 +383,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setIsDictatedDraftReviewed(false);
     };
 
-    const voiceVocabulary = useMemo(() => (activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
-        .filter((name) => name && !isEncryptedFieldValue(name)), [activeTherapies.data]);
+    const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
+        .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
     const voiceRecorder = <LocalVoiceRecorderPanel key="voice" subject={`paziente:${id}`} vocabulary={voiceVocabulary} modes={['visit', 'dictation']}
         title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text) => {
             appendReviewedText(text);

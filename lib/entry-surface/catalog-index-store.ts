@@ -87,6 +87,8 @@ const store = createClinicalEntryCatalogStore((...args) => fetch(...args));
 export const loadClinicalEntryCatalog = store.load;
 export const loadClinicalEntryDiagnoses = store.loadDiagnoses;
 
+export const loadedActivePrinciples = (state = store.read()) => state.status === 'ready' ? state.catalog.payload.drugs.map((drug) => drug.activePrinciple) : [];
+
 export function useClinicalEntryCatalog(): CatalogIndexState {
     return useSyncExternalStore(store.subscribe, store.read, () => IDLE);
 }
