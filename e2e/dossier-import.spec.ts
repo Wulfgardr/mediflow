@@ -375,6 +375,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(rossi).toHaveAttribute('data-identity', 'discordant');
         await expect(rossi.getByTestId('dossier-patient-match')).toHaveCount(0);
         await expect(rossi.getByRole('button', { name: /^Importa solo i \d+ nuovi documenti$/u })).toBeDisabled();
+        await rossi.getByLabel('Cerca per cognome, nome o codice fiscale').fill('');
         await destination.selectOption(patientB);
         const unreadable = rossi.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
         await expect(unreadable).toHaveAttribute('data-source-status', 'ready');
