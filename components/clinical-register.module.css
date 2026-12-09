@@ -61,19 +61,66 @@
 .threshold { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-top: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); z-index: 2; }
 .threshold button { min-height: 44px; padding: 8px 16px; border-radius: 10px; font: 600 0.875rem/1.5 var(--lume-font-sans); box-shadow: none; }
 .threshold :global(.ui-btn-primary) { background: var(--lume-ink-fresh); }
-.patientForm { min-width: 0; }
-.patientForm > fieldset { min-width: 0; border: 0; padding: 0; }
-.patientFormLayout { display: grid; grid-template-columns: minmax(0,1fr) minmax(240px,.42fr); gap: 40px; align-items: start; }
-.patientFields { min-width: 0; }
-.patientSection { min-width: 0; margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--lume-rule); }
-.patientSection h3 { font: 600 0.75rem/1.5 var(--lume-font-sans); text-transform: uppercase; letter-spacing: .05em; }
-.patientSection :global(.mf-section) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
-.patientSummary { position: sticky; top: 16px; padding-left: 24px; border-left: 1px solid var(--lume-rule); }
-.patientSummary h3 { font: 600 0.75rem/1.5 var(--lume-font-sans); text-transform: uppercase; letter-spacing: .05em; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); }
-.previewName { margin-block: 16px; overflow-wrap: anywhere; font: var(--type-person-preview); }
-.patientSummary dl { margin-top: 20px; }
-.patientSummary dt { color: var(--lume-ink-muted); font-size: 0.75rem; margin-top: 12px; }
-.patientSummary dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.patientForm { composes: island from './record-surface.module.css'; }
+form.patientForm {
+    --patient-label-offset: 1.6rem;
+    container-type: inline-size;
+    width: 100%;
+    max-width: 46rem;
+    gap: 0;
+    padding: 0;
+    color: var(--lume-ink);
+    font: var(--type-body);
+    overflow-wrap: normal;
+}
+.patientForm :global(.mf-field-label) { line-height: 1.25rem; }
+.patientForm :global(.mf-field-label) > :global(.type-meta) { margin-inline-start: 4px; font-weight: 400; }
+.patientForm input:global(.lume-code) { font: var(--type-code); }
+.patientFields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.patientSection { display: grid; gap: 16px; min-width: 0; padding: 24px 20px; }
+.patientSection + .patientSection { border-top: 1px solid var(--lume-record-island-rule); }
+.patientSectionHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-width: 0; }
+.patientSectionHead h3 { margin: 0; color: var(--lume-ink); font: var(--type-section-heading); }
+.patientSectionHead > :global(.mf-button-text) { margin-inline-end: -12px; }
+.patientGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; min-width: 0; }
+.spanAll { grid-column: 1 / -1; }
+.birthRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-width: 0; }
+.birthRow > input { flex: 0 1 14rem; width: 14rem; max-width: 100%; }
+.ageHint { margin: 0 0 0 auto; color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; }
+.choice { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--lume-ink); font: var(--type-body); cursor: pointer; }
+.choice > input { flex: none; width: 18px; height: 18px; accent-color: var(--lume-accent); cursor: pointer; }
+.adiChoice { align-self: end; }
+.adiChoice :global(.type-meta) { display: block; color: var(--lume-ink-muted); }
+.required { color: var(--lume-signal-critical); }
+.emptyLine { margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); }
+.patientRows { display: grid; min-width: 0; }
+.patientRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; align-items: start; min-width: 0; padding-block: 12px 16px; border-bottom: 1px solid var(--lume-record-island-rule); }
+.patientRow:first-child { padding-top: 0; }
+.patientRow[data-row='diagnosis'] { grid-template-columns: 9rem minmax(0, 1fr) auto; }
+.patientRow > :global(.mf-button-icon) { grid-column: -2 / -1; grid-row: 1; margin-top: var(--patient-label-offset); color: var(--lume-ink-muted); }
+.patientRowFields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; min-width: 0; }
+.checkupFields { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 12px 16px; min-width: 0; }
+.rowDetails { margin-top: 8px; color: var(--lume-ink-muted); overflow-wrap: anywhere; }
+.patientThreshold { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 20px; border-top: 1px solid var(--lume-record-island-rule); border-end-start-radius: inherit; border-end-end-radius: inherit; background: var(--lume-record-island); }
+.thresholdStart { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; color: var(--lume-ink-muted); }
+.thresholdStart > p { margin: 0; }
+@container (max-width: 700px) {
+ .patientGrid, .patientRowFields, .checkupFields { grid-template-columns: minmax(0, 1fr); }
+ .patientRow[data-row='diagnosis'] { grid-template-columns: minmax(0, 1fr) auto; }
+ .patientSection { padding: 20px 14px; }
+ .patientThreshold { flex-direction: column; align-items: stretch; padding: 12px 14px; }
+ .patientThreshold > :global(.mf-button-primary) { width: 100%; }
+}
+.patientEditPage { display: grid; gap: 24px; width: 100%; max-width: 46rem; min-width: 0; padding-bottom: 32px; }
+.archivedNotice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-width: 0; }
+.archivedNotice > :global(.type-meta) { color: var(--lume-ink-muted); }
+.archivedNotice > :global(.mf-button-text) { margin-inline-start: auto; }
+.patientActions { display: grid; min-width: 0; }
+.patientActions > h2 { margin: 0 0 4px; color: var(--lume-ink); font: var(--type-section-heading); }
+.patientActionRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--lume-record-island-rule); }
+.patientActionRow:last-child { border-bottom: 0; }
+.patientActionRow > p { flex: 1 1 18rem; margin: 0; color: var(--lume-ink-muted); font: var(--type-body); }
+.patientActionRow > button { flex: none; }
 .documentLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
 .documentRail { min-width: 0; container-type: inline-size; }
 .documentOriginal { min-width: 0; position: sticky; top: 64px; }
@@ -145,14 +192,13 @@
 @media (max-width: 1000px) {
  .secondaryColumn { display: none; }
  .compactOnly { display: block; }
- .split, .documentLayout, .patientFormLayout { grid-template-columns: minmax(0,1fr); gap: 28px; }
- .patientSummary { position: static; padding-left: 0; padding-top: 16px; border-left: 0; border-top: 1px solid var(--lume-rule); }
+ .split, .documentLayout { grid-template-columns: minmax(0,1fr); gap: 28px; }
  .detail { border-left: 0; border-top: 1px solid var(--lume-rule); padding: 24px 0 0; }
  .documentOriginal { position: static; }
 }
 @container (max-width: 850px) {
- .split, .documentLayout, .patientFormLayout { grid-template-columns: minmax(0,1fr); gap: 28px; }
- .detail, .patientSummary { position: static; border-left: 0; border-top: 1px solid var(--lume-rule); padding: 24px 0 0; }
+ .split, .documentLayout { grid-template-columns: minmax(0,1fr); gap: 28px; }
+ .detail { position: static; border-left: 0; border-top: 1px solid var(--lume-rule); padding: 24px 0 0; }
  .documentOriginal { position: static; }
 }
 @media (min-width: 701px) and (max-width: 1000px) {
@@ -229,51 +275,6 @@
 
 :global([data-record-tray]) .review :is(input:not([type='checkbox'], [type='radio']), select, textarea):not([aria-invalid='true']) {
     border-color: var(--lume-ink-muted);
-}
-
-:global([data-record-tray='dati']) :is(.patientFields, .patientSummary, .threshold) {
-    padding: 14px 16px;
-    border: 1px solid var(--lume-record-island-rule);
-    border-radius: 14px;
-    background: var(--lume-record-island);
-}
-
-:global([data-record-tray='dati']) .patientFormLayout { gap: 10px; }
-:global([data-record-tray='dati']) :is(.patientSection, .patientSummary) h3 {
-    font: var(--type-record-island);
-    text-transform: none;
-    letter-spacing: 0;
-}
-:global([data-record-tray='dati']) .threshold { margin-top: 10px; }
-:global([data-record-tray='dati']) .patientFields > :last-child { margin-bottom: 0; border-bottom: 0; padding-bottom: 0; }
-:global([data-record-tray='dati']) .patientSummary { position: static; }
-:global([data-record-tray='dati']) .previewName { font: var(--type-record-row); }
-
-@container (min-width: 58rem) {
-    :global([data-record-tray='dati']) .patientForm > fieldset {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(240px, .42fr);
-        grid-template-rows: auto 1fr;
-        column-gap: 10px;
-        align-items: start;
-    }
-    :global([data-record-tray='dati']) .patientFormLayout { display: contents; }
-    :global([data-record-tray='dati']) .patientFields { grid-row: 1 / 3; }
-    :global([data-record-tray='dati']) .patientSummary {
-        grid-column: 2;
-        border-bottom: 0;
-        border-end-start-radius: 0;
-        border-end-end-radius: 0;
-    }
-    :global([data-record-tray='dati']) .threshold {
-        grid-column: 2;
-        margin: 0;
-        border-top: 0;
-        border-start-start-radius: 0;
-        border-start-end-radius: 0;
-        position: static;
-    }
-    :global([data-record-tray='dati']) .threshold button { width: 100%; }
 }
 
 :global([data-record-tray]) .register[data-clinical-register] .table th {
