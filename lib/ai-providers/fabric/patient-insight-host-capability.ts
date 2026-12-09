@@ -7,16 +7,11 @@ import type { OrdinaryRemoteReceipt, OrdinaryRemoteProvenance } from '../../chat
 import { randomBytes } from 'node:crypto';
 
 import { buildPatientInsightExtractionPrompt, isEnvelopeUsable, parsePatientInsightExtractionResponse } from '../../ai-task-contracts';
-import type { HostLocalProviderBindingResult } from '../host-local-provider-binding';
-import type { HostLocalProviderReadinessResult } from '../host-local-provider-readiness';
-import type { LocalProviderResolution } from '../registry';
-import type { FabricExecutionPolicy, FabricProvenanceRecord, FabricResolutionReceipt } from './contract';
-import { GENERATIVE_CAPABILITY_DESCRIPTORS } from './generative-catalog';
+import type { FabricProvenanceRecord, FabricResolutionReceipt } from './contract';
+import { readHostKillSwitchDenial, resolveHostLocalClinicalRoute, type HostLocalClinicalRouteDependencies } from './host-local-clinical-route';
 import { runLocalGenerationAttempts } from './local-generation-attempts';
 import { proposalFidelityFindings } from './patient-insight-fidelity';
 import type { PatientInsightProjection } from './patient-insight-host-boundary';
-import type { routeHostResolvedCandidateCapability, HostResolvedCandidateRoutingInput } from './candidate-router';
-import type { ProviderLifecycleRead } from './provider-lifecycle-service';
 import { buildProvenanceRecord } from './resolver';
 import type {
     PatientInsightDenialCode,
@@ -35,18 +30,13 @@ export type PatientInsightHostCapabilityResult =
     | (Common & Readonly<{ status: 'failed'; code: PatientInsightFailureCode; proposal: null; receipt: FabricResolutionReceipt | OrdinaryRemoteReceipt; provenance: PatientInsightFabricProvenance | OrdinaryRemoteProvenance; reviewRef: null }>);
 
 type Sources = Readonly<{ clock(): unknown; entropy(): unknown }>;
-type Dependencies = Readonly<{
+type Dependencies = HostLocalClinicalRouteDependencies & Readonly<{
     killSwitch: Readonly<{ read(): Promise<Readonly<{ status: 'enabled' }> | Readonly<{ status: 'denied'; code: 'disabled' | 'unavailable' }>> }>;
     currentness: Readonly<{ verify(): boolean }>;
-    lifecycle: Readonly<{ read(): ProviderLifecycleRead }>;
-    binding: Readonly<{ readClinical(): Promise<HostLocalProviderBindingResult> }>;
-    readiness: Readonly<{ observeClinical(resolution: LocalProviderResolution): Promise<HostLocalProviderReadinessResult> }>;
-    route: typeof routeHostResolvedCandidateCapability;
     sources?: Sources;
 }>;
 
 type PreviewInput = Readonly<{ requestId: string; projection: PatientInsightProjection; currentness: PatientInsightProposalCurrentness }>;
-const descriptor = GENERATIVE_CAPABILITY_DESCRIPTORS.patient_insight;
 const common = Object.freeze({ writesPerformed: 0 as const, apply: 'denied' as const });
 const productionSources: Sources = Object.freeze({ clock: () => new Date().toISOString(), entropy: () => randomBytes(16) });
 const requestIdPattern = /^[A-Za-z][A-Za-z0-9._:-]{15,127}$/u;
@@ -120,12 +110,6 @@ function previewInput(value: unknown): PreviewInput | null {
     return !input || typeof input.requestId !== 'string' || !requestIdPattern.test(input.requestId) || !minimized || !fresh
         ? null : Object.freeze({ requestId: input.requestId, projection: minimized, currentness: fresh });
 }
-function policy(requestId: string): FabricExecutionPolicy {
-    return Object.freeze({ schemaVersion: 'mediflow.ai.execution-policy.v1', requestId, capability: 'patient_insight',
-        authorityPlane: 'clinical_application', operation: descriptor.operation, dataClass: descriptor.dataClass,
-        allowedVenues: Object.freeze(['local_process'] as const), egressProfileId: descriptor.egressProfileId,
-        consentRef: null, retention: 'not_persisted', review: descriptor.review, provenanceRequired: true, fallback: 'none' });
-}
 /* Testi delle fonti nell'ordine [S1], [S2], ...: gli stessi che il modello riceve. */
 function sourceTexts(value: PatientInsightProjection): readonly string[] {
     return Object.freeze([value.clinicalFocus,
@@ -165,19 +149,13 @@ function generatedMetadata(sources: Sources): Readonly<{ timestamp: string; revi
 export function createPatientInsightHostCapability(dependencies: Dependencies) {
     const sources = dependencies.sources ?? productionSources;
     async function permissionDenial() {
-        try {
-            const state = await dependencies.killSwitch.read();
-            if (state.status !== 'enabled') return deny(state.code === 'disabled' ? 'kill_switch_disabled' : 'kill_switch_unavailable');
-        } catch { return deny('kill_switch_unavailable'); }
-        return null;
+        const denial = await readHostKillSwitchDenial(() => dependencies.killSwitch.read());
+        return denial ? deny(denial.code) : null;
     }
     return Object.freeze({
         async preview(value: unknown): Promise<PatientInsightHostCapabilityResult> {
             const request = previewInput(value); if (!request) return deny('input_invalid');
-            try {
-                const state = await dependencies.killSwitch.read();
-                if (state.status !== 'enabled') return deny(state.code === 'disabled' ? 'kill_switch_disabled' : 'kill_switch_unavailable');
-            } catch { return deny('kill_switch_unavailable'); }
+            const killSwitchDenied = await permissionDenial(); if (killSwitchDenied) return killSwitchDenied;
             try { if (dependencies.currentness.verify() !== true) return deny('source_stale'); }
             catch { return deny('source_stale'); }
             if (isOrdinaryFunctionSelected('patient_insight')) {
@@ -191,36 +169,9 @@ export function createPatientInsightHostCapability(dependencies: Dependencies) {
                     currentness: Object.freeze({ ...request.currentness, verifiedAt: metadata.timestamp }) });
                 return Object.freeze({ ...common, status: 'available', code: null, proposal, ...ordinaryResultMetadata(result), reviewRef: metadata.reviewRef });
             }
-            let lifecycleState: Extract<ProviderLifecycleRead, { status: 'available' }>;
-            try {
-                const lifecycle = dependencies.lifecycle.read();
-                if (lifecycle.status !== 'available') return deny(lifecycle.reason === 'missing' ? 'lifecycle_missing'
-                    : lifecycle.reason === 'corrupt' ? 'lifecycle_corrupt' : 'lifecycle_unavailable');
-                lifecycleState = lifecycle;
-            } catch { return deny('lifecycle_unavailable'); }
-            let binding: LocalProviderResolution;
-            try {
-                const result = await dependencies.binding.readClinical();
-                if (result.status !== 'available') return deny('provider_binding_denied');
-                binding = result.resolution;
-            } catch { return deny('provider_binding_denied'); }
-            let observation: HostLocalProviderReadinessResult['observation'];
-            try {
-                const readiness = await dependencies.readiness.observeClinical(binding);
-                if (readiness.status !== 'available') return deny(readiness.code === 'model_unavailable' ? 'model_unavailable' : 'provider_unready');
-                observation = readiness.observation;
-            } catch { return deny('provider_unready'); }
-            let routed: ReturnType<typeof routeHostResolvedCandidateCapability>;
-            try {
-                const routeInput: HostResolvedCandidateRoutingInput = Object.freeze({
-                    policy: policy(request.requestId), request: Object.freeze({ descriptor, venue: 'local_process', generative: binding }),
-                    observations: Object.freeze([observation]),
-                });
-                routed = dependencies.route(routeInput, lifecycleState.record.lifecycle);
-            } catch { return deny('fabric_denied'); }
-            const resolution = routed.resolution; const routedBinding = resolution?.generative;
-            if (routed.decision.outcome !== 'resolved' || !routed.decision.receipt || !resolution
-                || routed.decision.receipt !== resolution.receipt || routedBinding !== binding) return deny('fabric_denied');
+            const route = await resolveHostLocalClinicalRoute(dependencies, 'patient_insight', request.requestId);
+            if (route.status !== 'resolved') return deny(route.code);
+            const { resolution, binding: routedBinding } = route;
             const receipt = resolution.receipt;
             const metadata = generatedMetadata(sources); if (!metadata) return deny('source_invalid');
             let provenance: FabricProvenanceRecord; let prompt: string; let sourceLines: readonly string[];
