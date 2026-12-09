@@ -79,7 +79,7 @@
     white-space: nowrap;
 }
 .overviewIndex a:hover, .islandAction:hover { text-decoration: underline; }
-.overview :is(.stable > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
+.overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
 :global([data-folder-section='quadro']) .overview .middle > :global(#diario) {
     min-width: 0;
     padding: 14px 16px;
@@ -327,7 +327,7 @@
             inset 0 1px 0 var(--lume-record-tray-light),
             inset 0 -12px 18px -18px var(--lume-record-tray-shadow);
     }
-    .overview :is(.stable > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
+    .overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
     :global([data-folder-section='quadro']) .overview .middle > :global(#diario) { background: var(--lume-record-island); }
     .overview .activity > .comparison { background: var(--lume-record-change); }
     .overview .support:has([data-has-proposals='true']) { background: transparent; }
@@ -366,7 +366,6 @@
     .middle > .zoneTitle, .activity { order: -2; }
     .stable { order: -1; }
     .stable > section:has(.therapies) { order: -1; }
-    .stable > .zoneTitle { order: -2; }
     .context > .zoneTitle, .support, .contextRows { order: 2; }
     .sheet[data-full-diary] .diaryTools { order: -1; }
 }
@@ -407,3 +406,10 @@ a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText str
 .newValue { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .newValue .sourceLink { display: inline; }
 @media (pointer: coarse) { .summaryRow, .summarySources .sourceLink, .derivedList .sourceLink { min-height: 44px; } }
+
+.stable > .zoneTitle { order: -2; }
+.visitContext { composes: segmented from './record-surface.module.css'; justify-self: start; order: -1; }
+.urgent, .overview .stable > .urgent { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--lume-signal-critical) 35%, transparent); border-radius: 14px; background: transparent; }
+.urgent > h2 { margin: 0; color: var(--lume-ink); font: var(--type-record-zone); }
+.overview .urgent > section.summaryMissing, .urgent > section.summaryMissing { border: 1px solid var(--lume-signal-warning); border-style: solid; }
+.urgent .summaryMissing .summaryText > strong { color: var(--lume-ink); font-weight: 600; }

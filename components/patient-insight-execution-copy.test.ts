@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as contract from '../lib/ai-providers/fabric/patient-insight-preview-contract';
 import { element, find, mountContract, text } from './settings/settings-presentation.test-support.ts';
 
-for (const remote of [false, true]) test(`verification copy follows the ${remote ? 'OpenAI' : 'local'} receipt and provenance`, () => {
+for (const remote of [false, true]) for (const context of ['territorio', 'urgenza'] as const) test(`verification copy follows the ${remote ? 'OpenAI' : 'local'} receipt and provenance in ${context}`, () => {
     const model = remote ? 'synthetic-remote-model' : 'synthetic-local-model';
     const receipt = remote ? {
         schemaVersion: 'mediflow.ai.chatgpt-receipt.v1', capability: 'patient_insight',
@@ -15,7 +15,7 @@ for (const remote of [false, true]) test(`verification copy follows the ${remote
     const preview = {
         writesPerformed: 0, apply: 'denied', status: 'available', code: null,
         proposal: { schemaVersion: 'mediflow.patient-insight.review-proposal.v2', reviewOnly: true,
-            summary: 'Proposta sintetica. [S1]', currentState: ['Stato sintetico. [S1]'], alerts: [], nextSteps: [], gaps: [],
+            summary: 'Proposta sintetica. [S1]', currentState: ['Stato sintetico. [S1]'], alerts: ['Allerta sintetica. [S1]'], nextSteps: ['Passo sintetico. [S1]'], gaps: ['Dato sintetico assente.'],
             generatedAt: '2026-11-12T00:00:00.000Z', currentness: { selectionEpoch: 7, patientRevision: 1,
                 projectionDigest: `sha256_${'a'.repeat(64)}`, capturedAt: '2026-11-12T00:00:00.000Z', verifiedAt: '2026-11-12T00:00:00.000Z' } },
         receipt, provenance: remote ? { schemaVersion: 'mediflow.ai.chatgpt-provenance.v1', capability: 'patient_insight',
@@ -41,6 +41,7 @@ for (const remote of [false, true]) test(`verification copy follows the ${remote
                 FunctionModelPicker: () => null,
                 useFunctionModelPicker: () => ({ active: true, canGenerate: true, view: { remote: remote ? {} : null }, client: {} }),
             },
+            './patient-summary-rows': { useVisitContext: () => context, VisitContextSwitch: () => null },
             '@/components/clinical-markdown': { ClinicalMarkdown: (props: Record<string, unknown>) => element('div', props) },
             '@/components/privacy-blur': { default: (props: Record<string, unknown>) => element('span', props) },
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
@@ -54,6 +55,10 @@ for (const remote of [false, true]) test(`verification copy follows the ${remote
     const visible = text(proposal).replace(/\s+/g, ' ');
     assert.match(visible, remote ? /servizio esterno · contenuti oscurati inviati con consenso/i : /processo locale · nessuna uscita dati/i);
     assert.match(visible, /riduzione del contesto.*verifica del formato/i);
+    assert.doesNotMatch(visible, /0 scritture|Generazione manuale|La cartella non cambia/);
+    assert.match(visible, context === 'urgenza'
+        ? /Sintesi Proposta sintetica.*Attenzioni Allerta sintetica.*Stato attuale Stato sintetico.*Prossimi passi.*Dati mancanti/
+        : /Sintesi Proposta sintetica.*Stato attuale Stato sintetico.*Attenzioni Allerta sintetica.*Prossimi passi.*Dati mancanti/);
     if (remote) {
         assert.doesNotMatch(visible, /processo locale|nessuna uscita dati/i);
         assert.match(visible, /primo passaggio di oscuramento.*secondo passaggio di oscuramento/i);

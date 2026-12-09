@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { InkSectionHeading } from './ui/ink-state';
 import PrivacyBlur from './privacy-blur';
 import { SheetDate } from './patient-sheet-activity';
@@ -9,6 +9,16 @@ import { SUMMARY_DATE_GAP_LABELS, SUMMARY_DATE_ROLE_LABELS } from '@/lib/patient
 import styles from './twin-synoptic-sheet.module.css';
 
 export type SummarySourceOpener = (source: SummarySource) => void;
+export type VisitContext = 'territorio' | 'urgenza';
+const visitContextListeners = new Set<() => void>();
+let visitContext: VisitContext = 'territorio';
+const subscribeVisitContext = (listener: () => void) => { visitContextListeners.add(listener); return () => { visitContextListeners.delete(listener); }; };
+export const useVisitContext = (): VisitContext => useSyncExternalStore(subscribeVisitContext, () => visitContext, () => 'territorio');
+
+export function VisitContextSwitch({ value }: { value: VisitContext }) {
+    return <div role="group" aria-label="Contesto della visita" className={styles.visitContext}>{([['territorio', 'Territorio'], ['urgenza', 'Urgenza']] as const).map(([option, label]) =>
+        <button key={option} type="button" aria-pressed={option === value} onClick={() => { visitContext = option; visitContextListeners.forEach(listener => listener()); }}>{label}</button>)}</div>;
+}
 
 const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>['table'], string>> = {
     therapies: '#terapie', observations: '#parametri', checkups: '#follow-up', service_prescriptions: '#prestazioni',
