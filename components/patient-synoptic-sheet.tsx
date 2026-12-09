@@ -179,8 +179,9 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
             </section>
             <div className={reading.side}>
                 <section aria-labelledby="riepilogo-stabile" data-record-tray="stabile" className={reading.stable}>
+                    {contextSwitch}
                     <h2 id="riepilogo-stabile" className={reading.zoneTitle}>Stabile</h2>
-                    {contextSwitch}{first}{stableWithNotes}
+                    {first}{stableWithNotes}
                 </section>
                 <aside aria-labelledby="riepilogo-contesto" data-record-tray="contesto" className={reading.context}>
                     <h2 id="riepilogo-contesto" className={reading.zoneTitle}>Contesto</h2>

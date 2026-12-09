@@ -405,11 +405,15 @@ a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText str
 .arrivedDocument, .newValue { display: grid; gap: 2px; margin: 0; padding-block: 4px; }
 .newValue { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .newValue .sourceLink { display: inline; }
-@media (pointer: coarse) { .summaryRow, .summarySources .sourceLink, .derivedList .sourceLink { min-height: 44px; } }
+@media (pointer: coarse) { .summaryRow, .summarySources .sourceLink, .derivedList .sourceLink, .visitContext > button { min-height: 44px; } }
 
-.stable > .zoneTitle { order: -2; }
-.visitContext { composes: segmented from './record-surface.module.css'; justify-self: start; order: -1; }
+.stable { grid-template-columns: minmax(0, 1fr) auto; }
+.stable > :not(.zoneTitle):not(.visitContext) { grid-column: 1 / -1; }
+.stable > .zoneTitle { grid-column: 1; grid-row: 1; order: -2; }
+.visitContext { grid-column: 2; grid-row: 1; order: -2; display: inline-flex; flex-wrap: wrap; align-items: center; align-self: center; justify-self: end; gap: 2px; padding: 2px; border: 1px solid var(--lume-record-island-rule); border-radius: 10px; background: var(--lume-record-compact-island); }
+.visitContext > button { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; color: var(--lume-ink-muted); font: var(--type-record-meta); white-space: nowrap; }
+.visitContext > button[aria-pressed='true'] { border-color: var(--lume-record-island-rule); background: var(--lume-record-island); color: var(--lume-ink); box-shadow: none; }
 .urgent, .overview .stable > .urgent { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--lume-signal-critical) 35%, transparent); border-radius: 14px; background: transparent; }
-.urgent > h2 { margin: 0; color: var(--lume-ink); font: var(--type-record-zone); }
+.urgent > h2 { margin: 0; color: var(--lume-ink); font: var(--type-record-island); }
 .overview .urgent > section.summaryMissing, .urgent > section.summaryMissing { border: 1px solid var(--lume-signal-warning); border-style: solid; }
 .urgent .summaryMissing .summaryText > strong { color: var(--lume-ink); font-weight: 600; }
