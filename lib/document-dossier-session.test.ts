@@ -5,7 +5,7 @@ import fs from 'node:fs';
 
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
-    DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, evaluateDraftGroupIdentity, loadPatientDossier,
+    DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
@@ -1210,6 +1210,28 @@ test('WUL-949 alla seconda importazione i documenti già nel dossier della sched
     assert.deepEqual(counts(), before);
     const [plain] = await buildDossierInventory(ports, files, live);
     assert.deepEqual(plain.sources.map((item) => item.status), ['ready']);
+});
+
+test('WUL-1061 scegliendo una scheda si riconoscono i documenti già presenti e si importano solo i nuovi', async () => {
+    const { files, ports, attachments } = fseFolder(CF_A, [
+        ['2025-01-10_LAB_Esami_Ente_0a1b2c3d.pdf', labText(CF_A)],
+        ['2025-02-10_LAB_Esami_Ente_1a1b2c3d.pdf', labText(CF_A, 'Data prelievo: 10/02/2025')],
+    ]);
+    const first = await buildDossierInventory(ports, files.slice(0, 1), live);
+    for (const group of first) await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal((await dossierImportedShas(ports, 'pb', live.signal)).size, 0);
+    const known = await dossierImportedShas(ports, 'pa', live.signal);
+    assert.deepEqual([...known], first.flatMap((group) => group.sources.map((item) => item.sha256)));
+    const groups = await buildDossierInventory(ports, files, live);
+    const statuses = (list: typeof groups) => list.flatMap((group) => group.sources.map((item) => item.status));
+    assert.deepEqual(statuses(groups), ['ready', 'ready']);
+    const marked = groups.map((group) => markImportedSources(group, known));
+    assert.deepEqual(statuses(marked), ['already_imported', 'ready']);
+    assert.deepEqual(statuses(groups.map((group) => markImportedSources(group, undefined))), ['ready', 'ready']);
+    const outcomes: DossierAcquireOutcome[] = [];
+    for (const group of marked) outcomes.push(...await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live }));
+    assert.deepEqual(outcomes.map((item) => 'reason' in item ? item.reason : item.status), ['already_imported', 'stored']);
+    assert.equal(attachments.size, 2);
 });
 
 test('WUL-949 si salta solo un originale con conservazione verificata e attuale; gli altri tornano alla rilettura', async () => {
