@@ -56,7 +56,7 @@ export default function SettingsProfilePage() {
     }, [userId]);
     const profile = state.draft;
     const saving = state.busy && !state.requiresRead;
-    const reloadOffered = state.requiresRead && (state.message !== '' || (state.busy && state.current !== null));
+    const reloadOffered = state.requiresRead && (state.current !== null || state.message !== '');
     const [workProfileOpen, setWorkProfileOpen] = useState(false);
     useRuntimeTwinPendingForm(state.current !== null
         && (profile.doctorName !== (state.current.displayName ?? '')
