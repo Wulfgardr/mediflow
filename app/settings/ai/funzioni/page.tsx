@@ -7,16 +7,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { SettingsSectionLink } from '@/components/settings/settings-section-link';
 
-// WUL-297 Funzioni cliniche AI: moved from the monolithic settings page.
-
-import { CheckCircle, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { Disclosure } from '@/components/disclosure';
 import { ChoiceField } from '@/components/choice-field';
 import styles from './functions-composition.module.css';
 import {
     AI_INSIGHT_MODE_OPTIONS,
 } from '@/lib/ai-insight-settings';
-import { cn } from '@/lib/utils';
 import { useAiSettingsController } from '@/lib/hooks/use-ai-settings-controller';
 import { AiSettingsConflict } from '@/components/settings/ai-settings-conflict';
 import {
@@ -25,6 +22,13 @@ import {
     SETTINGS_SECONDARY_BUTTON_CLASS,
     SettingsSectionIntro,
 } from '@/components/settings/settings-ui';
+
+const MANUAL_INSIGHT_FIELDS = [
+    ['maxDocuments', 'Documenti da leggere al massimo'],
+    ['maxDocumentSummaryChars', 'Caratteri letti per documento'],
+    ['maxDocumentContextChars', 'Caratteri letti in tutto'],
+    ['outputMaxTokens', 'Lunghezza massima della sintesi (token)'],
+] as const;
 
 export default function SettingsAiFunctionsPage() {
     const [hasPreferencesPreview, setHasPreferencesPreview] = useState(false);
@@ -38,7 +42,6 @@ export default function SettingsAiFunctionsPage() {
         syncFunctionPreferences,
         documentRouterControlFlowMode,
         setDocumentRouterControlFlowMode,
-        selectedInsightMode,
         insightRuntimePreview,
         updateManualInsightConfig,
         saveAiConfig,
@@ -127,109 +130,35 @@ export default function SettingsAiFunctionsPage() {
                     </div>
                 </Disclosure>
 
-                {/* advanced controls remain available below the function choices. */}
                 <Disclosure title="Regola contesto e lunghezza delle sintesi" headingLevel={4}>
                     <div className={styles.advancedBody}>
-                    {/* WUL-273: Patient Insight runtime settings stay neutral and role-led. */}
-                    <div>
-                        <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <p className={styles.rowTitle}>Budget contesto e output</p>
-                                <p className="mt-1 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>Quanto contesto leggere e quanto produrre per ogni insight: bilancia velocità e completezza.</p>
-                            </div>
-                        </div>
-                    </div>
+                    <fieldset className={styles.modes}>
+                        <legend className="type-strong">Quanto leggere per ogni sintesi</legend>
+                        {AI_INSIGHT_MODE_OPTIONS.map((option) => <label key={option.value} className={styles.mode}>
+                            <input type="radio" name="ai-insight-mode" value={option.value}
+                                checked={aiInsightSettings.mode === option.value}
+                                onChange={() => setAiInsightSettings((prev) => ({ ...prev, mode: option.value }))} />
+                            <span><span className="type-strong">{option.title}</span><span className="type-meta">{option.description}</span></span>
+                        </label>)}
+                    </fieldset>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        {AI_INSIGHT_MODE_OPTIONS.map((option) => {
-                            const selected = aiInsightSettings.mode === option.value;
-                            return (
-                                <button
-                                    key={option.value}
-                                    type="button"
-                                    aria-pressed={selected}
-                                    onClick={() => setAiInsightSettings((prev) => ({ ...prev, mode: option.value }))}
-                                    className={cn('mf-option-card text-left !px-3 !py-3', selected && 'is-active')}
-                                    style={selected ? { borderColor: 'color-mix(in srgb, var(--lume-ink) 22%, transparent)', background: 'var(--lume-surface-field)' } : undefined}
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-semibold" style={{ color: 'var(--lume-ink)' }}>{option.title}</span>
-                                        {selected ? <CheckCircle className="h-4 w-4" style={{ color: 'var(--lume-ink)' }} /> : null}
-                                    </div>
-                                    <p className="mt-1 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>{option.description}</p>
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    <p
-                        className={styles.hint}
-                    >
-                        {aiInsightSettings.mode === 'full_auto'
-                            ? 'MediFlow sceglie automaticamente quante fonti leggere in base al profilo della postazione e alla complessità del caso.'
-                            : selectedInsightMode.description}
-                    </p>
-
-                    <div className={styles.facts}>
-                        <div className={styles.fact}>
-                            <span className="block text-xs uppercase tracking-wide" style={{ color: 'var(--lume-ink-muted)' }}>Profilo hardware</span>
-                            <span className="font-semibold" style={{ color: 'var(--lume-ink)' }}>
-                                {hardwareProfile === 'low' ? 'Leggero' : hardwareProfile === 'medium' ? 'Bilanciato' : 'Avanzato'}
-                            </span>
-                        </div>
-                        <div className={styles.fact}>
-                            <span className="block text-xs uppercase tracking-wide" style={{ color: 'var(--lume-ink-muted)' }}>Budget IA</span>
-                            <span className="font-semibold" style={{ color: 'var(--lume-ink)' }}>{insightRuntimePreview}</span>
-                        </div>
-                    </div>
+                    <dl className={styles.facts}>
+                        <div><dt>Profilo hardware</dt><dd>{hardwareProfile === 'low' ? 'Leggero' : hardwareProfile === 'medium' ? 'Bilanciato' : 'Avanzato'}</dd></div>
+                        <div><dt>Budget IA</dt><dd>{insightRuntimePreview}</dd></div>
+                    </dl>
 
                     {aiInsightSettings.mode === 'manual' && (
-                        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <label className="text-xs font-medium" style={{ color: 'var(--lume-ink-muted)' }}>
-                                Documenti massimi
-                                <input
-                                    type="number"
-                                    min={INSIGHT_LIMITS.maxDocuments[0]}
-                                    max={INSIGHT_LIMITS.maxDocuments[1]}
-                                    value={aiInsightSettings.manualConfig.maxDocuments}
-                                    onChange={(e) => updateManualInsightConfig('maxDocuments', Number.parseInt(e.target.value, 10))}
-                                    className={`mt-1 ${SETTINGS_INPUT_CLASS}`}
-                                />
-                            </label>
-                            <label className="text-xs font-medium" style={{ color: 'var(--lume-ink-muted)' }}>
-                                Caratteri per documento
-                                <input
-                                    type="number"
-                                    min={INSIGHT_LIMITS.maxDocumentSummaryChars[0]}
-                                    max={INSIGHT_LIMITS.maxDocumentSummaryChars[1]}
-                                    value={aiInsightSettings.manualConfig.maxDocumentSummaryChars}
-                                    onChange={(e) => updateManualInsightConfig('maxDocumentSummaryChars', Number.parseInt(e.target.value, 10))}
-                                    className={`mt-1 ${SETTINGS_INPUT_CLASS}`}
-                                />
-                            </label>
-                            <label className="text-xs font-medium" style={{ color: 'var(--lume-ink-muted)' }}>
-                                Budget contesto documenti
-                                <input
-                                    type="number"
-                                    min={INSIGHT_LIMITS.maxDocumentContextChars[0]}
-                                    max={INSIGHT_LIMITS.maxDocumentContextChars[1]}
-                                    value={aiInsightSettings.manualConfig.maxDocumentContextChars}
-                                    onChange={(e) => updateManualInsightConfig('maxDocumentContextChars', Number.parseInt(e.target.value, 10))}
-                                    className={`mt-1 ${SETTINGS_INPUT_CLASS}`}
-                                />
-                            </label>
-                            <label className="text-xs font-medium" style={{ color: 'var(--lume-ink-muted)' }}>
-                                Output max token
-                                <input
-                                    type="number"
-                                    min={INSIGHT_LIMITS.outputMaxTokens[0]}
-                                    max={INSIGHT_LIMITS.outputMaxTokens[1]}
-                                    value={aiInsightSettings.manualConfig.outputMaxTokens}
-                                    onChange={(e) => updateManualInsightConfig('outputMaxTokens', Number.parseInt(e.target.value, 10))}
-                                    className={`mt-1 ${SETTINGS_INPUT_CLASS}`}
-                                />
-                            </label>
-                        </div>
+                        <Disclosure title="Parametri avanzati">
+                            <div className={styles.fields}>
+                                {MANUAL_INSIGHT_FIELDS.map(([key, label]) => <label key={key} className={styles.field}>
+                                    <span className="mf-field-label">{label}</span>
+                                    <input type="number" min={INSIGHT_LIMITS[key][0]} max={INSIGHT_LIMITS[key][1]}
+                                        value={aiInsightSettings.manualConfig[key]}
+                                        onChange={(e) => updateManualInsightConfig(key, Number.parseInt(e.target.value, 10))}
+                                        className={SETTINGS_INPUT_CLASS} />
+                                </label>)}
+                            </div>
+                        </Disclosure>
                     )}
                     </div>
                 </Disclosure>
@@ -243,7 +172,7 @@ export default function SettingsAiFunctionsPage() {
                 className={hasPreferencesPreview ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
                         >
                 <Save className="w-4 h-4" />
-                {isSavingAi ? 'Salvataggio...' : 'Salva parametri avanzati'}
+                {isSavingAi ? 'Salvataggio…' : 'Salva parametri avanzati'}
                         </button>
                         <p className="text-xs" style={{ color: 'var(--lume-ink-muted)' }}>
                 Salva i parametri avanzati. Le preferenze per esperienza si applicano dal pannello in alto.

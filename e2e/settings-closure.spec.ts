@@ -42,7 +42,7 @@ test('Profilo: ritorno browser e blocco conservano la bozza senza salvarla', asy
         if (process.env.SETTINGS_CLOSURE_CANDIDATE === '1') {
             const save = page.getByRole('button', { name: 'Salva profilo', exact: true });
             await expect(save).toBeDisabled();
-            await page.getByRole('button', { name: 'Rileggi profilo mantenendo la bozza', exact: true }).click();
+            await page.getByRole('button', { name: 'Ricarica', exact: true }).click();
             await expect(save).toBeEnabled(); await expect(name).toHaveValue('Bozza sintetica dopo blocco');
         }
         const saved = await (await documentRequests(page).get(`${baseURL}/api/auth/profile`)).json();

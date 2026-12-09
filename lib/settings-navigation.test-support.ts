@@ -15,7 +15,7 @@ export const LEGACY_SETTINGS_SEARCH_TERMS: Record<string, string[]> = {
     '/settings/ai/funzioni': ['Funzioni cliniche', 'kill switch', 'interruttore', 'patient insight', 'document synthesis', 'smart import', 'budget insight', 'treatment reasoning', 'ocr'],
     '/settings/ai/governance': ['Governance e rollout', 'governance', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli'],
     '/settings/diagnostica': ['Diagnostica', 'diagnostica', 'stato servizi', 'architettura', 'aggiornamenti', 'manutenzione', 'rete'],
-    '/settings/sviluppo': ['Sviluppo', 'dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo'],
+    '/settings/sviluppo': ['Sviluppo', 'dati demo', 'dati dimostrativi', 'sviluppo'],
     '/settings/zona-pericolo': ['Zona Pericolo', 'reset onboarding', 'reset configurazione', 'zona pericolo', 'azioni irreversibili'],
 };
 
