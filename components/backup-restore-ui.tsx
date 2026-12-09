@@ -3,7 +3,7 @@
 import { checkAuthHealthRequest, readUnlockParameters } from '@/lib/security/client-auth-api';
 import { deriveUnlockMaterial } from '@/lib/security/unlock-credential';
 import { planUnlock, LONG_PIN_NOTICE, LONG_PIN_CONFIRM_LABEL } from '@/lib/security/unlock-plan';
-import { formatCountLabel } from '@/lib/format-count';
+import { formatBytes, formatCountLabel } from '@/lib/format-count';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, Upload, AlertTriangle, CheckCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { BackupRestoreBlockedError, BackupRestorePreflightError, BackupRestoreResponseLostError, exportRawDatabase, importRawDatabase, verifyRawDatabase, type PreparedBackupRestore } from '@/lib/db';
@@ -85,15 +85,16 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     const [longPinConfirmed, setLongPinConfirmed] = useState(false);
     const [longPinNotice, setLongPinNotice] = useState(false);
     const [exportConfirmed, setExportConfirmed] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
+    const [busy, setBusy] = useState<'export' | 'verify' | 'select' | 'restore' | 'receipt' | null>(null);
+    const isLoading = busy !== null;
     const [status, setStatus] = useState<Outcome | null>(null);
-    const [pendingRestoreFile, setPendingRestoreFile] = useState<(PreparedBackupRestore & { name: string }) | null>(null);
+    const [pendingRestoreFile, setPendingRestoreFile] = useState<(PreparedBackupRestore & { name: string; size: number }) | null>(null);
     const [restoreConfirmText, setRestoreConfirmText] = useState('');
     const [receiptId, setReceiptId] = useState(pendingRestoreReceipt);
     const resumeAttempted = useRef(false);
 
     const verifyReceipt = useCallback(async (id: string) => {
-        setIsLoading(true);
+        setBusy('receipt');
         try {
             const result = await readWebRestoreReceipt(id);
             if (result.status === 'locked') {
@@ -112,7 +113,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
         } catch {
             setStatus(uncertainRestore);
         } finally {
-            setIsLoading(false);
+            setBusy(null);
         }
     }, []);
 
@@ -127,7 +128,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     useEffect(() => { onRestorePendingChange?.(restorePending); }, [restorePending, onRestorePendingChange]);
 
     const handleExport = async () => {
-        setIsLoading(true);
+        setBusy('export');
         setStatus(null);
         try {
             const json = await exportRawDatabase();
@@ -143,14 +144,14 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             URL.revokeObjectURL(url);
 
             setStatus({
-                type: 'success', title: 'Backup creato', message: 'Il file è stato scaricato.',
+                type: 'success', title: 'Backup creato', message: `Il file è stato scaricato (${formatBytes(blob.size)}).`,
                 nextStep: 'Non è ancora verificato: selezionalo con «Verifica un backup» e conservane una copia fuori da questo computer.',
             });
         } catch (e) {
             console.error(e);
             setStatus({ type: 'error', title: 'Backup non creato', message: 'Errore durante l\'export del backup.' });
         } finally {
-            setIsLoading(false);
+            setBusy(null);
         }
     };
 
@@ -160,8 +161,8 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
         e.target.value = '';
         if (!file || isLoading) return;
 
-        setIsLoading(true);
-        setStatus({ type: 'info', message: 'Verifica in corso...' });
+        setBusy('verify');
+        setStatus({ type: 'info', message: 'Verifica in corso…' });
         try {
             const verified = await verifyRawDatabase(file);
             const exclusions = verified.excludedRetiredPatients > 0
@@ -169,14 +170,14 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             const created = verified.createdAt ? `, creato il ${new Date(verified.createdAt).toLocaleString('it-IT')}` : '';
             setStatus({
                 type: 'success', title: 'Backup verificato',
-                message: `Formato e integrità sono validi e la chiave sbloccata lo legge: ${verified.records.toLocaleString('it-IT')} record in ${formatCountLabel(verified.collections, 'collezione', 'collezioni')}${created}.${exclusions}`,
+                message: `${file.name} (${formatBytes(file.size)}): formato e integrità sono validi e la chiave sbloccata lo legge: ${verified.records.toLocaleString('it-IT')} record in ${formatCountLabel(verified.collections, 'collezione', 'collezioni')}${created}.${exclusions}`,
                 nextStep: 'Verificato non significa provato: che un backup si ripristini lo dimostra la prova di ripristino, descritta qui sotto.',
             });
         } catch (err) {
             console.error(err);
             setStatus(failedOutcome(err, 'verify'));
         } finally {
-            setIsLoading(false);
+            setBusy(null);
         }
     };
 
@@ -194,16 +195,16 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
         if (!file || pendingRestoreFile || receiptId || isLoading) return;
 
         cancelRestore();
-        setIsLoading(true);
-        setStatus({ type: 'info', message: 'Verifica in corso...' });
+        setBusy('select');
+        setStatus({ type: 'info', message: 'Verifica in corso…' });
         try {
             const verification = await verifyRawDatabase(file);
-            setPendingRestoreFile({ name: file.name, id: crypto.randomUUID(), source: file, verification });
+            setPendingRestoreFile({ name: file.name, size: file.size, id: crypto.randomUUID(), source: file, verification });
             setStatus(null);
         } catch (err) {
             setStatus(failedOutcome(err, 'verify'));
         } finally {
-            setIsLoading(false);
+            setBusy(null);
         }
     };
 
@@ -212,8 +213,8 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
     const confirmRestore = async () => {
         if (!pendingRestoreFile || !restoreConfirmed || !restoreSecret || isLoading) return;
 
-        setIsLoading(true);
-        setStatus({ type: 'info', message: 'Ripristino in corso...' });
+        setBusy('restore');
+        setStatus({ type: 'info', message: 'Ripristino in corso…' });
 
         try {
             const health = await checkAuthHealthRequest({ fresh: true });
@@ -258,7 +259,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
             }
             setStatus(failedOutcome(err, 'restore'));
         } finally {
-            setIsLoading(false);
+            setBusy(null);
         }
     };
 
@@ -274,7 +275,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                     Esportazione portabile
                 </h2>
                 <p className="text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
-                    Scarica un file <code>.mediflow</code> con le collezioni esportabili. Non è il backup completo di recupero: non contiene gli account e gli involucri delle chiavi. Il ripristino valida formato, versione e integrità prima di sovrascrivere i dati.
+                    Scarica un file <code>.mediflow</code> con i dati esportabili. Non è il backup completo di recupero: non contiene account e chiavi.
                 </p>
                 <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" checked={exportConfirmed} onChange={e => setExportConfirmed(e.target.checked)} />
@@ -288,12 +289,12 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                     disabled={isLoading || !exportConfirmed}
                     className="mf-btn-secondary lume-press px-5 py-2.5 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    {isLoading ? <RefreshCw className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-                    Scarica Backup
+                    {busy === 'export' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                    {busy === 'export' ? 'Creazione…' : 'Scarica Backup'}
                 </button>
                 <label className={`mf-btn-secondary lume-press w-fit cursor-pointer ${composition.fileControl}`}>
-                    <ShieldCheck className="w-4 h-4" />
-                    Verifica un backup
+                    {busy === 'verify' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                    {busy === 'verify' ? 'Verifica…' : 'Verifica un backup'}
                     <input
                         type="file"
                         accept=".mediflow,.json"
@@ -306,8 +307,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                 </div>
                 <p className="text-sm" style={{ color: 'var(--lume-ink-muted)' }}>
                     <strong>Verificare</strong> controlla formato, integrità e chiave senza toccare i dati.{' '}
-                    <strong>Provare un ripristino</strong> è un passo diverso: chiedi assistenza per usare una copia separata
-                    dell’archivio e confrontare pazienti, diario e documenti dopo il recupero. Conserva l’originale e non usare l’archivio di lavoro per la prova.
+                    <strong>Provare un ripristino</strong> richiede una copia separata dell’archivio: chiedi assistenza e non usare l’archivio di lavoro.
                 </p>
             </section>
 
@@ -319,13 +319,12 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                     <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                     <p>
                         Il ripristino <strong>sostituirà pazienti, voci, allegati e gli altri dati del formato portabile</strong> con quelli del file.
-                        Account e chiavi restano invariati. Le attestazioni attive tornano inattive. Lo storico viene conservato; gli eventi importati sono segnalati da eventi locali di importazione. Usa solo file di provenienza fidata: il checksum non autentica chi li ha creati.
-                        Il file viene verificato prima della scrittura e rifiutato se il manifest non coincide.
+                        Il file viene verificato prima di scrivere; usa solo file di provenienza fidata.
                     </p>
                 </div>
 
                 <label className={`mf-btn-secondary lume-press w-fit cursor-pointer ${composition.fileControl}`}>
-                    {isLoading ? <RefreshCw className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                    {busy === 'select' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                     Seleziona file .mediflow v1
                     <input
                         type="file"
@@ -352,7 +351,7 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                             </p>
                         </div>
                         <p className="text-xs">
-                            <code>{pendingRestoreFile.name}</code>{' · '}
+                            <code>{pendingRestoreFile.name}</code>{` · ${formatBytes(pendingRestoreFile.size)} · `}
                             {formatCountLabel(pendingRestoreFile.verification.records, 'record', 'record')}
                             {pendingRestoreFile.verification.createdAt && (' · ' + new Date(pendingRestoreFile.verification.createdAt).toLocaleString('it-IT'))}
                         </p>
@@ -399,8 +398,8 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                                 data-testid="restore-confirmation-submit"
                                 className="mf-button-destructive inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                {isLoading ? <RefreshCw className="w-3.5 h-3.5" /> : <Upload className="w-3.5 h-3.5" />}
-                                Ripristina adesso
+                                {busy === 'restore' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                                {busy === 'restore' ? 'Ripristino…' : 'Ripristina adesso'}
                             </button>
                         </div>
                     </div>
@@ -430,19 +429,15 @@ export default function BackupRestoreUI({ recoveryPrimary = true, onRestorePendi
                         {outcome.preflight && (
                             <Disclosure title="Dettagli della verifica">
                                 <div className="border-t border-[color:var(--lume-rule)] py-2">
-                                    <p className="font-semibold">Preflight restore</p>
-                                    <p>
-                                        Data dir: <code>{outcome.preflight.target.dataDir ?? 'n/d'}</code>
-                                    </p>
-                                    <p>
-                                        Database target: <code>{outcome.preflight.target.dbPath ?? 'n/d'}</code>
-                                    </p>
+                                    <p className="font-semibold">Controlli preliminari</p>
+                                    <p>Cartella dati: <code>{outcome.preflight.target.dataDir ?? 'n/d'}</code></p>
+                                    <p>Archivio: <code>{outcome.preflight.target.dbPath ?? 'n/d'}</code></p>
                                 </div>
                                 <div className="space-y-2">
                                     {outcome.preflight.checks.map((check) => (
                                         <div key={check.id} className="border-t border-[color:var(--lume-rule)] py-2">
                                             <p className="font-semibold">
-                                                {check.status === 'pass' ? 'PASS' : 'FAIL'} · <code>{check.id}</code>
+                                                {check.status === 'pass' ? 'Superato' : 'Non superato'} · <code>{check.id}</code>
                                             </p>
                                             <p>{check.message}</p>
                                             {check.remediation && <p className="opacity-80">{check.remediation}</p>}

@@ -558,3 +558,15 @@ test('synthetic volume preload reaches named builtin imports without invoking ho
         assert.equal(result.stdout.trim(), 'Synthetic unavailable volume probe');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('scheduler status reports the size of the last artifact and null when it is missing or unreadable', (t) => {
+    const root = syntheticScheduler(t, 'freebsd', spawnSync);
+    const artifact = path.join(root, 'mediflow-backup-v1-sintetico.mediflow');
+    fs.writeFileSync(artifact, Buffer.alloc(2_500));
+    const statusFor = (lastArtifactPath: string | null) => buildBackupSchedulerStatus(JSON.stringify({ run: { lastRunAt: '2026-12-09T08:31:00.000Z', lastRunStatus: 'success', lastArtifactPath } }));
+    assert.equal(statusFor(artifact).lastArtifactSizeBytes, 2_500);
+    assert.equal(statusFor(path.join(root, 'rimosso.mediflow')).lastArtifactSizeBytes, null);
+    assert.equal(statusFor(null).lastArtifactSizeBytes, null);
+    t.mock.method(fs, 'statSync', () => { throw Object.assign(new Error('synthetic EACCES'), { code: 'EACCES' }); });
+    assert.equal(statusFor(artifact).lastArtifactSizeBytes, null);
+});

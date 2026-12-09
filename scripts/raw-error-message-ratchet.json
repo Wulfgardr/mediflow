@@ -2,7 +2,7 @@
     "app/analytics/page.tsx": 1,
     "app/da-decidere/visit-queue.tsx": 1,
     "app/settings/agenti/page.tsx": 2,
-    "components/backup-scheduler-ui.tsx": 5,
+    "components/backup-scheduler-ui.tsx": 2,
     "components/diagnostic-hub.tsx": 1,
     "components/dossier-import-panel.tsx": 1,
     "components/kree8/areas/live-handoff-area.tsx": 1,
