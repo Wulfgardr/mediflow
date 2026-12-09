@@ -52,6 +52,7 @@ test('Apple consent, details and unavailable therapies keep one visible decision
     assert.equal(ordinary.split('Autorizzi l’invio a OpenAI').length - 1, 1);
     assert.doesNotMatch(read('native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientTherapiesSection.swift'), /NativeTreatmentReasoningView\(/);
     for (const name of ['NativeFabricViews', 'NativeOrdinaryViews']) {
-        assert.match(read(`native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/${name}.swift`), /model.phase != .completed \{ Text\("La cartella non cambia\."\)/);
+        assert.doesNotMatch(read(`native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/${name}.swift`), /La cartella non cambia\./);
     }
+    assert.match(read('native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/NativeFabricViews.swift'), /DisclosureGroup\("Dettagli tecnici"\)/);
 });
