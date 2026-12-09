@@ -1,10 +1,10 @@
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* candidate real-SQLite oracle for the eight ordinary checkup mutations. */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -108,11 +108,7 @@ function readBack(patientId: string, checkupId: string) {
 type Surface = 'web' | 'v1' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
 function readProofs(): string {
-    const fresh = new Database(join(dataDir, 'medical.db'), { readonly: true });
-    try {
-        return (fresh.prepare('SELECT notes, deletion_reason FROM checkups').all() as Record<string, unknown>[]).flatMap(Object.values)
-            .filter(value => typeof value === 'string' && value.startsWith('ENC:')).map(value => createHash('sha256').update(String(value)).digest('hex')).join(' ');
-    } finally { fresh.close(); }
+    return storedReadProofs(join(dataDir, 'medical.db'), 'checkups');
 }
 function request(method: Operation, body: unknown, surface: Surface, raw?: string, headers: Record<string,string> = {}) {
     return new Request('http://127.0.0.1/api/checkups', { method,
