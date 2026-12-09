@@ -139,7 +139,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await diagnosis.getByRole('button', { name: 'Scarta', exact: true }).click();
         await expect(decided.getByText('Scartata', { exact: true })).toHaveCount(1);
         expect(audited('agent.item.discarded')).toBe(1);
-        await expect(applyVisit).toBeEnabled();
+        await expect(visit.getByRole('button', { name: 'Applica le voci rimaste', exact: true })).toBeEnabled();
         await page.screenshot({ path: info.outputPath('voci-decise.png'), fullPage: true });
 
         await voce('Nota').getByRole('button', { name: 'Tieni', exact: true }).click();

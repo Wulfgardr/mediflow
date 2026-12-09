@@ -134,7 +134,7 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
         await shot('3-voci-decise');
         expect(events('agent.visit.applied')).toEqual([]);
 
-        await visit.getByRole('button', { name: 'Applica la visita', exact: true }).click();
+        await visit.getByRole('button', { name: 'Applica le voci rimaste', exact: true }).click();
         await expect(visit).toHaveCount(0);
         expect(entries()).toHaveLength(1);
         expect(therapies()).toHaveLength(1);
@@ -214,7 +214,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
             .all(visitId) as Array<{ metadata: string }>;
         expect(applied).toHaveLength(1);
         expect(JSON.parse(applied[0]!.metadata).flags ?? []).not.toContain('corrected');
-        await visit.getByRole('button', { name: 'Applica la visita', exact: true }).click();
+        await visit.getByRole('button', { name: 'Applica le voci rimaste', exact: true }).click();
         await expect(visit).toHaveCount(0);
         expect(therapies()).toHaveLength(1);
     } finally { database.close(); }
@@ -340,7 +340,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
     } finally { database.close(); }
 });
 
-async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info) {
+async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info, more: Array<Array<['note' | 'transcription', object]>> = []) {
     const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, runtime, info);
     const context = await loadAgentVisitContext(credentials, agentRef);
     const { mandateRef, token } = context.access;
@@ -373,10 +373,12 @@ async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info
     const newChart = await deposit({ fiscalCode: 'RSSMRA85T10A562S', firstName: 'Ada', lastName: 'Sintetica' },
         [['note', { text: 'Nota sintetica da tenere.' }], ['transcription', { text: 'Trascrizione sintetica da scartare.' }]]);
     const blocked = await deposit({ fiscalCode }, [['therapy', { values: { drugName: 'Farmaco sintetico', status: 'active' } }]]);
+    const extra: string[] = [];
+    for (const items of more) extra.push(await deposit({ fiscalCode }, items));
     await openDaDecidere(page, runtime.url);
     const visit = (id: string) => page.getByRole('region', { name: 'Visita ' + id });
-    for (const id of [ready, newChart, blocked]) await expect(visit(id)).toBeVisible({ timeout: 30000 });
-    return { visit, ready, newChart, blocked, patient };
+    for (const id of [ready, newChart, blocked, ...extra]) await expect(visit(id)).toBeVisible({ timeout: 30000 });
+    return { visit, ready, newChart, blocked, patient, extra };
 }
 
 async function captureVisitDecision(page: Page, info: Info, name: string) {
@@ -404,7 +406,7 @@ test('WUL-976: the batch reports progress, then the number and reasons for visit
         }
         await route.continue();
     });
-    await page.getByRole('button', { name: 'Applica tutte le visite senza dubbi', exact: true }).click();
+    await page.getByRole('button', { name: 'Applica la visita pronta', exact: true }).click();
     try {
         await submitting;
         const progress = page.getByRole('progressbar', { name: 'Applicazione in corso. 0 su 1' });
@@ -501,7 +503,7 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     await expect(visit.getByRole('button', { name: 'Tieni', exact: true }).first()).toBeVisible();
     await visit.getByRole('radio', { name: 'Sospesa', exact: true }).check();
     await expect(apply).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Applica tutte le visite senza dubbi', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^Applica (la visita pronta|le \d+ visite pronte)$/u })).toHaveCount(0);
     await apply.click();
     await expect(visit).toHaveCount(0);
 
@@ -509,5 +511,63 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     try {
         expect(database.prepare('SELECT status FROM therapies WHERE patient_id = ?').all(visitId)).toEqual([{ status: 'suspended' }]);
         expect(database.prepare("SELECT 1 FROM audit_events WHERE event_type = 'patient.created' AND request_id = ?").all(visitId)).toHaveLength(1);
+    } finally { database.close(); }
+});
+
+test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa ed esito, anche quando la rete cade', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(180000);
+    const { visit, ready, newChart, blocked, extra: [stepwise, second] } = await openVisitDecisionFixture(page, isolatedRuntime, info, [
+        [['note', { text: 'Nota sintetica da tenere per prima.' }], ['transcription', { text: 'Trascrizione sintetica rimasta.' }]],
+        [['note', { text: 'Seconda nota sintetica pronta.' }]],
+    ]);
+    const section = visit(stepwise!);
+    const note = section.locator('article').filter({ hasText: 'Nota sintetica da tenere per prima.' });
+    const started = Date.now();
+    await note.getByRole('button', { name: 'Tieni', exact: true }).click();
+    const kept = page.getByRole('status').filter({ hasText: 'Voci ancora da decidere in questa visita: 1.' });
+    await expect(kept).toContainText('Nota: in scheda');
+    info.annotations.push({ type: 'tieni-ms', description: String(Date.now() - started) });
+    await expect(section.getByRole('region', { name: 'Voci decise' }).getByText('In scheda', { exact: true })).toHaveCount(1);
+    await expect(section.locator('[data-decision="saving"]')).toHaveCount(0);
+    await captureVisitDecision(page, info, 'wul-976-tieni-esito');
+
+    const transcript = section.locator('details').filter({ hasText: 'Trascrizione sintetica rimasta.' });
+    if (!await transcript.getAttribute('open')) await transcript.locator('summary').click();
+    await page.route('**/api/agent-mandates/incoming/items', route => route.abort('internetdisconnected'), { times: 1 });
+    const keepTranscript = transcript.getByRole('button', { name: 'Tieni', exact: true });
+    await keepTranscript.click();
+    await expect(transcript.getByRole('alert')).toHaveText('La voce non è stata decisa. Rileggi la visita.');
+    await expect(section.locator('[data-decision="saving"]')).toHaveCount(0);
+    await expect(keepTranscript).toBeEnabled();
+
+    let release!: () => void, posted!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const submitting = new Promise<void>(resolve => { posted = resolve; });
+    await page.route('**/api/agent-mandates/incoming', async route => {
+        if (route.request().method() === 'POST') {
+            posted();
+            await held;
+        }
+        await route.continue();
+    });
+    await section.getByRole('button', { name: 'Applica le voci rimaste', exact: true }).click();
+    try {
+        await submitting;
+        await expect(section.getByRole('button', { name: 'Applicazione in corso…', exact: true })).toBeDisabled();
+        await captureVisitDecision(page, info, 'wul-976-visita-in-corso');
+    } finally { release(); }
+    await expect(section).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Visita applicata' })).toContainText('Sintetica');
+
+    await page.getByRole('button', { name: 'Applica le 2 visite pronte', exact: true }).click();
+    const summary = page.getByRole('status').filter({ hasText: '2 applicate, 2 restano' });
+    await expect(summary).toBeVisible();
+    for (const id of [ready, second!]) await expect(visit(id)).toHaveCount(0);
+    for (const id of [newChart, blocked]) await expect(visit(id)).toBeVisible();
+    await captureVisitDecision(page, info, 'wul-976-tutte-pronte');
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const applied = database.prepare("SELECT count(*) FROM audit_events WHERE event_type = 'agent.visit.applied' AND subject_ref = ?").pluck();
+        for (const id of [stepwise!, ready, second!]) expect(applied.get(id)).toBe(1);
     } finally { database.close(); }
 });
