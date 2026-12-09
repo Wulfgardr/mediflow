@@ -10,8 +10,8 @@ export type HeadlessCheckupStatusTransitionV1ErrorCode = 'invalid_input' | 'oper
     | 'audit_unavailable' | 'commit_unavailable' | 'restart_changed';
 
 export class HeadlessCheckupStatusTransitionV1Error extends Error {
-    constructor(public readonly code: HeadlessCheckupStatusTransitionV1ErrorCode) {
-        super(`Headless checkup status transition rejected: ${code}`);
+    constructor(public readonly code: HeadlessCheckupStatusTransitionV1ErrorCode, options?: ErrorOptions) {
+        super(`Headless checkup status transition rejected: ${code}`, options);
         this.name = 'HeadlessCheckupStatusTransitionV1Error';
     }
 }

@@ -61,7 +61,7 @@ bootstrap.prepare(`INSERT INTO checkups
 bootstrap.close();
 
 const { createHeadlessCheckupStatusTransitionInternalCandidateV1 } =
-    await import('./headless-checkup-status-transition-production.ts');
+    await import('./headless-checkup-status-transition-web-owner.ts');
 const { createHeadlessCheckupStatusTransitionStorageV1 } =
     await import('./headless-checkup-status-transition-storage.ts');
 
@@ -472,7 +472,7 @@ test('rechecks injected candidate scope under the writer lock and keeps the sele
 
 test('keeps SQLite confined to the internal storage candidate with no MCP or route binding', () => {
     const storageSource = fs.readFileSync(new URL('./headless-checkup-status-transition-storage.ts', import.meta.url), 'utf8');
-    const candidateSource = fs.readFileSync(new URL('./headless-checkup-status-transition-production.ts', import.meta.url), 'utf8');
+    const candidateSource = fs.readFileSync(new URL('./headless-checkup-status-transition-web-owner.ts', import.meta.url), 'utf8');
     const coreSource = fs.readFileSync(new URL('../../packages/aip/src/checkup-status-transition.ts', import.meta.url), 'utf8');
     assert.match(storageSource, /from ['"]\.\.\/db-server['"]/u);
     assert.doesNotMatch(candidateSource, /dbServer|better-sqlite3|from ['"]\.\.\/schema['"]|\bMCP\b|NextRequest|NextResponse/u);
