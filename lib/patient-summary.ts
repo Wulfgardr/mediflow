@@ -465,12 +465,6 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     };
 }
 
-const EMPTY_SECTIONS = new Map<SummarySectionId, SummarySection>();
-
 export function summarySection(summary: PatientSummary, id: SummarySectionId): SummarySection {
-    const found = summary.sections.find(section => section.id === id);
-    if (found) return found;
-    const empty = EMPTY_SECTIONS.get(id) ?? { id, title: SUMMARY_SECTION_TITLES[id], rows: [] };
-    EMPTY_SECTIONS.set(id, empty);
-    return empty;
+    return summary.sections.find(section => section.id === id) ?? { id, title: SUMMARY_SECTION_TITLES[id], rows: [] };
 }

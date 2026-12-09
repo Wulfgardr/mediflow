@@ -30,6 +30,8 @@
     "removed": [
       "Apri Impostazioni AI",
       "Avvia supporto",
+      "Generazione manuale · proposta locale",
+      "La cartella non cambia.",
       "Genera una proposta da revisionare",
       "La cartella resta invariata.",
       "Nuova bozza",
@@ -46,7 +48,6 @@
       "Apri Impostazioni IA",
       "Contenuti oscurati inviati con consenso",
       "Genera proposta",
-      "La cartella non cambia.",
       "Nessuna uscita dati",
       "Nuova proposta",
       "Primo passaggio di oscuramento",

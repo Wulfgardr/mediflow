@@ -1,7 +1,7 @@
 {
   "app/mockups/commands/page.tsx": 4,
   "app/patients/[id]/edit/page.tsx": 4,
-  "components/ai-patient-insight.tsx": 7,
+  "components/ai-patient-insight.tsx": 5,
   "components/app-startup-screen.tsx": 1,
   "components/auth-health-screen.tsx": 2,
   "components/backup-restore-ui.tsx": 4,
