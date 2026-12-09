@@ -32,7 +32,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(`c05-therapy-seam-${dataDir}`)})];
 exports.requireSession=async()=>state.session;
-exports.requireLocalApiActorSession=async()=>({id:'synthetic-local',userId:'synthetic-local',role:'admin',authChannel:'system'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = seam('token.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer c05-therapy-synthetic-token'?null:Response.json({error:'Unauthorized'},{status:401});
@@ -68,8 +67,6 @@ const pairingState = { ...JSON.parse(serializeNetworkPairingState({ clients: [ne
 dbServer.$client.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(pairingState), NETWORK_PAIRING_STATE_KEY);
 const webCreate = load('../app/api/therapies/route.ts') as typeof import('../app/api/therapies/route.ts');
 const webItem = load('../app/api/therapies/[id]/route.ts') as typeof import('../app/api/therapies/[id]/route.ts');
-const v1Create = load('../app/api/v1/patients/[id]/therapies/route.ts') as typeof import('../app/api/v1/patients/[id]/therapies/route.ts');
-const v1Item = load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts') as typeof import('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts');
 const networkCreate = load('../app/api/v1/network/patients/[id]/therapies/route.ts') as typeof import('../app/api/v1/network/patients/[id]/therapies/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
@@ -115,7 +112,7 @@ function readBack(patientId: string, therapyId: string) {
     } finally { fresh.close(); }
 }
 
-type Surface = 'web' | 'v1' | 'network';
+type Surface = 'web' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
 function request(method: Operation, body: unknown, surface: Surface, raw?: string, headers: Record<string,string> = {}) {
     return new Request('http://127.0.0.1/api/therapies', { method,
@@ -133,9 +130,6 @@ async function invoke(surface: Surface, operation: Operation, ids: { patientId: 
     if (surface === 'web') return operation === 'POST' ? webCreate.POST(req)
         : operation === 'PUT' ? webItem.PUT(req, { params: Promise.resolve({ id: ids.therapyId }) })
             : webItem.DELETE(req, { params: Promise.resolve({ id: ids.therapyId }) });
-    if (surface === 'v1') return operation === 'POST' ? v1Create.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
-        : operation === 'PUT' ? v1Item.PUT(req, { params: Promise.resolve({ id: ids.patientId, therapyId: ids.therapyId }) })
-            : v1Item.DELETE(req, { params: Promise.resolve({ id: ids.patientId, therapyId: ids.therapyId }) });
     return operation === 'POST' ? networkCreate.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
         : networkItem.PUT(req, { params: Promise.resolve({ id: ids.patientId, therapyId: ids.therapyId }) });
 }
@@ -209,7 +203,7 @@ test('paired therapy creates are persisted in the chart in which each draft was 
 });
 
 test('therapy writes reject inherited status names without row or audit effects', async () => {
-    for (const surface of ['web', 'v1', 'network'] as const) {
+    for (const surface of ['web', 'network'] as const) {
         for (const operation of ['POST', 'PUT'] as const) {
             for (const status of ['constructor', '__proto__']) {
                 const result = await capture(`${surface}-${operation}-status-${status}`, surface, operation, {
@@ -225,7 +219,7 @@ test('therapy writes reject inherited status names without row or audit effects'
 });
 
 test('eight therapy mutations rollback on audit FAIL and IGNORE', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const operation of (surface === 'network' ? ['POST','PUT'] : ['POST','PUT','DELETE']) as Operation[]) {
             for (const [timing, fault] of auditInsertFaults) {
                 sql.exec(`CREATE TRIGGER c05_therapy_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
@@ -240,7 +234,7 @@ test('eight therapy mutations rollback on audit FAIL and IGNORE', async () => {
 });
 
 test('eight normal therapy mutations commit one row and one audit event', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const operation of (surface === 'network' ? ['POST','PUT'] : ['POST','PUT','DELETE']) as Operation[]) {
             const result = await capture(`${surface}-${operation}-normal`, surface, operation);
             assert.equal(result.status, operation === 'POST' ? 201 : 200);
@@ -253,10 +247,9 @@ test('eight normal therapy mutations commit one row and one audit event', async 
             assert.equal(audit.subject_ref, result.ids.therapyId);
             assert.equal(audit.event_type, operation === 'POST' ? 'therapy.created'
                 : operation === 'DELETE' ? 'therapy.deleted' : 'therapy.updated');
-            assert.equal(audit.actor_type, surface === 'v1' ? 'system' : 'user');
-            assert.equal(audit.actor_ref, surface === 'v1' ? 'local-api' : 'synthetic-admin');
-            assert.equal(audit.source_surface, surface === 'web' ? 'web'
-                : surface === 'v1' ? 'api' : 'native');
+            assert.equal(audit.actor_type, 'user');
+            assert.equal(audit.actor_ref, 'synthetic-admin');
+            assert.equal(audit.source_surface, surface === 'web' ? 'web' : 'native');
             const metadata = JSON.parse(audit.redacted_metadata as string) as {
                 resourceVersion: number; changedFields: string[]; flags: string[];
             };
@@ -272,7 +265,7 @@ test('eight normal therapy mutations commit one row and one audit event', async 
 });
 
 test('matched therapy UPDATE IGNORE never reports success or writes audit', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         sql.exec('CREATE TRIGGER c05_therapy_update_ignore BEFORE UPDATE ON therapies BEGIN SELECT RAISE(IGNORE); END');
         try {
             const result = await capture(`${surface}-PUT-domain-IGNORE`, surface, 'PUT');
@@ -283,7 +276,7 @@ test('matched therapy UPDATE IGNORE never reports success or writes audit', asyn
 });
 
 test('matched therapy INSERT IGNORE and DELETE UPDATE IGNORE rollback without audit', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         sql.exec('CREATE TRIGGER c05_therapy_insert_ignore BEFORE INSERT ON therapies BEGIN SELECT RAISE(IGNORE); END');
         try {
             const result = await capture(`${surface}-POST-domain-IGNORE`, surface, 'POST');
@@ -291,7 +284,7 @@ test('matched therapy INSERT IGNORE and DELETE UPDATE IGNORE rollback without au
             assert.deepEqual(result.after, result.before);
         } finally { sql.exec('DROP TRIGGER c05_therapy_insert_ignore'); }
     }
-    for (const surface of ['web','v1'] as const) {
+    for (const surface of ['web'] as const) {
         sql.exec('CREATE TRIGGER c05_therapy_delete_update_ignore BEFORE UPDATE ON therapies BEGIN SELECT RAISE(IGNORE); END');
         try {
             const result = await capture(`${surface}-DELETE-domain-IGNORE`, surface, 'DELETE');
@@ -301,8 +294,8 @@ test('matched therapy INSERT IGNORE and DELETE UPDATE IGNORE rollback without au
     }
 });
 
-test('duplicate create with changed content is 409 and Web and v1 exact duplicates still conflict', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+test('duplicate create with changed content is 409 and Web exact duplicates still conflict', async () => {
+    for (const surface of ['web','network'] as const) {
         const ids = seed(`${surface}-duplicate`, false);
         const body = validBody(surface, 'POST', ids);
         const first = await invoke(surface, 'POST', ids, body);
@@ -350,16 +343,6 @@ test('network create changedFields preserve applied client key order and exclude
     assert.deepEqual(metadata.changedFields, ['drugName', 'dosage', 'status', 'startDate', 'motivation']);
 });
 
-test('v1 missing therapy keeps 404 before a known invalid field without changing SQLite', async () => {
-    const ids = seed('v1-missing-before-invalid', true);
-    const before = readBack(ids.patientId, ids.therapyId);
-    const response = await invoke('v1', 'PUT', { ...ids, therapyId: `${ids.therapyId}-missing` },
-        { version: 1, drugName: '', dosage: 'ENC:synthetic:dose' });
-    assert.equal(response.status, 404);
-    assert.deepEqual(await response.json(), { error: 'Not found' });
-    assert.deepEqual(readBack(ids.patientId, ids.therapyId), before);
-});
-
 test('Web audit identity ignores extra local bearer and source header', async () => {
     const result = await capture('web-audit-spoof', 'web', 'POST',
         { headers: { authorization: 'Bearer c05-therapy-synthetic-token',
@@ -372,7 +355,7 @@ test('Web audit identity ignores extra local bearer and source header', async ()
 });
 
 test('all eight routes reject nonobject or malformed JSON and unknown own fields without effects', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const operation of (surface === 'network' ? ['POST','PUT'] : ['POST','PUT','DELETE']) as Operation[]) {
             for (const raw of ['null', '[]', '"primitive"', '42', 'true', '{']) {
                 const result = await capture(`${surface}-${operation}-envelope-${raw}`, surface, operation, { raw });
@@ -388,7 +371,7 @@ test('all eight routes reject nonobject or malformed JSON and unknown own fields
 });
 
 test('therapy date edge compatibility and local timestamp authority stay surface-specific', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const operation of ['POST','PUT'] as const) {
             const zeroStart = await capture(`${surface}-${operation}-startDate-zero`, surface, operation,
                 { change: (body) => ({ ...body, startDate: 0 }) });
@@ -409,7 +392,7 @@ test('therapy date edge compatibility and local timestamp authority stay surface
             }
         }
     }
-    for (const surface of ['web','v1'] as const) {
+    for (const surface of ['web'] as const) {
         for (const field of ['createdAt','updatedAt'] as const) {
             const invalid = await capture(`${surface}-POST-${field}-invalid`, surface, 'POST',
                 { change: (body) => ({ ...body, [field]: 'not-a-date' }) });
@@ -428,12 +411,12 @@ test('therapy date edge compatibility and local timestamp authority stay surface
         const validUpdate = await capture(`${surface}-PUT-updatedAt-valid`, surface, 'PUT',
             { change: (body) => ({ ...body, updatedAt: '2000-01-02T00:00:00.000Z' }) });
         assert.equal(validUpdate.status, 200);
-        assert.equal((validUpdate.after.therapy as Record<string, unknown>).updated_at === 946771200, surface === 'v1');
+        assert.notEqual((validUpdate.after.therapy as Record<string, unknown>).updated_at, 946771200);
     }
 });
 
 test('explicit ID, invalid clinical types, stale/unsafe versions and cross-patient scope have no effects', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const id of [42, ' ']) {
             const result = await capture(`${surface}-POST-id-${String(id)}`, surface, 'POST',
                 { change: (body) => ({ ...body, id }) });
@@ -490,8 +473,8 @@ test('explicit ID, invalid clinical types, stale/unsafe versions and cross-patie
     }
 });
 
-test('v1/network PUT reject invalid tombstone types; v1 timestamp-only update audits the applied field', async () => {
-    for (const surface of ['v1','network'] as const) {
+test('network PUT rejects invalid tombstone types', async () => {
+    for (const surface of ['network'] as const) {
         for (const deletedAt of [true, { synthetic: true }]) {
             const rejected = await capture(`${surface}-PUT-bad-deletedAt-${typeof deletedAt}`, surface, 'PUT',
                 { change: (body) => ({ ...body, deletedAt }) });
@@ -506,17 +489,10 @@ test('v1/network PUT reject invalid tombstone types; v1 timestamp-only update au
         assert.equal(restored.auditDelta, 1);
         assert.equal((restored.after.audit.at(-1) as Record<string, unknown>).event_type, 'therapy.updated');
     }
-    const timestampOnly = await capture('v1-PUT-timestamp-only', 'v1', 'PUT',
-        { body: { version: 3, updatedAt: '2000-01-02T00:00:00.000Z' } });
-    assert.equal(timestampOnly.status, 200);
-    assert.equal((timestampOnly.after.therapy as Record<string, unknown>).updated_at, 946771200);
-    const event = timestampOnly.after.audit.at(-1) as Record<string, unknown>;
-    const metadata = JSON.parse(event.redacted_metadata as string) as { changedFields: string[] };
-    assert.deepEqual(metadata.changedFields, ['updatedAt']);
 });
 
 test('all eight writes deny missing or tombstoned parent and allow archived parent', async () => {
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
         for (const operation of (surface === 'network' ? ['POST','PUT'] : ['POST','PUT','DELETE']) as Operation[]) {
             for (const condition of ['missing','deleted'] as const) {
                 const result = await capture(`${surface}-${operation}-parent-${condition}`, surface, operation,
@@ -545,7 +521,6 @@ function streamedRequest(surface: Surface, operation: Operation, chunks: Uint8Ar
     }, { highWaterMark: 0 });
     const req = new Request('http://127.0.0.1/api/therapies', { method: operation, body: stream,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
-            ...(surface === 'v1' ? { authorization: 'Bearer c05-therapy-synthetic-token' } : {}),
             ...headers }, duplex: 'half' } as RequestInit);
     return { req, counts: () => ({ pulls, cancels }) };
 }
@@ -558,8 +533,8 @@ function paddedBytes(body: unknown, size: number) {
     return encoder.encode(`${text}${' '.repeat(padding)}`);
 }
 
-test('six local therapy mutations reject 4 MiB + 1 byte and deny before reading body', async () => {
-    for (const surface of ['web','v1'] as const) {
+test('Web therapy mutations reject 4 MiB + 1 byte and deny before reading body', async () => {
+    for (const surface of ['web'] as const) {
         for (const operation of ['POST','PUT','DELETE'] as const) {
             const ids = seed(`${surface}-${operation}-over`, operation !== 'POST');
             const before = readBack(ids.patientId, ids.therapyId);
@@ -723,7 +698,7 @@ for (const interveningNoOp of [false, true]) {
 }
 
 test('therapy routes reject impossible dates and inverted persisted intervals without effects', async () => {
-    for (const surface of ['web', 'v1', 'network'] as const) {
+    for (const surface of ['web', 'network'] as const) {
         for (const [operation, fields] of [
             ['POST', { startDate: '2025-02-29' }],
             ['POST', { endDate: '2026-04-30' }],

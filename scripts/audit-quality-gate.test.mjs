@@ -12,8 +12,7 @@ import { validateAuditWriterControlFlow, validateDelegatedRouteAudit, validateLo
 
 const EVENT = 'record.changed';
 
-/* real eight-handler roster plus parse-valid negative wiring/order mutations. */
-test('diary required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('diary required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/entry-write-operation.ts');
     const bridgeSource = read('lib/network-entry-write.ts');
@@ -21,9 +20,6 @@ test('diary required-audit guard follows all eight handlers and rejects detached
         ['app/api/entries/route.ts', 'POST', 'web', 'create'],
         ['app/api/entries/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/entries/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/entries/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/entries/[entryId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/entries/[entryId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/entries/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/entries/[entryId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -92,7 +88,7 @@ test('diary required-audit guard follows all eight handlers and rejects detached
 });
 
 /* each therapy operation has independent wiring and negative assertions. */
-test('therapy required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('therapy required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/therapy-write-operation.ts');
     const bridgeSource = read('lib/network-therapy-write.ts');
@@ -100,9 +96,6 @@ test('therapy required-audit guard follows all eight handlers and rejects detach
         ['app/api/therapies/route.ts', 'POST', 'web', 'create'],
         ['app/api/therapies/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/therapies/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/therapies/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/therapies/[therapyId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/therapies/[therapyId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/therapies/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -172,7 +165,7 @@ test('therapy required-audit guard follows all eight handlers and rejects detach
 });
 
 /* each observation operation has independent wiring and negative assertions. */
-test('observation required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('observation required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/observation-write-operation.ts');
     const bridgeSource = read('lib/network-observation-write.ts');
@@ -180,9 +173,6 @@ test('observation required-audit guard follows all eight handlers and rejects de
         ['app/api/observations/route.ts', 'POST', 'web', 'create'],
         ['app/api/observations/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/observations/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/observations/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/observations/[observationId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/observations/[observationId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/observations/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/observations/[observationId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -233,7 +223,7 @@ test('observation required-audit guard follows all eight handlers and rejects de
             `${spec.ownerName}(`, 'unapprovedObservationWrite(') }), []);
     }
 });
-test('checkup required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('checkup required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/checkup-write-operation.ts');
     const bridgeSource = read('lib/network-checkup-write.ts');
@@ -241,9 +231,6 @@ test('checkup required-audit guard follows all eight handlers and rejects detach
         ['app/api/checkups/route.ts', 'POST', 'web', 'create'],
         ['app/api/checkups/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/checkups/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/checkups/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/checkups/[checkupId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/checkups/[checkupId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/checkups/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -1168,10 +1155,8 @@ test('patient-update audit guard binds the PUT delegate, patient subject and req
     }
 });
 
-/* Both profile routes must retain the complete route -> port -> transaction -> audit chain. */
 for (const [routePath, auditContextExport] of [
     ['app/api/patients/[id]/route.ts', 'auditContextFromSession'],
-    ['app/api/v1/patients/[id]/route.ts', 'auditContextFromRequest'],
 ]) {
     test(`patient-profile audit guard follows ${routePath} and rejects a broken intermediate hop`, () => {
         const spec = {
@@ -1310,12 +1295,11 @@ test('reviewed notes audit guard keeps the named host permit and durable receipt
 });
 
 /* C05 DELETE mutations use the frozen real source shape, without modifying runtime files. */
-test('patient-delete audit guard binds both DELETE routes to one tombstone and required tx writer', () => {
+test('patient-delete audit guard binds the DELETE route to one tombstone and required tx writer', () => {
     const core = fs.readFileSync(path.join(process.cwd(), 'lib/patient-delete-operation.ts'), 'utf8');
     const audit = fs.readFileSync(path.join(process.cwd(), 'lib/security/audit.ts'), 'utf8');
     const routes = [
         'app/api/patients/[id]/route.ts',
-        'app/api/v1/patients/[id]/route.ts',
     ];
     const spec = {
         handler: 'DELETE', serviceModule: '@/lib/patient-delete-operation', serviceExport: 'deletePatientOperation',
@@ -1329,7 +1313,7 @@ test('patient-delete audit guard binds both DELETE routes to one tombstone and r
     };
     for (const routePath of routes) {
         const route = fs.readFileSync(path.join(process.cwd(), routePath), 'utf8');
-        const contract = { ...spec, deletionReason: routePath.includes('/v1/') ? 'api-v1-delete' : 'web-delete' };
+        const contract = spec;
         const deleteOffset = route.indexOf('export async function DELETE');
         assert.notEqual(deleteOffset, -1);
         const mutateDelete = (before, after) => route.slice(0, deleteOffset)

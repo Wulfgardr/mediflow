@@ -173,7 +173,7 @@ test('an authorized Web document and a local API client use their respective aut
     const cleanup = installNetworkPatientCookieFixture(dataDir, state);
     const originalToken = process.env.MEDIFLOW_LOCAL_API_TOKEN;
     try {
-        const { requireSession } = load('./server-auth.ts') as typeof import('./server-auth');
+        const { requireSession, requireSessionOrLocalToken } = load('./server-auth.ts') as typeof import('./server-auth');
         assert.equal((await requireSession())?.userId, user.id);
         const resolution = owner.resolve(issued.sessionId, control.controlId);
         assert.equal(resolution.status, 'active');
@@ -182,11 +182,10 @@ test('an authorized Web document and a local API client use their respective aut
         const token = randomBytes(32).toString('hex');
         process.env.MEDIFLOW_LOCAL_API_TOKEN = token;
         state.headers = new Headers();
-        const { GET: readPatients } = load('../../app/api/v1/patients/route.ts') as typeof import('../../app/api/v1/patients/route');
-        const response = await readPatients(new Request('http://127.0.0.1/api/v1/patients', {
+        const local = await requireSessionOrLocalToken(new Request('http://127.0.0.1/api/system/network-overview', {
             headers: { Authorization: `Bearer ${token}` },
         }));
-        assert.equal(response.status, 200);
+        assert.equal(local?.authChannel, 'system');
     } finally {
         if (originalToken === undefined) delete process.env.MEDIFLOW_LOCAL_API_TOKEN;
         else process.env.MEDIFLOW_LOCAL_API_TOKEN = originalToken;

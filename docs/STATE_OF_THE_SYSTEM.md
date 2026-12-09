@@ -201,9 +201,9 @@ sensibile.
 
 Il cockpit è l’ingresso web ufficiale, senza selettori di shell o preview
 profiles persistiti. Lume e il contratto DTCG sono attivi nei sorgenti, mentre Vetro Clinico resta il riferimento storico e transitorio;
-non viene dichiarata una parità estetica completa. Il contratto locale
-`/api/v1/*`, con OpenAPI a presidio della parte stabile, permette ai client di
-condividere le operazioni senza possedere un altro database autorevole.
+non viene dichiarata una parità estetica completa. Sotto `/api/v1/` resta
+soltanto `/api/v1/network/*`, con OpenAPI a presidio della parte stabile: le
+route locali non `network` sono state rimosse con WUL-987.
 La modalità `network-home-base` è una scelta esplicita su rete fidata:
 abilita `/api/v1/network/*` per dispositivi paired e scritture versionate
 circoscritte a profilo/status, diario, terapie, checkup, osservazioni e
@@ -412,7 +412,6 @@ attribuite alle revisioni precedenti, non una nuova attestazione della 0.8.6.
 | --- | --- | --- | --- |
 | Web app locale | Primaria | Cartella e attività ambulatoriali sul Mac; root Kree8 e route locali, senza attestazione di deployment clinico | HTTP localhost, sessione web |
 | `/api/*` | Runtime web | CRUD, auth, proxy locali, sistema | Session cookie |
-| `/api/v1/*` | Contratto locale/shared | Client native e superfici stabili | Bearer token locale, TLS proxy |
 | `/api/v1/network/*` | First slice home-base | Lista/dettaglio pazienti e write limitati/versionati su profilo/status, diario, terapie, checkup e osservazioni da device paired | Credenziale device + sessione operatore |
 | macOS Apple shell | Implementata; seguito nativo separato | Fronte nativo piu maturo: shell Apple/home-base, workspace paziente condiviso, runtime panel e store locale verificabile; Lume e consegnata nella card clinica opaca, mentre le altre superfici restano in migrazione | Firma/notarizzazione esplicite, Ollama/MLX non app-managed |
 | `MediFlowCore` tri-OS | Prove storiche tri-OS | Core Swift condiviso per logica clinica, cifratura, contratti, filtri, conflict handling, clinical scales e SQLite locale | CI Linux/macOS/Windows; non equivale a app complete Windows/Linux |
@@ -486,9 +485,8 @@ riferimenti agli allegati sono accettati solo se sigillati e validati dal
 client. Hard delete, sincronizzazione e campi AI o derivati da documenti
 restano bloccati.
 
-Le risorse condivise `/api/v1/patients/{id}/entries*`,
-`/api/v1/patients/{id}/therapies*`, `/api/v1/patients/{id}/checkups*` e
-`/api/v1/patients/{id}/observations*` mantengono, per web e native, semantica
+Le risorse Web `/api/entries*`, `/api/therapies*`, `/api/checkups*` e
+`/api/observations*` mantengono semantica
 reversibile e versionata: PUT figli con controllo di versione e `409` sul
 conflitto, lista attiva per default, `includeDeleted=true` per i tombstone e
 DELETE sempre come soft-delete. L’audit distingue eliminazione e

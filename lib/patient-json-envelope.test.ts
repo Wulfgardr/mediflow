@@ -31,7 +31,6 @@ function shim(name: string, source: string) {
 }
 const auth = shim('auth.cjs', `const s=globalThis[Symbol.for(${JSON.stringify(`c05-auth-${dataDir}`)})];
 exports.requireSession=async()=>s.web?({id:'synthetic-web',userId:'c05-user',role:'admin',authChannel:'web'}):null;
-exports.requireLocalApiActorSession=async()=>({id:'local-api',userId:'local-api',role:'admin',archiveGeneration:s.generation});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = shim('token.cjs', `const s=globalThis[Symbol.for(${JSON.stringify(`c05-auth-${dataDir}`)})];
@@ -81,7 +80,6 @@ const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db
 openDbServer();
 const archiveGeneration = state.generation = bindSyntheticArchiveSessions('synthetic-web');
 const web = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
-const v1 = load('../app/api/v1/patients/[id]/route.ts') as typeof import('../app/api/v1/patients/[id]/route.ts');
 const native = load('../app/api/v1/network/patients/[id]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
 
@@ -117,7 +115,7 @@ function snapshot() {
     };
 }
 
-type Route = typeof web | typeof v1 | typeof native;
+type Route = typeof web | typeof native;
 function requestFor(route: Route, body: string) {
     const networkHeaders = route === native && state.authority
         ? Object.fromEntries(state.authority.request.headers.entries()) : {};
@@ -125,7 +123,6 @@ function requestFor(route: Route, body: string) {
         method: 'PUT', headers: {
             ...networkHeaders,
             'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
-            'authorization': route === v1 ? 'Bearer c05-synthetic-token' : '',
             'x-request-id': 'c05-synthetic-request',
         }, body,
     });
@@ -140,7 +137,7 @@ const rejected = [
     ['boolean', 'true'], ['malformed', '{"version":'], ['empty', ''],
 ] as const;
 
-for (const [name, route] of [['web', web], ['v1', v1], ['network', native]] as const) {
+for (const [name, route] of [['web', web], ['network', native]] as const) {
     for (const [caseName, raw] of rejected) {
         test(`${name} rejects ${caseName} JSON envelope with 400 and no state/audit change`, async () => {
             reset();
@@ -164,7 +161,6 @@ for (const [name, route] of [['web', web], ['v1', v1], ['network', native]] as c
         reset();
         const before = snapshot();
         if (name === 'web') state.web = false;
-        else if (name === 'v1') state.v1 = false;
         else state.network = false;
         const request = requestFor(route, '{"version":3,"firstName":"Poison"}');
         Object.defineProperty(request, 'json', { value: () => { throw new Error('poison-json-read'); } });
@@ -196,7 +192,6 @@ test('network JSON over its existing 4 MiB limit stays 413 before mutation', asy
 
 
 const webCreate = load('../app/api/patients/route.ts');
-const v1Create = load('../app/api/v1/patients/route.ts');
 const nativeCreate = load('../app/api/v1/network/patients/route.ts');
 const cap = 4_194_304;
 const fullSnapshot = () => ({ patients: sql.prepare('SELECT * FROM patients ORDER BY id').all(),
@@ -223,7 +218,7 @@ for (const missingScope of [false, true]) test(`network PUT rejects ${missingSco
     assert.deepEqual(fullSnapshot(), before);
 });
 
-for (const [name, item, collection] of [['web', web, webCreate], ['v1', v1, v1Create], ['network', native, nativeCreate]] as const) {
+for (const [name, item, collection] of [['web', web, webCreate], ['network', native, nativeCreate]] as const) {
     for (const method of ['POST', 'PUT', 'DELETE'] as const) {
         const invoke = (request: Request) => {
             if (name === 'network' && state.authority) {

@@ -8,11 +8,13 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
 const USERNAME = process.env.E2E_USERNAME || 'admin';
 const PIN = process.env.E2E_PIN || '1234';
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 const REPORT_PATH = resolveReportPath();
 const READ_CAPABILITY = 'network.replica.readonly-patients';
 const WRITE_CAPABILITY = 'network.replica.write-patient-profile';
@@ -229,20 +231,19 @@ test('disabling home-base mode makes paired-client tokens inert until re-enabled
     }
 });
 
-test('canonical profile update keeps Web, token-only and paired wire with caller-key replay protected by CAS', async () => {
+test('canonical profile update keeps Web and paired wire with caller-key replay protected by CAS', async () => {
     await assertServerReady();
     const ambulatoryId = await resolveDefaultAmbulatoryId();
     await enableHomeBaseMode();
     const login = await loginWithWebAuthControl(BASE_URL, { username: USERNAME, password: PIN });
     assert.equal(login.response.status, 200);
     const client = await pairClient([READ_CAPABILITY, WRITE_CAPABILITY], 'Synthetic canonical dispatcher');
-    for (const surface of ['web', 'local-v1', 'paired']) {
+    for (const surface of ['web', 'paired']) {
         const patientId = await createSeedPatient(ambulatoryId);
-        const pathname = `${surface === 'web' ? '/api' : surface === 'local-v1' ? '/api/v1' : '/api/v1/network'}/patients/${patientId}`;
-        const headers = surface === 'local-v1' ? localApiHeaders() : surface === 'web' ? login.webHeaders
-            : { ...login.webHeaders, ...pairedHeaders(client) };
+        const pathname = `${surface === 'web' ? '/api' : '/api/v1/network'}/patients/${patientId}`;
+        const headers = surface === 'web' ? login.webHeaders : { ...login.webHeaders, ...pairedHeaders(client) };
         try {
-            const before = await request('GET', `/api/v1/patients/${patientId}`, { headers: localApiHeaders() });
+            const before = await request('GET', `/api/patients/${patientId}`, { headers: login.webHeaders });
             assert.equal(before.response.status, 200);
             const body = { version: 1, notes: PHONE_ONE, idempotencyKey: 'synthetic-caller-key',
                 executionId: 'caller-execution', operationId: 'untrusted.operation', contractVersion: 99,
@@ -252,7 +253,7 @@ test('canonical profile update keeps Web, token-only and paired wire with caller
             assert.equal(first.response.status, 200, surface); assert.deepEqual(first.json, { success: true });
             const retry = await request('PUT', pathname, { headers: { ...headers, 'Idempotency-Key': body.idempotencyKey }, body });
             assert.equal(retry.response.status, 409, surface); assert.equal(retry.json?.code, 'VERSION_CONFLICT');
-            const detail = await request('GET', `/api/v1/patients/${patientId}`, { headers: localApiHeaders() });
+            const detail = await request('GET', `/api/patients/${patientId}`, { headers: login.webHeaders });
             assert.equal(detail.json.version, 2); assert.equal(detail.json.notes, PHONE_ONE);
             for (const field of Object.keys(before.json)) {
                 if (!['notes', 'version', 'updatedAt'].includes(field)) assert.deepEqual(detail.json[field], before.json[field], `${surface}:${field}`);
@@ -261,9 +262,8 @@ test('canonical profile update keeps Web, token-only and paired wire with caller
             assert.equal(audit.response.status, 200);
             const events = audit.json.filter(row => row.subjectRef === patientId);
             assert.equal(events.length, 1, surface); assert.deepEqual(events[0].redactedMetadata.changedFields, ['notes']);
-            assert.equal(events[0].actorType, surface === 'local-v1' ? 'system' : 'user');
-            if (surface === 'local-v1') assert.equal(events[0].actorRef, 'local-api');
-            assert.equal(events[0].sourceSurface, surface === 'local-v1' ? 'api' : surface === 'web' ? 'web' : 'native');
+            assert.equal(events[0].actorType, 'user');
+            assert.equal(events[0].sourceSurface, surface === 'web' ? 'web' : 'native');
             assert.ok(!JSON.stringify(events[0]).includes('forged-actor'));
             scenarioResults.push({ name: 'canonical profile dispatch', surface, updateStatus: first.response.status,
                 repeatStatus: retry.response.status, patientVersion: detail.json.version, updateAuditCount: events.length });
@@ -272,21 +272,14 @@ test('canonical profile update keeps Web, token-only and paired wire with caller
 });
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', {
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, {
         headers: localApiHeaders(),
     });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function resolveDefaultAmbulatoryId() {
-    const response = await request('GET', '/api/v1/ambulatories', {
-        headers: localApiHeaders(),
-    });
-    assert.equal(response.response.status, 200);
-    assert.ok(Array.isArray(response.json));
-    const defaultAmbulatory = response.json.find((item) => item.isDefault) ?? response.json[0];
-    assert.ok(defaultAmbulatory?.id, 'Expected at least one ambulatory in the smoke database');
-    return defaultAmbulatory.id;
+    return web.defaultAmbulatoryId();
 }
 
 async function setNetworkMode(value) {
@@ -334,18 +327,14 @@ async function pairClient(requestedCapabilities, deviceName) {
 async function createSeedPatient(ambulatoryId) {
     const patientId = crypto.randomUUID();
     const suffix = patientId.replace(/-/g, '').slice(0, 13).toUpperCase();
-    const response = await request('POST', '/api/v1/patients', {
-        headers: localApiHeaders(),
-        body: {
-            id: patientId,
-            firstName: 'Network',
-            lastName: 'Writer',
-            taxCode: syntheticTaxCode(suffix),
-            ambulatoryId,
-            notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2Utd3JpdGUtc21va2U=',
-            isAdi: false,
-            isArchived: false,
-        },
+    const response = await web.createPatient(ambulatoryId, {
+        id: patientId,
+        firstName: 'Network',
+        lastName: 'Writer',
+        taxCode: syntheticTaxCode(suffix),
+        notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2Utd3JpdGUtc21va2U=',
+        isAdi: false,
+        isArchived: false,
     });
 
     assert.equal(response.response.status, 201);
@@ -354,16 +343,7 @@ async function createSeedPatient(ambulatoryId) {
 }
 
 async function cleanupPatient(patientId) {
-    const detail = await request('GET', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-    });
-    if (detail.response.status !== 200) return;
-
-    const deletion = await request('DELETE', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-        body: { version: detail.json?.version },
-    });
-    assert.equal(deletion.response.status, 200);
+    await web.deletePatient(patientId);
 }
 
 function localApiHeaders() {

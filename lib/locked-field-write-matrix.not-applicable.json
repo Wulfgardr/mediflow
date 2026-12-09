@@ -180,8 +180,7 @@
         "POST prosthetics/catalog/commit",
         "POST prosthetics/catalog/documents",
         "POST prosthetics/catalog/preview",
-        "POST service-catalog",
-        "POST v1/drugs"
+        "POST service-catalog"
       ]
     },
     {
@@ -341,9 +340,6 @@
     "app/api/system/restore-patient/route.ts": {
       "patients": 1
     },
-    "app/api/v1/patients/route.ts": {
-      "patients": 1
-    },
     "lib/agent-visit-application.ts": {
       "patients": 1
     },
@@ -425,7 +421,6 @@
       "table": "patients",
       "methods": [
         "DELETE patients/[id]",
-        "DELETE v1/patients/[id]",
         "DELETE v1/network/patients/[id]"
       ],
       "fields": [
@@ -449,7 +444,6 @@
       "table": "entries",
       "methods": [
         "POST entries",
-        "POST v1/patients/[id]/entries",
         "POST v1/network/patients/[id]/entries"
       ],
       "fields": [
@@ -460,8 +454,7 @@
     {
       "table": "entries",
       "methods": [
-        "DELETE entries/[id]",
-        "DELETE v1/patients/[id]/entries/[entryId]"
+        "DELETE entries/[id]"
       ],
       "fields": [
         "title",
@@ -475,7 +468,6 @@
       "table": "therapies",
       "methods": [
         "POST therapies",
-        "POST v1/patients/[id]/therapies",
         "POST v1/network/patients/[id]/therapies"
       ],
       "fields": [
@@ -487,7 +479,6 @@
       "table": "therapies",
       "methods": [
         "PUT therapies/[id]",
-        "PUT v1/patients/[id]/therapies/[therapyId]",
         "PUT v1/network/patients/[id]/therapies/[therapyId]"
       ],
       "fields": [
@@ -498,8 +489,7 @@
     {
       "table": "therapies",
       "methods": [
-        "DELETE therapies/[id]",
-        "DELETE v1/patients/[id]/therapies/[therapyId]"
+        "DELETE therapies/[id]"
       ],
       "fields": [
         "motivation"
@@ -510,7 +500,6 @@
       "table": "checkups",
       "methods": [
         "POST checkups",
-        "POST v1/patients/[id]/checkups",
         "POST v1/network/patients/[id]/checkups"
       ],
       "fields": [
@@ -521,8 +510,7 @@
     {
       "table": "checkups",
       "methods": [
-        "DELETE checkups/[id]",
-        "DELETE v1/patients/[id]/checkups/[checkupId]"
+        "DELETE checkups/[id]"
       ],
       "fields": [
         "notes"
@@ -533,7 +521,6 @@
       "table": "observations",
       "methods": [
         "POST observations",
-        "POST v1/patients/[id]/observations",
         "POST v1/network/patients/[id]/observations"
       ],
       "fields": [
@@ -544,8 +531,7 @@
     {
       "table": "observations",
       "methods": [
-        "DELETE observations/[id]",
-        "DELETE v1/patients/[id]/observations/[observationId]"
+        "DELETE observations/[id]"
       ],
       "fields": [
         "notes"

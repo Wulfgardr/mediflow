@@ -40,8 +40,6 @@
     "**/*.mts",
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
-    ".next-api-v1-put-negative/types/**/*.ts",
-    ".next-api-v1-put-negative/dev/types/**/*.ts",
     ".next-legacy-clinical-writes/types/**/*.ts",
     ".next-legacy-clinical-writes/dev/types/**/*.ts",
     ".next-patient-concurrency/types/**/*.ts",

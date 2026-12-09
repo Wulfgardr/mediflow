@@ -5,6 +5,7 @@ import test from 'node:test';
 import Database from 'better-sqlite3';
 import { decryptData, encryptData, unwrapMasterKeyVersioned } from '../lib/security/security.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const proven = (headers, envelope) => ({ ...headers, 'x-mediflow-read-proofs': createHash('sha256').update(envelope).digest('hex') });
 
@@ -45,12 +46,13 @@ async function request(method, pathname, headers = {}, body) {
     return { status: response.status, json: raw ? JSON.parse(raw) : null };
 }
 
-test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads and stale replay', async (t) => {
-    const apiHeaders = { Authorization: `Bearer ${token}` };
-    const ambulatories = await request('GET', '/api/v1/ambulatories', apiHeaders);
-    assert.equal(ambulatories.status, 200);
+test('Web preserves encrypted notes, one commit/audit, lifecycle reads and stale replay', async (t) => {
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { Authorization: `Bearer ${token}` });
+    assert.equal(ready.status, 200);
     assert.equal(snapshot().patients.length, 0, 'The harness requires a fresh synthetic archive');
-    const ambulatoryId = ambulatories.json[0]?.id;
+    const db = new Database(databasePath, { readonly: true, fileMustExist: true });
+    const ambulatoryId = db.prepare('SELECT id FROM ambulatories WHERE is_default = 1 LIMIT 1').get()?.id;
+    db.close();
     assert.ok(ambulatoryId);
 
     const login = await loginWithWebAuthControl(baseUrl, { username, password });
@@ -61,7 +63,6 @@ test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads
     );
     const lanes = [
         { label: 'Web', base: '/api/patients', headers: login.webHeaders, actor: login.json.id, actorType: 'user', surface: 'web' },
-        { label: 'API v1', base: '/api/v1/patients', headers: apiHeaders, actor: 'local-api', actorType: 'system', surface: 'api' },
     ];
     const seal = async (plain) => {
         const encrypted = await encryptData(plain, masterKey);
@@ -78,21 +79,23 @@ test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads
         const plain = `SYNTHETIC WUL-574 ${label}: nota iniziale, accenti è à; seconda riga\nnessun dato reale.`;
         const notes = await seal(plain);
         const address = await seal(`SYNTHETIC WUL-574 ${label}: campo da conservare`);
-        const created = await request('POST', '/api/v1/patients', apiHeaders, {
+        const created = await request('POST', '/api/patients', login.webHeaders, {
             id, firstName: 'Synthetic', lastName: label,
-            taxCode: `SYN${id.replaceAll('-', '').slice(0, 11)}`,
-            ambulatoryId, notes, address, isArchived,
+            taxCode: `SYN${id.replaceAll('-', '').slice(0, 11)}`, notes, address,
         });
         assert.equal(created.status, 201);
         assert.deepEqual(created.json, { id });
-        return { id, plain, notes, address, isArchived, version: 1 };
+        if (!isArchived) return { id, plain, notes, address, isArchived, version: 1 };
+        const archivedNow = await request('PUT', `/api/patients/${id}`, login.webHeaders, { version: 1, isArchived: true });
+        assert.equal(archivedNow.status, 200);
+        return { id, plain, notes, address, isArchived, version: 2 };
     }
 
     const selected = await createFixture('selected');
     const other = await createFixture('other-patient');
     const archived = await createFixture('archived', true);
     const tombstone = await createFixture('tombstone');
-    const deleted = await request('DELETE', `/api/v1/patients/${tombstone.id}`, apiHeaders, { version: tombstone.version });
+    const deleted = await request('DELETE', `/api/patients/${tombstone.id}`, login.webHeaders, { version: tombstone.version });
     assert.equal(deleted.status, 200);
     const deletedRow = snapshot().patients.find(row => row.id === tombstone.id);
     assert.ok(deletedRow.deleted_at);
@@ -180,5 +183,5 @@ test('Web and API v1 preserve encrypted notes, one commit/audit, lifecycle reads
     }
     for (const fixture of [selected, other, archived]) await checkReads(fixture);
     await checkReads(tombstone, true);
-    t.diagnostic('Two encrypted updates, two attributable audit events, four stale replays and two tombstone denials verified on real HTTP/SQLite.');
+    t.diagnostic('One encrypted update, one attributable audit event, one stale replay and one tombstone denial verified on real HTTP/SQLite.');
 });

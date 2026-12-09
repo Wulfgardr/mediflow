@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
@@ -18,7 +19,7 @@ const PIN_KDF_ITERATIONS = { 1: 100_000, 2: 600_000 };
 const UNLOCK_KDF_ITERATIONS = 2_000_000;
 
 test('an account moves from its PIN to a passphrase, the PIN stops opening it, and the recovery key sets a new passphrase', async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { Authorization: `Bearer ${LOCAL_API_TOKEN}` } });
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { Authorization: `Bearer ${LOCAL_API_TOKEN}` } });
     assert.equal(ready.response.status, 200);
 
     assert.deepEqual((await check()).unlock, { credential: 'pin' });

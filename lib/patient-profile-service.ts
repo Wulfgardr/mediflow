@@ -10,7 +10,6 @@ import { createPatientProfileUpdateCommand, createPatientProfileUpdateExecution,
 import type { PatientProfileUpdateEnvelope } from './patient-profile-update-contract';
 import { NextResponse } from 'next/server';
 import { requireSession, unauthorizedResponse, forbiddenResponse } from '@/lib/security/server-auth';
-import { requireLocalApiToken } from '@/lib/security/local-api-auth';
 import { requireAccountSession } from '@/lib/security/paired-native-session';
 import { authenticateNetworkPairedClient } from '@/lib/network-home-base-server';
 import { getNetworkModeGateResponse, resolveNetworkScope, requireNetworkCapabilityContext } from '@/lib/network-write-context';
@@ -56,7 +55,7 @@ import { archiveWriteRequestDenial } from './security/archive-write-request';
 
 type PatientRecord = typeof patients.$inferSelect;
 export type PatientProfileReadInput = Readonly<{ request: Request } & (
-    | { projection: 'web' | 'api-v1' | 'network'; patientId: () => Promise<string | null> }
+    | { projection: 'web' | 'network'; patientId: () => Promise<string | null> }
     | { projection: 'network-fse'; patientId: () => string | null }
 )>;
 export type PatientProfileReadResult =
@@ -69,13 +68,6 @@ type Admission =
 
 async function admitProfileRead(input: PatientProfileReadInput, consume: (admitted: Extract<Admission, { ok: true }>, patientId: string | null) => PatientProfileReadResult): Promise<PatientProfileReadResult> {
     const operation = PATIENT_PROFILE_READ_OPERATION;
-    if (input.projection === 'api-v1') {
-        const denial = requireLocalApiToken(input.request);
-        if (denial) return { ok: false, response: denial };
-        const patientId = await input.patientId();
-        return consume({ ok: true, actor: { kind: 'local-service', ref: 'local-api', role: null, channel: 'local-token' },
-            purpose: operation.purpose, scope: { kind: 'local' } }, patientId);
-    }
     if (input.projection === 'web') {
         const session = await requireSession();
         if (!session) return { ok: false, response: unauthorizedResponse() };
@@ -168,12 +160,6 @@ export async function readPatientProfile(input: PatientProfileReadInput): Promis
         } : null;
         const snapshot = query ? queryPatientProfile(query, input.projection === 'web') : null;
         const scopeAmbulatoryId = admitted.scope.kind === 'ambulatory' ? admitted.scope.ambulatoryId : null;
-        if (input.projection === 'api-v1' && snapshot) {
-            const profile = { ...snapshot };
-            Reflect.deleteProperty(profile, 'deletedAt');
-            Reflect.deleteProperty(profile, 'deletionReason');
-            return { ok: true, profile, scopeAmbulatoryId };
-        }
         return { ok: true, profile: snapshot, scopeAmbulatoryId };
     });
 }
@@ -692,7 +678,6 @@ export async function updatePatientProfile(
     context: PatientProfileUpdateContext,
     body: Record<string, unknown>,
 ): Promise<PatientUpdateOperationResult | { status: 400; value: { error: string } }> {
-    // Web/v1 retain their existing 404-before-field-validation precedence.
     // Paired input is normalized before its final asynchronous scope admission.
     if (context.scopeAmbulatoryId === undefined) {
         const existing = await dbServer.select({ id: patients.id }).from(patients)

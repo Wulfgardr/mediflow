@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3508';
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
@@ -53,41 +54,38 @@ function readBack(patientId) {
     } finally { fresh.close(); }
 }
 
-test('real cookie Web and local token diary writes are audited; 4 MiB + 1 returns 413', async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { authorization: `Bearer ${token}` } });
+test('real cookie Web diary writes are audited; 4 MiB + 1 returns 413', async () => {
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(ready.status, 200);
     const ambulatory = writer.prepare('SELECT id FROM ambulatories WHERE is_default=1 LIMIT 1').get();
     assert.ok(ambulatory);
     const login = await loginWithWebAuthControl(baseUrl, { username, password: pin });
     assert.equal(login.response.status, 200);
     assert.ok(login.webHeaders);
-    for (const surface of ['web', 'v1']) {
-        const patientId = randomUUID();
-        const entryId = randomUUID();
-        seedPatient(patientId, ambulatory.id);
-        const headers = surface === 'web' ? { ...login.webHeaders } : { authorization: `Bearer ${token}` };
-        const route = surface === 'web' ? '/api/entries' : `/api/v1/patients/${patientId}/entries`;
-        const body = { id: entryId, ...(surface === 'web' ? { patientId } : {}), type: 'note',
-            title: 'ENC:dGl0bGVpdg==:dGl0bGVjaXBoZXI=', content: 'ENC:Y29udGVudGl2:Y29udGVudGNpcGhlcg==',
-            date: '2026-05-02T09:00:00.000Z' };
-        const before = readBack(patientId);
-        const raw = JSON.stringify(body);
-        const oversized = `${raw}${' '.repeat(4_194_305 - Buffer.byteLength(raw, 'utf8'))}`;
-        const denied = await request('POST', route, { headers, rawBody: oversized });
-        assert.equal(denied.status, 413);
-        assert.deepEqual(readBack(patientId), before);
-        const created = await request('POST', route, { headers, body });
-        assert.equal(created.status, 201);
-        const after = readBack(patientId);
-        assert.equal(after.entries.length, 1);
-        assert.equal(after.audit.length, 1);
-        assert.equal(after.audit[0].subject_ref, entryId);
-        assert.equal(after.audit[0].event_type, 'entry.created');
-        assert.equal(after.audit[0].actor_type, surface === 'web' ? 'user' : 'system');
-        assert.equal(after.audit[0].source_surface, surface === 'web' ? 'web' : 'api');
-        assert.deepEqual(after.membership, before.membership);
-        observations.push({ surface, oversizedStatus: denied.status, createStatus: created.status,
-            entryVersion: after.entries[0].version, auditCount: after.audit.length,
-            sourceSurface: after.audit[0].source_surface });
-    }
+    const patientId = randomUUID();
+    const entryId = randomUUID();
+    seedPatient(patientId, ambulatory.id);
+    const headers = { ...login.webHeaders };
+    const body = { id: entryId, patientId, type: 'note',
+        title: 'ENC:dGl0bGVpdg==:dGl0bGVjaXBoZXI=', content: 'ENC:Y29udGVudGl2:Y29udGVudGNpcGhlcg==',
+        date: '2026-05-02T09:00:00.000Z' };
+    const before = readBack(patientId);
+    const raw = JSON.stringify(body);
+    const oversized = `${raw}${' '.repeat(4_194_305 - Buffer.byteLength(raw, 'utf8'))}`;
+    const denied = await request('POST', '/api/entries', { headers, rawBody: oversized });
+    assert.equal(denied.status, 413);
+    assert.deepEqual(readBack(patientId), before);
+    const created = await request('POST', '/api/entries', { headers, body });
+    assert.equal(created.status, 201);
+    const after = readBack(patientId);
+    assert.equal(after.entries.length, 1);
+    assert.equal(after.audit.length, 1);
+    assert.equal(after.audit[0].subject_ref, entryId);
+    assert.equal(after.audit[0].event_type, 'entry.created');
+    assert.equal(after.audit[0].actor_type, 'user');
+    assert.equal(after.audit[0].source_surface, 'web');
+    assert.deepEqual(after.membership, before.membership);
+    observations.push({ surface: 'web', oversizedStatus: denied.status, createStatus: created.status,
+        entryVersion: after.entries[0].version, auditCount: after.audit.length,
+        sourceSurface: after.audit[0].source_surface });
 });
