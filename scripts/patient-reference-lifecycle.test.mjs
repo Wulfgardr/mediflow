@@ -31,7 +31,7 @@ function fixture(t) {
         'server-only': {}, '../db-server': databasePort, '../../db-server': databasePort,
     };
     const allowed = new Set([PORTABLE, 'lib/schema.ts', 'lib/patient-lifecycle.ts', 'lib/version-concurrency.ts',
-        'lib/ai-treatment-reasoning-kill-switch.ts', 'lib/ai-lane-kill-switch.ts', 'lib/ai-function-availability.ts']);
+        'lib/ai-lane-kill-switch.ts', 'lib/ai-function-availability.ts']);
     const cache = new Map();
     function load(relative) {
         assert.ok(allowed.has(relative), `unexpected production import: ${relative}`);

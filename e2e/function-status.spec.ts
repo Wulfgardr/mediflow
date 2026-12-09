@@ -18,7 +18,7 @@ test('function configuration is authenticated, complete and distinguishes failed
     await page.unroute('**/api/system/function-status');
     await panel.getByRole('button', { name: 'Rileggi stato', exact: true }).click();
     await expect(panel).toContainText('Configurazione letta il');
-    await expect(panel.locator('[data-testid^="function-state-"]')).toHaveCount(6);
+    await expect(panel.locator('[data-testid^="function-state-"]')).toHaveCount(5);
     await expect(panel.getByTestId('function-state-icd11')).toHaveCount(0);
     const completeStatus = await documentRequests(page).get('/api/system/function-status');
     expect(completeStatus.status()).toBe(200);

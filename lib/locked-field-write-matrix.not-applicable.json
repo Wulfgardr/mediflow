@@ -25,8 +25,6 @@
         "POST ai/smart-import/ingest",
         "POST ai/smart-import/preview",
         "POST ai/smart-import/selection",
-        "POST ai/treatment-reasoning/ingest",
-        "POST ai/treatment-reasoning/preview",
         "POST attachments/[id]/local-extraction",
         "DELETE attachments/[id]/local-extraction",
         "POST attachments/[id]/ocr-replay",

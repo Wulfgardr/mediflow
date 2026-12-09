@@ -18,7 +18,7 @@ const observability = { schemaVersion: 'mediflow.ai.fabric-observability.v1', fa
     observations: FABRIC_VENUES.map(venue => ({ venue, state: 'unknown', reason: 'not_probed' })) };
 parseFabricSnapshotPair(status, observability);
 const functions = buildFunctionStatus({ platform: 'synthetic',
-    enabled: { patient_insight: false, smart_import: false, document_synthesis: false, treatment_reasoning: false },
+    enabled: { patient_insight: false, smart_import: false, document_synthesis: false },
     ollamaLifecycle: 'missing', clinicalBinding: { state: 'unavailable', model: null },
     who: 'disabled' }, '2026-10-27T00:00:00.000Z');
 const preferences = readFunctionModelPreferences({ settings: {}, ollamaLifecycle: { status: 'denied', reason: 'missing' } }, 'v2');

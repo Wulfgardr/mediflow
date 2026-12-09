@@ -11,7 +11,6 @@ import * as aiInsightSettings from '../ai-insight-settings';
 import * as patientInsightKillSwitch from '../ai-patient-insight-kill-switch';
 import * as documentSynthesisKillSwitch from '../ai-document-synthesis-kill-switch';
 import * as smartImportKillSwitch from '../ai-smart-import-kill-switch';
-import * as treatmentReasoningKillSwitch from '../ai-treatment-reasoning-kill-switch';
 import * as documentRouterControlFlow from '../domain/documents/document-router-control-flow';
 import type { useAiSettingsController } from './use-ai-settings-controller';
 
@@ -52,7 +51,6 @@ export function harness(events: EventTarget) {
         '@/lib/ai-patient-insight-kill-switch': patientInsightKillSwitch,
         '@/lib/ai-document-synthesis-kill-switch': documentSynthesisKillSwitch,
         '@/lib/ai-smart-import-kill-switch': smartImportKillSwitch,
-        '@/lib/ai-treatment-reasoning-kill-switch': treatmentReasoningKillSwitch,
         '@/lib/domain/documents/document-router-control-flow': documentRouterControlFlow,
     };
     runInNewContext(compiled.outputText, { module: testModule, exports: testModule.exports, window: events,

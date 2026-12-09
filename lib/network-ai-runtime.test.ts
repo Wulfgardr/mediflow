@@ -16,7 +16,6 @@ test('resolveNetworkAiRuntimeKillSwitches is fail-closed for absent and unknown 
         aiPatientInsightKillSwitch: 'enabled',
         aiDocumentSynthesisKillSwitch: 'unexpected',
         aiSmartImportKillSwitch: 'enabled',
-        aiTreatmentReasoningKillSwitch: 'garbage',
     }), {
         patientInsight: 'enabled',
         documentSynthesis: 'disabled',
@@ -66,7 +65,6 @@ test('deriveNetworkAiRuntimeSummary keeps AI local while the node stays local-on
         'patient-insight',
         'smart-import',
         'document-synthesis',
-        'treatment-reasoning',
     ]);
     assert.deepEqual(summary.killSwitches, {
         patientInsight: 'disabled',

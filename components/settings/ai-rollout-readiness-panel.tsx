@@ -15,8 +15,7 @@ type RolloutLane =
 type RolloutLocalControlLane =
     | 'patient_insight'
     | 'smart_import'
-    | 'document_synthesis'
-    | 'treatment_reasoning';
+    | 'document_synthesis';
 
 type RolloutArtifactPayload = {
     lanes: Array<{
@@ -56,7 +55,7 @@ const LANE_META: Record<RolloutLane, { label: string; description: string }> = {
 };
 const LOCAL_CONTROL_LABELS: Record<RolloutLocalControlLane, string> = {
     patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita',
-    document_synthesis: 'Sintesi dei documenti', treatment_reasoning: 'Revisione del trattamento',
+    document_synthesis: 'Sintesi dei documenti',
 };
 const STATUS_LABELS: Record<RolloutStatus | 'missing', string> = {
     'shadow-ready': 'Solo osservazione · non uso clinico',
@@ -178,7 +177,7 @@ export default function AiRolloutReadinessPanel() {
                                 </p>
                             </div>
                             <p className={styles.muted} data-testid="ai-rollout-local-control-summary">
-                                {formatCountLabel(disabledControlsCount, 'funzione spenta', 'funzioni spente')} su {localControls.length} nelle impostazioni. Ragionamento terapeutico: Non disponibile in questa versione.
+                                {formatCountLabel(disabledControlsCount, 'funzione spenta', 'funzioni spente')} su {localControls.length} nelle impostazioni.
                             </p>
                         </div>
                         <div className={styles.rows}>
@@ -190,7 +189,7 @@ export default function AiRolloutReadinessPanel() {
                                             : styles.critical)}
                                     data-testid={`ai-rollout-local-control-${control.lane}`}>
                                     <p className={styles.title}>{LOCAL_CONTROL_LABELS[control.lane]}</p>
-                                    <p>{control.lane === 'treatment_reasoning' ? 'Non disponibile in questa versione. ' : ''}{control.state === 'enabled' ? 'Non spenta nelle impostazioni' : 'Spenta nelle impostazioni'}</p>
+                                    <p>{control.state === 'enabled' ? 'Non spenta nelle impostazioni' : 'Spenta nelle impostazioni'}</p>
                                     <details>
                                         <summary className={DISCLOSURE_SUMMARY_CLASS}>Dettagli per l’assistenza</summary>
                                         <p>{control.label} · <code>{control.key}</code> · <code>{control.state}</code></p>
