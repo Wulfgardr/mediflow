@@ -197,7 +197,7 @@ final class ClinicalWorkspaceCapabilitiesStore: ObservableObject {
             territorialPacks = nil
             availableKeys.removeAll()
             loadedConnectionIdentity = nil
-            state = .unavailable("Collega l'home-base.")
+            state = .unavailable("Collega il computer.")
             return
         }
         let connectionIdentity = connection.identity
@@ -228,7 +228,7 @@ final class ClinicalWorkspaceCapabilitiesStore: ObservableObject {
                 state = .idle
                 return
             }
-            state = .failed("Impossibile verificare che cosa offre l'home-base: \(error.localizedDescription)")
+            state = .failed("Impossibile verificare che cosa offre il computer: \(error.localizedDescription)")
         }
     }
 
@@ -274,19 +274,19 @@ final class ClinicalWorkspaceCapabilitiesStore: ObservableObject {
         guard state == .loaded, !availableKeys.contains(key) else { return nil }
         switch key {
         case "network.replica.readonly-agenda":
-            return "L'home-base non offre ancora l'agenda. Aggiorna MediFlow sull'home-base."
+            return "Il computer non offre ancora l'agenda. Aggiorna MediFlow sul computer."
         case "network.replica.readonly-clinical-diary-global":
-            return "L'home-base non offre ancora il diario di tutti i pazienti. Aggiorna MediFlow sull'home-base."
+            return "Il computer non offre ancora il diario di tutti i pazienti. Aggiorna MediFlow sul computer."
         case "network.ambulatories.write":
-            return "L'home-base non offre la gestione ambulatori. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento."
+            return "Il computer non offre la gestione ambulatori. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento."
         case "network.replica.readonly-documents":
-            return "L'home-base non offre ancora l'archivio documenti. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento."
+            return "Il computer non offre ancora l'archivio documenti. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento."
         case "network.replica.write-documents":
-            return "L'home-base non offre il caricamento documenti. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento."
+            return "Il computer non offre il caricamento documenti. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento."
         case "network.compute.visit-draft":
-            return "L'home-base non offre ancora la bozza visita. Aggiorna MediFlow sull'home-base, poi ripeti l’abbinamento."
+            return "Il computer non offre ancora la bozza visita. Aggiorna MediFlow sul computer, poi ripeti l’abbinamento."
         default:
-            return "L'home-base non offre ancora questa sezione. Aggiorna MediFlow sull'home-base."
+            return "Il computer non offre ancora questa sezione. Aggiorna MediFlow sul computer."
         }
     }
 }
@@ -351,7 +351,7 @@ final class AgendaWorkspaceModel: ObservableObject {
         }
         #endif
         guard let connection = connectionProvider()?.readRequest else {
-            state = .unavailable("Collega l'home-base.")
+            state = .unavailable("Collega il computer.")
             return
         }
         state = .loading
@@ -460,7 +460,7 @@ final class GlobalDiaryWorkspaceModel: ObservableObject {
         }
         #endif
         guard let connection = connectionProvider()?.readRequest else {
-            state = .unavailable("Collega l'home-base.")
+            state = .unavailable("Collega il computer.")
             return
         }
         state = .loading
@@ -557,7 +557,7 @@ final class PopulationAnalyticsWorkspaceModel: ObservableObject {
         }
         #endif
         guard let connection = connectionProvider()?.readRequest else {
-            state = .unavailable("Collega l'home-base.")
+            state = .unavailable("Collega il computer.")
             return
         }
         state = .loading
@@ -633,7 +633,7 @@ final class ClinicalScalesCatalogModel: ObservableObject {
         invalidateReadContext()
         let generation = requestGeneration
         guard let connection = connectionProvider()?.readRequest else {
-            state = .unavailable("Collega l'home-base.")
+            state = .unavailable("Collega il computer.")
             return
         }
         state = .loading
@@ -720,9 +720,9 @@ struct ClinicalCapabilityGateView: View {
         if let message = store.unavailableMessage(for: capability) { return message }
         switch store.state {
         case .failed(let message), .unavailable(let message): return message
-        case .loading: return "Verifica dell'home-base in corso."
-        case .idle: return "Collega l'home-base."
-        case .loaded: return "L'home-base non offre ancora questa sezione. Aggiorna MediFlow sull'home-base."
+        case .loading: return "Verifica del computer in corso."
+        case .idle: return "Collega il computer."
+        case .loaded: return "Il computer non offre ancora questa sezione. Aggiorna MediFlow sul computer."
         }
     }
 }
@@ -811,7 +811,7 @@ struct AgendaWorkspaceView: View {
         #if DEBUG
         .safeAreaInset(edge: .bottom) {
             if AppleFoundationDemoMode.isDemoDataset {
-                Text("Dati sintetici di esempio · Nessuna lettura dall’home-base")
+                Text("Dati sintetici di esempio · Nessuna lettura dal computer")
                     .chartMetadata().padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PlatformColors.chartCardSurface)
             }
@@ -925,7 +925,7 @@ struct GlobalDiaryWorkspaceView: View {
                             Text("\(row.item.patientName) · \(row.item.patientCode)").chartMetadata()
                             Text("\(row.type) · \(ClinicalDatePresentation.timestamp.string(from: row.date))").chartMetadata()
                             if row.lockedFields.contains(.content) {
-                                Text("Contenuto cifrato non leggibile con la chiave di questa sessione. La voce esiste sull'home-base.")
+                                Text("Contenuto cifrato non leggibile con la chiave di questa sessione. La voce esiste sul computer.")
                                     .chartMetadata()
                                     .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityIdentifier("global-diary-content-locked-\(row.id)")
@@ -1043,7 +1043,7 @@ struct PopulationAnalyticsWorkspaceView: View {
         #if DEBUG
         .safeAreaInset(edge: .bottom) {
             if AppleFoundationDemoMode.isDemoDataset {
-                Text("Dati sintetici di esempio · Nessuna lettura dall’home-base")
+                Text("Dati sintetici di esempio · Nessuna lettura dal computer")
                     .chartMetadata().padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PlatformColors.chartCardSurface)
             }

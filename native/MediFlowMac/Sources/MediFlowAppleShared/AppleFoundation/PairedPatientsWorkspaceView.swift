@@ -466,7 +466,7 @@ struct PairedPatientsWorkspaceView: View {
             }
             Button("Mantieni contenuto", role: .cancel) {}
         } message: {
-            Text("Il campo contiene gia testo. Il template S/O/A/P sostituisce il contenuto corrente.")
+            Text("Il campo contiene già testo. Il template S/O/A/P sostituisce il contenuto corrente.")
         }
     }
 
@@ -484,7 +484,7 @@ struct PairedPatientsWorkspaceView: View {
             }
             Button("Mantieni", role: .cancel) {}
         } message: {
-            Text("La terapia resta nello storico come annullata. Nessun hard delete viene eseguito dal client mobile.")
+            Text("La terapia resta nello storico come annullata.")
         }
         .confirmationDialog(
             "Annullare questo controllo?",
@@ -498,7 +498,7 @@ struct PairedPatientsWorkspaceView: View {
             }
             Button("Mantieni", role: .cancel) {}
         } message: {
-            Text("Il controllo resta nello storico come annullato. Nessun hard delete viene eseguito dal client mobile.")
+            Text("Il controllo resta nello storico come annullato.")
         }
         .confirmationDialog(
             "Annullare questa osservazione?",
@@ -512,7 +512,7 @@ struct PairedPatientsWorkspaceView: View {
             }
             Button("Mantieni", role: .cancel) {}
         } message: {
-            Text("L'osservazione resta nello storico come annullata. Nessun hard delete viene eseguito dal client mobile.")
+            Text("L'osservazione resta nello storico come annullata.")
         }
     }
 
@@ -1597,7 +1597,7 @@ struct PairedPatientsWorkspaceView: View {
                 Text(model.reconciliationLine)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button("Ricollega home-base") {
+                Button("Ricollega il computer") {
                     Task { await model.loadPatients() }
                 }
                 .frame(minHeight: 44)

@@ -51,7 +51,7 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
     func testScalePatientPickerSaysWhyItHasNoPatients() async {
         let disconnected = ClinicalScalesCatalogModel(connectionProvider: { nil })
         await disconnected.load()
-        XCTAssertEqual(disconnected.pickerContent, .message("Collega l'home-base."))
+        XCTAssertEqual(disconnected.pickerContent, .message("Collega il computer."))
         XCTAssertFalse(disconnected.canRetry, "nothing to retry until a home-base is connected")
 
         let failing = ClinicalScalesCatalogModel(connectionProvider: {
@@ -75,7 +75,7 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
         await unavailable.loadIfNeeded(using: connection(S6MockDataSource(details: details(detail(id: "p1")))))
         let agendaMessage = unavailable.unavailableMessage(for: "network.replica.readonly-agenda")
         XCTAssertTrue(agendaMessage?.contains("agenda") == true, "the message names the missing section")
-        XCTAssertTrue(agendaMessage?.hasSuffix("Aggiorna MediFlow sull'home-base.") == true, "the message ends on the next step")
+        XCTAssertTrue(agendaMessage?.hasSuffix("Aggiorna MediFlow sul computer.") == true, "the message ends on the next step")
         XCTAssertFalse(agendaMessage?.contains("network.") ?? true, "no internal capability key on screen")
         XCTAssertFalse(agendaMessage?.contains("capability") ?? true, "no internal jargon on screen")
         let failing = AgendaWorkspaceModel(connectionProvider: { self.connection(S6MockDataSource(details: self.details(self.detail(id: "p1")), shouldFail: true)) })
@@ -260,12 +260,12 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
         // Agenda is actually in when no home-base is connected, and it is the
         // state demo mode leaves it in while forcing the capability gate open.
         let unread = ClinicalWorkspaceSectionContent(
-            state: .unavailable("Collega l'home-base."),
+            state: .unavailable("Collega il computer."),
             isEmpty: true,
             idleMessage: "Agenda non ancora letta.",
             emptyMessage: "Nessuna visita pianificata."
         )
-        XCTAssertEqual(unread, .message("Collega l'home-base."))
+        XCTAssertEqual(unread, .message("Collega il computer."))
         XCTAssertNotEqual(unread, .message("Nessuna visita pianificata."))
 
         let neverStarted = ClinicalWorkspaceSectionContent(
@@ -311,13 +311,13 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
     func testAgendaWithoutAConnectionSaysSoInsteadOfClaimingNoAppointments() async {
         let model = AgendaWorkspaceModel(connectionProvider: { nil })
         await model.load()
-        XCTAssertEqual(model.state, .unavailable("Collega l'home-base."))
+        XCTAssertEqual(model.state, .unavailable("Collega il computer."))
         XCTAssertEqual(
             ClinicalWorkspaceSectionContent(
                 state: model.state, isEmpty: model.rows.isEmpty,
                 idleMessage: "Agenda non ancora letta.", emptyMessage: "Nessuna visita pianificata."
             ),
-            .message("Collega l'home-base.")
+            .message("Collega il computer.")
         )
     }
 

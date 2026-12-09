@@ -97,9 +97,6 @@ struct PairedPatientTherapiesSection: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createTherapyForSelectedPatient() } }
                 )
-                Text("Solo campi non-IA. Nessuna prescrizione SISS nativa o coda offline.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }
