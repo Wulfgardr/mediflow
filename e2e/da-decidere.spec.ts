@@ -532,7 +532,7 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
     await captureVisitDecision(page, info, 'wul-976-tieni-esito');
 
     const transcript = section.locator('details').filter({ hasText: 'Trascrizione sintetica rimasta.' });
-    if (!await transcript.getAttribute('open')) await transcript.locator('summary').click();
+    if (await transcript.getAttribute('open') === null) await transcript.locator('summary').click();
     await page.route('**/api/agent-mandates/incoming/items', route => route.abort('internetdisconnected'), { times: 1 });
     const keepTranscript = transcript.getByRole('button', { name: 'Tieni', exact: true });
     await keepTranscript.click();
