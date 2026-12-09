@@ -401,13 +401,11 @@
   },
   "app/settings/agenti/page.tsx": {
     "empty-catch": 1,
-    "no-misused-promises": 3,
     "no-unchecked-indexed-access": 11,
     "type-assertion": 5
   },
   "app/settings/ai/funzioni/page.tsx": {
     "no-misused-promises": 2,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "app/settings/ai/modelli/page.tsx": {
@@ -425,9 +423,6 @@
   },
   "app/settings/profilo/page.tsx": {
     "exact-optional-property-types": 1
-  },
-  "app/settings/sviluppo/page.tsx": {
-    "no-misused-promises": 1
   },
   "app/settings/zona-pericolo/page.tsx": {
     "catch-discards-error": 2,
@@ -1619,7 +1614,7 @@
     "type-assertion": 1
   },
   "e2e/settings-account-composition.spec.ts": {
-    "no-unchecked-indexed-access": 95
+    "no-unchecked-indexed-access": 93
   },
   "e2e/settings-agent-local-kit.spec.ts": {
     "type-assertion": 1
@@ -1636,7 +1631,7 @@
     "type-assertion": 1
   },
   "e2e/settings-functions-composition.spec.ts": {
-    "no-unchecked-indexed-access": 37
+    "no-unchecked-indexed-access": 34
   },
   "e2e/settings-index.spec.ts": {
     "no-unchecked-indexed-access": 86,
@@ -1646,8 +1641,8 @@
     "type-assertion": 2
   },
   "e2e/settings-maintenance-composition.spec.ts": {
-    "no-unchecked-indexed-access": 86,
-    "type-assertion": 7
+    "no-unchecked-indexed-access": 78,
+    "type-assertion": 5
   },
   "e2e/settings-navigation.spec.ts": {
     "no-unchecked-indexed-access": 4
