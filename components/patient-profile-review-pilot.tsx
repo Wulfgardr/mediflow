@@ -250,7 +250,3 @@ export function PatientProfileNotesReview({ patientId, mode }: Readonly<{ patien
         <a className="block underline" href={`/patients/${encodeURIComponent(patientId)}/modules`}>Torna alla cartella</a>
     </section>;
 }
-
-export function PatientProfileReviewPilot({ patientId }: Readonly<{ patientId: string }>) {
-    return <PatientProfileNotesReview patientId={patientId} mode="review-only" />;
-}

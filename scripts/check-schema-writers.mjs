@@ -53,7 +53,7 @@ function collectFiles(root) {
   });
 }
 
-export function parseTables(source) {
+function parseTables(source) {
   return [...source.matchAll(/export const (\w+) = sqliteTable\(\s*['"`]([\w_]+)['"`]/g)]
     .map((match) => ({ symbol: match[1], table: match[2] }));
 }

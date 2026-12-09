@@ -1,11 +1,16 @@
 import type { Icd11WhoCatalogRuntime } from './icd11-catalog-runtime';
 import { parseWhoEmbeddedReadiness } from './icd11-embedded-contract';
-import { ICD11_WHO_BINDING, Icd11WhoServiceError } from './icd11-who-service.ts';
-import type { Icd11WhoProductionRuntime } from './icd11-who-production-runtime.ts';
+import { ICD11_WHO_BINDING, Icd11WhoServiceError, type Icd11WhoSearchResult } from './icd11-who-service.ts';
 import type { Icd11WhoLocalRuntime } from './icd11-who-local-runtime.ts';
 import { parseWhoLocalReadiness } from './icd11-who-local-contract.ts';
 
-type Runtime = Icd11WhoCatalogRuntime | Icd11WhoProductionRuntime | Pick<Icd11WhoLocalRuntime, 'readiness' | 'search'>;
+type Icd11WhoV1Runtime = Readonly<{
+    readiness(): Readonly<{ schemaVersion: 'mediflow.reference-data.icd11-who-readiness.v1';
+        status: 'disabled' | 'credentials_absent' | 'offline' | 'configured' | 'available' | 'unavailable';
+        releaseId: '2026-01'; language: 'en' }>;
+    search(query: string): Promise<Icd11WhoSearchResult>;
+}>;
+type Runtime = Icd11WhoCatalogRuntime | Icd11WhoV1Runtime | Pick<Icd11WhoLocalRuntime, 'readiness' | 'search'>;
 
 const encoder = new TextEncoder();
 const READINESS_STATUSES = new Set([
