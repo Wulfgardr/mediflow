@@ -63,5 +63,15 @@
     "file": "lib/document-router-control-flow-audit.test.ts",
     "sentinel": "/rawMarkdown|fileName|summary|Mario Rossi/i",
     "reason": "Rimosso insieme a lib/document-router-control-flow-audit.ts e alla rotta ai/document-router-audit senza client (WUL-1004): il registro ombra del router documentale non esiste più."
+  },
+  {
+    "file": "lib/local-operation/journal-history.test.ts",
+    "sentinel": "synthetic-evidence",
+    "reason": "La prova sintetica local-operation (ADR 0162, CU-1) è stata tolta per decisione di Leonardo del 9/12/2026 (WUL-987, taglio T1b); il test che conteneva la sentinella è stato rimosso con il codice che verificava."
+  },
+  {
+    "file": "lib/local-operation/local-operation.test.ts",
+    "sentinel": "SENTINEL",
+    "reason": "La prova sintetica local-operation (ADR 0162, CU-1) è stata tolta per decisione di Leonardo del 9/12/2026 (WUL-987, taglio T1b); il test che conteneva la sentinella è stato rimosso con il codice che verificava."
   }
 ]
