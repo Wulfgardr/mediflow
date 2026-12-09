@@ -88,8 +88,7 @@ function sameCivilDay(left: Date | string | null | undefined, right: Date | stri
 function EntryAttachments({ attachmentIds, onView }: { attachmentIds: string[], onView: (file: Attachment) => void }) {
     const attachments = useLiveQuery(
         async () => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            return await db.attachments.filter((a: any) => attachmentIds.includes(a.id)).toArray({ signal: db.getSessionReadSignal() });
+            return await db.attachments.filter((a) => attachmentIds.includes(a.id)).toArray({ signal: db.getSessionReadSignal() });
         },
         [attachmentIds],
         undefined,

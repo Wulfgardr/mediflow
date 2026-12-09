@@ -20,6 +20,7 @@ export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:use-effect-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:raw-error-message', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:defect-registry', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
+  { script: 'test:strict-ai-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:button-system', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:pairing-state-writers', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:test-fake-schema-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
