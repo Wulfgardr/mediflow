@@ -373,20 +373,6 @@
       "Stato AI host disponibile",
       "Stato AI host non disponibile"
     ],
-    "added": [
-      "Abbinamento richiesto",
-      "Benchmark per area IA e governance prima dell attivazione reale",
-      "Fallback automatico negato: se l IA non e disponibile, la richiesta fallisce",
-      "Fallback non riconosciuto: IA non disponibile",
-      "IA locale",
-      "Il nodo dichiara una configurazione IA locale. Lo stato non autorizza esecuzione IA dai dispositivi associati.",
-      "Il nodo usa il runtime IA solo in locale e non promette inferenza remota o abbinamento IA.",
-      "La modalita rete e attiva, ma la configurazione IA locale del nodo non e pronta. Nessuna esecuzione paired e autorizzata.",
-      "L’abbinamento del device non sostituisce il login operatore",
-      "Quadro paziente",
-      "Serve abbinamento",
-      "Stato IA home-base disponibile",
-      "Stato IA home-base non disponibile"
-    ]
+    "added": []
   }
 ]
