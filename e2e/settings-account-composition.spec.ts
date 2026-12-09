@@ -155,7 +155,7 @@ test('access and profile settings preserve form drafts and denied outcomes', asy
         await expect(save).toHaveAttribute('data-settings-primary', 'true'); await expect(name).toHaveValue('Bozza W19 inventata non salvata');
         await page.getByRole('button', { name: 'Il tuo modo di lavorare', exact: true }).click(); await expect(activity).toBeChecked();
         await page.getByRole('button', { name: 'Il tuo modo di lavorare', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
+        await expect(profile.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
         await page.unroute('**/api/auth/profile');
         const sibling = await page.context().newPage();
         try {
@@ -175,12 +175,12 @@ test('access and profile settings preserve form drafts and denied outcomes', asy
             await expect(save).toBeDisabled();
             await page.route('**/api/auth/profile', route => route.request().method() === 'GET' && failRead
                 ? route.fulfill({ status: 503, json: { error: 'Lettura sintetica indisponibile' } }) : route.continue());
-            failRead = true; await page.getByRole('button', { name: 'Ricarica', exact: true }).click();
+            failRead = true; await profile.getByRole('button', { name: 'Ricarica', exact: true }).click();
             await expect(profile.getByRole('status')).toContainText('Lettura non riuscita.'); await expect(save).toBeDisabled();
             await expect(name).toHaveValue('Bozza W19 inventata non salvata'); await stateCapture(page, zoom, 'profilo-lettura-negata', profile.getByRole('status'));
-            failRead = false; await page.getByRole('button', { name: 'Ricarica', exact: true }).click();
+            failRead = false; await profile.getByRole('button', { name: 'Ricarica', exact: true }).click();
             await expect(save).toBeEnabled(); await keepDraft();
-            await expect(page.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
+            await expect(profile.getByRole('button', { name: 'Ricarica', exact: true })).toHaveCount(0);
         } finally { await sibling.close(); }
         await save.click(); await expect(profile.getByRole('status')).toHaveText('Profilo salvato.');
         await back.click(); await expect(page).toHaveURL(new URL('/settings', baseURL!).href); await expect(page.getByRole('dialog')).toHaveCount(0);

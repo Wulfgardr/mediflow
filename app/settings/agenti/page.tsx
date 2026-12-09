@@ -149,6 +149,15 @@ export default function AgentSettingsPage() {
         await refresh();
         return localKitButton ? 'Codex scollegato.' : 'Accesso revocato.';
     }
+    async function revokeMandate(mandate: AgentMandate) {
+        const answer = await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' });
+        if (!answer.confirmed) return;
+        await run(`mandates:${mandate.id}`, async () => {
+            const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
+            if (!response.ok) throw new Error('denied'); await refresh();
+            return 'Mandato revocato.';
+        });
+    }
     useAgentSettingsLoad(() => refresh().catch(() => { setOutcome({ section: 'page', tone: 'error', text: 'Operazione non riuscita. Riprova.' }); }));
     const localKitConnected = Boolean(localKit?.connected);
     const localKitCleanupPending = Boolean(localKit?.cleanupPending);
@@ -207,7 +216,7 @@ export default function AgentSettingsPage() {
                             {label('kit:read', 'Leggi lo stato', 'Lettura…')}
                         </button>
                     ) : localKitCleanupPending ? (
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => run('kit:disconnect', async () => {
+                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('kit:disconnect', async () => {
                             if (!localKit.agentRef) return;
                             const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
                                 headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
@@ -232,7 +241,7 @@ export default function AgentSettingsPage() {
                                 </button>
                             ) : null}
                             <button type="button" className="mf-button-text" disabled={busy}
-                                onClick={() => run('kit:disconnect', async () => localKit.agentRef ? revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true) : undefined)}>
+                                onClick={() => void run('kit:disconnect', async () => localKit.agentRef ? revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true) : undefined)}>
                                 {label('kit:disconnect', 'Scollega', 'Scollegamento…')}
                             </button>
                         </>
@@ -449,7 +458,7 @@ export default function AgentSettingsPage() {
                         : `Ultimo rinnovo · ${new Date(registration.lastRenewalAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}`}</p>
                 </div>
                 {registration.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy}
-                    aria-label={`Revoca ${registration.name}`} onClick={() => run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
+                    aria-label={`Revoca ${registration.name}`} onClick={() => void run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>}
         <section id="mandati" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Mandati</h3>
@@ -457,15 +466,7 @@ export default function AgentSettingsPage() {
             <ActionOutcome outcome={outcome} section="mandates" />
             <ul>{mandates.map(mandate => <li key={mandate.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
                 <span>{mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : formatMandateExpiry(mandate.expiresAt, readAt)}</span>
-                {mandate.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy} onClick={async () => {
-                    const answer = await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' });
-                    if (!answer.confirmed) return;
-                    await run(`mandates:${mandate.id}`, async () => {
-                        const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
-                        if (!response.ok) throw new Error('denied'); await refresh();
-                        return 'Mandato revocato.';
-                    });
-                }}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
+                {mandate.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>
     </section>;
