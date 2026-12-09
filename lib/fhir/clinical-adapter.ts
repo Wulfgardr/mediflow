@@ -61,6 +61,9 @@ function encounterClass(entry: FhirClinicalEntryInput): string | undefined {
             if (entry.setting === 'home') return 'HH';
             if (entry.setting === 'ambulatory') return 'AMB';
             return undefined;
+        case 'note':
+        case 'scale':
+            return undefined;
     }
 }
 

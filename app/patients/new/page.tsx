@@ -120,7 +120,7 @@ export default function NewPatientPage() {
             // DUPLICATE CHECK: Enforce uniqueness on Tax Code
             // We check manually here because the DB schema (historical reasons) might not have unique index
             if (data.taxCode) {
-                const existing = (await db.patients.filter((p: any) => p.taxCode === data.taxCode && p.identifierType === data.identifierType).toArray())[0];
+                const existing = (await db.patients.filter((p) => p.taxCode === data.taxCode && p.identifierType === data.identifierType).toArray())[0];
                 if (existing) {
                     const { confirmed } = await confirm({
                         title: 'Scheda già esistente',

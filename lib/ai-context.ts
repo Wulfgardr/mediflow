@@ -592,34 +592,28 @@ export async function buildPatientInsightContext(
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const allEntries = await db.entries.filter((entry: any) => entry.patientId === patient.id).toArray();
+    const allEntries = await db.entries.filter((entry) => entry.patientId === patient.id).toArray();
     const activeEntries = allEntries
         .filter((entry) => !entry.deletedAt && entry.content?.trim())
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .sort((left: any, right: any) => compareDatesDesc(left.date, right.date));
+        .sort((left, right) => compareDatesDesc(left.date, right.date));
 
     const therapies = await db.therapies
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((therapy: any) => therapy.patientId === patient.id && therapy.status === 'active')
+        .filter((therapy) => therapy.patientId === patient.id && therapy.status === 'active')
         .toArray();
     therapies.sort((left, right) => compareDatesDesc(left.startDate, right.startDate));
 
     const observations = await db.observations
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((observation: any) => observation.patientId === patient.id)
+        .filter((observation) => observation.patientId === patient.id)
         .toArray();
     observations.sort((left, right) => compareDatesDesc(left.observedAt, right.observedAt));
 
     const checkups = await db.checkups
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((checkup: any) => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled')
+        .filter((checkup) => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled')
         .toArray();
     checkups.sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
 
     const attachments = await db.attachments
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((attachment: any) => attachment.patientId === patient.id)
+        .filter((attachment) => attachment.patientId === patient.id)
         .toArray();
     attachments.sort((left, right) => compareDatesDesc(left.createdAt, right.createdAt));
     const evidenceQueue = buildEvidenceQueue({

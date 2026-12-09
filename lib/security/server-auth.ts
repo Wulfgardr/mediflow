@@ -92,7 +92,7 @@ function isNativePromise(value: unknown): value is Promise<unknown> {
 
 function discardNativePromise(value: Promise<unknown>): void {
     try {
-        ReflectApply(PromiseThen, value, [() => undefined, () => undefined]);
+        void ReflectApply(PromiseThen, value, [() => undefined, () => undefined]);
     } catch {
         // The already-validated native Promise remains fail-closed if observation fails.
     }

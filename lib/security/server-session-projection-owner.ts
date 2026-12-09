@@ -164,7 +164,7 @@ function selectionCallbackSucceeded(operation: (...args: never[]) => void, args:
         const result = applyIntrinsic(operation, undefined, args);
         if (result === undefined) return true;
         if (isPromise(result)) {
-            try { applyIntrinsic(PromiseThen, result, [undefined, () => undefined]); } catch { /* denial remains local */ }
+            try { void applyIntrinsic(PromiseThen, result, [undefined, () => undefined]); } catch {}
         }
     } catch { /* fixed false below */ }
     return false;

@@ -24,7 +24,7 @@ const NativePromise = Promise, setTimer = globalThis.setTimeout, clearTimer = gl
 const AbortControllerType = AbortController, queueTask = globalThis.queueMicrotask;
 function discardPromise(value: unknown): boolean {
     try { if (isProxy(value) || !isPromise(value)) return false;
-        reflectApply(promiseThen, value, [() => undefined, () => undefined]);
+        void reflectApply(promiseThen, value, [() => undefined, () => undefined]);
         return true; } catch { return true; }
 }
 /** ADR 0114 core: only pending native Promises are preempted; sync ports cooperate and post-call clock fences deny output. */
@@ -88,7 +88,7 @@ export function createPatientOpenLoopsReadServiceV1(sourcesValue: unknown) {
             const rejectBoundary = (error: PatientOpenLoopsReadV1Error): void => finish(() => reject(error));
             rejectActive = rejectBoundary;
             try {
-                reflectApply(promiseThen, candidate, [
+                void reflectApply(promiseThen, candidate, [
                     (value: unknown) => finish(() => resolve(record({ value }))),
                     () => finish(() => reject(new PatientOpenLoopsReadV1Error(failureCode))),
                 ]);
@@ -116,7 +116,7 @@ export function createPatientOpenLoopsReadServiceV1(sourcesValue: unknown) {
             const finish = (action: () => void): void => {
                 if (settled) return; settled = true; clearTimer(timer); action();
             };
-            try { reflectApply(promiseThen, candidate, [() => finish(resolve),
+            try { void reflectApply(promiseThen, candidate, [() => finish(resolve),
                 () => finish(() => reject(new PatientOpenLoopsReadV1Error('audit_unavailable')))]); }
             catch { finish(() => reject(new PatientOpenLoopsReadV1Error('audit_unavailable'))); }
         });

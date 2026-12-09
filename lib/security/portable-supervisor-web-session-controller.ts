@@ -200,7 +200,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
     };
     const observeTerminal: PortableSupervisorWebCaptureTerminalObserverV1 = (reason, ending): void => {
         sources.checkupLifecycle.terminate();
-        if (!acquisitionCut) revokeRemote(reason, ending);
+        if (!acquisitionCut) void revokeRemote(reason, ending);
     };
     const terminalNoOwner = (): void => {
         sources.checkupLifecycle.terminate();
@@ -241,7 +241,7 @@ export function createPortableSupervisorWebSessionControllerV1(sources: Sources)
         if (owner && !revocationPromise) {
             const reason = mapped.code === 'selection_conflict' || mapped.code === 'selection_unavailable'
                 ? 'reselection' as const : 'explicit' as const;
-            revokeLocal(reason);
+            void revokeLocal(reason);
         }
         if (revocationPromise) {
             try { await revocationPromise; } catch (revokeError) { throw activationError(revokeError); }
