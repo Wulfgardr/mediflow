@@ -76,6 +76,7 @@ export type BackupSchedulerStatus = {
     /** Which scheduling backend is active on this platform, if any. */
     scheduleKind?: BackupScheduleKind | null;
     state: BackupSchedulerState;
+    lastArtifactSizeBytes: number | null;
 };
 
 export type BackupSchedulerScriptResult = {
