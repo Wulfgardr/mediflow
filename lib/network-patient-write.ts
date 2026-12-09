@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import {
     requestIdFromRequest,
@@ -101,7 +102,8 @@ export async function updateNetworkScopedPatient(
         return { status: 400, value: { error: 'Version is required' } };
     }
 
-    const boundaryError = validateNetworkPatientMutationBoundary(body, context.scopeAmbulatoryId);
+    const boundaryError = validateNetworkPatientMutationBoundary(body, context.scopeAmbulatoryId)
+        ?? rejectUnreadFieldWrite('patients', body, context.request, context.patientId);
     if (boundaryError) return boundaryError;
 
     const profile = Object.fromEntries(NETWORK_PATIENT_PROFILE_FIELDS

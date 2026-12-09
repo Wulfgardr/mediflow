@@ -1,5 +1,5 @@
 import { hasActiveDossierAcquisition } from '@/lib/dossier-acquisition-journal';
-import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
@@ -98,7 +98,7 @@ export async function PUT(
         const parsedBody = parseApiBody(attachmentUpdateSchema, body);
         if (!parsedBody.ok) return parsedBody.response;
         const payload = parsedBody.data;
-        const refused = rejectLockedFieldWrite('attachments', payload);
+        const refused = rejectUnreadFieldWrite('attachments', payload, request, id);
         if (refused) return NextResponse.json(refused.value, { status: refused.status });
 
         const updateData: {
@@ -106,26 +106,10 @@ export async function PUT(
             parseEvidenceArtifactSnapshot?: string | null;
             ocrQueueState?: DocumentOcrQueueState;
         } = {};
-
-        if (Object.prototype.hasOwnProperty.call(payload, 'summarySnapshot')) {
-            if (payload.summarySnapshot === null || payload.summarySnapshot === '') {
-                updateData.summarySnapshot = null;
-            } else if (typeof payload.summarySnapshot === 'string') {
-                updateData.summarySnapshot = payload.summarySnapshot;
-            }
+        for (const field of ['summarySnapshot', 'parseEvidenceArtifactSnapshot'] as const) {
+            if (payload[field] !== undefined) updateData[field] = payload[field] || null;
         }
-
-        if (Object.prototype.hasOwnProperty.call(payload, 'parseEvidenceArtifactSnapshot')) {
-            if (payload.parseEvidenceArtifactSnapshot === null || payload.parseEvidenceArtifactSnapshot === '') {
-                updateData.parseEvidenceArtifactSnapshot = null;
-            } else if (typeof payload.parseEvidenceArtifactSnapshot === 'string') {
-                updateData.parseEvidenceArtifactSnapshot = payload.parseEvidenceArtifactSnapshot;
-            }
-        }
-
-        if (payload.ocrQueueState !== undefined) {
-            updateData.ocrQueueState = payload.ocrQueueState;
-        }
+        if (payload.ocrQueueState !== undefined) updateData.ocrQueueState = payload.ocrQueueState;
 
         if (Object.keys(updateData).length === 0) {
             return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });

@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary observation create/update authority; no generic clinical CRUD or headless path. */
 import { and, eq } from 'drizzle-orm';
@@ -16,7 +17,7 @@ type CreateInput = {
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 type UpdateInput = {
-    patientId?: string; observationId: string; expectedVersion: number;
+    patientId?: string; observationId: string; expectedVersion: number; request?: Request;
     values: Partial<typeof observations.$inferInsert>; changedFields: string[];
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
@@ -83,7 +84,7 @@ export function updateObservationOperation(input: UpdateInput): Result {
 export function updateObservationOperationInTransaction(tx: Tx, input: UpdateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
-    const refused = input.mode === 'web' ? rejectLockedFieldWrite('observations', input.values) : null;
+    const refused = rejectUnreadFieldWrite('observations', input.values, input.request, input.observationId);
     if (refused) return refused;
     const existing = input.mode === 'network'
         ? tx.select({ observation: observations }).from(observations)

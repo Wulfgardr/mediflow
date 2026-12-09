@@ -111,7 +111,7 @@ export async function updateNetworkScopedCheckup(
     if (boundaryError) return boundaryError;
     const normalized = normalizeCheckupUpdateInput(body);
     if (!normalized.ok) return { status: 400, value: { error: normalized.error } };
-    return updateCheckupOperation({
+    return updateCheckupOperation({ request: context.request,
         authorizeCommit: await prepareNetworkPatientCommitGuard(context, NETWORK_CHECKUP_WRITE_CAPABILITY),
         patientId: context.patientId, checkupId: context.checkupId, expectedVersion,
         values: normalized.values, changedFields: listChangedFields(body, ['version']), mode: 'network',

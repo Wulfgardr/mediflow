@@ -72,7 +72,7 @@ export async function updateNetworkScopedEntry(context: UpdateContext, body: Rec
     const authorizeCommit = await prepareNetworkPatientCommitGuard(context, NETWORK_ENTRY_WRITE_CAPABILITY);
     const legacyRevisionProtection = context.session.authChannel === 'native'
         ? localLegacyRevisionProtection(context.request, body.legacyRevisionProtection) : undefined;
-    return updateEntryOperation({ legacyRevisionProtection, patientId: context.patientId, entryId: context.entryId,
+    return updateEntryOperation({ request: context.request, legacyRevisionProtection, patientId: context.patientId, entryId: context.entryId,
         expectedVersion: prepared.expectedVersion, values: prepared.values,
         changedFields: prepared.changedFields, mode: 'network',
         scopeAmbulatoryId: context.scopeAmbulatoryId, audit: audit(context), authorizeCommit });

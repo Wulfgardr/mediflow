@@ -93,7 +93,7 @@ export async function PUT(
         const persistedSealedError = rejectUnsealedV1Write('therapies', parsed.body);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromSession(auditSession);
-        const result = updateTherapyOperation({
+        const result = updateTherapyOperation({ request,
             patientId: id, therapyId, expectedVersion, values: normalized.values,
             changedFields: therapyChangedFields(normalized.values, parsed.body), mode: 'v1',
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
@@ -127,7 +127,7 @@ export async function DELETE(
         const persistedSealedError = rejectUnsealedV1Write('therapies', parsed.body);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromSession(auditSession);
-        const result = updateTherapyOperation({
+        const result = updateTherapyOperation({ request,
             patientId: id, therapyId, expectedVersion: parsedBody.expectedVersion,
             values: normalized.values, changedFields: ['deletedAt', 'deletionReason'], mode: 'v1',
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,

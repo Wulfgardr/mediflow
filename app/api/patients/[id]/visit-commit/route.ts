@@ -7,6 +7,7 @@ import { isTrustedWebMutationRequest } from '@/lib/security/request-transport';
 import { webPatientDocumentScope } from '@/lib/web-patient-document-production';
 import { visitCommitSchema } from '@/lib/visit-commit-contract';
 import { commitVisit, VisitCommitDenied } from '@/lib/visit-commit';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 
 export const runtime = 'nodejs';
 const reply = (value: unknown, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -37,6 +38,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         if (!ambulatoryId) return reply({ code: 'PATIENT_NOT_FOUND' }, 404);
         const archiveGeneration = request.headers.get('x-mediflow-archive-generation');
         if (!archiveGeneration) return reply({ code: 'ARCHIVE_REPLACED' }, 409);
+        const unread = rejectUnreadFieldWrite('patients', body.data.profile, request, id);
+        if (unread) return reply(unread.value, unread.status);
         const receipt = commitVisit(body.data, id, { actorRef: current.userId, expiresAt: current.expiresAt, ambulatoryId, archiveGeneration });
         return reply(receipt, 200);
     } catch (error) {

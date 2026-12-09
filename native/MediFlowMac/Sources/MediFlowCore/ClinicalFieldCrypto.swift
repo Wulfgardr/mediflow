@@ -109,6 +109,7 @@ public enum ClinicalFieldCrypto {
         var locked: LockedClinicalFields = []
         if PatientFieldCrypto.isLocked(e.title, masterKey: masterKey) { locked.insert(.title) }
         if PatientFieldCrypto.isLocked(e.content, masterKey: masterKey) { locked.insert(.content) }
+        ReadProofLedger.note(e.id, [e.title, e.content, e.metadata, e.attachments, e.deletionReason], masterKey: masterKey)
 
         return HomeBaseEntrySummary(
             id: e.id, patientId: e.patientId, type: e.type,
@@ -126,7 +127,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptTherapy(_ t: HomeBaseTherapySummary, masterKey: SymmetricKey?) -> HomeBaseTherapySummary {
-        HomeBaseTherapySummary(
+        ReadProofLedger.note(t.id, [t.motivation, t.deletionReason], masterKey: masterKey)
+        return HomeBaseTherapySummary(
             id: t.id, patientId: t.patientId, drugName: t.drugName, aic: t.aic, atc: t.atc,
             activePrinciple: t.activePrinciple, dosage: t.dosage,
             motivation: string(t.motivation, masterKey),
@@ -139,7 +141,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptCheckup(_ c: HomeBaseCheckupSummary, masterKey: SymmetricKey?) -> HomeBaseCheckupSummary {
-        HomeBaseCheckupSummary(
+        ReadProofLedger.note(c.id, [c.notes, c.deletionReason], masterKey: masterKey)
+        return HomeBaseCheckupSummary(
             id: c.id, patientId: c.patientId, date: c.date, title: c.title,
             notes: string(c.notes, masterKey),
             status: c.status, source: c.source, version: c.version,
@@ -150,7 +153,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptObservation(_ o: HomeBaseObservationSummary, masterKey: SymmetricKey?) -> HomeBaseObservationSummary {
-        HomeBaseObservationSummary(
+        ReadProofLedger.note(o.id, [o.notes, o.deletionReason], masterKey: masterKey)
+        return HomeBaseObservationSummary(
             id: o.id, patientId: o.patientId, codeSystem: o.codeSystem, code: o.code,
             display: o.display, unitSystem: o.unitSystem, unitCode: o.unitCode, value: o.value,
             notes: string(o.notes, masterKey),
@@ -162,7 +166,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptServicePrescription(_ p: HomeBaseServicePrescriptionSummary, masterKey: SymmetricKey?) -> HomeBaseServicePrescriptionSummary {
-        HomeBaseServicePrescriptionSummary(
+        ReadProofLedger.note(p.id, [p.serviceName, p.clinicalQuestion, p.provider, p.outcomeNote, p.requestReference, p.documentRefs, p.notes], masterKey: masterKey)
+        return HomeBaseServicePrescriptionSummary(
             id: p.id, patientId: p.patientId, prescribedAt: p.prescribedAt, status: p.status, category: p.category,
             priority: p.priority, codeSystem: p.codeSystem, serviceCode: p.serviceCode,
             serviceName: string(p.serviceName, masterKey) ?? "",
@@ -175,7 +180,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptServicePrescriptionItem(_ i: HomeBaseServicePrescriptionItemSummary, masterKey: SymmetricKey?) -> HomeBaseServicePrescriptionItemSummary {
-        HomeBaseServicePrescriptionItemSummary(
+        ReadProofLedger.note(i.id, [i.serviceName, i.catalogDisplayName, i.evidence, i.notes, i.outcomeNote], masterKey: masterKey)
+        return HomeBaseServicePrescriptionItemSummary(
             id: i.id, patientId: i.patientId, prescriptionId: i.prescriptionId, ordinal: i.ordinal, status: i.status,
             category: i.category, codeSystem: i.codeSystem, serviceCode: i.serviceCode,
             serviceName: string(i.serviceName, masterKey) ?? "",
@@ -187,7 +193,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptProstheticPrescription(_ p: HomeBaseProstheticPrescriptionSummary, masterKey: SymmetricKey?) -> HomeBaseProstheticPrescriptionSummary {
-        HomeBaseProstheticPrescriptionSummary(
+        ReadProofLedger.note(p.id, [p.description, p.measures, p.clinicalReason, p.regionalPrescriptionId, p.supplier, p.collaudoOutcome, p.documentRefs, p.notes], masterKey: masterKey)
+        return HomeBaseProstheticPrescriptionSummary(
             id: p.id, patientId: p.patientId, prescribedAt: p.prescribedAt, status: p.status, category: p.category,
             isoCode: p.isoCode, description: string(p.description, masterKey) ?? "",
             measures: string(p.measures, masterKey), clinicalReason: string(p.clinicalReason, masterKey),
@@ -204,7 +211,8 @@ public enum ClinicalFieldCrypto {
     // as the host (the queue state machine and the size limit both need to read
     // them without the operator key).
     public static func decryptAttachment(_ a: HomeBaseAttachmentSummary, masterKey: SymmetricKey?) -> HomeBaseAttachmentSummary {
-        HomeBaseAttachmentSummary(
+        ReadProofLedger.note(a.id, [a.name, a.path, a.summarySnapshot, a.parseEvidenceArtifactSnapshot], masterKey: masterKey)
+        return HomeBaseAttachmentSummary(
             id: a.id, patientId: a.patientId,
             name: string(a.name, masterKey) ?? "",
             type: a.type, size: a.size,
@@ -219,7 +227,8 @@ public enum ClinicalFieldCrypto {
     }
 
     public static func decryptAttachmentDetail(_ a: HomeBaseAttachmentDetail, masterKey: SymmetricKey?) -> HomeBaseAttachmentDetail {
-        HomeBaseAttachmentDetail(
+        ReadProofLedger.note(a.id, [a.name, a.path, a.summarySnapshot, a.parseEvidenceArtifactSnapshot], masterKey: masterKey)
+        return HomeBaseAttachmentDetail(
             id: a.id, patientId: a.patientId,
             name: string(a.name, masterKey) ?? "",
             type: a.type, size: a.size,

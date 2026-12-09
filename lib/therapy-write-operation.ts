@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
 import { and, eq } from 'drizzle-orm';
@@ -18,7 +19,7 @@ type CreateInput = {
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 export type TherapyUpdateInput = {
-    patientId?: string; therapyId: string; expectedVersion: number;
+    patientId?: string; therapyId: string; expectedVersion: number; request?: Request;
     values: Partial<typeof therapies.$inferInsert>; changedFields: string[];
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard; occurredAt?: Date;
 };
@@ -112,7 +113,7 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
 export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdateInput): Result & { auditEventId?: string } {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
-    const refused = input.mode === 'web' ? rejectLockedFieldWrite('therapies', input.values) : null;
+    const refused = rejectUnreadFieldWrite('therapies', input.values, input.request, input.therapyId);
     if (refused) return refused;
     const existing = input.mode === 'network'
         ? tx.select({ therapy: therapies }).from(therapies)

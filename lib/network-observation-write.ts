@@ -68,7 +68,7 @@ export async function updateNetworkScopedObservation(context: UpdateContext, val
     if (shape) return { status: shape.status, value: { error: shape.error } };
     const normalized = normalizeObservationUpdateInput(body);
     if (!normalized.ok) return { status: 400, value: { error: normalized.error } };
-    return updateObservationOperation({
+    return updateObservationOperation({ request: context.request,
         authorizeCommit: await prepareNetworkPatientCommitGuard(context, NETWORK_OBSERVATION_WRITE_CAPABILITY),
         patientId: context.patientId, observationId: context.observationId, expectedVersion,
         values: normalized.values, mode: 'network', scopeAmbulatoryId: context.scopeAmbulatoryId,
