@@ -13,7 +13,7 @@ export const LEGACY_SETTINGS_SEARCH_TERMS: Record<string, string[]> = {
     '/settings/ai/modelli': ['Modelli e hardware', 'modelli ai', 'ollama', 'profilo hardware', 'download modelli', 'url provider', 'docker', 'test connessione', 'ocr', 'reasoning'],
     '/settings/ai/chatgpt': ['OpenAI · ChatGPT', 'openai', 'chatgpt', 'account chatgpt', 'abbonamento chatgpt', 'sintesi demo', 'prova openai', 'accesso openai', 'consenso demo'],
     '/settings/ai/funzioni': ['Funzioni cliniche', 'kill switch', 'interruttore', 'patient insight', 'document synthesis', 'smart import', 'budget insight', 'treatment reasoning', 'ocr'],
-    '/settings/ai/governance': ['Governance e rollout', 'governance', 'parliament', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli'],
+    '/settings/ai/governance': ['Governance e rollout', 'governance', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli'],
     '/settings/diagnostica': ['Diagnostica', 'diagnostica', 'stato servizi', 'architettura', 'aggiornamenti', 'manutenzione', 'rete'],
     '/settings/sviluppo': ['Sviluppo', 'dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo'],
     '/settings/zona-pericolo': ['Zona Pericolo', 'reset onboarding', 'reset configurazione', 'zona pericolo', 'azioni irreversibili'],

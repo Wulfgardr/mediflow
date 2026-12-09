@@ -15,7 +15,6 @@ const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
     'Patient Insight': 'Quadro paziente', 'Smart Import': 'Importazione assistita',
     Redaction: 'Protezione dei dati identificativi',
     'Clinical Entities': 'Riconoscimento delle informazioni cliniche',
-    'Generative Challenger': 'Confronto tra modelli alternativi',
 };
 const LOCAL_ACTIVITY_LABELS = {
     patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita',

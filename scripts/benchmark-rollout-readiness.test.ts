@@ -220,42 +220,6 @@ test('redaction validation artifact maps to hold when shadow readiness fails bef
     assert.match(result.blockers.map((entry) => entry.id).join(','), /critical-recall/);
 });
 
-test('generative challenger stays on hold when parliament shows failed smart import chamber', () => {
-    const result = evaluateRolloutReadiness({
-        lane: 'generative_challenger',
-        reportPath: '/tmp/parliament.json',
-        report: {
-            generatedAt: NOW,
-            candidates: [{
-                id: 'gemma4_e4b',
-                label: 'Gemma 4 E4B',
-                runtimeModel: 'gemma4:e4b',
-                verdict: 'prune_failed',
-                contractChamber: {
-                    available: true,
-                    passed: true,
-                    reasons: ['Shared extraction contract thresholds passed.'],
-                },
-                smartImportChamber: {
-                    available: true,
-                    passed: false,
-                    reasons: ['therapyStateRecall 0.6 < 0.95'],
-                },
-            }],
-        },
-        model: 'gemma4:e4b',
-        currentState: 'hold',
-        fallbackWritten: true,
-        owner: 'release-operator',
-        licenseClear: true,
-        maxAgeDays: 30,
-    });
-
-    assert.equal(result.status, 'hold');
-    assert.match(result.blockers.map((entry) => entry.message).join(' | '), /therapyStateRecall 0.6 < 0.95/);
-    assert.equal(result.selectedModel, 'gemma4:e4b');
-});
-
 test('default output paths follow the canonical rollout readiness artifact location', () => {
     const resolved = resolveRolloutReadinessOutputPaths('smart_import', null, null);
     const expected = getAiRolloutReadinessArtifactPaths('smart_import');

@@ -56,7 +56,6 @@
     "components/security-provider.tsx": 4,
     "components/service-architecture-panel.tsx": 1,
     "components/service-prescription-manager.tsx": 1,
-    "components/settings/ai-model-parliament-panel.tsx": 1,
     "components/settings/ai-model-selector.tsx": 1,
     "components/settings/ai-rollout-guard-notice.tsx": 1,
     "components/settings/ai-rollout-readiness-panel.tsx": 1,

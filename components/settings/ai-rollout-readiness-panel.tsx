@@ -11,8 +11,7 @@ type RolloutLane =
     | 'patient_insight'
     | 'smart_import'
     | 'redaction'
-    | 'clinical_entities'
-    | 'generative_challenger';
+    | 'clinical_entities';
 type RolloutLocalControlLane =
     | 'patient_insight'
     | 'smart_import'
@@ -54,7 +53,6 @@ const LANE_META: Record<RolloutLane, { label: string; description: string }> = {
     smart_import: { label: 'Importazione assistita', description: 'Verifiche sui dati proposti dai documenti, prima della tua conferma.' },
     redaction: { label: 'Protezione dei dati identificativi', description: 'Verifiche sulla rimozione dei dati che possono identificare il paziente. Non è un’autorizzazione all’invio.' },
     clinical_entities: { label: 'Riconoscimento delle informazioni cliniche', description: 'Verifiche sul riconoscimento di informazioni cliniche nei documenti.' },
-    generative_challenger: { label: 'Confronto tra modelli alternativi', description: 'Verifiche sui modelli alternativi rispetto al modello di riferimento. Nessuna sostituzione automatica.' },
 };
 const LOCAL_CONTROL_LABELS: Record<RolloutLocalControlLane, string> = {
     patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita',

@@ -705,9 +705,9 @@
     },
     {
       "area": "settings-host",
-      "feature": "Governance AI: parliament dei modelli e prontezza al rollout",
-      "web": "AiModelParliamentPanel e AiRolloutReadinessPanel in app/settings/ai/governance/page.tsx",
-      "native": "host-only: parliament e readiness descrivono il runtime e la postura di rilascio del nodo host, non del client paired",
+      "feature": "Governance AI: prontezza al rollout",
+      "web": "AiRolloutReadinessPanel in app/settings/ai/governance/page.tsx",
+      "native": "host-only: la readiness descrive il runtime e la postura di rilascio del nodo host, non del client paired",
       "boundary": "host-only amministrativo: ADR0076 ammette soltanto i quattro consumer nominati ordinary/Fabric; la governance osserva e governa il calcolo dell'host e non e un gap di parity del client Apple.",
       "gap": "host-only",
       "wave": "W5-ai-avanzate",
