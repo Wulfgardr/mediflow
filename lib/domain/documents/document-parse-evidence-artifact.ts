@@ -8,6 +8,7 @@ import {
     type DocumentEvidenceSourceGovernance,
 } from './document-evidence-pack';
 import { normalizeDocumentInput } from './document-input-normalization';
+import { isRecord } from '../../is-record';
 
 export const DOCUMENT_PARSE_EVIDENCE_ARTIFACT_SCHEMA_VERSION = 'mediflow.document_parse_evidence_artifact.v1';
 
@@ -98,10 +99,6 @@ function countNonEmptyLines(value: string): number {
         .map((line) => line.trim())
         .filter(Boolean)
         .length;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 const MAX_SECTION_SNIPPET_CHARS = 260;

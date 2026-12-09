@@ -10,6 +10,7 @@ import {
     type DocumentEvidenceBackfillDecision,
     type DocumentEvidenceBackfillPlan,
 } from '../lib/domain/documents/document-evidence-backfill';
+import { isRecord } from '../lib/is-record';
 
 type CliArgs = {
     input: string | null;
@@ -99,10 +100,6 @@ function parseArgs(argv: string[]): CliArgs {
     }
 
     return args;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function optionalString(value: unknown): string | null | undefined {
