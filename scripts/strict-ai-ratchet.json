@@ -568,7 +568,6 @@
   "components/dossier-import-panel.tsx": {
     "catch-discards-error": 5,
     "exact-optional-property-types": 7,
-    "no-unchecked-indexed-access": 2,
     "type-assertion": 6
   },
   "components/dossier-separation.tsx": {

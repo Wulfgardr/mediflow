@@ -116,7 +116,7 @@ test('sensitive preview cells are plain JSX inside the existing PrivacyBlur and 
     assert(nodes(parsed, ts.isJsxElement).filter(node => node.openingElement.tagName.getText(parsed) === 'PrivacyBlur').length >= 5);
     assert.match(panel, /'in-flight': 'In corso'/u); assert.match(panel, /unknown: 'Esito sconosciuto'/u);
     assert(panel.includes('Non ripetere l’importazione'));
-    assert(panel.includes('Non è un ripristino'));
+    assert(panel.includes('Le schede confermate restano salvate anche dopo un’interruzione.'));
     assert.match(panel, /getPatient: \(id, signal\) => db\.patients\.get\(id, \{ signal \}\)/u);
 });
 test('focus, live status, table semantics and existing Lume token vocabulary (not visual qualification)', () => {
