@@ -10,10 +10,12 @@ import { startFakeLocalVoice } from './fake-service.test-support.ts';
 import { createLocalVoiceBridge, type LocalVoiceReply } from './web-bridge.ts';
 
 type Gate = { open: () => void; promise: Promise<void> };
-type Microphone = { onBlock: (pcm: Uint8Array) => void; closed: boolean };
+type Microphone = { onBlock: (pcm: Uint8Array) => void; onEnded?: () => void; closed: boolean };
 const microphones = {
     opened: [] as Microphone[],
     gate: null as Gate | null,
+    missing: false,
+    residue: 0,
     emit(count: number, marker: number) {
         const live = microphones.opened.filter((item) => !item.closed).at(-1);
         assert.ok(live, 'no open microphone');
@@ -25,12 +27,17 @@ const fakeMicrophoneDir = mkdtempSync(join(tmpdir(), 'mediflow-recorder-micropho
 const fakeMicrophonePath = join(fakeMicrophoneDir, 'microphone.mjs');
 writeFileSync(fakeMicrophonePath, `
 export class MicrophoneUnavailable extends Error { constructor(reason) { super(reason); this.reason = reason; } }
-export async function openMicrophone(onBlock) {
+export async function openMicrophone(onBlock, onEnded) {
     const state = globalThis.mediflowTestMicrophones;
-    const microphone = { onBlock, closed: false };
+    const microphone = { onBlock, onEnded, closed: false };
     if (state.gate) await state.gate.promise;
+    if (state.missing) throw new MicrophoneUnavailable('unsupported');
     state.opened.push(microphone);
-    return { flush: async () => {}, close: async () => { microphone.closed = true; } };
+    const flush = async () => {
+        if (state.residue && !microphone.closed) onBlock(new Uint8Array(new Int16Array(800).fill(state.residue).buffer));
+        state.residue = 0;
+    };
+    return { flush, close: async () => { microphone.closed = true; } };
 }`);
 const fakeMicrophone = pathToFileURL(fakeMicrophonePath).href;
 const load = createRequire(import.meta.url);
@@ -43,7 +50,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { LocalVoiceRecorder: Recorder } = await import('./recorder.ts');
 const created: InstanceType<typeof Recorder>[] = [];
 class LocalVoiceRecorder extends Recorder {
-    constructor(subject: string) { super(subject); created.push(this); }
+    constructor(subject: string, catalog?: () => readonly string[]) { super(subject, catalog); created.push(this); }
 }
 afterEach(() => { for (const recorder of created.splice(0)) recorder.dispose(); });
 
@@ -83,6 +90,8 @@ after(async () => {
 beforeEach(async () => {
     microphones.opened.length = 0;
     microphones.gate = null;
+    microphones.missing = false;
+    microphones.residue = 0;
     if (fake.state.session) await bridge.discard(currentScope, fake.state.session.id, SUBJECT);
     fake.state.requests.length = 0;
 });
@@ -260,4 +269,90 @@ test('una registrazione già scartata dal servizio non consegna la copia in revi
     assert.equal((await bridge.discard(currentScope, fake.state.session!.id, SUBJECT)).status, 204);
     assert.equal(await recorder.take(), null);
     assert.equal(recorder.getSnapshot().review, null);
+});
+
+const detach = () => {
+    const live = microphones.opened.filter((item) => !item.closed).at(-1);
+    assert.ok(live?.onEnded, 'the recorder listens for the end of the track');
+    live.onEnded();
+};
+
+test('microfono staccato: i blocchi catturati arrivano e la stessa sessione continua sul microfono di sistema', async () => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    const session = fake.state.session!.id;
+    microphones.emit(2, 800);
+    await settle(() => fake.state.blocks.length === 2, 'two blocks');
+    microphones.residue = 850;
+    detach();
+    await settle(() => recorder.getSnapshot().notice === 'microphone-switched', 'switched notice');
+    assert.equal(microphones.opened.length, 2);
+    assert.equal(microphones.opened.at(0)?.closed, true);
+    microphones.emit(2, 900);
+    await settle(() => fake.state.blocks.length === 5, 'the residue and the new blocks reach the same session');
+    assert.deepEqual(markers(), [800, 801, 850, 900, 901]);
+    assert.equal(fake.state.session?.id, session);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(recorder.getSnapshot().notice, 'microphone-switched', 'the poll keeps the notice');
+    assert.equal(recorder.getSnapshot().phase, 'live');
+});
+
+test('microfono staccato senza altri microfoni: pausa sicura, audio consegnato e testo conservato', async () => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    microphones.emit(1, 950);
+    await settle(() => fake.state.blocks.length === 1, 'one block');
+    microphones.residue = 960;
+    microphones.missing = true;
+    detach();
+    await settle(() => recorder.getSnapshot().notice === 'microphone-paused', 'paused notice');
+    assert.equal(fake.state.session?.state, 'paused');
+    assert.equal(recorder.getSnapshot().pending, null);
+    assert.deepEqual(markers(), [950, 960]);
+    assert.ok(microphones.opened.every((item) => item.closed));
+    microphones.missing = false;
+    await recorder.resume();
+    microphones.emit(1, 970);
+    await settle(() => fake.state.blocks.length === 3, 'resumed on a new microphone');
+    assert.deepEqual(markers(), [950, 960, 970]);
+    await recorder.stop();
+    await settle(() => recorder.getSnapshot().phase === 'review', 'review');
+    assert.equal(recorder.getSnapshot().review?.text, 'Medico: Buongiorno.');
+});
+
+test('in revisione S/O/A/P è un gesto esplicito che conserva il testo', async () => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    microphones.emit(1, 990);
+    await settle(() => fake.state.blocks.length === 1, 'one block');
+    await recorder.stop();
+    await settle(() => recorder.getSnapshot().phase === 'review', 'review');
+    assert.equal(recorder.getSnapshot().review?.text, 'Medico: Buongiorno.');
+    recorder.soap();
+    recorder.soap();
+    assert.equal(recorder.getSnapshot().review?.text, 'S: Soggettivo\nMedico: Buongiorno.\n\nO: Obiettivo\n\nA: Valutazione\n\nP: Piano\n');
+});
+
+test('in revisione i suggerimenti uniscono motore, dizionario ambulatoriale e catalogo caricato, senza toccare il testo', async () => {
+    const lines = fake.state.lines;
+    fake.state.lines = [{ speaker: 'doctor', text: 'Prende Ramipli e Nitroglicerna.' }];
+    try {
+        const recorder = new LocalVoiceRecorder(SUBJECT, () => ['NITROGLICERINA']);
+        await recorder.refresh();
+        await recorder.start('visit', []);
+        await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+        microphones.emit(1, 995);
+        await settle(() => fake.state.blocks.length === 1, 'one block');
+        await recorder.stop();
+        await settle(() => recorder.getSnapshot().phase === 'review', 'review');
+        const review = recorder.getSnapshot().review!;
+        assert.equal(review.text, 'Medico: Prende Ramipli e Nitroglicerna.');
+        assert.deepEqual(review.suggestions.map((item) => [item.original, item.replacement]), [['Ramipli', 'Ramipril'], ['Nitroglicerna', 'Nitroglicerina']]);
+    } finally { fake.state.lines = lines; }
 });
