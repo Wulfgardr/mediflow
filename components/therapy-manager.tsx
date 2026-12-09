@@ -59,9 +59,7 @@ type TherapyRecovery = {
     readComplete?: boolean;
 };
 
-const fieldLabelClassName = 'section-kicker flex items-center justify-between gap-2 text-xs';
-const inputClassName = 'w-full rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] px-3 py-2.5 text-sm text-[color:var(--lume-ink)] outline-none transition-colors placeholder:text-[color:var(--lume-ink-muted)] focus-visible:border-[color:color-mix(in_srgb,var(--lume-ink)_28%,transparent)] focus-visible:shadow-[var(--lume-focus-ring)] read-only:bg-[color:var(--lume-surface-focal)]';
-const textareaClassName = `${inputClassName} min-h-[88px] resize-y`;
+const fieldLabelClassName = 'mf-field-label flex items-center justify-between gap-2';
 const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
@@ -423,7 +421,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
             </header>}
 
             {deleteRecovery && deleteRecovery.phase !== 'prompt' && (
-                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mb-6 rounded-[14px] border border-[color:var(--lume-signal-critical)] p-4 text-sm leading-6 focus-visible:shadow-[var(--lume-focus-ring)]">
+                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mf-alert mf-alert-critical mb-6 focus-visible:shadow-[var(--lume-focus-ring)]">
                     <p className="font-semibold">{deleteRecovery.phase === 'conflict' ? 'Eliminazione rifiutata: terapia aggiornata altrove' : 'Eliminazione da verificare'}</p>
                     <p>{deleteRecovery.phase === 'conflict'
                         ? 'La richiesta è stata rifiutata. La motivazione è conservata: rileggi la terapia e confronta i dati prima di decidere.'
@@ -477,12 +475,10 @@ export default function TherapyManager({ patientId, embedded = false, before, su
 
             {isAdding && (
                 <div className={styles.form}>
-                    <div className="mb-5 flex items-start justify-between gap-3 border-b border-[color:color-mix(in_srgb,var(--lume-ink)_11%,transparent)] pb-4">
-                        <div>
-                            <h3 className="mt-1 text-lg font-semibold text-[color:var(--lume-ink)]">
-                                {editingId ? 'Modifica terapia' : 'Nuova terapia'}
-                            </h3>
-                        </div>
+                    <div className="mb-5 flex items-start justify-between gap-3 border-b border-[color:var(--lume-rule)] pb-4">
+                        <h3 className="type-section-heading">
+                            {editingId ? 'Modifica terapia' : 'Nuova terapia'}
+                        </h3>
                         <button
                             type="button"
                             onClick={cancelEditing}
@@ -495,7 +491,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                     </div>
 
                     <div className="mb-4">
-                        <label className="mf-choice-target cursor-pointer items-center gap-2 rounded-[13px] border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]">
+                        <label className="mf-choice-target cursor-pointer items-center gap-2 text-sm text-[color:var(--lume-ink)]">
                             <input
                                 type="checkbox"
                                 disabled={isSaving}
@@ -525,11 +521,11 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <div className="space-y-1">
                                 <label className={fieldLabelClassName} htmlFor={`therapy-drug-${patientId}`}>
                                     <span>Farmaco</span>
-                                    {!isGalenic && <span className="inline-flex items-center gap-1 text-xs text-[color:var(--lume-ink-muted)]"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
+                                    {!isGalenic && <span className="inline-flex items-center gap-1 font-normal"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
                                 </label>
 
                                 {isGalenic ? (
-                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className={inputClassName} placeholder="Es. preparazione magistrale..." />
+                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className="mf-input" placeholder="Es. preparazione magistrale..." />
                                 ) : (
                                     <div className="relative">
                                         <DrugAutocomplete
@@ -560,16 +556,16 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             </div>
                             <div className="space-y-1">
                                 <label htmlFor={`therapy-principle-${patientId}`} className={fieldLabelClassName}>Principio attivo</label>
-                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className={inputClassName} placeholder="Es. Furosemide" readOnly={!isGalenic} />
+                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className="mf-input read-only:bg-[color:var(--lume-surface-focal)]" placeholder="Es. Furosemide" readOnly={!isGalenic} />
                             </div>
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-dosage-${patientId}`} className={fieldLabelClassName}>Posologia</label>
-                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className={inputClassName} placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00" />
+                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className="mf-input" placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00" />
                                 {errors.dosage && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
                             </div>
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-motivation-${patientId}`} className={fieldLabelClassName}>Indicazione o nota clinica</label>
-                                <textarea id={`therapy-motivation-${patientId}`} {...register('motivation')} className={textareaClassName} placeholder="Es. scompenso cardiaco, dolore cronico, prevenzione..." />
+                                <textarea id={`therapy-motivation-${patientId}`} {...register('motivation')} className="mf-textarea" placeholder="Es. scompenso cardiaco, dolore cronico, prevenzione..." />
                             </div>
 
                             <div className="col-span-full space-y-1">
@@ -621,7 +617,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
 
                         <input type="hidden" {...register('atc')} />
                         {recovery && (
-                            <div ref={recoveryRef} role="alert" aria-atomic="true" tabIndex={-1} className="rounded-[14px] border border-[color:var(--lume-signal-critical)] p-4 text-sm leading-6 focus-visible:shadow-[var(--lume-focus-ring)]">
+                            <div ref={recoveryRef} role="alert" aria-atomic="true" tabIndex={-1} className="mf-alert mf-alert-critical focus-visible:shadow-[var(--lume-focus-ring)]">
                                 <p className="font-semibold">{recovery.title}</p>
                                 <p>{recovery.message}</p>
                                 {recovery.current && (
@@ -752,9 +748,9 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                         {statusConfirmation.phase === 'reviewed' && <p className="type-body">Controlla i dati riletti. Per cambiare lo stato, scegli di nuovo l’azione nella scheda e confermala.</p>}
                     </div>
                     <div className={styles.statusActions}>
-                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button type="button" className="mf-btn-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
+                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button type="button" className="mf-button-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
                         {statusConfirmation.phase === 'confirm' && <button type="button" className={isAdding ? 'mf-button-secondary' : 'mf-button-primary'} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
-                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button type="button" className="mf-btn-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
+                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button type="button" className="mf-button-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
                         {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button type="button" className={isAdding ? 'mf-button-secondary' : 'mf-button-primary'} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
                     </div>
                     </>}

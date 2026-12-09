@@ -378,7 +378,7 @@ export default function ObservationManager({
             <div id={formId} hidden={!formOpen}>
             <form ref={formRef} onSubmit={saveObservation} className={styles.form + " grid grid-cols-1 gap-3 md:grid-cols-2"}>
                 {servicePrescriptionItemId && servicePrescriptionItem ? (
-                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] px-3.5 py-2.5">
+                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm text-[color:var(--lume-ink)]">
                             Collegata a: <strong>{servicePrescriptionItem.serviceName}</strong> (prescrizione del {new Date(servicePrescriptionItem.prescriptionDate).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })})
                         </span>
@@ -388,7 +388,7 @@ export default function ObservationManager({
                                 setServicePrescriptionItemId(undefined);
                                 setServicePrescriptionItem(undefined);
                             }}
-                            className="text-xs font-medium text-[color:var(--lume-ink-muted)] hover:text-[color:var(--lume-ink)] hover:underline"
+                            className="mf-button-text"
                         >
                             Rimuovi collegamento
                         </button>
@@ -405,7 +405,7 @@ export default function ObservationManager({
                 </ChoiceField>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Data e ora</span>
+                    <span className="mf-field-label">Data e ora</span>
                     <input
                         type="datetime-local"
                         value={observedAt}
@@ -415,7 +415,7 @@ export default function ObservationManager({
                 </label>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Valore</span>
+                    <span className="mf-field-label">Valore</span>
                     <input
                         value={value}
                         onChange={(e) => {
@@ -439,7 +439,7 @@ export default function ObservationManager({
                 </ChoiceField>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Rif. min (opzionale)</span>
+                    <span className="mf-field-label">Rif. min (opzionale)</span>
                     <input
                         value={refLow}
                         onChange={(e) => setRefLow(e.target.value)}
@@ -450,7 +450,7 @@ export default function ObservationManager({
                 </label>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Rif. max (opzionale)</span>
+                    <span className="mf-field-label">Rif. max (opzionale)</span>
                     <input
                         value={refHigh}
                         onChange={(e) => setRefHigh(e.target.value)}
@@ -461,12 +461,12 @@ export default function ObservationManager({
                 </label>
 
                 <label className="md:col-span-2 space-y-1">
-                    <span className="section-kicker">Note (opzionale)</span>
+                    <span className="mf-field-label">Note (opzionale)</span>
                     <textarea
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         rows={2}
-                        className="mf-input"
+                        className="mf-textarea"
                         placeholder="Contesto della misura, paziente a riposo, ecc."
                     />
                 </label>
