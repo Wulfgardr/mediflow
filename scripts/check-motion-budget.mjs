@@ -26,6 +26,8 @@ export const ALLOWLIST = [
   { path: 'components/treatment-reasoning-panel.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatore limitato alla generazione locale richiesta dall utente.' },
   { path: 'components/drug-autocomplete.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatore limitato alla ricerca farmaco avviata dalla digitazione.' },
   { path: 'components/patient-entry-composer.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a elaborazione della bozza e salvataggio richiesti dall utente.' },
+  { path: 'components/backup-restore-ui.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati a scaricamento, verifica e ripristino del backup richiesti dall utente.' },
+  { path: 'components/backup-scheduler-ui.tsx', rule: 'rotazione continua', snippet: 'animate-spin', reason: 'Indicatori limitati al salvataggio della pianificazione, esecuzione e pulizia del backup richiesti dall utente.' },
 ];
 
 const RULES = [
