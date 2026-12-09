@@ -775,4 +775,3 @@ test('first visit recipient follows the reviewed chart across selection and arch
         });
     }
 });
-
