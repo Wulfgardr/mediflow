@@ -1363,3 +1363,5 @@ Il modello assume lo stesso paziente, operatore ed archivio. I valori del conten
 ## Raccordo WUL-1006. Prova di lettura dei campi cifrati
 
 `updateTherapyOperationInTransaction` rifiuta, prima di leggere la riga, la sostituzione di un campo cifrato classificato senza l’impronta dell’involucro letto (`lib/locked-field-read-proof.ts`). È un diniego prima del commit già previsto dal modello. La PUT Web delle terapie normalizza con `normalizeTherapyUpdateInput`, la stessa funzione della v1 e della rete: con gli input già ammessi da `therapyUpdateSchema` produce gli stessi valori e gli stessi errori 400; la PUT Web conserva la compatibilità di `startDate: 0` (epoca), come prima. `lib/db.ts` e `lib/security/client-auth-api.ts` registrano e inviano le impronte. Stati, transizioni, CAS, audit e ricevute non cambiano.
+
+Il registro delle impronte tiene una sola impronta per campo e record e si svuota quando la chiave viene tolta, al blocco e al logout: il client manda solo prove di ciò che ha letto nella sessione in corso. Il modello resta invariato.
