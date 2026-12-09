@@ -77,6 +77,7 @@ function createTaskExecutionService<Result extends object>(options: ExecutionAut
             if (!boundaryQualified()) return 'unqualified_boundary';
             if (!isCurrent() || task.localCurrent && !task.localCurrent()) return 'revoked';
         } catch { return 'revoked'; }
+        return undefined;
     }
     function guard() {
         const code = terminal ?? authority();

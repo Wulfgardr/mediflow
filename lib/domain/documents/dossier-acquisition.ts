@@ -39,6 +39,7 @@ export function verifyAcquisitionSubject(taxCode: string, patients: readonly Acq
     const matches = patients.filter(patient => patient.taxCode.trim().toUpperCase() === code);
     if (matches.length > 1) return 'identity_duplicate';
     if (matches.length !== 1 || matches[0].id !== patientId) return 'identity_mismatch';
+    return undefined;
 }
 
 export function nativeAcquisitionMap(raw: unknown, sha256: string): Extract<DossierStepMap, { kind: 'paged' }> | undefined {

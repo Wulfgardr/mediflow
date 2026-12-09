@@ -292,6 +292,7 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:lume-tokens': ['scripts/check-lume-tokens.test.mjs'],
     'npm:test:new-comments': ['scripts/check-new-comments.test.mjs'],
     'npm:test:use-effect-ratchet': ['scripts/use-effect-ratchet.test.mjs'],
+    'npm:test:size-ratchet': ['scripts/check-size-ratchet.test.mjs'],
     'npm:test:raw-error-message': ['scripts/check-raw-error-message.test.mjs'],
     'npm:test:defect-registry': ['scripts/check-defect-registry.test.mjs'],
     'npm:test:strict-ai-ratchet': ['scripts/check-strict-ai-ratchet.test.mjs'],
@@ -314,6 +315,7 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(actual['npm:test:usage-dashboard'].binding.commands, ['test:usage-dashboard', 'check:usage-dashboard']);
   assert.deepEqual(actual['npm:test:new-comments'].binding.commands, ['test:new-comments', 'check:new-comments']);
   assert.deepEqual(actual['npm:test:use-effect-ratchet'].binding.commands, ['test:use-effect-ratchet', 'check:use-effect-ratchet']);
+  assert.deepEqual(actual['npm:test:size-ratchet'].binding.commands, ['test:size-ratchet', 'check:size-ratchet']);
   assert.deepEqual(actual['npm:test:raw-error-message'].binding.commands, ['test:raw-error-message', 'check:raw-error-message']);
   assert.deepEqual(actual['npm:test:defect-registry'].binding.commands, ['test:defect-registry', 'check:defect-registry -- --base-ref origin/main']);
   assert.deepEqual(actual['npm:test:strict-ai-ratchet'].binding.commands, ['test:strict-ai-ratchet', 'check:strict-ai-ratchet']);

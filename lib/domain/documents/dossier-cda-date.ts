@@ -89,6 +89,7 @@ export function findCdaDocumentDateEvidence(cda: DossierCda | undefined, steps: 
         const parsed = cdaDocumentDateEvidenceSchema.safeParse({ xml: { ...documentDate, sourceSha256, attachmentSha256 }, pdf: proof });
         if (parsed.success) return parsed.data;
     }
+    return undefined;
 }
 
 export function cdaDocumentDateForNarrative(

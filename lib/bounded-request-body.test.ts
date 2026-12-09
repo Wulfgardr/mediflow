@@ -18,6 +18,7 @@ function fixture(chunks: Uint8Array[], headers: Record<string, string> = {}, can
             cancels++;
             if (cancellation === 'reject') return Promise.reject(new Error('synthetic cancellation failure'));
             if (cancellation === 'pending') return new Promise<void>(() => {});
+            return undefined;
         },
     }, { highWaterMark: 0 });
     const request = new Request('http://127.0.0.1', { method: 'POST', body: stream, headers, duplex: 'half' } as RequestInit);

@@ -324,6 +324,7 @@ test('owner revoked inside an awaited RPC cannot cause another RPC', async () =>
     const { service, transport } = setup({ isCurrent: () => current });
     transport.override = method => {
         if (method === 'account/read') { current = false; return { account: { type: 'chatgpt', planType: 'plus', email: 'fixture-account@example.invalid' } }; }
+        return undefined;
     };
     await assert.rejects(service.readCatalog(), errorCode('revoked'));
     assert.deepEqual(transport.calls.map(call => call.method), ['account/read']);
@@ -648,6 +649,7 @@ for (const phase of ['turn/start', 'turn/completed'] as const) test(`backend ${p
     transport.override = method => {
         if (method === 'account/rateLimits/read') return { rateLimits: { primary: { usedPercent: 100 }, credits: { hasCredits: true, unlimited: false }, spendControlReached: false, rateLimitReachedType: 'rate_limit_reached' } };
         if (method === 'turn/start' && phase === 'turn/start') return { turn: { id: 'turn-1', items: [], status: 'failed', error: { codexErrorInfo: 'usageLimitExceeded', message: 'PRIVATE_UPSTREAM_SENTINEL' } } };
+        return undefined;
     };
     transport.onTurn = () => transport.listener('turn/completed', { threadId: 'thread-1', turn: { id: 'turn-1', items: [], status: 'failed', error: { codexErrorInfo: 'usageLimitExceeded', message: 'PRIVATE_UPSTREAM_SENTINEL' } } });
     const request = await selection(service);

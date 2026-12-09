@@ -25,6 +25,7 @@ function selectedText(children: ReactNode, value: ChoiceFieldProps['value']): st
             if (found !== undefined) return found;
         }
     }
+    return undefined;
 }
 
 export function ChoiceField({ label, hideLabel = false, description, disabledReason, error, children,

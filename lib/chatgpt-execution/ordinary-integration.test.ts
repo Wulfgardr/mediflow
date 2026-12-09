@@ -47,6 +47,7 @@ mockOrdinaryModule(import.meta.url, './ordinary-egress-chokepoint', { namedExpor
         consents.assertOrdinaryProductConsent(consent, preparation);
         const read = prep.readPreparedOrdinaryProfile(preparation); contentChecks++;
         audit.appendChatGptEgressAudit({ payload: read.payload, lane: read.functionId, entityCounts: read.entityCounts, status: 'allowed' });
+        return undefined;
     },
 } });
 const { createOrdinaryExecutionService } = await import('./execution-service');

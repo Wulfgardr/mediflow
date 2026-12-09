@@ -242,6 +242,7 @@ export async function createNetworkScopedPatient(
             .onConflictDoNothing()
             .run();
         writeNetworkLifecycleAudit(tx, context, normalized.values.id, 'patient.created', 1);
+        return undefined;
     }, { behavior: 'immediate' });
     if (denied) return denied;
 
