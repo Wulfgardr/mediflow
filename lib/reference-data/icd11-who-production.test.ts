@@ -1,3 +1,4 @@
+import { hasSideEffectImport } from '../../scripts/test-support/source-structure.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -488,4 +489,12 @@ test('embedded kill switch and revocation during audit deny results; empty resul
         const controller = new AbortController(); controller.abort();
         await assert.rejects(noFallback.search('amber', controller.signal));
     } finally { store.close(); }
+});
+
+test('production facade is server-only, singleton and audits without query or result content', () => {
+    const source = fs.readFileSync(new URL('./icd11-who-production.ts', import.meta.url), 'utf8');
+    assert.equal(hasSideEffectImport(source, 'server-only'), true);
+    assert.equal(source.match(/\bcreateIcd11WhoLocalRuntime\s*\(/gu)?.length, 1);
+    assert.doesNotMatch(source, /icd11-who-server-owner|icd11-who-production-runtime|icd11-who-credential|createIcd11WhoNodeHttpsClient/u);
+    assert.doesNotMatch(source, /receipt\.(?:query|entries|description|code)|console\.|\bfetch\b/iu);
 });
