@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary checkup create/update authority; no generic clinical CRUD or headless path. */
 import { and, eq } from 'drizzle-orm';
@@ -18,7 +19,7 @@ type CreateInput = {
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 type UpdateInput = {
-    patientId?: string; checkupId: string; expectedVersion: number;
+    patientId?: string; checkupId: string; expectedVersion: number; request?: Request;
     values: Partial<typeof checkups.$inferInsert>; changedFields: string[];
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
@@ -72,7 +73,7 @@ export function updateCheckupOperation(input: UpdateInput): Result {
     return dbServer.transaction((tx): Result => {
         const denial = input.authorizeCommit?.(tx);
         if (denial) return denial;
-        const refused = input.mode === 'web' ? rejectLockedFieldWrite('checkups', input.values) : null;
+        const refused = rejectUnreadFieldWrite('checkups', input.values, input.request, input.checkupId);
         if (refused) return refused;
         const existing = input.mode === 'network'
             ? tx.select({ checkup: checkups }).from(checkups)
@@ -84,10 +85,7 @@ export function updateCheckupOperation(input: UpdateInput): Result {
                 : eq(checkups.id, input.checkupId)).get();
         if (!existing) return { status: 404, value: { error: 'Not found' } };
         if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
-        if (existing.version !== input.expectedVersion) return { status: 409,
-            value: buildVersionConflictPayload('checkup', input.expectedVersion, input.checkupId, existing) as unknown as Record<string, unknown> };
-
-        if (existing.version >= Number.MAX_SAFE_INTEGER) return { status: 409,
+        if (existing.version !== input.expectedVersion || existing.version >= Number.MAX_SAFE_INTEGER) return { status: 409,
             value: buildVersionConflictPayload('checkup', input.expectedVersion, input.checkupId, existing) as unknown as Record<string, unknown> };
         // Gli alias salvati (done, canceled) valgono come il loro stato canonico.
         const savedStatus = parseCheckupStatus(existing.status) ?? existing.status ?? '';

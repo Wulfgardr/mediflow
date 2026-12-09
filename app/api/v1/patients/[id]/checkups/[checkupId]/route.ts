@@ -101,7 +101,7 @@ export async function PUT(
         const persistedSealedError = rejectUnsealedV1Write('checkups', body);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromRequest(request, auditSession);
-        const result = updateCheckupOperation({
+        const result = updateCheckupOperation({ request,
             patientId: id, checkupId: checkupId, expectedVersion, values: normalized.values, mode: 'v1',
             changedFields: listChangedFields(body, ['version']),
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
@@ -155,7 +155,7 @@ export async function DELETE(
         const persistedSealedError = rejectUnsealedV1Write('checkups', parsedBody.clientValues);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromRequest(request, auditSession);
-        const result = updateCheckupOperation({
+        const result = updateCheckupOperation({ request,
             patientId: id, checkupId: checkupId, expectedVersion, values: normalized.values, mode: 'v1',
             changedFields: ['deletedAt', 'deletionReason'],
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,

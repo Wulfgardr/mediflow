@@ -1,5 +1,6 @@
 import { WEB_TAB_DELIVERY_HEADER, WEB_CONTROL_LOCATOR_HEADER, WEB_SESSION_LOCATOR_HEADER, WEB_SESSION_PROOF_HEADER } from './web-session-proof-header';
 import type { PassphraseAdoptionPayload, PassphraseChangePayload, PassphraseRecoveryPayload } from './passphrase-adoption-validation';
+import { READ_PROOF_HEADER, readProofsFor, sha256Hex } from '../read-proof-ledger';
 
 export type AuthHealthErrorCategory =
     | 'native-dependency-invalid'
@@ -505,8 +506,7 @@ export function releaseDocumentAuthorityForReload(): void {
 }
 
 export async function documentProofDigest(): Promise<string> {
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(documentProof()));
-    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+    return sha256Hex(documentProof());
 }
 
 export async function requestTabAccess(body: { offer: string; requestId: string } | { accept: string }): Promise<string | null> {
@@ -534,6 +534,7 @@ export function installArchiveGenerationTransport(): () => void {
         if (webSessionLocator) headers.set(WEB_SESSION_LOCATOR_HEADER, webSessionLocator);
         const archiveScoped = scopedEpochRead || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
         if (archiveScoped) {
+            headers.set(READ_PROOF_HEADER, readProofsFor(url.pathname));
             if (documentGeneration) headers.set('x-mediflow-archive-generation', documentGeneration);
             else headers.delete('x-mediflow-archive-generation');
         }

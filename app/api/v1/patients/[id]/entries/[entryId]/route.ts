@@ -81,7 +81,7 @@ export async function PUT(
         const persistedSealedError = rejectUnsealedV1Write('entries', parsed.body);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromSession(auditSession);
-        const result = updateEntryOperation({ patientId: id, entryId, expectedVersion: prepared.expectedVersion,
+        const result = updateEntryOperation({ request, patientId: id, entryId, expectedVersion: prepared.expectedVersion,
             values: prepared.values, changedFields: prepared.changedFields, mode: 'v1', audit: {
                 archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
                 requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],
@@ -115,7 +115,7 @@ export async function DELETE(
         const persistedSealedError = rejectUnsealedV1Write('entries', parsedBody.clientValues);
         if (persistedSealedError) return persistedSealedError;
         const context = auditContextFromSession(auditSession);
-        const result = updateEntryOperation({ patientId: id, entryId, expectedVersion: prepared.expectedVersion,
+        const result = updateEntryOperation({ request, patientId: id, entryId, expectedVersion: prepared.expectedVersion,
             values: prepared.values, changedFields: prepared.changedFields, mode: 'v1', audit: {
                 archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
                 requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],

@@ -270,13 +270,14 @@ const routeModules: Record<string, () => Record<Method, Route>> = {
     'v1/patients/[id]/therapies': () => load('../app/api/v1/patients/[id]/therapies/route.ts'),
     'v1/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts'),
 };
-async function call(cell: Cell, id: Seed, body: Body) {
+async function call(cell: Cell, id: Seed, body: Body, proofs?: string) {
     const params = cell.params?.(id) ?? {};
     const path = cell.route.replace(/\[(\w+)\]/gu, (_, key: string) => params[key] ?? key);
     const headers = new Headers(cell.route.startsWith('v1/network/') ? network.request.headers
         : cell.route.startsWith('v1/') ? { authorization: `Bearer ${token}` } : {});
     headers.set('content-type', 'application/json');
     headers.set('x-mediflow-archive-generation', archiveGeneration);
+    if (proofs !== undefined) headers.set('x-mediflow-read-proofs', proofs);
     const handler = routeModules[cell.route]?.()[cell.method];
     assert.ok(handler, 'missing handler for ' + cell.method + ' ' + cell.route);
     const response = await handler(syntheticLoopbackRequest('http://127.0.0.1/api/' + path, {
@@ -341,6 +342,48 @@ for (const { method, route, field, value, error } of [
     });
 }
 
+const rowKey: Partial<Record<Table, keyof Seed>> = { patients: 'patient', entries: 'entry', therapies: 'therapy', checkups: 'checkup', observations: 'observation',
+    attachments: 'attachment', prosthetic_prescriptions: 'prosthetic', service_prescriptions: 'service',
+    service_prescription_items: 'serviceItem', siss_handoff_events: 'handoff', conversations: 'patient' };
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const replacement = sealed + 'AAAA';
+const disabledSyntheticPacks = new Set(['TERRITORIAL_PACK_DISABLED', 'PROSTHETICS_CATALOG_REQUIRED']);
+function admittedPastReadProof(result: { status: number; value: Record<string, unknown> }, label: string) {
+    assert.ok(result.status < 300 || disabledSyntheticPacks.has(String(result.value.code)), label + ': ' + JSON.stringify(result));
+}
+for (const cell of cells.filter(cell => cell.method !== 'POST')) {
+    test(`${cell.method} ${cell.route} replaces a sealed field only with the digest of the envelope it read`, async t => {
+        for (const field of cell.fields) {
+            if (cell.route.startsWith('v1/network/patients') && ['aiSummary', 'documentInsights'].includes(field)) continue;
+            await t.test(field, async () => {
+                const sealedCase = () => {
+                    const owner = 'proof-' + (++sequence);
+                    seed(owner);
+                    const id = ids(owner), key = rowKey[cell.table];
+                    assert.ok(key, 'seeded row for ' + cell.table);
+                    sql.prepare(`UPDATE "${cell.table}" SET ${field.replace(/[A-Z]/gu, c => '_' + c.toLowerCase())} = ? WHERE id = ?`).run(sealed, id[key]);
+                    if (cell.table === 'entries') sql.prepare('UPDATE entries SET title = ?, content = ? WHERE id = ?').run(sealed, sealed, id.entry);
+                    const wire = (value: string) => cell.wire?.(cell.body(id), value, field, id) ?? { ...cell.body(id), [field]: value };
+                    return { id, wire };
+                };
+                const refused = sealedCase();
+                for (const [proofs, code] of [[undefined, 'READ_PROOF_CLIENT_OUTDATED'], ['', 'READ_PROOF_MISMATCH'], [digest(replacement), 'READ_PROOF_MISMATCH']] as const) {
+                    const before = snapshot(), changes = countChanges();
+                    const result = await call(cell, refused.id, refused.wire(replacement), proofs);
+                    assert.deepEqual({ status: result.status, code: result.value.code, field: result.value.field }, { status: 409, code, field }, JSON.stringify(result));
+                    assert.match(String(result.value.error), proofs === undefined ? /^Aggiorna MediFlow/u : /ricarica e riprova/u);
+                    assert.deepEqual(snapshot(), before, 'no classified row or audit record changes');
+                    assert.equal(countChanges(), changes, 'no SQLite row write even if rolled back');
+                }
+                const intact = await call(cell, refused.id, refused.wire(sealed));
+                admittedPastReadProof(intact, 'an untouched envelope needs no proof');
+                const proven = sealedCase();
+                admittedPastReadProof(await call(cell, proven.id, proven.wire(replacement), digest('ENC:other') + ' ' + digest(sealed)), 'a proven replacement');
+            });
+        }
+    });
+}
+
 test('ordinary Web patient text may include the locked words inside a longer note', async () => {
     const caseId = 'matrix-phrase';
     seed(caseId);
@@ -369,7 +412,7 @@ for (const field of encryptedFields.entry_revisions) {
         assert.deepEqual(snapshot(), before);
         sql.prepare('UPDATE entries SET title=?, content=? WHERE id=?').run(sealed, sealed, id.entry);
         const replacement = sealed + 'AAAA';
-        const retained = await call(cell, id, { version: 2, [field]: replacement });
+        const retained = await call(cell, id, { version: 2, [field]: replacement }, digest(sealed));
         assert.equal(retained.status, 200, JSON.stringify(retained));
         const read = new Database(join(dataDir, 'medical.db'), { readonly: true });
         try {

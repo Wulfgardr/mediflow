@@ -273,9 +273,6 @@
     "exact-optional-property-types": 1,
     "type-assertion": 1
   },
-  "app/api/therapies/[id]/route.ts": {
-    "type-assertion": 1
-  },
   "app/api/therapies/route.ts": {
     "type-assertion": 1
   },
@@ -3110,7 +3107,7 @@
   },
   "lib/checkup-write-operation.ts": {
     "exact-optional-property-types": 2,
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/clinical-agenda-bridge.test.ts": {
     "no-unchecked-indexed-access": 2

@@ -20,6 +20,7 @@
     ]
   },
   "classifications": {
+    "read-proof-admission": "WUL-1006: read-only lookup of the stored envelopes of the row a write names, compared with the client read proof before any write. No writer and no key access.",
     "local-diary-revisions": "ADR0183: read-only diary history through the existing SQLite authority. Generation, patient, note and paired scope share one read transaction.",
     "device-pairing-host": "ADR0048: one-time device offers use the existing admitted SQLite handle for bounded offer state and transactional audit. Redemption composes the canonical pairing writer without a separate connection or clinical authority.",
     "legacy-node-http": "Existing Web/local/paired HTTP adapters importing the current Node SQL authority; not migrated by WUL-576.",
@@ -875,6 +876,17 @@
       ],
       "count": 1,
       "classification": "legacy-node-service"
+    },
+    {
+      "file": "lib/locked-field-read-proof.ts",
+      "target": "lib/db-server.ts",
+      "capability": "server:lib/db-server.ts",
+      "form": "import",
+      "symbols": [
+        "dbServer"
+      ],
+      "count": 1,
+      "classification": "read-proof-admission"
     },
     {
       "file": "lib/attachment-content-cas-route.ts",
