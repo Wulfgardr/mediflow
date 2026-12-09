@@ -25,8 +25,6 @@ export async function PUT(
         const parsedBody = parseApiBody(conversationUpdateSchema, rawBody);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
-        const refused = rejectUnreadFieldWrite('conversations', body, request, id);
-        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         const updateData: { title?: string; isArchived?: boolean; isDeleted?: boolean; updatedAt: Date } = {
             updatedAt: new Date()
         };
@@ -35,7 +33,12 @@ export async function PUT(
         if (typeof body.isArchived === 'boolean') updateData.isArchived = body.isArchived;
         if (typeof body.isDeleted === 'boolean') updateData.isDeleted = body.isDeleted;
 
-        await dbServer.update(conversations).set(updateData).where(eq(conversations.id, id));
+        const refused = dbServer.transaction((tx) => {
+            const denial = rejectUnreadFieldWrite('conversations', body, request, id);
+            if (!denial) tx.update(conversations).set(updateData).where(eq(conversations.id, id)).run();
+            return denial;
+        }, { behavior: 'immediate' });
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         return NextResponse.json({ success: true });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);

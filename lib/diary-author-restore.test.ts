@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { RequiredAuditContext } from './security/audit';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 
 test('diary revisions retain the original author and each correcting operator through restore', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'mediflow-diary-authors-'));
@@ -35,7 +36,8 @@ test('diary revisions retain the original author and each correcting operator th
     const readAuthor = () => db.prepare('SELECT recorded_by FROM entries WHERE id=?').pluck().get(id);
     const readCorrectors = () => db.prepare('SELECT corrected_by FROM entry_revisions WHERE entry_id=? ORDER BY version').pluck().all(id);
     for (const [version, operator] of [[1, 'B'], [2, 'C']] as const) {
-        const updated = updateEntryOperation({ mode: 'web', patientId, entryId: id, expectedVersion: version,
+        const request = new Request('http://127.0.0.1/api/entries/' + id, { headers: { 'x-mediflow-read-proofs': storedReadProofs(db, 'entries') } });
+        const updated = updateEntryOperation({ mode: 'web', patientId, entryId: id, expectedVersion: version, request,
             values: { content: await text('Rettifica ' + version) }, changedFields: ['content'], audit: audit(operator) });
         assert.equal(updated.status, 200);
         assert.equal(readAuthor(), 'Operatore A');

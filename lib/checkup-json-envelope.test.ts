@@ -1,3 +1,4 @@
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -81,7 +82,8 @@ function validBody(surface: Surface, operation: Operation) {
             : { version: 3, title: 'Synthetic update', notes: surface === 'v1' ? sealed : 'ENC:synthetic:notes' };
 }
 function request(operation: Operation, body?: string | Uint8Array | ReadableStream<Uint8Array>, headers: Record<string, string> = {}, signal?: AbortSignal) {
-    const init = { method: operation, body, signal, headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', ...headers },
+    const init = { method: operation, body, signal, headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
+        'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'checkups'), ...headers },
         ...(body instanceof ReadableStream ? { duplex: 'half' } : {}) } as RequestInit;
     return new Request('http://127.0.0.1/api/checkups', init);
 }

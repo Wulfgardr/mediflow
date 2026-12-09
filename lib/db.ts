@@ -25,7 +25,7 @@ import {
     takeLockedCiphertext,
 } from './locked-field-guard';
 import { LOCKED_FIELD_PLACEHOLDER_REJECTED, LOCKED_FIELD_WRITE_MESSAGE } from './locked-field-write-admission';
-import { noteDecryptedEnvelope } from './read-proof-ledger';
+import { clearReadProofLedger, noteDecryptedEnvelope } from './read-proof-ledger';
 import type { PatientVersionConflictPayload } from './patient-concurrency';
 import { isVersionConflictPayload, type VersionConflictPayload } from './version-concurrency';
 import { revivePatientStructuredFields } from './patient-structured-fields';
@@ -948,7 +948,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     if (envelope.startsWith('ENC2:')) {
                         if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');
                         item[field] = await openPatientDocumentFile(envelope, key);
-                        await noteDecryptedEnvelope(item.id, envelope);
+                        await noteDecryptedEnvelope(item.id, field, envelope);
                         continue;
                     }
                     const parts = item[field].split(':');
@@ -963,7 +963,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                             item[field] = LOCKED_DATA_PLACEHOLDER;
                         } else {
                             item[field] = decrypted;
-                            await noteDecryptedEnvelope(item.id, envelope);
+                            await noteDecryptedEnvelope(item.id, field, envelope);
                         }
                     }
                 } catch (e) {
@@ -1241,6 +1241,7 @@ class MedicalApiClient {
     setKey(key: CryptoKey | null) {
         const previousReads = this.sessionReads;
         this.masterKey = key;
+        if (!key) clearReadProofLedger();
         this.sessionReads = key ? new AbortController() : null;
         // runs synchronously before SecurityProvider sends the lock request.
         previousReads?.abort();

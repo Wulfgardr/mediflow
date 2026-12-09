@@ -3,7 +3,7 @@ import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locke
 import encryptedFields from './backup-encrypted-fields.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,13 +29,18 @@ const { withAuthenticatedAgentTransaction, AgentChannelDenied } = await import('
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, hasAgentVisitConfirmationReceipt } = await import('./agent-visit-application.ts');
+const { AgentApplicationDenied, applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, hasAgentVisitConfirmationReceipt } = await import('./agent-visit-application.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const { readBackupAuditRows, canonicalizeBackupAuditRows } = await import('./backup-audit.ts');
 const database = dbServer.$client;
 const key = await generateMasterKey();
 const field = async (value: unknown) => { const sealed = await encryptData(value, key); return `ENC:${sealed.iv}:${sealed.data}`; };
-const request = new Request('http://127.0.0.1/api/agent-mandates/incoming', { method: 'POST' });
+const digest = (value: unknown) => createHash('sha256').update(String(value)).digest('hex');
+const readProofs = () => (database.prepare('SELECT diagnoses, exemptions FROM patients').all() as Record<string, unknown>[]).flatMap(Object.values)
+    .filter(value => typeof value === 'string' && value.startsWith('ENC:')).map(digest).join(' ');
+const unproven = (headers?: HeadersInit) => new Request('http://127.0.0.1/api/agent-mandates/incoming', { method: 'POST', headers });
+const request = unproven();
+Object.defineProperty(request, 'headers', { get: () => new Headers({ 'x-mediflow-read-proofs': readProofs() }) });
 const tables = ['entries', 'attachments', 'therapies', 'service_prescriptions', 'service_prescription_items', 'observations', 'patients', 'audit_events', 'patients_to_ambulatories'];
 const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${table}`).all());
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
@@ -191,6 +196,31 @@ test('compound agent review rejects literal locked fields before its first archi
             assert.equal(changes(), written);
         });
     }
+});
+
+test('an agent visit never overwrites encrypted diagnoses or exemptions the client has not read', async t => {
+    applyAgentVisit(request, fixture.session, (await visit()).whole());
+    const f = await visit(), whole = f.whole();
+    const changes = () => database.prepare('SELECT total_changes()').pluck().get();
+    for (const kind of ['diagnosis', 'exemption'] as const) {
+        const item = whole.items.find(value => value.kind === kind)!;
+        const field = kind === 'diagnosis' ? 'diagnoses' : 'exemptions';
+        const refusals = [[undefined, 'READ_PROOF_CLIENT_OUTDATED'], [{ 'x-mediflow-read-proofs': '' }, 'READ_PROOF_MISMATCH'],
+            [{ 'x-mediflow-read-proofs': digest(Object.values(item.values)[0]) }, 'READ_PROOF_MISMATCH']] as const;
+        for (const [headers, code] of refusals) {
+            await t.test(kind + ' ' + code + ' ' + JSON.stringify(headers ?? null), () => {
+                const before = snapshot(), written = changes();
+                const refused = (name: string) => (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409
+                    && error.refusal?.code === code && error.refusal.field === name;
+                assert.throws(() => applyAgentVisit(unproven(headers), fixture.session, whole), refused('diagnoses'));
+                assert.throws(() => decideAgentVisitItem(unproven(headers), fixture.session, { visitId: whole.visitId, cassetteRevision: whole.cassetteRevision,
+                    decision: 'keep', patientId: whole.patientId, expectedVersion: whole.expectedVersion, item }), refused(field));
+                assert.deepEqual(snapshot(), before);
+                assert.equal(changes(), written);
+            });
+        }
+    }
+    assert.equal(applyAgentVisit(request, fixture.session, whole).status, 'applied');
 });
 
 test('one explicit review commits all structured proposals, service lines and proposer audit atomically', async () => {

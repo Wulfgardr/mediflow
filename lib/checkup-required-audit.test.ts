@@ -4,6 +4,7 @@ import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* candidate real-SQLite oracle for the eight ordinary checkup mutations. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,9 +107,17 @@ function readBack(patientId: string, checkupId: string) {
 
 type Surface = 'web' | 'v1' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
+function readProofs(): string {
+    const fresh = new Database(join(dataDir, 'medical.db'), { readonly: true });
+    try {
+        return (fresh.prepare('SELECT notes, deletion_reason FROM checkups').all() as Record<string, unknown>[]).flatMap(Object.values)
+            .filter(value => typeof value === 'string' && value.startsWith('ENC:')).map(value => createHash('sha256').update(String(value)).digest('hex')).join(' ');
+    } finally { fresh.close(); }
+}
 function request(method: Operation, body: unknown, surface: Surface, raw?: string, headers: Record<string,string> = {}) {
     return new Request('http://127.0.0.1/api/checkups', { method,
-        headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', ...(surface === 'web' ? {} : { authorization: 'Bearer c05-checkup-synthetic-token' }), ...headers },
+        headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', 'x-mediflow-read-proofs': readProofs(),
+            ...(surface === 'web' ? {} : { authorization: 'Bearer c05-checkup-synthetic-token' }), ...headers },
         body: raw ?? JSON.stringify(body),
     });
 }

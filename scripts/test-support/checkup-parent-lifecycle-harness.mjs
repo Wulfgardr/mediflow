@@ -63,6 +63,7 @@ export function createHarness({ sharedWal = false, sourceOverrides = {} } = {}) 
         'lib/security/loopback-ingress.mjs', 'lib/checkup-json-body.ts', 'lib/bounded-request-body.ts', 'lib/checkup-write-operation.ts',
         'lib/clinical-status-transitions.ts', 'lib/prescription-domain.ts',
         'lib/locked-field-write-admission.ts', 'lib/locked-field-guard.ts', 'lib/backup-encrypted-fields.json',
+        'lib/locked-field-read-proof.ts', 'lib/read-proof-ledger.ts',
     ]);
     const auditDouble = {
         listChangedFields: (body, excluded) => Object.keys(body).filter(k => !excluded.includes(k)),

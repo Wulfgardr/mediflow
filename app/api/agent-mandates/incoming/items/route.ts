@@ -7,7 +7,7 @@ import { readNativeNetworkJson } from '@/lib/native-network-json-body';
 
 export const runtime = 'nodejs';
 
-const denied = (status: number) => Response.json({ status: 'not_decided', code: 'INCOMING_ITEM_DENIED' }, { status, headers: { 'Cache-Control': 'no-store' } });
+const denied = (status: number, refusal?: object) => Response.json({ status: 'not_decided', code: 'INCOMING_ITEM_DENIED', ...refusal }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 async function requireAdminWebSession(request: Request) {
     if (!hasAttestedLoopbackIngress(request) || request.headers.has('authorization') || !isTrustedWebMutationRequest(request)) return denied(403);
@@ -27,5 +27,5 @@ export async function POST(request: Request): Promise<Response> {
             ? discardAgentVisit(current, body)
             : decideAgentVisitItem(request, current, body);
         return Response.json(receipt, { headers: { 'Cache-Control': 'no-store' } });
-    } catch (error) { return denied(error instanceof AgentApplicationDenied ? error.status : 409); }
+    } catch (error) { return error instanceof AgentApplicationDenied ? denied(error.status, error.refusal) : denied(409); }
 }

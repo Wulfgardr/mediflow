@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
@@ -379,9 +380,14 @@ function pairedHeaders(client) {
     };
 }
 
+function readProofs() {
+    const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_NETWORK_WRITE_DATA_DIR;
+    return dataDir ? { 'x-mediflow-read-proofs': storedReadProofs(path.join(dataDir, 'medical.db')) } : {};
+}
+
 async function request(method, pathname, { headers = {}, body } = {}) {
     const url = new URL(pathname, BASE_URL);
-    const finalHeaders = { ...headers };
+    const finalHeaders = { ...readProofs(), ...headers };
     let payload;
 
     if (body !== undefined) {

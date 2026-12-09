@@ -9,6 +9,7 @@ import { issueSyntheticWebSessionContext } from './security/web-auth-lifecycle-o
 import { clearAllSessions } from './security/server-session';
 import { currentArchiveGeneration } from './security/archive-session-generation';
 import { isProfileNotesCommitView } from '../packages/patient-profile-contracts/src/notes-commit';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
 if (process.env.MEDIFLOW_TEST_PROFILE_NOTES_PROCESS !== '1' || !dataDir || !basename(dataDir).startsWith('mediflow-profile-review-')) {
@@ -32,7 +33,7 @@ const context = { params: Promise.resolve({ id: 'synthetic-patient-a' }) };
 function request(body: unknown, path = 'notes-commit') {
     return syntheticLoopbackRequest(`http://127.0.0.1/api/patients/synthetic-patient-a/${path}`, { method: 'POST', headers: {
         'content-type': 'application/json', origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin',
-        'x-mediflow-archive-generation': currentArchiveGeneration(),
+        'x-mediflow-archive-generation': currentArchiveGeneration(), 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'patients'),
     }, body: JSON.stringify(body) });
 }
 function output(value: unknown) { process.stdout.write(`${JSON.stringify(value)}\n`); }
