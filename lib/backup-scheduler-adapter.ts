@@ -1,5 +1,6 @@
 import { validateBackupDestination } from '../scripts/backup-destination-policy.mjs';
 import { backupSchedulerRevision } from './backup-scheduler';
+import { logServerError } from './server-error-log';
 // Cross-platform backup scheduling. The nightly backup runner
 // (scripts/run-scheduled-backup.mjs) is already OS-agnostic; this module
 // abstracts ONLY the OS-specific registration of a recurring job behind a
@@ -448,5 +449,11 @@ export function buildBackupSchedulerStatus(value: string | null | undefined): Ba
         schedulePath: status.schedulePath,
         scheduleKind: supported ? adapter.kind : null,
         state: { ...state, revision: backupSchedulerRevision(state) },
+        lastArtifactSizeBytes: artifactSizeBytes(state.run.lastArtifactPath),
     };
+}
+
+function artifactSizeBytes(file: string | null): number | null {
+    try { return file ? fs.statSync(file, { throwIfNoEntry: false })?.size ?? null : null; }
+    catch (error) { logServerError('Backup artifact size unreadable', error); return null; }
 }

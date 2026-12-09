@@ -16,6 +16,11 @@ for (const surface of ['web', 'apple']) {
         for (const text of change.added) assert.ok(visible.has(text), `missing: ${text}`);
         for (const text of change.removed) assert.ok(!visible.has(text), `retired: ${text}`);
     });
+    if (surface === 'web') test('backup screens keep plain Italian instead of the retired jargon', () => {
+        const backup = rows.filter(row => /^components\/backup-(?:scheduler|restore)-ui\.tsx$/.test(row.file));
+        assert.ok(backup.some(row => row.text === 'Salva pianificazione'));
+        for (const row of backup) assert.doesNotMatch(row.text, /schedulazione|scheduling|runner headless|keep-last-N|retention|artifact|Preflight|Data dir|Database target|\b(?:PASS|FAIL)\b|\be (?:disponibile|limitata)\b/i, `${row.file}:${row.text}`);
+    });
     test(`${surface} has no retired visible names`, () => {
         assert.equal(execFileSync(process.execPath, ['scripts/ui-copy-census.mjs', `--surface=${surface}`, '--check'], { cwd: root, env: process.env, encoding: 'utf8' }).trim(), '[]');
     });
