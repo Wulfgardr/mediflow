@@ -14,7 +14,6 @@ export const SETTINGS_SECONDARY_BUTTON_CLASS = 'mf-button-secondary';
    inside the proposal disclosure when the short copy differs. */
 const PROPOSAL_INTRO_COPY: Record<string, string> = {
     'Funzioni cliniche': 'Scegli quali funzioni usare nella cartella.',
-    'Governance e rollout': 'Confronto modelli e stato di rilascio.',
 };
 
 export function SettingsSectionIntro({
