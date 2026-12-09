@@ -9,7 +9,6 @@ import { getProviderLifecycleStorePaths } from './ai-providers/fabric/provider-l
 import { buildFabricStatusSnapshot } from './ai-providers/fabric/status.ts';
 import { FUNCTION_PREFERENCES_KEY, resolveFunctionModelDispatch } from './ai-providers/fabric/function-model-preferences.ts';
 import { AiFunctionUnavailableError, TREATMENT_REASONING_UNAVAILABLE_CODE } from './ai-function-availability.ts';
-import { createTreatmentReasoningOrdinaryTaskProfile } from './chatgpt-execution/ordinary-task-profile.ts';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-retired-bootstrap-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -66,9 +65,9 @@ test('Fabric v1 preserves all eighteen identities and terminal unavailability; n
     assert.equal(treatment.availabilityDisposition, 'unavailable');
     assert.deepEqual(treatment.venues, []);
     assert.doesNotMatch(JSON.stringify(snapshot), /athena|mlx/iu);
-    assert.throws(() => createTreatmentReasoningOrdinaryTaskProfile({} as never), denied);
     for (const file of ['lib/athena-mlx-runtime.ts', 'lib/athena-mlx-launcher-config.ts',
         'lib/ai-providers/fabric/treatment-reasoning-production-root.ts', 'lib/ai-providers/fabric/treatment-reasoning-portable-runtime.ts',
         'scripts/treatment-reasoning-portable-worker.py', 'scripts/start-mlx.sh', 'app/api/system/mlx/route.ts',
-        'app/api/system/treatment-reasoning/athena-mlx/route.ts']) assert.equal(fs.existsSync(file), false, file);
+        'app/api/system/treatment-reasoning/athena-mlx/route.ts', 'app/api/ai/treatment-reasoning/preview/route.ts',
+        'app/api/ai/treatment-reasoning/ingest/route.ts', 'lib/treatment-reasoning-contract.ts', 'lib/ai-treatment-reasoning-kill-switch.ts']) assert.equal(fs.existsSync(file), false, file);
 });

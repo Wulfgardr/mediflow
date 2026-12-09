@@ -23,7 +23,6 @@ const NETWORK_AI_RUNTIME_SETTINGS_KEYS = [
     'aiPatientInsightKillSwitch',
     'aiDocumentSynthesisKillSwitch',
     'aiSmartImportKillSwitch',
-    'aiTreatmentReasoningKillSwitch',
 ] as const;
 
 type NetworkAiRuntimeSettingsSnapshot = Partial<Record<(typeof NETWORK_AI_RUNTIME_SETTINGS_KEYS)[number], string>>;

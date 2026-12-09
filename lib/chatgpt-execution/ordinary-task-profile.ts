@@ -21,18 +21,14 @@ import { composeDocumentSynthesisProviderProjection } from '../ai-providers/fabr
 import { parseDocumentSynthesisProviderEnvelope, resolveDocumentSynthesisProviderEnvelope } from '../ai-providers/fabric/document-synthesis-provider-envelope';
 import { bindDocumentSynthesisProviderEnvelope } from '../ai-providers/fabric/document-synthesis-provider-envelope-binding';
 import type { DocumentSynthesisClaimCitationsResult } from '../ai-providers/fabric/document-synthesis-claim-citations';
-import { AiFunctionUnavailableError } from '../ai-function-availability';
 import {
     buildPatientSmartImportCapabilityPrompt, buildPatientSmartImportCapabilityPlan,
     parsePatientSmartImportCapabilityProposal,
     type PatientSmartImportCapabilityProposal,
 } from '../domain/documents/patient-smart-import-capability-contract';
 import { snapshotSmartImportProjection, type SmartImportProjection } from '../smart-import-projection';
-import {
-    type TreatmentReasoningPromptInput,
-} from '../treatment-reasoning-contract';
 
-export type OrdinaryTaskFunctionId = 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+export type OrdinaryTaskFunctionId = 'patient_insight' | 'smart_import' | 'document_synthesis';
 export type OrdinaryTaskOutput = PatientInsightExtraction | PatientSmartImportCapabilityProposal | Extract<DocumentSynthesisClaimCitationsResult, { status: 'available' }>;
 export const ORDINARY_PROFILE_VERSION = 'mediflow.ordinary-redacted-profile.v1' as const;
 export type OrdinaryTaskProfile = object;
@@ -55,21 +51,10 @@ const MAX_CLONE_DEPTH = 12;
 const MAX_CLONE_NODES = 4096;
 const MAX_CLONE_STRING_CHARS = 400_000;
 
-const text = (maxLength: number) => Object.freeze({ type: 'string', minLength: 1, maxLength });
-const list = (items: Readonly<Record<string, unknown>>, maxItems: number) => Object.freeze({ type: 'array', items, minItems: 0, maxItems });
-const record = (properties: Record<string, unknown>, required = Object.keys(properties)) => Object.freeze({ type: 'object', additionalProperties: false, required: Object.freeze(required), properties: Object.freeze(properties) });
-
-const evidenceRefs = list(text(160), 12);
-const remoteEvidence = record({ id: text(160), statement: text(400), evidenceRefs });
-const remoteFlag = record({ id: text(160), severity: Object.freeze({ type: 'string', enum: Object.freeze(['info', 'caution', 'urgent_review']) }), label: text(180), rationale: text(400), evidenceRefs });
-const remoteAction = record({ id: text(160), intent: Object.freeze({ type: 'string', enum: Object.freeze(['no_action', 'review_only', 'open_therapy_form_prefill', 'open_monitoring_form_prefill', 'open_diagnosis_review']) }), label: text(180), rationale: text(400), writePolicy: Object.freeze({ type: 'string', enum: Object.freeze(['no_write', 'review_only', 'form_prefill_only']) }), evidenceRefs });
-const remoteBinding = record({ claimPath: text(400), claim: text(400), evidenceRefs });
-
 const schemas: Readonly<Record<OrdinaryTaskFunctionId, Readonly<Record<string, unknown>>>> = Object.freeze({
     patient_insight: PATIENT_INSIGHT_JSON_SCHEMA,
     smart_import: SMART_IMPORT_JSON_SCHEMA,
     document_synthesis: DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA as Readonly<Record<string, unknown>>,
-    treatment_reasoning: record({ schemaVersion: Object.freeze({ type: 'string', const: 'mediflow.treatment_reasoning.v1' }), task: Object.freeze({ type: 'string', const: 'treatment_reasoning' }), summary: text(480), data: record({ recommendation: text(900), keyEvidence: list(remoteEvidence, 10), reasoning: list(text(400), 8), caveats: list(text(400), 8), safetyFlags: list(remoteFlag, 8), suggestedActions: list(remoteAction, 8), trace: record({ mode: Object.freeze({ type: 'string', const: 'chatgpt_subscription' }), toolsUsed: list(text(160), 0), limitations: list(text(180), 8) }) }), sourceBindings: list(remoteBinding, 18) }),
 });
 
 // Structured Outputs requires every property to be required. Only canonically
@@ -209,11 +194,6 @@ export function createDocumentSynthesisOrdinaryTaskProfile(sourceSet: unknown): 
         documentEnvelopes.set(bound, canonical.token);
         return bound;
     });
-}
-
-/** Fixed remote prompt and source-bound content; no execution attestation. */
-export function createTreatmentReasoningOrdinaryTaskProfile(_input: TreatmentReasoningPromptInput): OrdinaryTaskProfile {
-    throw new AiFunctionUnavailableError();
 }
 
 /** Resolves only a same-module registered opaque profile and returns immutable content details. */

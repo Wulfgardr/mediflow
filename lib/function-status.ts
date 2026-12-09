@@ -2,7 +2,7 @@
 import { OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES } from './ai-providers/ollama-locality';
 
 export const FUNCTION_STATUS_SCHEMA = 'mediflow.function-status.v1' as const;
-export const FUNCTION_IDS = ['document_text', 'document_ocr', 'patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning', 'icd11'] as const;
+export const FUNCTION_IDS = ['document_text', 'document_ocr', 'patient_insight', 'smart_import', 'document_synthesis', 'icd11'] as const;
 export type FunctionId = typeof FUNCTION_IDS[number];
 export type FunctionState = 'off' | 'needs_setup' | 'blocked' | 'unverified' | 'manual' | 'observed' | 'unavailable';
 export type FunctionStatusRow = Readonly<{
@@ -15,11 +15,11 @@ export type FunctionStatusSnapshot = Readonly<{
 }>;
 export type FunctionStatusSources = Readonly<{
     platform: string;
-    enabled: Readonly<Record<'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning', boolean>>;
+    enabled: Readonly<Record<'patient_insight' | 'smart_import' | 'document_synthesis', boolean>>;
     ollamaLifecycle: string;
     clinicalBinding: Readonly<{ state: 'configured' | 'invalid' | 'unavailable'; model: string | null }>;
     /* per-experience preferences override the historical shared role projection. */
-    functionBindings?: Readonly<Partial<Record<'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning',
+    functionBindings?: Readonly<Partial<Record<'patient_insight' | 'smart_import' | 'document_synthesis',
         Readonly<{ state: 'configured' | 'invalid' | 'unavailable'; model: string | null }>>>>;
     who: 'disabled' | 'credentials_absent' | 'configuration_required' | 'offline' | 'configured' | 'available' | 'unavailable';
 }>;
@@ -30,7 +30,6 @@ export const FUNCTION_META: Readonly<Record<FunctionId, Readonly<{ title: string
     patient_insight: { title: 'Quadro paziente', purpose: 'Prepara una sintesi da rivedere.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     smart_import: { title: 'Importazione assistita', purpose: 'Propone dati dai documenti prima della conferma.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     document_synthesis: { title: 'Sintesi dei documenti', purpose: 'Prepara una sintesi delle fonti selezionate.', href: '/settings/ai/modelli', action: 'Configura il modello' },
-    treatment_reasoning: { title: 'Revisione del trattamento', purpose: 'Le proposte salvate restano consultabili.', href: '/settings/ai/funzioni', action: 'Consulta lo stato' },
     icd11: { title: 'Terminologia WHO', purpose: 'Consulta ICD-11, release 2026-01 MMS in inglese.', href: '/settings/repertori#who-setup', action: 'Apri configurazione WHO' },
 };
 export const FUNCTION_STATE_LABELS: Readonly<Record<FunctionState, string>> = {
@@ -61,7 +60,6 @@ export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: s
         const result = generativeState(sources.enabled[id], sources.ollamaLifecycle, binding.state);
         functions.push(row(id, result.state, result.reason, 'Ollama', binding.model));
     }
-    functions.push(row('treatment_reasoning', 'unavailable', 'Non disponibile in questa versione. Le nuove proposte terapeutiche sono rinviate a una versione successiva.', '', null));
     const who: Record<FunctionStatusSources['who'], [FunctionState, string]> = {
         disabled: ['off', 'Il servizio WHO è disattivato sul server.'],
         credentials_absent: ['needs_setup', 'Mancano le credenziali WHO sul server.'],

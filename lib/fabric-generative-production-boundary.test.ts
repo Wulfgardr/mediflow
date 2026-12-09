@@ -13,13 +13,12 @@ test('production consumers do not invoke legacy generative write paths', () => {
         source('../components/document-insights-panel.tsx'),
         source('../components/patient-smart-import-fabric-preview-card.tsx'),
         source('../components/document-upload.tsx'),
-        source('../components/treatment-reasoning-panel.tsx'),
     ];
 
     for (const consumer of consumers) {
         assert.doesNotMatch(
             consumer,
-            /refreshPatientSummaryIfEnabled|generatePatientTreatmentReasoningDraft|synthesizeDocument/u,
+            /refreshPatientSummaryIfEnabled|synthesizeDocument/u,
         );
     }
 });
@@ -29,7 +28,7 @@ test('the frozen generative catalog points at the authenticated preview routes',
 
     assert.doesNotMatch(
         catalog,
-        /'lib\/ai-summary-service\.ts'|'lib\/domain\/documents\/document-synthesis-service\.ts'|'lib\/treatment-reasoning-service\.ts'/u,
+        /'lib\/ai-summary-service\.ts'|'lib\/domain\/documents\/document-synthesis-service\.ts'/u,
     );
 });
 

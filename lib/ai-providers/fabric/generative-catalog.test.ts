@@ -45,7 +45,6 @@ test('ogni schema non nullo compare letteralmente nella sua fonte', () => {
         patient_insight: '../../ai-task-contract-prompts.ts',
         smart_import: '../../ai-task-contract-prompts.ts',
         document_synthesis: '../../ai-task-contract-prompts.ts',
-        treatment_reasoning: '../../treatment-reasoning-contract.ts',
         dossier_step_entries: '../../domain/documents/dossier-step-entries-contract.ts',
         patient_summary_synthesis: '../../patient-summary-synthesis-contract.ts',
     } as const;

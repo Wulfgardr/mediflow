@@ -4,7 +4,7 @@ import { buildFunctionStatus, parseFunctionStatus, FUNCTION_IDS, type FunctionSt
 
 const time = '2026-09-06T01:00:00.000Z';
 const sources: FunctionStatusSources = {
-    platform: 'darwin', enabled: { patient_insight: true, smart_import: true, document_synthesis: true, treatment_reasoning: true },
+    platform: 'darwin', enabled: { patient_insight: true, smart_import: true, document_synthesis: true },
     ollamaLifecycle: 'available_unqualified', clinicalBinding: { state: 'configured', model: 'synthetic-local:latest' }, who: 'configured',
 };
 const row = (input: FunctionStatusSources, id: string) => buildFunctionStatus(input, time).functions.find(item => item.id === id)!;
@@ -12,7 +12,7 @@ const row = (input: FunctionStatusSources, id: string) => buildFunctionStatus(in
 test('a complete configuration never becomes an observed clinical execution', () => {
     const result = buildFunctionStatus(sources, time);
     assert.deepEqual(result.functions.map(item => item.id), FUNCTION_IDS);
-    assert.ok(result.functions.every(item => item.state === (item.id === 'treatment_reasoning' ? 'unavailable' : 'unverified') && item.lastExecutionAt === null));
+    assert.ok(result.functions.every(item => item.state === 'unverified' && item.lastExecutionAt === null));
     assert.equal(result.check, 'configuration_only');
     assert.deepEqual(parseFunctionStatus(JSON.parse(JSON.stringify(result))), result);
 });
@@ -23,7 +23,6 @@ test('off overrides provider configuration; missing and revoked providers stay d
         assert.equal(row({ ...sources, ollamaLifecycle: lifecycle }, 'smart_import').state, 'blocked');
     }
     assert.equal(row({ ...sources, clinicalBinding: { state: 'invalid', model: null } }, 'document_synthesis').state, 'needs_setup');
-    assert.equal(row({ ...sources, }, 'treatment_reasoning').state, 'unavailable');
 });
 test('OCR platform support and WHO configuration do not imply successful probes', () => {
     assert.equal(row({ ...sources, platform: 'linux' }, 'document_ocr').state, 'manual');
@@ -61,12 +60,10 @@ test('status reports each persisted model default and denies stale preferences i
     const input: FunctionStatusSources = { ...sources, functionBindings: {
         patient_insight: { state: 'configured', model: 'synthetic-alternative:1' },
         document_synthesis: { state: 'invalid', model: null },
-        treatment_reasoning: { state: 'unavailable', model: null },
     } };
     assert.equal(row(input, 'patient_insight').model, 'synthetic-alternative:1');
     assert.equal(row(input, 'patient_insight').state, 'unverified');
     assert.equal(row(input, 'smart_import').model, 'synthetic-local:latest');
     assert.equal(row(input, 'document_synthesis').state, 'needs_setup');
-    assert.equal(row(input, 'treatment_reasoning').state, 'unavailable');
     assert.equal(row({ ...input, enabled: { ...input.enabled, document_synthesis: false } }, 'document_synthesis').state, 'off');
 });

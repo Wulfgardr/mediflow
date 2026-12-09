@@ -40,10 +40,6 @@ test('context bytes and fingerprint are inside Details at the context consent', 
     assert.equal(source.split('Restano applicabili le condizioni').length - 1, 1);
 });
 
-test('therapy proposals stay hidden while unavailable', () => {
-    assert.match(read('components/treatment-reasoning-panel.tsx'), /return null;/);
-});
-
 
 
 test('Apple consent, details and unavailable therapies keep one visible decision', () => {

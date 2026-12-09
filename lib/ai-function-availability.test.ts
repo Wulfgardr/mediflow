@@ -18,7 +18,7 @@ test('the release decision denies only Treatment Reasoning', () => {
     test('Web, GPUI and headless local dispatch: saved enabled cannot reach a transport', async () => {
         let launches = 0;
         const handler = createFunctionModelDispatch({ authenticate: async () => 'synthetic-session', readSources: () => sources })('treatment_reasoning', async () => { launches++; return Response.json({}); });
-        const response = await handler(new Request('http://localhost/api/ai/treatment-reasoning/preview', { method: 'POST' }));
+        const response = await handler(new Request('http://localhost/', { method: 'POST' }));
         assert.equal(response.status, 403); assert.equal((await response.json()).code, 'treatment_reasoning_unavailable_in_release');
         assert.equal(launches, 0);
     });

@@ -13,7 +13,7 @@ function render(remote?: object, choice: object | null = null) {
         imports: { '@/lib/ai-function-availability': availability, '@/components/choice-field': { ChoiceField: (props: Record<string, unknown>) => ({ type: 'select', props }) },
             '@/lib/ai-lane-kill-switch': { isAiLaneEnabledValue: (v: unknown) => v === 'enabled' },
             '@/lib/function-models/browser': { providerName }, '@/components/security-provider': {}, '@/lib/function-models/preview-client': {},
-            '@/components/settings/settings-ui': { SETTINGS_SECONDARY_BUTTON_CLASS: '' }, '../treatment-reasoning-portable-setup': {} },
+            '@/components/settings/settings-ui': { SETTINGS_SECONDARY_BUTTON_CLASS: '' } },
     }).render();
 }
 function content(tree: unknown, className: string) { return text(flatten(tree).find(n => n.props.className === className)); }
