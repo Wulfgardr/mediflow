@@ -197,8 +197,7 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
         if (input === inbox) indexReads++;
         if (input !== inbox + '/items') return original(input, init);
         if (offline) throw new TypeError('Failed to fetch');
-        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body)))); }
-        catch { return Response.json({}, { status: 409 }); }
+        return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body))));
     });
     const held = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
     beforeIndexRead = readSignal => {
@@ -210,7 +209,7 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
     try {
         await started.promise;
         indexReads = 0;
-        const [noteId, transcriptionId, pdfId] = f.ids as [string, string, string];
+        const [noteId = '', transcriptionId = '', pdfId = ''] = f.ids;
         const late = () => new Promise<'attesa'>(resolve => setTimeout(() => resolve('attesa'), 3000));
         assert.equal(await Promise.race([save(shownVisit(f.visitId)!, noteId, 'keep', undefined, () => assert.fail('offline acknowledged')), late()]), false,
             'Tieni non resta dietro la rilettura automatica');
