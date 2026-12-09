@@ -194,7 +194,7 @@ async function bootstrapFabricSession(page: Page, pin: string): Promise<void> {
 test.describe.configure({ retries: 0 });
 
 test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e citazioni', async ({ page }) => {
-  const calls = { capture: 0, extraction: 0, ingest: 0, preview: 0, legacy: 0 };
+  const calls = { capture: 0, extraction: 0, ingest: 0, preview: 0 };
   const bodies: { capture?: unknown; ingest?: unknown; preview?: unknown } = {};
   let attachmentId = '';
   let previewStarted = false;
@@ -232,10 +232,6 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
     bodies.preview = route.request().postDataJSON();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(previewResponse()) });
   });
-  await page.route('**/api/ai/document-router-audit', async (route) => {
-    calls.legacy += 1;
-    await route.abort();
-  });
 
   await bootstrapFabricSession(page, process.env.E2E_PIN || '1234');
   await setAiLaneKillSwitch(page, 'aiDocumentSynthesisKillSwitch', 'enabled');
@@ -259,7 +255,7 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
   await expect(card).toContainText('Provenienza');
   await card.getByText(/Citazioni dal documento/u).click();
   await expect(card).toContainText(QUOTE);
-  expect(calls).toEqual({ capture: 1, extraction: 0, ingest: 1, preview: 1, legacy: 0 });
+  expect(calls).toEqual({ capture: 1, extraction: 0, ingest: 1, preview: 1 });
   expect(bodies).toEqual({
     capture: { attachmentId },
     ingest: { captureHandle: CAPTURE_HANDLE, contentType: 'application/octet-stream', byteLength: fixture.attachmentBytes.byteLength,
@@ -298,6 +294,6 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
   await expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Documento da sintetizzare', exact: true }).locator('option:checked')).toHaveText(nextName);
   await expect(page.getByTestId('document-preview-text')).toHaveText('Seconda fonte sintetica, senza dati reali.');
-  expect(calls).toEqual({ capture: 2, extraction: 0, ingest: 2, preview: 2, legacy: 0 });
+  expect(calls).toEqual({ capture: 2, extraction: 0, ingest: 2, preview: 2 });
   expect(forbiddenWrites).toEqual([]);
 });

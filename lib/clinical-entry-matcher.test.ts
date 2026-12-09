@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { test } from 'node:test';
 import { parseAifaCsv, parseDelimitedRecords } from './aifa-catalog';
-import { createClinicalEntryIndex, matchClinicalEntry, mentionsLexiconDiagnosis, resolveClinicalEntryProposals, type ClinicalCatalogs } from './clinical-entry-matcher';
+import { createClinicalEntryIndex, matchClinicalEntry, mentionsLexiconDiagnosis, type ClinicalCatalogs } from './clinical-entry-matcher';
 import { parseWhoTabulation } from './reference-data/icd11-embedded-parser';
 import { ICD11_ITALIAN_LEXICON, ICD11_ITALIAN_LEXICON_RELEASE } from './reference-data/icd11-italian-lexicon';
 import { PROSTHETICS_COLUMNS, prostheticsIdentity } from './reference-data/prosthetics-catalog-contract';
@@ -122,10 +122,7 @@ test('il punto interno distingue il codice di esenzione completo nella nota e ne
     const span = { start: note.indexOf(term), end: note.indexOf(term) + term.length };
     for (const available of [['013', '013.250'], ['013.250']]) {
         const catalog = createClinicalEntryIndex({ ...empty, exemptions: available.map(code => ({ code, description: 'Voce sintetica' })) });
-        const proposal = { category: 'exemption' as const, term, quote: term, span };
-        for (const result of [matchClinicalEntry(note, catalog), resolveClinicalEntryProposals(note, [proposal], catalog)]) {
-            assert.deepEqual(result.candidates.map(entry => [entry.code, entry.span]), [['013.250', span]]);
-        }
+        assert.deepEqual(matchClinicalEntry(note, catalog).candidates.map(entry => [entry.code, entry.span]), [['013.250', span]]);
         for (const separate of ['esenzione 013. 250', 'esenzione 013 250']) {
             assert.deepEqual(matchClinicalEntry(separate, catalog).candidates.map(entry => entry.code), available.filter(code => code === '013'));
         }
@@ -162,55 +159,6 @@ test('cataloghi assenti e associazioni ICD con URI incoerente non autorizzano co
     const unavailable = createClinicalEntryIndex({ ...empty, diagnoses: [{ code: 'CA22', uri: who.entries[0].uri }] });
     assert.deepEqual(matchClinicalEntry('BPCO, Triatec, carrozzina, esenzione 013, MMSE.', unavailable).candidates, []);
     assert.deepEqual(matchClinicalEntry('  … ', index), { candidates: [], unavailableScales: [] });
-});
-
-test('una proposta del modello richiede un termine intero della categoria e una citazione presente nella nota', () => {
-    const note = 'Da anni riferisce limitazione del respiro.';
-    const span = { start: 8, end: note.length - 1 };
-    const proposal = { category: 'diagnosis' as const, term: 'BPCO', quote: note.slice(span.start, span.end), span, code: 'inventato' };
-    const { candidates } = resolveClinicalEntryProposals(note, [
-        proposal, { ...proposal, code: '5A11' }, { ...proposal, term: 'BPCO inventata' },
-        { ...proposal, term: 'inventata', code: 'CA22' }, { ...proposal, term: 'CA22' }, { ...proposal, category: 'drug' },
-        { ...proposal, quote: 'citazione estranea' }, { ...proposal, span: { start: -1, end: 100 } },
-    ], index);
-    assert.deepEqual(candidates.map(entry => [entry.code, entry.span, entry.mentions.length]), [['CA22', span, 1]]);
-    assert.equal(candidates[0].source, 'local-catalog');
-    assert.deepEqual(resolveClinicalEntryProposals(note, [proposal], createClinicalEntryIndex(empty)).candidates, []);
-    const absent = resolveClinicalEntryProposals(note, [{ ...proposal, category: 'scale', term: 'Barthel', code: 'adl' }], index);
-    assert.deepEqual(absent.candidates, []);
-    assert.equal(absent.unavailableScales[0].label, 'Barthel');
-});
-
-for (const [quote, contexts] of [
-    ['Nega BPCO', ['negated']],
-    ['Possibile BPCO', ['suspected']],
-    ['Nega limitazione del respiro', ['negated']],
-    ['Non si esclude limitazione del respiro', ['suspected']],
-    ['Nega asma. Riferisce limitazione del respiro', ['mentioned']],
-    ['Nega asma però riferisce limitazione del respiro', ['mentioned']],
-    ['Limitazione del respiro?', ['suspected']],
-    ['Nega asma, ma BPCO nota. Possibile BPCO', ['mentioned', 'suspected']],
-] as const) {
-    test(`la proposta conserva il contesto delle menzioni nella citazione «${quote}»`, () => {
-        const note = `Nota: ${quote}.`;
-        const span = { start: note.indexOf(quote), end: note.indexOf(quote) + quote.length };
-        const proposal = { category: 'diagnosis' as const, term: 'BPCO', quote, span };
-        const { candidates } = resolveClinicalEntryProposals(note, [proposal], index);
-        assert.deepEqual(candidates.map(entry => [entry.code, entry.mentions.map(mention => mention.context)]), [['CA22', contexts]]);
-    });
-}
-
-test('il modello usa gli stessi codici locali anche per farmaci, presidi, esenzioni e scale', () => {
-    const quote = 'Nota sintetica da verificare';
-    for (const [category, term, expected] of [
-        ['drug', 'Triatec', ['C09AA05']],
-        ['prosthetic', 'Carrozzina', ['12.22.03.003', '12.22.03.006']],
-        ['exemption', 'esenzione 013', ['013']],
-        ['scale', 'Katz', ['adl']],
-    ] as const) {
-        const proposals = [{ category, term, quote, span: { start: 0, end: quote.length }, code: 'inventato' }];
-        assert.deepEqual(resolveClinicalEntryProposals(quote, proposals, index).candidates.map(entry => entry.code), expected);
-    }
 });
 
 const visit = [

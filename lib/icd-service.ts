@@ -222,11 +222,6 @@ export async function getICDReadiness(): Promise<ICDReadiness> {
     return browserClient.readiness();
 }
 
-export async function checkApiStatus(client: ICDReferenceDataClient = browserClient): Promise<boolean> {
-    try { return (await client.readiness()).status === 'available'; }
-    catch { return false; }
-}
-
 export function icdClientErrorMessage(error: unknown, context: 'status' | 'search' = 'status'): string {
     if (!(error instanceof ICDClientError)) return 'Il servizio WHO ICD-11 non è disponibile.';
     // a rejected search does not establish that the local service is down.

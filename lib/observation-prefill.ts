@@ -35,11 +35,3 @@ export function applyObservationPrefill(
         servicePrescriptionItem: prefill.servicePrescriptionItem,
     };
 }
-
-export function removeServicePrescriptionItemLink(prefill: ObservationPrefill) {
-    return {
-        ...prefill,
-        servicePrescriptionItemId: undefined,
-        servicePrescriptionItem: undefined,
-    };
-}

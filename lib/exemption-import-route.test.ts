@@ -15,13 +15,10 @@ const previewRoute = await import('../app/api/exemptions/import/preview/route.ts
 const commitRoute = await import('../app/api/exemptions/import/commit/route.ts');
 const statusRoute = await import('../app/api/exemptions/import/status/route.ts');
 const legacyWeb = await import('../app/api/exemptions/route.ts');
-const legacyNative = await import('../app/api/v1/exemptions/route.ts');
 const requireCurrent = createRequire(import.meta.url);
 const auth = requireCurrent('./security/server-auth') as { requireSession: () => Promise<unknown>; requireSessionOrLocalToken: () => Promise<unknown> };
-const nativeAuth = requireCurrent('./security/local-api-auth') as { requireLocalApiToken: () => Response | null };
 const originalSession = auth.requireSession;
 const originalLegacySession = auth.requireSessionOrLocalToken;
-const originalNative = nativeAuth.requireLocalApiToken;
 const session = syntheticExemptionSession();
 const bytes = Buffer.from([EXEMPTION_COLUMNS.join('|'), ['ZZ_ROUTE', 'Categoria inventata route', '\\N', '20240101', '\\N', 'S', 'N', '\\N'].join('|')].join('\r\n') + '\r\n');
 const body = { sourceName: 'inventato-route.txt', base64: bytes.toString('base64') };
@@ -31,7 +28,6 @@ after(() => {
     retireForUser(session);
     auth.requireSession = originalSession;
     auth.requireSessionOrLocalToken = originalLegacySession;
-    nativeAuth.requireLocalApiToken = originalNative;
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });
 });
@@ -75,20 +71,15 @@ test('authenticated preview, commit and reread use real temporary SQLite and nev
     assert.equal((await (await commitRoute.POST(request({ ...body, proof: preview.proof, acceptSubset: true }))).json()).replayed, true);
 });
 
-test('legacy web/native array writers reject before mutation and manual single upsert stays compatible', async () => {
+test('legacy web array writer rejects before mutation and manual single upsert stays compatible', async () => {
     auth.requireSessionOrLocalToken = async () => session;
-    nativeAuth.requireLocalApiToken = () => null;
     const before = db.prepare('SELECT * FROM exemptions ORDER BY code').all();
-    for (const post of [legacyWeb.POST, legacyNative.POST]) {
-        const rejected = await post(request([{ code: 'ZZ_MANUAL', description: 'Inventata' }]));
-        assert.equal(rejected.status, 400);
-        assert.equal((await rejected.json()).error, 'EXEMPTION_IMPORT_PREVIEW_REQUIRED');
-        assert.deepEqual(db.prepare('SELECT * FROM exemptions ORDER BY code').all(), before);
-    }
+    const rejected = await legacyWeb.POST(request([{ code: 'ZZ_MANUAL', description: 'Inventata' }]));
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error, 'EXEMPTION_IMPORT_PREVIEW_REQUIRED');
+    assert.deepEqual(db.prepare('SELECT * FROM exemptions ORDER BY code').all(), before);
     const clinicalBefore = allRowsExceptCatalog();
-    for (const post of [legacyWeb.POST, legacyNative.POST]) {
-        assert.equal((await post(request({ code: 'ZZ_MANUAL', description: 'Descrizione manuale inventata', isPharma: false }))).status, 200);
-    }
+    assert.equal((await legacyWeb.POST(request({ code: 'ZZ_MANUAL', description: 'Descrizione manuale inventata', isPharma: false }))).status, 200);
     assert.equal((db.prepare('SELECT description FROM exemptions WHERE code = ?').get('ZZ_MANUAL') as { description: string }).description, 'Descrizione manuale inventata');
     assert.deepEqual(allRowsExceptCatalog(), clinicalBefore);
 });
