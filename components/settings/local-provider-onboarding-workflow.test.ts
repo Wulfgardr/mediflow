@@ -197,6 +197,7 @@ for (const state of ['revoked', 'missing'] as const) {
                 f.status = { ...f.status, state, revision: 'c'.repeat(64) };
                 return Response.json(functionSnapshot());
             }
+            return undefined;
         });
         await f.controller.activate();
         assert.equal(f.view().messageCode, state === 'revoked' ? 'revoked' : 'configuration_changed');

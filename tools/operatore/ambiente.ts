@@ -27,7 +27,7 @@ class FileStorage extends MemoriaStorage {
             for (const [key, value] of Object.entries(letto)) if (typeof value === 'string') this.valori.set(key, value);
         } catch { this.valori.clear(); }
     }
-    protected salva() {
+    protected override salva() {
         mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
         const temporaneo = `${this.file}.${process.pid}.tmp`;
         writeFileSync(temporaneo, JSON.stringify(Object.fromEntries(this.valori)), { mode: 0o600 });

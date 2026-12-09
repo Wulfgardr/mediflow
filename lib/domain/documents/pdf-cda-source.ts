@@ -69,6 +69,7 @@ export function cdaLifecycleReason(source: StructuredCda): CdaLifecycleReason | 
     if (!signature || !setId || !versionNumber) return 'not_definitive';
     if (versionNumber > 1 || relatedDocuments?.length) return 'document_revision';
     if (id?.root === setId.root && id.extension !== setId.extension) return 'not_definitive';
+    return undefined;
 }
 
 export function cdaSupersedes(newer: DossierCda | undefined, older: DossierCda | undefined): boolean {

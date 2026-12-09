@@ -18,6 +18,7 @@ export function DossierSourceButton({ patientId, attachmentId, sourceSha256, fil
     const active = useRef<AbortController | null>(null);
     const lifetime = useCallback((element: HTMLButtonElement | null) => {
         if (element) return () => { active.current?.abort(); };
+        return undefined;
     }, []);
 
     const close = () => { active.current?.abort(); setPreview(null); };

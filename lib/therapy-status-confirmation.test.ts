@@ -22,6 +22,7 @@ function harness(options: { write?: (signal: AbortSignal) => Promise<unknown>; t
             writes.push({ item, target });
             if (options.write) return options.write(signal);
             items = [{ ...item, status: target, version: item.version! + 1 }];
+            return undefined;
         },
         isConflict: error => error === 'conflict', changed: () => {}, refreshed: () => {}, timeoutMs: options.timeoutMs,
     });
