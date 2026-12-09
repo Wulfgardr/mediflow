@@ -4058,7 +4058,7 @@
   "lib/local-voice/recorder.ts": {
     "catch-discards-error": 4,
     "exact-optional-property-types": 1,
-    "type-assertion": 8
+    "type-assertion": 7
   },
   "lib/local-voice/reviewed-visit-source.test.ts": {
     "no-unchecked-indexed-access": 1

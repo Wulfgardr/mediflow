@@ -10,6 +10,7 @@ import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
 import { useLocalVoiceRecorder } from '@/lib/hooks/effects/use-local-voice-recorder';
 import type { RecorderNotice, RecorderView } from '@/lib/local-voice/recorder';
 import type { LocalVoiceMode } from '@/lib/local-voice/web-bridge';
+import { soapStructured } from '@/lib/local-voice/review-text';
 import styles from './local-voice-recorder.module.css';
 
 const NOTICES: Record<RecorderNotice, string> = {
@@ -27,6 +28,8 @@ const NOTICES: Record<RecorderNotice, string> = {
     'stop-retry': 'Non è ancora possibile terminare. Riprova tra poco.',
     'subject-mismatch': 'La registrazione appartiene a un’altra scheda e non viene mostrata.',
     failed: 'Richiesta non riuscita. Riprova.',
+    'microphone-switched': 'Microfono scollegato: registrazione continuata sul microfono di sistema.',
+    'microphone-paused': 'Microfono scollegato: la registrazione è in pausa e il testo fin qui è salvo. Ricollega un microfono per riprendere o termina per rivedere.',
 };
 
 const INDICATOR: Record<NonNullable<RecorderView['snapshot']>['visible'], string> = {
@@ -67,9 +70,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
     const askDiscard = async (foreignSession = false) => {
         const { confirmed } = await confirm({ title: 'Scartare la registrazione?', message: 'Il testo trascritto si perde.',
             confirmLabel: 'Scarta', cancelLabel: 'Annulla', tone: 'danger' });
-        if (!confirmed) return;
-        if (foreignSession) await recorder.discardForeign();
-        else await recorder.discard();
+        if (confirmed) await (foreignSession ? recorder.discardForeign() : recorder.discard());
     };
 
     const take = async () => {
@@ -82,15 +83,15 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
     return <section id="registrazione" className={styles.panel} aria-labelledby={`${ids}-title`} data-testid="local-voice-recorder" data-phase={view.phase}>
         <div className={styles.head}>
             <h2 id={`${ids}-title`}>{title}</h2>
-            {view.phase === 'live' || view.phase === 'review' || view.phase === 'opening' ? <Indicator view={view} /> : null}
+            {['live', 'review', 'opening'].includes(view.phase) ? <Indicator view={view} /> : null}
         </div>
 
-        {view.notice ? <p className={styles.notice} role={view.phase === 'unavailable' || view.notice === 'draining' ? 'status' : 'alert'} data-testid="local-voice-notice">{NOTICES[view.notice]}</p> : null}
-        {view.notice === 'model-missing' || view.notice === 'model-incomplete' || view.notice === 'model-invalid'
+        {view.notice ? <p className={styles.notice} role={view.phase === 'unavailable' || ['draining', 'microphone-switched'].includes(String(view.notice)) ? 'status' : 'alert'} data-testid="local-voice-notice">{NOTICES[view.notice]}</p> : null}
+        {['model-missing', 'model-incomplete', 'model-invalid'].includes(String(view.notice))
             ? <LocalVoiceModelInstall repair={view.notice === 'model-invalid'} onInstalled={() => void recorder.refresh()} /> : null}
         {snapshot?.limitReached ? <p className={styles.notice} role="status">La registrazione ha raggiunto la durata massima e si è fermata.</p> : null}
 
-        {view.phase === 'idle' || view.phase === 'opening' ? <div className={styles.actions}>
+        {['idle', 'opening'].includes(view.phase) ? <div className={styles.actions}>
             {modes.includes('visit') ? <Button variant="secondary" ref={focusStart} disabled={busy} onClick={() => void recorder.start('visit', vocabulary)}>
                 <Mic size={16} aria-hidden="true" />Ascolta la visita</Button> : null}
             {modes.includes('dictation') ? <Button variant="text" disabled={busy} onClick={() => void recorder.start('dictation', vocabulary)}>Detta</Button> : null}
@@ -129,12 +130,13 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
                 <textarea id={`${ids}-text`} data-testid="local-voice-review" value={review.text} rows={Math.min(18, Math.max(6, review.text.split('\n').length + 1))}
                     onChange={(event) => recorder.edit(event.currentTarget.value)} />
             </PrivacyBlur>
-            {review.suggestions.length ? <div className={styles.suggestions} aria-label="Farmaci del paziente">
+            {review.suggestions.length ? <div className={styles.suggestions} aria-label="Farmaci riconosciuti">
                 {review.suggestions.map((item, index) => <Button key={`${item.start}-${item.original}`} variant="text" onClick={() => recorder.suggest(index)}>
                     {item.original} → {item.replacement}</Button>)}
             </div> : null}
             <div className={styles.actions}>
                 {review.mode === 'visit' ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
+                {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Organizza in S/O/A/P</Button>}
                 <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
                 {chat && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>Prepara per la chat</Button> : null}
                 <Button variant="secondary" disabled={busy || !review.text.trim()} onClick={() => void take()} data-testid="local-voice-take">{takeLabel}</Button>
