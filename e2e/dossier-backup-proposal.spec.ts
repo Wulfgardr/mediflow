@@ -78,7 +78,7 @@ test('Dossier: a batch of five patients proposes a complete backup before writin
         await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
         const save = group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true });
         await expect(save).toBeDisabled();
-        for (const button of await panel.getByRole('button', { name: 'Crea la scheda da questo documento' }).all()) await expect(button).toBeDisabled();
+        for (const button of await panel.getByRole('button', { name: 'Crea nuova scheda' }).all()) await expect(button).toBeDisabled();
         expect(await attachmentCount(page)).toBe(0);
 
         const download = page.waitForEvent('download');
@@ -101,8 +101,10 @@ test('Dossier: a batch of five patients proposes a complete backup before writin
         await expect(panel.getByTestId('dossier-backup-made')).toBeHidden();
         await proposal.getByRole('button', { name: 'Continua senza backup', exact: true }).click();
         await expect(proposal).toBeHidden();
+        await expect(group.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. Il documento è già presente in cartella: nulla da importare.');
         await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await expect(save).toBeEnabled();
+        await expect(group.getByRole('button', { name: 'Nulla da importare', exact: true })).toBeDisabled();
+        expect(await attachmentCount(page)).toBe(1);
 
         await openUnlockedDocument(page, '/settings/backup', pin);
         const recovery = page.getByRole('region', { name: 'Backup completo di recupero', exact: true });
