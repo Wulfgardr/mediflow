@@ -71,7 +71,7 @@ export function localTestCommands(root) {
         if (!/^scripts\/network-home-base-(?:readonly|catalog-read)\.test\.mjs$/u.test(file)) throw new Error('Invalid fixed network test');
         wrapper = file.replace('.test.mjs', '-smoke.sh');
       } else {
-        if (!['scripts/api-v1-put-negative-routes.test.mjs', 'scripts/legacy-clinical-writes.test.mjs', 'scripts/patient-concurrency.test.mjs'].includes(file)) throw new Error('Invalid wrapped test');
+        if (!['scripts/legacy-clinical-writes.test.mjs', 'scripts/patient-concurrency.test.mjs'].includes(file)) throw new Error('Invalid wrapped test');
         wrapper = file === 'scripts/patient-concurrency.test.mjs' ? 'scripts/patient-concurrency-smoke.sh' : file.replace('.test.mjs', '-test.sh');
       }
       regular(root, wrapper);

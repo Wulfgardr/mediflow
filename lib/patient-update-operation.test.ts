@@ -26,8 +26,7 @@ const { registerHooks } = load('node:module') as {
 const authPath = join(dataDir, 'auth-seam.cjs');
 writeFileSync(authPath, `const state=globalThis[Symbol.for(${JSON.stringify(`mediflow-c03-auth-${dataDir}`)})];
 exports.requireSession=async()=>state.webAllowed?({id:'synthetic-web',userId:'synthetic-user',role:'admin',authChannel:'web'}):null;
-exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
-exports.requireLocalApiActorSession=async()=>({id:'synthetic-local',userId:'synthetic-user',role:'admin',authChannel:'system'});`, { mode: 0o600 });
+exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});`, { mode: 0o600 });
 const tokenPath = join(dataDir, 'token-seam.cjs');
 writeFileSync(tokenPath, `const state=globalThis[Symbol.for(${JSON.stringify(`mediflow-c03-auth-${dataDir}`)})];
 exports.requireLocalApiToken=()=>state.v1Allowed?null:Response.json({error:'Unauthorized'},{status:401});
@@ -42,7 +41,6 @@ openDbServer();
 const archiveGeneration = bindSyntheticArchiveSessions('synthetic-web', 'synthetic-local');
 const cleanupCookies = installNetworkPatientCookieFixture(dataDir, { cookies: new Map([['ambulatory_id', 'c03-a']]) });
 const web = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
-const v1 = load('../app/api/v1/patients/[id]/route.ts') as typeof import('../app/api/v1/patients/[id]/route.ts');
 const { updateNetworkScopedPatient } = load('./network-patient-write.ts') as typeof import('./network-patient-write.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
 
@@ -73,7 +71,7 @@ function reset() {
     dbServer.insert(patientsToAmbulatories).values({ patientId: 'c03-patient', ambulatoryId: 'c03-a' }).run();
 }
 
-async function put(route: typeof web | typeof v1, body: Record<string, unknown>) {
+async function put(route: typeof web, body: Record<string, unknown>) {
     return route.PUT(syntheticArchiveRequest(archiveGeneration, 'http://127.0.0.1/api/patients/c03-patient', {
         method: 'PUT', headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
             'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'patients') }, body: JSON.stringify(body),
@@ -91,7 +89,7 @@ function networkContext(scopeAmbulatoryId = 'c03-a') {
     return { ...syntheticNetworkPatientAuthority(dbServer, scopeAmbulatoryId), patientId: 'c03-patient' };
 }
 
-for (const [name, route] of [['web', web], ['v1', v1]] as const) {
+for (const [name, route] of [['web', web]] as const) {
     test(`${name}: failed membership write rolls patient, primary and version back`, async () => {
         reset();
         sql.exec(`CREATE TRIGGER c03_fail_membership BEFORE INSERT ON patients_to_ambulatories
@@ -139,7 +137,7 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
 
     test(`${name}: denied, missing, deleted, invalid and stale writes have no effect`, async () => {
         reset();
-        authState[name === 'web' ? 'webAllowed' : 'v1Allowed'] = false;
+        authState.webAllowed = false;
         assert.equal((await put(route, { version: 3, firstName: 'Denied' })).status, 401);
         authState.webAllowed = true; authState.v1Allowed = true;
         const missing = await route.PUT(syntheticArchiveRequest(archiveGeneration, 'http://127.0.0.1/missing', {
@@ -155,15 +153,15 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
     });
 }
 
-test('same-version Web and v1 competing calls have one winner and one conflict', async () => {
+test('same-version competing Web calls have one winner and one conflict', async () => {
     reset();
     const results = await Promise.all([
-        put(web, { version: 3, firstName: 'Web' }),
-        put(v1, { version: 3, firstName: 'V1' }),
+        put(web, { version: 3, firstName: 'Primo' }),
+        put(web, { version: 3, firstName: 'Secondo' }),
     ]);
     assert.deepEqual(results.map(x => x.status).sort(), [200, 409]);
     assert.equal(snapshot().version, 4);
-    assert(['Web', 'V1'].includes(snapshot().firstName ?? ''));
+    assert(['Primo', 'Secondo'].includes(snapshot().firstName ?? ''));
 });
 
 test('second SQLite process commits first; immediate transaction reads its version and returns 409', async () => {
@@ -237,7 +235,7 @@ test('network scoped archived-to-active transition retains sealed fields and all
     assert.deepEqual(snapshot(), { firstName: 'Ada', version: 4, ambulatoryId: 'c03-a', memberships: ['c03-a', 'c03-b'] });
 });
 
-for (const [surface, route] of [['web', web], ['v1', v1]] as const) {
+for (const [surface, route] of [['web', web]] as const) {
     test(`${surface}: allergies use real browser encryption, version CAS and atomic redacted audit`, async () => {
         reset();
         const { db } = await import('./db.ts');

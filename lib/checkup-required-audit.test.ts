@@ -28,7 +28,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(`c05-checkup-seam-${dataDir}`)})];
 exports.requireSession=async()=>state.session;
-exports.requireLocalApiActorSession=async()=>({id:'synthetic-local',userId:'synthetic-local',role:'admin',authChannel:'system'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = seam('token.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer c05-checkup-synthetic-token'?null:Response.json({error:'Unauthorized'},{status:401});
@@ -59,8 +58,6 @@ const cleanupCookies = installNetworkPatientCookieFixture(dataDir, cookieState);
 const { ambulatories, patients, patientsToAmbulatories, checkups } = load('./schema.ts') as typeof import('./schema.ts');
 const webCreate = load('../app/api/checkups/route.ts') as typeof import('../app/api/checkups/route.ts');
 const webItem = load('../app/api/checkups/[id]/route.ts') as typeof import('../app/api/checkups/[id]/route.ts');
-const v1Create = load('../app/api/v1/patients/[id]/checkups/route.ts') as typeof import('../app/api/v1/patients/[id]/checkups/route.ts');
-const v1Item = load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts') as typeof import('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts');
 const networkCreate = load('../app/api/v1/network/patients/[id]/checkups/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
@@ -105,7 +102,7 @@ function readBack(patientId: string, checkupId: string) {
     } finally { fresh.close(); }
 }
 
-type Surface = 'web' | 'v1' | 'network';
+type Surface = 'web' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
 function readProofs(): string {
     return storedReadProofs(join(dataDir, 'medical.db'), 'checkups');
@@ -123,9 +120,6 @@ async function invoke(surface: Surface, operation: Operation, ids: { patientId: 
     if (surface === 'web') return operation === 'POST' ? webCreate.POST(req)
         : operation === 'PUT' ? webItem.PUT(req, { params: Promise.resolve({ id: ids.checkupId }) })
             : webItem.DELETE(req, { params: Promise.resolve({ id: ids.checkupId }) });
-    if (surface === 'v1') return operation === 'POST' ? v1Create.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
-        : operation === 'PUT' ? v1Item.PUT(req, { params: Promise.resolve({ id: ids.patientId, checkupId: ids.checkupId }) })
-            : v1Item.DELETE(req, { params: Promise.resolve({ id: ids.patientId, checkupId: ids.checkupId }) });
     cookieState.cookies.set('ambulatory_id', state.scopeAmbulatoryId);
     for (const [key, value] of state.networkContext!.request.headers) req.headers.set(key, value);
     return operation === 'POST' ? networkCreate.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
@@ -175,7 +169,7 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
 }
 
 test('checkup writes reject inherited status names without row or audit effects', async () => {
-    for (const surface of ['web', 'v1', 'network'] as const) {
+    for (const surface of ['web', 'network'] as const) {
         for (const operation of ['POST', 'PUT'] as const) {
             for (const status of ['constructor', '__proto__']) {
                 const result = await capture(`${surface}-${operation}-status-${status}`, surface, operation, {
@@ -191,7 +185,7 @@ test('checkup writes reject inherited status names without row or audit effects'
 });
 
 test('all eight operations rollback on audit FAIL and IGNORE',async()=>{
-    for (const surface of ['web','v1','network'] as const)
+    for (const surface of ['web','network'] as const)
       for (const operation of (surface==='network'?['POST','PUT']:['POST','PUT','DELETE']) as Operation[])
         for (const [timing, fault] of auditInsertFaults) {
           sql.exec(`CREATE TRIGGER c05_checkup_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault==='FAIL'?", 'synthetic audit fault'":''}); END`);
@@ -204,7 +198,7 @@ test('all eight operations rollback on audit FAIL and IGNORE',async()=>{
 });
 
 test('all eight ordinary operations commit one row and exactly one required audit',async()=>{
-    for (const surface of ['web','v1','network'] as const)
+    for (const surface of ['web','network'] as const)
       for (const operation of (surface==='network'?['POST','PUT']:['POST','PUT','DELETE']) as Operation[]) {
         const r=await capture(`${surface}-${operation}-normal`,surface,operation);
         assert.equal(r.status,operation==='POST'?201:200,r.name);
@@ -219,7 +213,7 @@ test('all eight ordinary operations commit one row and exactly one required audi
 });
 
 test('domain INSERT or UPDATE IGNORE rolls back instead of reporting success or conflict',async()=>{
-    for (const surface of ['web','v1','network'] as const)
+    for (const surface of ['web','network'] as const)
       for (const operation of (surface==='network'?['POST','PUT']:['POST','PUT','DELETE']) as Operation[]) {
         const timing=operation==='POST'?'INSERT':'UPDATE';
         sql.exec(`CREATE TRIGGER c05_checkup_domain_ignore BEFORE ${timing} ON checkups BEGIN SELECT RAISE(IGNORE); END`);
@@ -232,7 +226,7 @@ test('domain INSERT or UPDATE IGNORE rolls back instead of reporting success or 
 });
 
 test('parent missing or tombstoned is 404 without effects; archived remains admissible',async()=>{
-    for (const surface of ['web','v1','network'] as const)
+    for (const surface of ['web','network'] as const)
       for (const operation of (surface==='network'?['POST','PUT']:['POST','PUT','DELETE']) as Operation[]) {
         for (const kind of ['missing','deleted'] as const) {
           const r=await capture(`${surface}-${operation}-parent-${kind}`,surface,operation,
@@ -247,7 +241,7 @@ test('parent missing or tombstoned is 404 without effects; archived remains admi
 });
 
 test('scoped identity, stale version, input precedence and legacy mapping remain distinct',async()=>{
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
       const stale=await capture(`${surface}-PUT-stale`,surface,'PUT',{change:(b)=>({...b,version:2})});
       assert.equal(stale.status,409,stale.name); assert.deepEqual(stale.after,stale.before,stale.name);
       const missing=await capture(`${surface}-PUT-missing-invalid`,surface,'PUT',
@@ -269,7 +263,7 @@ test('scoped identity, stale version, input precedence and legacy mapping remain
 });
 
 test('explicit restore is an updated event, without changing parent, membership or sealed notes',async()=>{
-    for (const surface of ['web','v1','network'] as const) {
+    for (const surface of ['web','network'] as const) {
       const r=await capture(`${surface}-PUT-restore`,surface,'PUT',
         {deletedCheckup:true,change:(b)=>({...b,deletedAt:null,deletionReason:null})});
       assert.equal(r.status,200,r.name);assert.equal(r.auditDelta,1,r.name);
@@ -294,7 +288,7 @@ test('Web audit actor and surface follow admitted session despite bearer and for
     assert.deepEqual(metadata.flags,['auth:session']);
 });
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     test(`${surface} create rejects provided invalid IDs without generating a replacement`, async () => {
         for (const id of [42, null, '', ' \t ']) {
             const result = await capture(`${surface}-invalid-create-id`, surface, 'POST', { change: body => ({ ...body, id }) });
@@ -315,7 +309,7 @@ for (const surface of ['web', 'v1', 'network'] as const) {
 
 
 test('checkup create generates only omitted IDs and preserves opaque IDs across adapters', async () => {
-    for (const surface of ['web', 'v1', 'network'] as const) {
+    for (const surface of ['web', 'network'] as const) {
         const ids = seed(`${surface}-generated-create-id`, false);
         const { id: _id, ...body } = validBody(surface, 'POST', ids) as Record<string, unknown>;
         const created = await invoke(surface, 'POST', ids, body);
@@ -333,7 +327,7 @@ test('checkup create generates only omitted IDs and preserves opaque IDs across 
 
 test('checkup duplicate detection follows parent and paired scope admission without revealing the existing row', async () => {
     const existing = seed('duplicate-existing-other-patient', true);
-    for (const surface of ['web', 'v1', 'network'] as const) {
+    for (const surface of ['web', 'network'] as const) {
         const rejected = await capture(`${surface}-duplicate-deleted-parent`, surface, 'POST', {
             deletedPatient: true, change: body => ({ ...body, id: existing.checkupId }),
         });

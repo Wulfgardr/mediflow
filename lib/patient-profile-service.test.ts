@@ -32,7 +32,6 @@ const sql = dbServer.$client;
 const { updatePatientOperation } = load('./patient-update-operation.ts') as typeof import('./patient-update-operation');
 const profileDispatch = load('./patient-profile-update-dispatch.ts') as typeof import('./patient-profile-update-dispatch');
 const webRoute = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route');
-const v1Route = load('../app/api/v1/patients/[id]/route.ts') as typeof import('../app/api/v1/patients/[id]/route');
 const networkRoute = load('../app/api/v1/network/patients/[id]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/route');
 const fseRoute = load('../app/api/v1/network/fse/validate-patient/route.ts') as typeof import('../app/api/v1/network/fse/validate-patient/route');
 const notesCommitRoute = load('../app/api/patients/[id]/notes-commit/route.ts') as typeof import('../app/api/patients/[id]/notes-commit/route');
@@ -54,13 +53,13 @@ function grant(capabilities: string[]) {
         archiveGeneration: currentArchiveGeneration(),
     }) } }).run();
 }
-function request(projection: 'web' | 'api-v1' | 'network', extraHeaders: Record<string, string> = {}) {
+function request(projection: 'web' | 'local-token' | 'network', extraHeaders: Record<string, string> = {}) {
     const headers = new Headers(projection === 'network' ? authority.request.headers : {});
-    if (projection === 'api-v1') headers.set('authorization', 'Bearer profile-synthetic-local-token');
+    if (projection === 'local-token') headers.set('authorization', 'Bearer profile-synthetic-local-token');
     for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
     return syntheticLoopbackRequest('http://127.0.0.1/api/patients/' + patientId, { headers });
 }
-async function readPatientProfile(input: { patientId: string; projection: 'web' | 'api-v1' | 'network'; scopeAmbulatoryId?: string }) {
+async function readPatientProfile(input: { patientId: string; projection: 'web' | 'network'; scopeAmbulatoryId?: string }) {
     selectSession(input.projection === 'web' ? 'web' : 'native');
     if (input.scopeAmbulatoryId) cookieState.cookies.set('ambulatory_id', input.scopeAmbulatoryId);
     const result = await admittedRead({ request: request(input.projection), projection: input.projection, patientId: async () => input.patientId });
@@ -121,7 +120,7 @@ test('named notes commit is unavailable to local-token, native and paired capabi
         selectSession('native');
         if (channel === 'local-token') cookieState.cookies.clear();
         if (channel === 'fse') grant([NETWORK_FSE_VALIDATE_CAPABILITY]);
-        const headers = new Headers(request(channel === 'local-token' ? 'api-v1' : channel === 'native' ? 'web' : 'network').headers);
+        const headers = new Headers(request(channel === 'local-token' ? 'local-token' : channel === 'native' ? 'web' : 'network').headers);
         headers.set('origin', 'http://127.0.0.1'); headers.set('sec-fetch-site', 'same-origin');
         headers.set('x-mediflow-archive-generation', currentArchiveGeneration()); headers.set('content-type', 'application/json');
         const before = snapshot();
@@ -135,34 +134,30 @@ test('named notes commit is unavailable to local-token, native and paired capabi
     }
 });
 
-test('three projections preserve ciphertext, nulls and epoch dates without read effects', async () => {
+test('Web and network projections preserve ciphertext, nulls and epoch dates without read effects', async () => {
     reset();
     const before = snapshot();
     const web = await readPatientProfile({ patientId, projection: 'web' });
-    const v1 = await readPatientProfile({ patientId, projection: 'api-v1' });
     const network = await readPatientProfile({ patientId, projection: 'network', scopeAmbulatoryId: 'profile-a' });
-    assert.ok(web && v1 && network);
+    assert.ok(web && network);
     assert.equal(web.birthDate, '1970-01-01T00:00:00.000Z');
-    assert.equal(v1.birthDate, '1970-01-01T00:00:00.000Z');
-    assert.equal(v1.createdAt, '1970-01-01T00:00:00.000Z');
-    assert.equal(v1.notes, sealedNotes);
-    assert.equal(v1.phone, null);
-    assert.equal(Object.hasOwn(v1, 'deletedAt'), false);
-    assert.equal(Object.hasOwn(v1, 'deletionReason'), false);
-    assert.deepEqual(network, { ...v1, deletedAt: null, deletionReason: null });
-    assert.deepEqual(JSON.parse(JSON.stringify(web)), { ...v1, deletedAt: null, deletionReason: null });
+    assert.equal(web.createdAt, '1970-01-01T00:00:00.000Z');
+    assert.equal(web.notes, sealedNotes);
+    assert.equal(web.phone, null);
+    assert.equal(network.deletedAt, null);
+    assert.equal(network.deletionReason, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(web)), network);
     assert.deepEqual(snapshot(), before);
 });
 
 test('archived profiles remain readable while scope mismatch and tombstones stay absent', async () => {
     reset();
     dbServer.update(patients).set({ isArchived: true }).where(eq(patients.id, patientId)).run();
-    assert.equal((await readPatientProfile({ patientId, projection: 'api-v1' }))?.isArchived, true);
+    assert.equal((await readPatientProfile({ patientId, projection: 'web' }))?.isArchived, true);
     assert.equal((await readPatientProfile({ patientId, projection: 'network', scopeAmbulatoryId: 'profile-a' }))?.isArchived, true);
     assert.equal(await readPatientProfile({ patientId, projection: 'network', scopeAmbulatoryId: 'profile-b' }), null);
     dbServer.update(patients).set({ deletedAt: new Date(), deletionReason: 'synthetic' }).where(eq(patients.id, patientId)).run();
     assert.equal(await readPatientProfile({ patientId, projection: 'web' }), null);
-    assert.equal(await readPatientProfile({ patientId, projection: 'api-v1' }), null);
     assert.equal(await readPatientProfile({ patientId, projection: 'network', scopeAmbulatoryId: 'profile-a' }), null);
 });
 
@@ -252,7 +247,7 @@ test('missing-before-invalid precedence does not acquire an audit context for in
 });
 
 test('profile routes do not import database, schema or ORM directly', () => {
-    for (const file of ['app/api/patients/[id]/route.ts', 'app/api/v1/patients/[id]/route.ts', 'app/api/v1/network/patients/[id]/route.ts']) {
+    for (const file of ['app/api/patients/[id]/route.ts', 'app/api/v1/network/patients/[id]/route.ts']) {
         const source = ts.createSourceFile(file, readFileSync(join(import.meta.dirname, '..', file), 'utf8'), ts.ScriptTarget.Latest, true);
         const inspect = (node: ts.Node) => {
             let specifier: ts.Expression | undefined;
@@ -269,18 +264,14 @@ test('profile routes do not import database, schema or ORM directly', () => {
 });
 
 
-test('real Web, token-only v1 and paired GET adapters preserve the same profile wire and do not write', async () => {
+test('real Web and paired GET adapters preserve the same profile wire and do not write', async () => {
     reset();
     const before = snapshot();
     const params = { params: Promise.resolve({ id: patientId }) };
     const web = await webRoute.GET(request('web'), params);
     assert.equal(web.status, 200);
     const webBody = await web.json();
-    cookieState.cookies.clear();
-    const local = await v1Route.GET(request('api-v1'), params);
-    assert.equal(local.status, 200, 'local token does not require a human session');
-    const v1Body = await local.json();
-    assert.deepEqual(v1Body, {
+    assert.deepEqual(webBody, {
         id: patientId, firstName: 'Ada', lastName: 'Sintetica', taxCode: 'PROFILE-SYNTHETIC',
         identifierType: 'cf', birthDatePrecision: 'unknown', birthYear: null,
         birthDate: '1970-01-01T00:00:00.000Z', address: 'ENC:YWJj:YWRkcmVzcw==', phone: null,
@@ -289,15 +280,12 @@ test('real Web, token-only v1 and paired GET adapters preserve the same profile 
         aiSummaryGeneratedAt: null, aiSummaryContextHash: null, documentInsights: null,
         isAdi: false, isArchived: false, version: 4, ambulatoryId: 'profile-a',
         createdAt: '1970-01-01T00:00:00.000Z', updatedAt: '1970-01-01T00:00:00.000Z',
+        deletedAt: null, deletionReason: null,
     });
-    assert.equal(v1Body.notes, sealedNotes);
-    assert.equal(v1Body.birthDate, '1970-01-01T00:00:00.000Z');
-    assert.equal(Object.hasOwn(v1Body, 'deletedAt'), false);
     selectSession('native');
     const network = await networkRoute.GET(request('network'), params);
     assert.equal(network.status, 200);
     assert.deepEqual(await network.json(), webBody);
-    assert.deepEqual(webBody, { ...v1Body, deletedAt: null, deletionReason: null });
     assert.deepEqual(snapshot(), before);
 });
 
@@ -311,7 +299,7 @@ test('unissued body principals and caller-supplied authority cannot admit a prof
     } as Parameters<typeof admittedRead>[0]);
     assert.equal(forged.ok, false);
     if (!forged.ok) assert.equal(forged.response.status, 401);
-    const unauthorized = await v1Route.GET(syntheticLoopbackRequest('http://127.0.0.1/api/v1/patients/' + patientId,
+    const unauthorized = await webRoute.GET(syntheticLoopbackRequest('http://127.0.0.1/api/patients/' + patientId,
         { headers: { 'x-mediflow-role': 'admin', 'x-mediflow-actor': authority.session.userId } }), { params: Promise.resolve({ id: patientId }) });
     assert.equal(unauthorized.status, 401);
     assert.deepEqual(snapshot(), before);
@@ -357,7 +345,7 @@ test('FSE reads preserve their own capability without requiring patient-replica 
 test('all profile HTTP adapters keep archived/missing/tombstone errors and ignore claimed authority in URL', async () => {
     reset();
     dbServer.update(patients).set({ isArchived: true }).where(eq(patients.id, patientId)).run();
-    const cases = [[webRoute, 'web'], [v1Route, 'api-v1'], [networkRoute, 'network']] as const;
+    const cases = [[webRoute, 'web'], [networkRoute, 'network']] as const;
     for (const [route, projection] of cases) {
         selectSession(projection === 'web' ? 'web' : 'native');
         const original = request(projection);
@@ -400,7 +388,6 @@ test('unauthorized adapters deny before resolving the host patient parameter', a
     let reads = 0;
     const params = { params: Promise.resolve({ get id(): string { reads++; throw new Error('Patient parameter must remain unread'); } }) };
     assert.equal((await webRoute.GET(syntheticLoopbackRequest('http://127.0.0.1/api/patients/x'), params)).status, 401);
-    assert.equal((await v1Route.GET(syntheticLoopbackRequest('http://127.0.0.1/api/v1/patients/x'), params)).status, 401);
     assert.equal((await networkRoute.GET(syntheticLoopbackRequest('http://127.0.0.1/api/v1/network/patients/x'), params)).status, 401);
     assert.equal(reads, 0); assert.deepEqual(snapshot(), before);
 });
@@ -440,13 +427,13 @@ test('paired parameters resolve before the final scope binding and cannot retain
     assert.deepEqual(snapshot(), before);
 });
 
-function updateRequest(projection: 'web' | 'api-v1' | 'network', body: unknown) {
+function updateRequest(projection: 'web' | 'network', body: unknown) {
     const headers = new Headers(request(projection).headers);
     headers.set('x-mediflow-archive-generation', currentArchiveGeneration());
     headers.set('x-request-id', 'synthetic-shared-correlation');
     headers.set('Content-Type', 'application/json');
     headers.set('x-mediflow-read-proofs', storedReadProofs(sql, 'patients'));
-    const prefix = projection === 'web' ? '/api' : projection === 'api-v1' ? '/api/v1' : '/api/v1/network';
+    const prefix = projection === 'web' ? '/api' : '/api/v1/network';
     return syntheticLoopbackRequest('http://127.0.0.1' + prefix + '/patients/' + patientId,
         { method: 'PUT', headers, body: JSON.stringify(body) });
 }
@@ -462,9 +449,8 @@ test('real update adapters issue separate host executions for repeated caller ke
         executor: 'rust', purpose: 'claimed-purpose', path: 'new-writer', confirmation: 'human-confirmed', authorization: { allowed: true },
         author: { kind: 'doctor', ref: 'forged-author' }, scope: { kind: 'ambulatory', ambulatoryId: 'profile-b' },
         patientId: 'forged-patient', scopeAmbulatoryId: 'profile-b', expectedVersion: 99, audit: { actorRef: 'forged-audit' } };
-    for (const [route, projection] of [[webRoute, 'web'], [v1Route, 'api-v1'], [networkRoute, 'network']] as const) {
+    for (const [route, projection] of [[webRoute, 'web'], [networkRoute, 'network']] as const) {
         reset();
-        if (projection === 'api-v1') cookieState.cookies.clear();
         if (projection === 'network') { selectSession('native'); grant(['network.replica.write-patient-profile']); }
         const before = snapshot();
         const params = { params: Promise.resolve({ id: patientId }) };
@@ -489,11 +475,11 @@ test('real update adapters issue separate host executions for repeated caller ke
         assert.deepEqual(a.target, { patientId, expectedVersion: 4 });
         assert.deepEqual(a.payload, { notes: body.notes });
         assert.deepEqual(a.scope, projection === 'network' ? { kind: 'ambulatory', ambulatoryId: 'profile-a' } : { kind: 'local' });
-        assert.equal(a.author.ref, projection === 'api-v1' ? 'local-api' : authority.session.userId);
-        assert.equal(a.author.kind, projection === 'api-v1' ? 'system' : 'user');
+        assert.equal(a.author.ref, authority.session.userId);
+        assert.equal(a.author.kind, 'user');
         assert.ok(!JSON.stringify(committed.audit.at(-1)).includes('forged'));
     }
-    assert.equal(commands.length, 6);
+    assert.equal(commands.length, 4);
 });
 
 test('real update adapters preserve common domain errors and documented absence/field-validation precedence', async () => {
@@ -503,10 +489,9 @@ test('real update adapters preserve common domain errors and documented absence/
         { body: { version: 4, birthDate: 'invalid' }, id: patientId, status: 400, error: 'Invalid birthDate' },
         { body: { version: 4, notes: sealedNotes }, id: 'missing', status: 404, error: 'Not found' },
     ];
-    for (const [route, projection] of [[webRoute, 'web'], [v1Route, 'api-v1'], [networkRoute, 'network']] as const) {
+    for (const [route, projection] of [[webRoute, 'web'], [networkRoute, 'network']] as const) {
         for (const sample of cases) {
             reset();
-            if (projection === 'api-v1') cookieState.cookies.clear();
             if (projection === 'network') { selectSession('native'); grant(['network.replica.write-patient-profile']); }
             const before = snapshot();
             const response = await route.PUT(updateRequest(projection, sample.body), { params: Promise.resolve({ id: sample.id }) });
@@ -514,7 +499,6 @@ test('real update adapters preserve common domain errors and documented absence/
             assert.deepEqual(snapshot(), before);
         }
         reset();
-        if (projection === 'api-v1') cookieState.cookies.clear();
         if (projection === 'network') { selectSession('native'); grant(['network.replica.write-patient-profile']); }
         const before = snapshot();
         const response = await route.PUT(updateRequest(projection, { version: 4, birthDate: 'invalid' }), { params: Promise.resolve({ id: 'missing' }) });

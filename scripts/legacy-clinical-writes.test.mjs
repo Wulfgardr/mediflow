@@ -7,6 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { openField, sealField, unwrapLoginKey } from './mobile-home-base-interop.mjs';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3310';
@@ -30,7 +31,7 @@ test('legacy entries and checkups use version guards and soft-delete tombstones'
     await assertServerReady();
 
     const { headers: sessionHeaders, key } = await login();
-    const patientId = await createSeedPatient();
+    const patientId = await createSeedPatient(sessionHeaders);
 
     await exerciseLegacyEntryContract(sessionHeaders, patientId, key);
     await exerciseLegacyCheckupContract(sessionHeaders, patientId);
@@ -113,7 +114,7 @@ async function exerciseLegacyEntryContract(sessionHeaders, patientId, key) {
     assert.equal(includedList.status, 200);
     assert.ok(includedList.json.some((item) => item.id === entryId), 'legacy entry includeDeleted should expose tombstones');
 
-    const tombstone = await localRequest('GET', `/api/v1/patients/${patientId}/entries/${entryId}`);
+    const tombstone = await webRecord(sessionHeaders, 'entries', patientId, entryId);
     assert.equal(tombstone.status, 200);
     assert.ok(tombstone.json?.deletedAt, 'entry tombstone should remain readable by id');
     assert.equal(await openField(tombstone.json.deletionReason, key), 'legacy-entry-delete-smoke');
@@ -130,7 +131,7 @@ async function exerciseLegacyEntryContract(sessionHeaders, patientId, key) {
     assert.equal(restoredList.status, 200);
     assert.ok(restoredList.json.some((item) => item.id === entryId), 'legacy entry list should show restored records');
 
-    const restored = await localRequest('GET', `/api/v1/patients/${patientId}/entries/${entryId}`);
+    const restored = await webRecord(sessionHeaders, 'entries', patientId, entryId);
     assert.equal(restored.status, 200);
     assert.equal(restored.json?.deletedAt, null);
     assert.equal(restored.json?.deletionReason, null);
@@ -216,7 +217,7 @@ async function exerciseLegacyCheckupContract(sessionHeaders, patientId) {
     assert.equal(includedList.status, 200);
     assert.ok(includedList.json.some((item) => item.id === checkupId), 'legacy checkup includeDeleted should expose tombstones');
 
-    const tombstone = await localRequest('GET', `/api/v1/patients/${patientId}/checkups/${checkupId}`);
+    const tombstone = await webRecord(sessionHeaders, 'checkups', patientId, checkupId);
     assert.equal(tombstone.status, 200);
     assert.ok(tombstone.json?.deletedAt, 'checkup tombstone should remain readable by id');
     assert.equal(tombstone.json?.deletionReason, 'legacy-checkup-delete-smoke');
@@ -233,7 +234,7 @@ async function exerciseLegacyCheckupContract(sessionHeaders, patientId) {
     assert.equal(restoredList.status, 200);
     assert.ok(restoredList.json.some((item) => item.id === checkupId), 'legacy checkup list should show restored records');
 
-    const restored = await localRequest('GET', `/api/v1/patients/${patientId}/checkups/${checkupId}`);
+    const restored = await webRecord(sessionHeaders, 'checkups', patientId, checkupId);
     assert.equal(restored.status, 200);
     assert.equal(restored.json?.deletedAt, null);
     assert.equal(restored.json?.deletionReason, null);
@@ -243,8 +244,8 @@ async function exerciseLegacyCheckupContract(sessionHeaders, patientId) {
 }
 
 async function assertServerReady() {
-    const response = await localRequest('GET', '/api/v1/patients');
-    assert.equal(response.status, 200, `Expected ${BASE_URL}/api/v1/patients to be reachable`);
+    const response = await localRequest('GET', LOCAL_TOKEN_READY_PATH);
+    assert.equal(response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function login() {
@@ -254,22 +255,26 @@ async function login() {
     return { headers: loginResponse.webHeaders, key: await unwrapLoginKey(loginResponse.json, PIN) };
 }
 
-async function createSeedPatient() {
+async function createSeedPatient(sessionHeaders) {
     const id = crypto.randomUUID();
     const suffix = id.replace(/-/g, '').slice(0, 13).toUpperCase();
-    const { status, json } = await localRequest('POST', '/api/v1/patients', {
+    const { status, json } = await webRequest(sessionHeaders, 'POST', '/api/patients', {
         id,
         firstName: 'Legacy',
         lastName: 'Clinical',
         taxCode: `LCW${suffix}`,
         notes: 'ENC:c3ludGhldGlj:bGVnYWN5LWNsaW5pY2FsLXdyaXRlcw==',
         isAdi: false,
-        isArchived: false,
     });
 
     assert.equal(status, 201);
     assert.equal(json?.id, id);
     return id;
+}
+
+async function webRecord(sessionHeaders, resource, patientId, recordId) {
+    const list = await webRequest(sessionHeaders, 'GET', `/api/${resource}?patientId=${patientId}&includeDeleted=true`);
+    return { status: list.status, json: list.json?.find?.((item) => item.id === recordId) ?? null };
 }
 
 async function expectWebError(sessionHeaders, method, pathname, body, status, error) {

@@ -29,7 +29,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(`c05-observation-seam-${dataDir}`)})];
 exports.requireSession=async()=>state.session;
-exports.requireLocalApiActorSession=async()=>({id:'synthetic-local',userId:'synthetic-local',role:'admin',authChannel:'system'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = seam('token.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer c05-observation-synthetic-token'?null:Response.json({error:'Unauthorized'},{status:401});
@@ -60,8 +59,6 @@ const cleanupCookies = installNetworkPatientCookieFixture(dataDir, cookieState);
 const { ambulatories, patients, patientsToAmbulatories, observations, servicePrescriptions, servicePrescriptionItems } = load('./schema.ts') as typeof import('./schema.ts');
 const webCreate = load('../app/api/observations/route.ts') as typeof import('../app/api/observations/route.ts');
 const webItem = load('../app/api/observations/[id]/route.ts') as typeof import('../app/api/observations/[id]/route.ts');
-const v1Create = load('../app/api/v1/patients/[id]/observations/route.ts') as typeof import('../app/api/v1/patients/[id]/observations/route.ts');
-const v1Item = load('../app/api/v1/patients/[id]/observations/[observationId]/route.ts') as typeof import('../app/api/v1/patients/[id]/observations/[observationId]/route.ts');
 const networkCreate = load('../app/api/v1/network/patients/[id]/observations/route.ts') as typeof import('../app/api/v1/network/patients/[id]/observations/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/observations/[observationId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/observations/[observationId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
@@ -110,7 +107,7 @@ function readBack(patientId: string, observationId: string) {
     } finally { fresh.close(); }
 }
 
-type Surface = 'web' | 'v1' | 'network';
+type Surface = 'web' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
 function request(method: Operation, body: unknown, surface: Surface, raw?: string, headers: Record<string,string> = {}) {
     return new Request('http://127.0.0.1/api/observations', { method,
@@ -125,9 +122,6 @@ async function invoke(surface: Surface, operation: Operation, ids: { patientId: 
     if (surface === 'web') return operation === 'POST' ? webCreate.POST(req)
         : operation === 'PUT' ? webItem.PUT(req, { params: Promise.resolve({ id: ids.observationId }) })
             : webItem.DELETE(req, { params: Promise.resolve({ id: ids.observationId }) });
-    if (surface === 'v1') return operation === 'POST' ? v1Create.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
-        : operation === 'PUT' ? v1Item.PUT(req, { params: Promise.resolve({ id: ids.patientId, observationId: ids.observationId }) })
-            : v1Item.DELETE(req, { params: Promise.resolve({ id: ids.patientId, observationId: ids.observationId }) });
     cookieState.cookies.set('ambulatory_id', state.scopeAmbulatoryId);
     for (const [key, value] of state.networkContext!.request.headers) req.headers.set(key, value);
     return operation === 'POST' ? networkCreate.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
@@ -199,7 +193,7 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
     return { ...result, ids };
 }
 
-const surfaces = ['web', 'v1', 'network'] as const;
+const surfaces = ['web', 'network'] as const;
 function operations(surface: Surface): Operation[] {
     return surface === 'network' ? ['POST', 'PUT'] : ['POST', 'PUT', 'DELETE'];
 }
@@ -233,7 +227,7 @@ test('eight ordinary writes commit one row and exactly one required audit event'
         if (operation === 'PUT') assert.equal(event.event_type, 'observation.updated');
         if (operation === 'DELETE') assert.equal(event.event_type, 'observation.deleted');
         assert.equal(event.actor_type, 'user');
-        assert.equal(event.actor_ref, surface === 'v1' ? 'synthetic-local' : 'synthetic-admin');
+        assert.equal(event.actor_ref, 'synthetic-admin');
         const metadata = JSON.parse(event.redacted_metadata as string) as {
             changedFields: string[]; flags: string[]; resourceVersion: number;
         };
@@ -247,8 +241,8 @@ test('eight ordinary writes commit one row and exactly one required audit event'
     }
 });
 
-test('audit changedFields omits host-owned create timestamps and retains applied v1 PUT updatedAt', async () => {
-    for (const surface of ['web', 'v1'] as const) {
+test('audit changedFields omits host-owned create timestamps', async () => {
+    for (const surface of ['web'] as const) {
         const created = await capture(`${surface}-host-timestamps-audit`, surface, 'POST', {
             change: (body) => ({ ...body, createdAt: '2020-01-01T00:00:00.000Z', updatedAt: '2020-01-02T00:00:00.000Z' }),
         });
@@ -259,13 +253,6 @@ test('audit changedFields omits host-owned create timestamps and retains applied
             assert.equal(metadata.changedFields.includes(name), false, `${created.name}: ${name}`);
         }
     }
-    const updated = await capture('v1-applied-updatedAt-audit', 'v1', 'PUT', {
-        change: (body) => ({ ...body, updatedAt: '2020-01-03T00:00:00.000Z' }),
-    });
-    assert.equal(updated.status, 200, updated.name);
-    const event = updated.after.audit.at(-1) as Record<string, unknown>;
-    const metadata = JSON.parse(event.redacted_metadata as string) as { changedFields: string[] };
-    assert.equal(metadata.changedFields.includes('updatedAt'), true);
 });
 
 test('matched INSERT and UPDATE IGNORE cannot report success or append audit', async () => {
@@ -320,8 +307,7 @@ test('Web-only service result link stays same-patient, nullable and transaction-
     assert.equal(omitted.status, 200);
     assert.equal((omitted.after.observation as Record<string, unknown>).service_prescription_item_id,
         (omitted.before.observation as Record<string, unknown>).service_prescription_item_id);
-    // v1/network do not gain the Web-only result-link capability, even for an absent item.
-    for (const surface of ['v1', 'network'] as const) {
+    for (const surface of ['network'] as const) {
         for (const operation of ['POST', 'PUT'] as const) {
             const result = await capture(`${surface}-${operation}-link-not-exposed`, surface, operation,
                 { link: 'missing', prelinked: operation === 'PUT' });
@@ -351,7 +337,7 @@ test('scope and stale versions reject without any row or audit change', async ()
             assert.deepEqual(wrong.after, wrong.before);
         }
     }
-    for (const surface of ['web', 'v1'] as const) {
+    for (const surface of ['web'] as const) {
         const stale = await capture(`${surface}-DELETE-stale`, surface, 'DELETE',
             { change: (body) => ({ ...body, version: 2 }) });
         assert.equal(stale.status, 409);
@@ -401,7 +387,7 @@ test('Web actor is authoritative session despite local bearer and forged surface
     assert.equal(event.source_surface, 'web');
 });
 
-test('explicit PUT restore remains available on Web, v1 and paired network', async () => {
+test('explicit PUT restore remains available on Web and paired network', async () => {
     for (const surface of surfaces) {
         const result = await capture(`${surface}-PUT-restore`, surface, 'PUT',
             { deletedObservation: true,
@@ -463,7 +449,7 @@ test('all eight routes reject malformed envelopes and unknown own keys with no e
 });
 
 test('unsupported link keys, local PUT identity keys and date primitives reject before effects', async () => {
-    for (const surface of ['v1', 'network'] as const) for (const operation of ['POST', 'PUT'] as const) {
+    for (const surface of ['network'] as const) for (const operation of ['POST', 'PUT'] as const) {
         for (const link of [null, 'synthetic-foreign-item']) {
             const result = await capture(`${surface}-${operation}-unsupported-link-${String(link)}`, surface, operation,
                 { change: (body) => ({ ...body, servicePrescriptionItemId: link }) });
@@ -471,7 +457,7 @@ test('unsupported link keys, local PUT identity keys and date primitives reject 
             assert.deepEqual(result.after, result.before);
         }
     }
-    for (const surface of ['web', 'v1'] as const) {
+    for (const surface of ['web'] as const) {
         for (const field of ['id', 'patientId', 'createdAt']) {
             const result = await capture(`${surface}-PUT-forbidden-${field}`, surface, 'PUT',
                 { change: (body) => ({ ...body, [field]: 'synthetic-foreign' }) });
@@ -526,9 +512,9 @@ test('explicit create IDs and incrementable versions are enforced without UUID-o
     }
 });
 
-test('six local mutations reject over 4 MiB after auth without row or audit effects', async () => {
+test('Web mutations reject over 4 MiB after auth without row or audit effects', async () => {
     const maximum = 4_194_304;
-    for (const surface of ['web', 'v1'] as const) for (const operation of operations(surface)) {
+    for (const surface of ['web'] as const) for (const operation of operations(surface)) {
         const ids = seed(`${surface}-${operation}-oversized`, operation !== 'POST');
         const before = readBack(ids.patientId, ids.observationId);
         const raw = JSON.stringify(validBody(surface, operation, ids));

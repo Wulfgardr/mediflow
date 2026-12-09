@@ -1,5 +1,10 @@
 [
   {
+    "path": "scripts/test-support/web-patient-fixture.mjs",
+    "reason": "WUL-987. Fixture Web di creazione, lettura e cancellazione dei pazienti sintetici importata dagli smoke home-base e dai test HTTP clinici; nessun test autonomo.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "scripts/benchmark-gestures.mts",
     "reason": "WUL-986. Banco Playwright autonomo eseguito con benchmark:gestures su una build di produzione e un archivio sintetico.",
     "owner": "@Wulfgardr"

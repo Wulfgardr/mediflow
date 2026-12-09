@@ -8,7 +8,6 @@ const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.mts',
 const PROFILE_PACKAGE = 'packages/patient-profile-contracts/src/';
 const PROFILE_ROUTES = new Set([
     'app/api/patients/[id]/route.ts',
-    'app/api/v1/patients/[id]/route.ts',
     'app/api/v1/network/patients/[id]/route.ts',
     'app/api/patients/[id]/profile-query/route.ts',
     'app/api/v1/network/patients/[id]/profile-query/route.ts',

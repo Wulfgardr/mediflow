@@ -118,7 +118,6 @@ let acquire: () => Promise<AuthContext | null>;
 let requireSession: SessionReader;
 let readAuthenticatedWebSession: SessionReader;
 let requireSessionOrLocalToken: (request: Request) => Promise<Record<string, unknown> | null>;
-let requireLocalApiActorSession: (request: Request) => Promise<Record<string, unknown> | null>;
 moduleApi._load = function (request, parent, isMain) {
     if (request === 'server-only') return {};
     if (request === './archive-session-generation') return {
@@ -188,13 +187,11 @@ try {
         requireSession: SessionReader;
         readAuthenticatedWebSession: SessionReader;
         requireSessionOrLocalToken: (request: Request) => Promise<Record<string, unknown> | null>;
-        requireLocalApiActorSession: (request: Request) => Promise<Record<string, unknown> | null>;
     };
     acquire = loaded.acquireAuthenticatedWebSessionProjectionOwnerContext;
     requireSession = loaded.requireSession;
     readAuthenticatedWebSession = loaded.readAuthenticatedWebSession;
     requireSessionOrLocalToken = loaded.requireSessionOrLocalToken;
-    requireLocalApiActorSession = loaded.requireLocalApiActorSession;
 } finally {
     moduleApi._load = originalLoad;
 }
@@ -453,7 +450,7 @@ describe('external Web owner server-auth boundary', { concurrency: 1 }, () => {
         assert.deepEqual(state.resolveArgs, []);
     });
 
-    test('local-token and native actor paths retain their separate fallback', async () => {
+    test('local-token path keeps its system fallback', async () => {
         const request = new Request('http://127.0.0.1/api/v1/synthetic');
         reset(); state.bearerCookie = undefined; state.controlCookie = undefined;
         const system = await requireSessionOrLocalToken(request);
@@ -461,11 +458,6 @@ describe('external Web owner server-auth boundary', { concurrency: 1 }, () => {
         assert.equal(system?.id, 'local-api');
         reset(); state.bearerCookie = undefined; state.controlCookie = undefined; state.tokenError = new Response(null, { status: 401 });
         assert.equal(await requireSessionOrLocalToken(request), null);
-        reset();
-        const native = await requireLocalApiActorSession(request);
-        assert.equal(native?.authChannel, 'native');
-        assert.equal(native?.id, `native:${projection.userId}`);
-        assert.equal(native?.userId, projection.userId);
     });
 
     test('source imports only the external Web owner for Web lifecycle authority', () => {
