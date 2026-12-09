@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { findPatientIdentifierConflict, hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import { canIncrementVersion } from './version-concurrency';
@@ -266,7 +267,7 @@ export async function deleteNetworkScopedPatient(
 
     const authorizeCommit = await prepareNetworkPatientCommitGuard(context, NETWORK_PATIENT_LIFECYCLE_CAPABILITY);
     const commit = dbServer.transaction((tx): NetworkPatientLifecycleResponse => {
-        const denied = authorizeCommit(tx);
+        const denied = authorizeCommit(tx) ?? rejectUnreadFieldWrite('patients', body, context.request, context.patientId);
         if (denied) return denied;
         const existing = tx
             .select({ patient: patients })

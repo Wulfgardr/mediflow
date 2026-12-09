@@ -23,6 +23,7 @@
     "PatientConcurrencyTests.swift",
     "PatientReviewQueueProjectionTests.swift",
     "PopulationAnalyticsTests.swift",
+    "ReadProofLedgerTests.swift",
     "SQLiteClinicalStoreTests.swift",
     "SQLitePatientStoreTests.swift",
     "SQLiteVendorTests.swift",

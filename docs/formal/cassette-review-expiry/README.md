@@ -13,3 +13,7 @@ TLC varia l’ordine di chiusura, scadenza, revoca, fine della sessione medica, 
 Le prove SQLite esercitano la scadenza naturale, il token iniziale del kit e un mandato rinnovato. Dopo lo scollegamento verificano il rifiuto del token e del rinnovo, la scrittura medica sulla scheda e la provenienza nell’audit. I mutanti sul codice reintroducono la verifica del termine attuale o il blocco di ogni agente revocato. Il conteggio prima della revoca è verificato sul codice e sul percorso Web.
 
 La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](../agent-item-decision/README.md).
+
+## Raccordo WUL-1006. Prova di lettura dei campi cifrati
+
+`commitAgentVisit` e `decideAgentVisitItem` rifiutano con 409, nella transazione e dopo il controllo di versione della scheda, una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego prima del commit, già previsto dal modello, e lascia scheda, cassetta e audit invariati. Scadenza, revoca, sessione medica e revisione esplicita non cambiano.

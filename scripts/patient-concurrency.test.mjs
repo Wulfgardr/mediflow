@@ -7,7 +7,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+
+function readProofs() {
+    const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_E2E_DATA_DIR;
+    return dataDir ? { 'x-mediflow-read-proofs': storedReadProofs(path.join(dataDir, 'medical.db')) } : {};
+}
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3100';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-e2e-local-token';
@@ -50,7 +56,7 @@ class LaneClient {
 
     async request(method, suffix, body) {
         const url = new URL(`${this.basePath}${suffix}`, BASE_URL);
-        const headers = { ...this.authHeaders };
+        const headers = { ...readProofs(), ...this.authHeaders };
         let payload;
 
         if (body !== undefined) {

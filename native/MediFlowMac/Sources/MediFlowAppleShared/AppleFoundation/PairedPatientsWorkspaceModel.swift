@@ -13,7 +13,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// The operator field-crypto master key, derived from the PIN at login and
     /// held only in memory (never @Published, never persisted in clear). nil until
     /// a successful login delivers and unwraps it.
-    private var masterKey: SymmetricKey?
+    private var masterKey: SymmetricKey? { didSet { if masterKey == nil { ReadProofLedger.clear() } } }
     /// Identity of the operator from the last successful login, kept in memory
     /// only so the settings profile section can prefill and target
     /// PUT /api/auth/profile. Cleared wherever session and master key are cleared.

@@ -33,10 +33,10 @@
   "files": {
     "lib/therapy-status-confirmation.ts": "33eebc3197e988f3f1c134f1ac8499da1de95171e21d0ac7e3396c2a202c6486",
     "components/therapy-manager.tsx": "8e951cb77d0d336bf571de796f5d40858f8ab8fb17d15869121c495b215aeb3a",
-    "lib/db.ts": "41814761f239bec95842b483146c54737efc2bb12255bfabdedb72e3ed67f037",
-    "lib/security/client-auth-api.ts": "c9530688a035d978b9f204a3c5da907469b0bb9a2c9a2fce11dcea40dbc6af3a",
-    "lib/therapy-write-operation.ts": "a9a7209294cdf8dc5f74f1c3b8d3eff65ff5b04da108128dc8e96baa98d7dc08",
-    "app/api/therapies/[id]/route.ts": "ecc8f661c1f2521e567a6666c4c9da89097ef8da2874281285066b266f6fdcc1",
+    "lib/db.ts": "23bb90668ffa5643904f48e9128c0725ccd99df3b03dcdb95092f13c5dacfd8e",
+    "lib/security/client-auth-api.ts": "e7242efb204b86bbd0d32f3d17f840a4d31643c42d7514d0f83bd6ae0449efc9",
+    "lib/therapy-write-operation.ts": "e270e83609083e88ee6fef51e2a14b6672f55c837e44174b8271e21650268fa7",
+    "app/api/therapies/[id]/route.ts": "699bdddb852f787b396b99d400e058cdaf5e86fa2e8ed71fd1ee901078a366b8",
     "app/api/therapies/route.ts": "dc8641ab6eb1898e6cc66acb912baa8cbeb2a557f2a3d73cbb75c72db63364b1",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
     "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3",
@@ -61,7 +61,7 @@
     "lib/recovery-backup-server.ts": "049165fda2f4ed3eb17df71cddbb5caef14a67dbc85bd0f217932fe71dc6f10e",
     "lib/schema.ts": "535b809f3409e845cc9dce1f35f2df062ccc15cdaefac6a92cdbb8f8f2455766",
     "lib/backup-artifact.ts": "e8e2d04c68872227e400d9eafe2dd9696160c597c8e19d82d1340011418cf5f6",
-    "lib/network-therapy-write.ts": "2b9de9d50944ad7f4ba30e91c16ac462544fea6da8464b5edeea7c8e8bd2d5ce",
+    "lib/network-therapy-write.ts": "b7dd6c359523669074db4bf08ae33475e7a3c8aaa24493b6f29fff4a6db2cdd9",
     "docs/formal/therapy-status/paired-create/PairedTherapyCreate.tla": "5a62d47acd9e7f722641ef537abf9d0ecf237087dd90cfb9e2b1c6a65ef03cd9",
     "docs/formal/therapy-status/paired-create/MC.cfg": "ba49ecb5f596852b835a35c165df0064ec9257b4e2efc1f25e86dde69cf9c7c6"
   },
@@ -160,5 +160,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "4b2095968dd6bf867b8cdd6260c03c882f0ceec73d3c6ed2a35f225deca2a5aa"
+  "filesSha256": "1f242711e0c7c3368292c3ce74791ff5c134548c6072ef05b51fc0aa733e5a92"
 }

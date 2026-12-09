@@ -1,4 +1,5 @@
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 /* Synthetic SQLite conformance for the common host profile port. */
 import assert from 'node:assert/strict';
@@ -444,6 +445,7 @@ function updateRequest(projection: 'web' | 'api-v1' | 'network', body: unknown) 
     headers.set('x-mediflow-archive-generation', currentArchiveGeneration());
     headers.set('x-request-id', 'synthetic-shared-correlation');
     headers.set('Content-Type', 'application/json');
+    headers.set('x-mediflow-read-proofs', storedReadProofs(sql, 'patients'));
     const prefix = projection === 'web' ? '/api' : projection === 'api-v1' ? '/api/v1' : '/api/v1/network';
     return syntheticLoopbackRequest('http://127.0.0.1' + prefix + '/patients/' + patientId,
         { method: 'PUT', headers, body: JSON.stringify(body) });

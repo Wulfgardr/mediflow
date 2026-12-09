@@ -7,6 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { openField, sealField, unwrapLoginKey } from './mobile-home-base-interop.mjs';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3310';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-legacy-clinical-writes-token';
@@ -299,8 +300,13 @@ async function localRequest(method, pathname, body) {
     });
 }
 
+function readProofs() {
+    const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_LEGACY_CLINICAL_WRITES_DATA_DIR;
+    return dataDir ? { 'x-mediflow-read-proofs': storedReadProofs(path.join(dataDir, 'medical.db')) } : {};
+}
+
 async function request(method, pathname, { headers = {}, body } = {}) {
-    const finalHeaders = { ...headers };
+    const finalHeaders = { ...readProofs(), ...headers };
     let payload;
 
     if (body !== undefined) {

@@ -51,7 +51,7 @@ export async function PUT(
 
         // host audit context is resolved before the synchronous IMMEDIATE mutation.
         const context = auditContextFromSession(session);
-        const result = updateCheckupOperation({
+        const result = updateCheckupOperation({ request,
             checkupId: id, expectedVersion, values: normalized.values, mode: 'web',
             changedFields: listChangedFields(body, ['version']),
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
@@ -100,7 +100,7 @@ export async function DELETE(
         }
 
         const context = auditContextFromSession(session);
-        const result = updateCheckupOperation({
+        const result = updateCheckupOperation({ request,
             checkupId: id, expectedVersion, values: normalized.values, mode: 'web',
             changedFields: ['deletedAt', 'deletionReason'],
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,

@@ -5,7 +5,7 @@ import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth
 import { parseExpectedVersion } from '@/lib/patient-concurrency';
 import { readPatientJsonObject } from '@/lib/patient-json-object';
 import { readPatientProfile, updatePatientProfile, validateLocalPatientProfileUpdate } from '@/lib/patient-profile-service';
-import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 import { deletePatientOperation } from '@/lib/patient-delete-operation';
 import { auditContextFromSession, requestIdFromRequest } from '@/lib/security/audit';
 
@@ -45,7 +45,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             return NextResponse.json({ error: 'Version is required' }, { status: 400 });
         }
 
-        const refused = rejectLockedFieldWrite('patients', body);
+        const refused = rejectUnreadFieldWrite('patients', body, request, id);
         if (refused) {
             const validation = await validateLocalPatientProfileUpdate(id, body, expectedVersion);
             if (validation?.status === 404) return NextResponse.json(validation.value, { status: 404 });
@@ -96,7 +96,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         /* resolve host identity before the synchronous tombstone/audit commit. */
         const auditContext = auditContextFromSession(session);
         const result = deletePatientOperation({
-            patientId: id, expectedVersion, deletionReason,
+            patientId: id, expectedVersion, deletionReason, request,
             audit: { archiveGeneration: auditContext.archiveGeneration, actorType: auditContext.actorType, actorRef: auditContext.actorRef,
                 sourceSurface: auditContext.sourceSurface, requestId: requestIdFromRequest(request),
                 flags: [`auth:${auditContext.authContext}`] },

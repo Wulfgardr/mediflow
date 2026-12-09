@@ -1,6 +1,7 @@
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -470,7 +471,7 @@ for (const operation of ['delete', 'metadata', 'content'] as const) {
             const beforeRow = readAttachment();
             const before = snapshot();
             const send = (method: string, url: string, body: unknown) => syntheticArchiveRequest(archiveGeneration, url, {
-                method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+                method, headers: { 'content-type': 'application/json', 'x-mediflow-read-proofs': createHash('sha256').update(data).digest('hex') }, body: JSON.stringify(body),
             });
             const response = operation === 'delete'
                 ? await detailRoute.DELETE(send('DELETE', path, { patientId, expected, expectedCollection }), params)

@@ -1,4 +1,4 @@
-import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 import { logServerError } from '@/lib/server-error-log';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -25,19 +25,20 @@ export async function PUT(
         const parsedBody = parseApiBody(conversationUpdateSchema, rawBody);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
-        const refused = rejectLockedFieldWrite('conversations', body);
-        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         const updateData: { title?: string; isArchived?: boolean; isDeleted?: boolean; updatedAt: Date } = {
             updatedAt: new Date()
         };
 
-        if (body && typeof body === 'object') {
-            if (typeof body.title === 'string') updateData.title = body.title;
-            if (typeof body.isArchived === 'boolean') updateData.isArchived = body.isArchived;
-            if (typeof body.isDeleted === 'boolean') updateData.isDeleted = body.isDeleted;
-        }
+        if (typeof body.title === 'string') updateData.title = body.title;
+        if (typeof body.isArchived === 'boolean') updateData.isArchived = body.isArchived;
+        if (typeof body.isDeleted === 'boolean') updateData.isDeleted = body.isDeleted;
 
-        await dbServer.update(conversations).set(updateData).where(eq(conversations.id, id));
+        const refused = dbServer.transaction((tx) => {
+            const denial = rejectUnreadFieldWrite('conversations', body, request, id);
+            if (!denial) tx.update(conversations).set(updateData).where(eq(conversations.id, id)).run();
+            return denial;
+        }, { behavior: 'immediate' });
+        if (refused) return NextResponse.json(refused.value, { status: refused.status });
         return NextResponse.json({ success: true });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);

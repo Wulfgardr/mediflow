@@ -1,4 +1,5 @@
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -36,7 +37,9 @@ const authority = syntheticNetworkPatientAuthority(dbServer, ambulatoryId, {
 });
 const pairedSession = authority.session;
 const pairedClient = authority.pairedClient;
-const request = new Request('http://localhost/test', { headers: { ...Object.fromEntries(authority.request.headers), 'x-mediflow-source-surface': 'job' } });
+const requestHeaders = { ...Object.fromEntries(authority.request.headers), 'x-mediflow-source-surface': 'job' };
+const request = new Request('http://localhost/test', { headers: requestHeaders });
+Object.defineProperty(request, 'headers', { get: () => new Headers({ ...requestHeaders, 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'service_prescriptions', 'service_prescription_items') }) });
 cookieState.cookies.set('ambulatory_id', ambulatoryId);
 dbServer.insert(ambulatories).values({ id: ambulatoryId, name: 'Synthetic ambulatory', type: 'live' }).run();
 test.after(() => {
