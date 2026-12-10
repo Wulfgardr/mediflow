@@ -15,8 +15,6 @@
     "local:test:backup-restore:date-fields",
     "local:test:backup-scheduler:collections",
     "local:test:backup-scheduler",
-    "local:test:document-router-benchmark",
-    "local:scripts/benchmark-document-router.ts",
     "local:test:ai-rollout-readiness",
     "local:scripts/chatgpt-account/account-host.test.ts",
     "local:test:anydoc-local-only",

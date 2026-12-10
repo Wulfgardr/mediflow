@@ -31,8 +31,6 @@ export const allowedGenericLoaderExpressions: ReadonlySet<string> = new Set([
         ["`${new URL('./attachment-extraction-source-authority.ts', import.meta", ".url).href}?copy=synthetic`"].join('')),
     fingerprint('lib/domain/documents/attachment-extraction-source-authority.test.ts', 'dynamic', 'TemplateExpression', 'VariableStatement',
         ["`${new URL('./attachment-extraction-source-authority.ts', import.meta", ".url).href}?restore-copy=synthetic`"].join('')),
-    fingerprint('scripts/benchmark-clinical-entities.ts', 'dynamic', 'PropertyAccessExpression', 'VariableStatement', 'pathToFileURL(adapterModule).href'),
-    fingerprint('scripts/benchmark-redaction.ts', 'dynamic', 'PropertyAccessExpression', 'VariableStatement', 'pathToFileURL(adapterModule).href'),
 ]);
 const allowedUnsafeLoaderExpressions: ReadonlySet<string> = new Set([
     fingerprint('scripts/document-evidence-backfill-live-db.ts', 'unsafe:require', 'CallExpression', 'VariableStatement', "require('better-sqlite3')"),
