@@ -776,6 +776,9 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         const proposed = fact(candidates[0].description);
         const decision = (description: string) => fact(description).getByLabel('Decisione', { exact: true });
         const field = (description: string) => fact(description).getByLabel('Codice ICD-11 da registrare');
+        const codeChoice = (description: string) => fact(description).getByRole('group', { name: 'Codice da registrare' });
+        const proposedChoice = proposed.getByRole('group', { name: 'Codice da registrare' });
+        const proposedField = proposed.getByLabel('Codice ICD-11 da registrare');
         const save = document.getByRole('button', { name: 'Salva revisione' });
         const clinicalAudit = () => {
             const database = new Database(auditDbPath, { readonly: true, fileMustExist: true });
@@ -795,10 +798,23 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         const modelSource = page.getByRole('dialog', { name: 'nota-b.pdf' });
         await expect(modelSource.getByTestId('document-preview-pdf')).toHaveAttribute('data-state', 'ready');
         await modelSource.getByRole('button', { name: 'Chiudi', exact: true }).click();
-        await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
-        await expect(proposed).toContainText('Proposta ICD-11: BA00 · Essential hypertension');
-        await expect(field(candidates[0].description)).toHaveValue('');
-        await proposed.getByRole('button', { name: 'Usa il codice del documento' }).click();
+        await expect(proposedChoice.getByRole('button')).toHaveCount(0);
+        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedField).toHaveValue('');
+        await expect(proposedField).toBeDisabled();
+        await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).check();
+        await expect(proposedField).toHaveValue('BA00');
+        await proposedField.fill('');
+        await expect(proposedField).toBeEnabled();
+        await expect(proposedField).toBeFocused();
+        await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).press('ArrowDown');
+        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedField).toBeDisabled();
+        await page.keyboard.press('ArrowUp');
+        await expect(proposedField).toHaveValue('BA00');
+        await proposedChoice.getByRole('radio', { name: 'Codice del documento · I10 · ICD-10' }).check();
+        await expect(proposedField).toHaveValue('');
+        await expect(proposedField).toBeDisabled();
         await decision(candidates[0].description).selectOption({ label: 'Accetta con il codice del documento' });
         await save.click();
         await expect(save).toBeDisabled();
@@ -812,11 +828,11 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await selectPatient.selectOption(patientA);
         await expect(document).toContainText('nota-a.pdf');
         await expect(proposed).toHaveAttribute('data-decision', 'pending');
-        await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
-        await expect(field(candidates[0].description)).toHaveValue('');
+        await expect(proposedChoice.getByRole('radio', { name: 'Codice del documento · I10 · ICD-10' })).not.toBeChecked();
+        await expect(proposedField).toHaveValue('');
         await expect(proposed).not.toContainText('Titolo del depositante');
         for (const { description } of candidates.slice(3)) {
-            await expect(fact(description)).not.toContainText('Proposta ICD-11:');
+            await expect(codeChoice(description)).toHaveCount(0);
             await expect(fact(description).getByLabel('Codice (solo se scritto nel documento)')).toHaveValue('');
         }
         await panel.getByTestId('dossier-bulk').click();
@@ -825,8 +841,9 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         expect(clinicalAudit().filter(id => id === patientA)).toHaveLength(3);
 
         const [accept, correct, refuse] = candidates.map(({ description }) => description);
-        await proposed.getByRole('button', { name: 'Usa il codice proposto' }).click();
+        await codeChoice(accept).getByRole('radio', { name: /^Proposta ICD-11 · / }).check();
         await decision(accept).selectOption({ label: 'Accetta con codice ICD-11' });
+        await codeChoice(correct).getByRole('radio', { name: /^Proposta ICD-11 · / }).check();
         await field(correct).fill('E11.9');
         await decision(correct).selectOption({ label: 'Accetta con codice ICD-11' });
         await decision(refuse).selectOption({ label: 'Accetta diagnosi senza codice' });

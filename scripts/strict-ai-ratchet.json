@@ -3176,9 +3176,9 @@
   },
   "lib/db.ts": {
     "catch-discards-error": 1,
-    "eslint-disable-without-reason": 7,
-    "exact-optional-property-types": 11,
-    "no-explicit-any": 8,
+    "eslint-disable-without-reason": 5,
+    "exact-optional-property-types": 9,
+    "no-explicit-any": 7,
     "no-unchecked-indexed-access": 3,
     "type-assertion": 14
   },
@@ -5416,7 +5416,6 @@
     "catch-discards-error": 1
   },
   "lib/security/security.ts": {
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 2
   },
   "lib/security/server-auth.test.ts": {
@@ -6090,7 +6089,7 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/workspace-list-client.test.ts": {
-    "no-unchecked-indexed-access": 4
+    "no-unchecked-indexed-access": 2
   },
   "lib/workspace-list-client.ts": {
     "exact-optional-property-types": 1,

@@ -884,11 +884,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const assessment = view.assessments.get(dossierFactRef(document.attachment.id, fact.factId));
                     const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes });
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
-                    const { documentCode, documentSystem } = fact.values;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
-                    const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({
-                        ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection },
-                    }));
+                    const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
                     const applied = latestAppliedOutcome(record, fact.factId);
                     const locked = written(fact) || busy || acquisition?.state === 'failed' && Boolean(fact.cdaEvidence)
                         || Boolean(record.pendingWrites?.some((claim) => claim.factId === fact.factId));
@@ -896,50 +893,35 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
+                    const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>
                         <td role="cell" data-label="Contenuto">
-                            {fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending' ? <>
-                                <small>Proposta da modello, da verificare sull’originale.</small>
-                                <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
-                                    sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
-                                    evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {
-                                        passages: [], initialPage: units.find(unit => unit.kind === 'page' && unit.index === fact.evidence?.unit)?.index,
-                                    })} disabled={busy} label="Apri fonte" />
-                            </> : null}
-                            {evidence ? <small>Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
-                            {fact.cdaEvidence && sourceIsCurrent ? <small data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>
-                                Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
-                            {documentDate && fact.values.date === documentDate.xml.day ?
-                                <small data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
-                            {record.cda && !sourceIsCurrent && !written(fact) ? <small>Serve un riscontro nel PDF e nel CDA2.</small> : null}
-                            {canShowEvidence && <button type="button" className="mf-button-secondary" aria-controls={`${ids}-full-text`}
-                                onClick={() => showEvidence(fact)}>Mostra nel testo</button>}
-                            {fact.values.textSource === 'document' ? <small>Testo: il testo completo del documento, conservato sopra.</small> : null}
-                            {qualifierNotes(fact).map((note) => <small key={note} data-testid="dossier-qualifier">{note}</small>)}
                             {FIELDS[fact.kind].filter((field) => !(field.name === 'text' && fact.values.textSource === 'document')
                                 && !(proposedCode && (field.name === 'code' || field.name === 'system'))).map((field) => <FactField key={field.name} spec={field} value={fact.values[field.name] ?? ''} disabled={locked}
                                 id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => updateFact(fact.factId, (item) => ({ ...item, values: { ...item.values, [field.name]: value } }))} />)}
-                            {proposedCode ? <>
-                                {documentCode ? <>
-                                    <small>Codice nel documento: {documentCode} · {documentSystem}</small>
-                                    <button type="button" className="mf-button-secondary" disabled={locked || selectedDocumentCode}
-                                        onClick={() => chooseCode(documentCode, documentSystem, 'document')}>Usa il codice del documento</button>
-                                </> : null}
-                                <small>Proposta ICD-11: {proposedCode}{fact.values.proposedTitle ? ` · ${fact.values.proposedTitle}` : ''}</small>
-                                <button type="button" className="mf-button-secondary" disabled={locked || (!selectedDocumentCode && fact.values.code === proposedCode)}
-                                    onClick={() => chooseCode(proposedCode, 'ICD-11')}>Usa il codice proposto</button>
-                                <FactField spec={{ name: 'code', label: 'Codice ICD-11 da registrare' }} value={selectedDocumentCode ? '' : fact.values.code ?? ''} disabled={locked}
-                                    id={`${ids}-${fact.factId}-code`} onChange={(value) => {
-                                        const code = value.trim().toUpperCase();
-                                        chooseCode(code, code ? 'ICD-11' : '');
-                                    }} />
-                                {selectedDocumentCode ? <button type="button" className="mf-button-secondary" disabled={locked}
-                                    onClick={() => chooseCode('')}>Togli il codice</button> : null}
-                            </> : null}
+                            {proposedCode ? <DossierCodeChoice fact={fact} proposedCode={proposedCode} locked={locked} id={`${ids}-${fact.factId}-code`} chooseCode={chooseCode} /> : null}
                             {fact.negated || fact.origin !== 'manual' ? <label className={styles.consent}>
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
+                            <div className={styles.factNotes}>
+                                {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
+                                {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
+                                {fact.cdaEvidence && sourceIsCurrent ? <small className="type-meta" data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
+                                {documentDate && fact.values.date === documentDate.xml.day ? <small className="type-meta" data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
+                                {record.cda && !sourceIsCurrent && !written(fact) ? <small className="type-meta">Serve un riscontro nel PDF e nel CDA2.</small> : null}
+                                {fact.values.textSource === 'document' ? <small className="type-meta">Testo: il testo completo del documento, conservato sopra.</small> : null}
+                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
+                            </div>
+                            <div className={styles.factActions}>
+                                {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
+                                    sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
+                                    evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {
+                                        passages: [], initialPage: units.find(unit => unit.kind === 'page' && unit.index === fact.evidence?.unit)?.index,
+                                    })} disabled={busy} label="Apri fonte" /> : null}
+                                {canShowEvidence ? <button type="button" className="mf-button-text" aria-controls={`${ids}-full-text`}
+                                    onClick={() => showEvidence(fact)}>Mostra nel testo</button> : null}
+                            </div>
                             {fact.decision === 'accepted' && blockers.length ? <ul>{blockers.map((item) => <li key={item}>{item}</li>)}</ul> : null}
                         </td>
                         <td role="cell" data-label="Confronto">{assessment ? <><strong>{ASSESSMENT_LABEL[assessment.status]}</strong><small>{assessment.detail}</small></> : null}
@@ -1057,6 +1039,24 @@ function PatientPicker({ id, label, patients, value, disabled, onChange }: {
             {shown.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
         </select>
     </div>;
+}
+
+function DossierCodeChoice({ fact, proposedCode, locked, id, chooseCode }: {
+    fact: DossierFact; proposedCode: string; locked: boolean; id: string; chooseCode: (code: string, system?: string, codeSelection?: string) => void;
+}) {
+    const [icd11Chosen, setIcd11Chosen] = useState(false);
+    const { code = '', documentCode, documentSystem = '', proposedTitle } = fact.values;
+    const choice = fact.values.codeSelection === 'document' ? 'document' : code || icd11Chosen ? 'icd11' : 'none';
+    const option = (value: typeof choice, label: string, ...picked: Parameters<typeof chooseCode>) => <label className={styles.choice}>
+        <input type="radio" name={`${id}-choice`} checked={choice === value} disabled={locked} onChange={() => { setIcd11Chosen(value === 'icd11'); chooseCode(...picked); }} />
+        <span>{label}</span></label>;
+    return <fieldset className={styles.codeChoice}><legend>Codice da registrare</legend>
+        {documentCode ? option('document', `Codice del documento · ${documentCode} · ${documentSystem}`, documentCode, documentSystem, 'document') : null}
+        {option('icd11', `Proposta ICD-11 · ${proposedCode}${proposedTitle ? ` · ${proposedTitle}` : ''}`, proposedCode, 'ICD-11')}
+        {option('none', 'Nessun codice', '')}
+        <FactField spec={{ name: 'code', label: 'Codice ICD-11 da registrare' }} value={choice === 'icd11' ? code : ''} disabled={locked || choice !== 'icd11'} id={id}
+            onChange={(value) => { const typed = value.trim().toUpperCase(); setIcd11Chosen(true); chooseCode(typed, typed ? 'ICD-11' : ''); }} />
+    </fieldset>;
 }
 
 function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; value: string; disabled: boolean; id: string; onChange: (value: string) => void }) {
