@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import type { ServerSession } from './server-session';
 import type { AgentCassetteIndexPage, IncomingAgentCassette } from '../agent-visit-application-contract';
 import { isAgentId } from '../agent-cassette-crypto';
@@ -25,7 +26,11 @@ export function createAgentIncomingReader(sources: Sources) {
         const headers = { 'Cache-Control': 'no-store' };
         if (id !== null) {
             const cassette = sources.cassette(session.userId, id);
-            return cassette?.actorRef === session.userId ? Response.json(cassette, { headers }) : denied(404);
+            if (cassette?.actorRef !== session.userId) return denied(404);
+            const body = JSON.stringify(cassette);
+            const etag = `"${createHash('sha256').update(session.id).update('\0').update(body).digest('base64url')}"`;
+            if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ...headers, ETag: etag } });
+            return new Response(body, { headers: { ...headers, ETag: etag, 'Content-Type': 'application/json' } });
         }
         return Response.json(sources.index(session.userId, after), { headers });
     };

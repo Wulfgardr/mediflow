@@ -55,7 +55,7 @@ for (const table of tables) for (const terminal of ['get', 'toArray', 'count'] a
         let reply!: (response: Response) => void;
         const pending = new Promise<Response>(resolve => { reply = resolve; });
         t.mock.method(globalThis, 'fetch', async () => pending);
-        const reader = db[table].query({ patientId: 'synthetic-patient' }).filter(() => true).reverse().limit(2);
+        const reader = db[table].query({ patientId: 'synthetic-patient' }).filter(() => true).limit(2);
         const outcome = (terminal === 'get' ? reader.get('synthetic-id') : reader[terminal]())
             .then(value => ({ value }), error => ({ error }));
         db.setKey(null);

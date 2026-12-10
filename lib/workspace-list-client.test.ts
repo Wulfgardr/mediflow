@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateMasterKey } from './security/security';
+import { encryptData, generateMasterKey } from './security/security';
 
 test('ApiTable reuses only a confirmed representation and retires outstanding reads with their scope', async t => {
     const cookieStore = new EventTarget();
@@ -9,12 +9,14 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const { db } = await import('./db');
     const { prefetchWorkspacePatientDirectory, readWorkspacePatientDirectory } = await import('./workspace-patient-directory');
     const { checkAuthHealthRequest } = await import('./security/client-auth-api');
+    const { notifyDbChange } = await import('./live-query');
     const doc = { cookie: 'ambulatory_id=first' };
     Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
     t.after(() => { db.setKey(null); Reflect.deleteProperty(globalThis, 'document'); Reflect.deleteProperty(globalThis, 'window'); });
     const tags: (string | null)[] = [];
     let authority = '"first-session"';
-    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one' }], { headers: { ETag: 'W/"v1"' } });
+    let sealed = '';
+    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one', notes: sealed }], { headers: { ETag: 'W/"v1"' } });
     t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
         if (url === '/api/auth/check') return Response.json({ status: 'ok', archiveGeneration: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
             { headers: { ETag: authority } });
@@ -23,27 +25,47 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
         return response();
     });
     const key = await generateMasterKey();
+    const { iv, data } = await encryptData('Nota sintetica', key);
+    sealed = `ENC:${iv}:${data}`;
+    const decrypts = t.mock.method(globalThis.crypto.subtle, 'decrypt');
     db.setKey(key);
     await checkAuthHealthRequest();
-    const read = () => db.patients.toArray({ rejectAuthUnavailable: true });
+    const read = () => db.patients.query({ metadataOnly: true }).toArray({ rejectAuthUnavailable: true });
     const session = db.getSessionReadSignal();
     await prefetchWorkspacePatientDirectory(session);
     assert.deepEqual(tags, []);
     const [first] = await read();
+    assert.ok(first);
+    assert.equal(first.notes, 'Nota sintetica');
+    assert.equal(decrypts.mock.callCount(), 1);
     first.id = 'changed-by-caller';
     const hit = () => new Response(null, { status: 304, headers: { ETag: 'W/"v1"' } });
     response = hit;
-    assert.equal((await read())[0].id, 'one');
-    assert.deepEqual(tags, [null, 'W/"v1"']);
+    const [cached] = await read();
+    assert.ok(cached);
+    assert.deepEqual([cached.id, cached.notes], ['one', 'Nota sintetica']);
+    cached.notes = 'changed-by-caller';
+    assert.equal((await read())[0]?.notes, 'Nota sintetica');
+    assert.equal(decrypts.mock.callCount(), 1);
+    assert.deepEqual(tags, [null, 'W/"v1"', 'W/"v1"']);
+    notifyDbChange('entries');
+    await read();
+    assert.equal(tags.at(-1), 'W/"v1"');
+    notifyDbChange('patients');
+    response = () => Response.json([{ id: 'one', notes: sealed }], { headers: { ETag: 'W/"v1"' } });
+    await read();
+    assert.equal(tags.at(-1), null);
+    response = hit;
+    const before = tags.length;
     const validating = Promise.withResolvers<Response>();
     response = () => validating.promise;
     const prefetch = prefetchWorkspacePatientDirectory(session);
     const visit = readWorkspacePatientDirectory(session);
-    assert.deepEqual(tags, [null, 'W/"v1"', 'W/"v1"']);
+    assert.deepEqual(tags.slice(before), ['W/"v1"']);
     validating.resolve(hit());
     await prefetch;
     assert.equal((await visit)[0].id, 'one');
-    assert.equal(tags.length, 3);
+    assert.equal(tags.length, before + 1);
     response = () => new Response(null, { status: 304, headers: { ETag: 'W/"wrong"' } });
     await assert.rejects(read(), /validator/);
     await assert.rejects(db.patients.query({ limit: 1 }).toArray(), /validator/);

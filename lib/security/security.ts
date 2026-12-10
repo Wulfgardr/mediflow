@@ -7,6 +7,8 @@ export const SECURITY_CONFIG = {
     AUTO_LOCK_TIMEOUT_MS: 15 * 60 * 1000,
     ITERATIONS: 100000, // PBKDF2 iterations (legacy default, kept for byte parity with v1 blobs)
 };
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 // Versioned PBKDF2 work factor for the wrapped-master-key blob.
 // v1 = legacy 100k (read/unwrap support forever; never used for NEW wraps).
@@ -89,10 +91,9 @@ export async function deriveKeyFromPin(
     salt: Uint8Array,
     iterations: number = SECURITY_CONFIG.ITERATIONS,
 ): Promise<CryptoKey> {
-    const enc = new TextEncoder();
     const keyMaterial = await getCryptoApi().subtle.importKey(
         'raw',
-        enc.encode(pin),
+        textEncoder.encode(pin),
         'PBKDF2',
         false,
         ['deriveKey']
@@ -201,9 +202,7 @@ export async function unwrapMasterKeyVersioned(
  */
 export async function encryptData(data: unknown, masterKey: CryptoKey): Promise<{ iv: string; data: string }> {
     const cryptoApi = getCryptoApi();
-    const json = JSON.stringify(data);
-    const enc = new TextEncoder();
-    const encoded = enc.encode(json);
+    const encoded = textEncoder.encode(JSON.stringify(data));
 
     const iv = cryptoApi.getRandomValues(new Uint8Array(12));
     const encryptedBuffer = await cryptoApi.subtle.encrypt(
@@ -233,9 +232,7 @@ export async function decryptData(encryptedData: string, ivB64: string, masterKe
             data
         );
 
-        const dec = new TextDecoder();
-        const json = dec.decode(decryptedBuffer);
-        return JSON.parse(json);
+        return JSON.parse(textDecoder.decode(decryptedBuffer));
     } catch (e) {
         console.warn('Decryption failed, returning null', e);
         // Fallback: return null so the UI can decide how to handle it (e.g. show "Locked" or empty)
@@ -248,11 +245,9 @@ export async function decryptData(encryptedData: string, ivB64: string, masterKe
 
 function arrayBufferToBase64(buffer: ArrayBuffer | ArrayBufferLike): string {
     const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return btoa(binary);
+    const chunks: string[] = [];
+    for (let i = 0; i < bytes.byteLength; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    return btoa(chunks.join(''));
 }
 
 function base64ToArrayBuffer(base64: string): ArrayBuffer {

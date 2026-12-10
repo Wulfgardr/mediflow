@@ -9,7 +9,7 @@ import { NextResponse } from 'next/server';
 import { dbServer } from '@/lib/db-server';
 import { patients, ambulatories, patientRetiredIds, patientsToAmbulatories } from '@/lib/schema';
 import { v4 as uuidv4 } from 'uuid';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 import { activePatients } from '@/lib/patient-lifecycle';
@@ -26,6 +26,7 @@ const PATIENT_SORT_COLUMNS = definePlaintextSortColumns('patients', {
     firstName: patients.firstName,
     birthDate: patients.birthDate,
 });
+const { documentInsights: _documentInsights, deletionReason: _deletionReason, archiveNote: _archiveNote, ...PATIENT_DIRECTORY_COLUMNS } = getTableColumns(patients);
 import { normalizePatientCreateInput } from '@/lib/patient-write-normalization';
 import {
     auditContextFromSession,
@@ -46,9 +47,10 @@ export async function GET(request: Request) {
         sortableColumns: Object.keys(PATIENT_SORT_COLUMNS),
         defaultOrderBy: 'updatedAt',
         defaultOrderDir: 'desc',
+        allowMetadataOnly: true,
     });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    const { limit, offset, orderBy, orderDir } = parsed.params;
+    const { limit, offset, orderBy, orderDir, metadataOnly } = parsed.params;
 
     try {
         return workspaceListResponse(request, session, dbServer, selected, (tx, ambulatoryId) => {
@@ -56,9 +58,7 @@ export async function GET(request: Request) {
             const sortColumn = PATIENT_SORT_COLUMNS[(orderBy ?? 'updatedAt') as keyof typeof PATIENT_SORT_COLUMNS];
             const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-            let query = tx.select({
-                patient: patients
-            })
+            let query = tx.select(metadataOnly ? PATIENT_DIRECTORY_COLUMNS : getTableColumns(patients))
                 .from(patients)
                 .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
                 .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients()))
@@ -67,7 +67,7 @@ export async function GET(request: Request) {
             if (typeof limit === 'number') query = query.limit(limit);
             if (typeof offset === 'number') query = query.offset(offset);
 
-            return query.all().map(row => row.patient);
+            return query.all();
         });
     } catch (error) {
         const replacement = archiveReplacementResponse(error);
