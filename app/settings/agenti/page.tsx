@@ -40,6 +40,20 @@ async function readFailureMessage(response: Response): Promise<string> {
     return 'Operazione non riuscita. Riprova.';
 }
 
+const SECTIONS = ['page', 'kit', 'mandate', 'pairings', 'clients', 'mandates'] as const;
+type Section = typeof SECTIONS[number];
+type ActionKey = `${Section}:${string}`;
+type Outcome = Readonly<{ section: Section; tone: 'success' | 'error'; text: string }>;
+
+function sectionOf(key: ActionKey): Section {
+    return SECTIONS.find(section => key.startsWith(`${section}:`)) ?? 'page';
+}
+
+function ActionOutcome({ outcome, section }: { outcome: Outcome | null; section: Section }) {
+    if (outcome?.section !== section) return null;
+    return outcome.tone === 'error' ? <p role="alert">{outcome.text}</p> : <p role="status">{outcome.text}</p>;
+}
+
 export default function AgentSettingsPage() {
     const confirm = useConfirm();
     const [mandates, setMandates] = useState<AgentMandate[]>([]);
@@ -55,8 +69,10 @@ export default function AgentSettingsPage() {
     const [hours, setHours] = useState('24');
     const [provider, setProvider] = useState<AgentMandateInput['provider']>('openai');
     const [egress, setEgress] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [pending, setPending] = useState<ActionKey | null>(null);
+    const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const busy = pending !== null;
+    const label = (key: ActionKey, idle: string, waiting: string) => pending === key ? waiting : idle;
     const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita', 'Chat desktop Claude', 'Chat desktop Codex', 'Proporre controlli'];
     const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
@@ -71,16 +87,21 @@ export default function AgentSettingsPage() {
     const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
     const approvalPinError = approvalPinEntry.valid ? null : approvalPinEntry.error ?? approvalPinSubmitError;
     const localKitPinError = localKitPinEntry.valid ? null : localKitPinEntry.error ?? localKitPinSubmitError;
-    async function run(action: () => Promise<void>, clearPins = true) {
-        setBusy(true); setError(null); setPinSubmitError(null); setApprovalPinSubmitError(null); setLocalKitPinSubmitError(null);
-        try { await action(); } catch (failure) {
-            setError(failure instanceof Error && failure.message && failure.message !== 'denied' ? failure.message : 'Operazione non riuscita. Riprova.');
+    async function run(key: ActionKey, action: () => Promise<string | void>, clearPins = true) {
+        const section = sectionOf(key);
+        setPending(key); setOutcome(null); setPinSubmitError(null); setApprovalPinSubmitError(null); setLocalKitPinSubmitError(null);
+        try {
+            const done = await action();
+            if (done) setOutcome({ section, tone: 'success', text: done });
+        } catch (failure) {
+            setOutcome({ section, tone: 'error', text: failure instanceof Error && failure.message && failure.message !== 'denied' ? failure.message : 'Operazione non riuscita. Riprova.' });
         }
         finally {
-            setBusy(false);
+            setPending(null);
             if (clearPins) { setPin(''); setApprovalPin(''); setLocalKitPin(''); }
         }
     }
+    const reread = async () => { await refresh(); return 'Stato aggiornato.'; };
     async function refresh() {
         const [response, requests, clients, kitResponse, contextResponse] = await Promise.all([
             '/api/agent-mandates',
@@ -104,7 +125,7 @@ export default function AgentSettingsPage() {
         }
         setReadAt(Date.now());
     }
-    async function revokeAgent(id: string, name: string, localKitButton = false) {
+    async function revokeAgent(id: string, name: string, localKitButton = false): Promise<string | void> {
         const endpoint = '/api/agent-mandates/registrations';
         const preview = await fetch(endpoint + '?pendingVisits=' + encodeURIComponent(id), { cache: 'no-store' });
         if (!preview.ok) throw new Error('Conteggio delle visite non disponibile. Riprova.');
@@ -126,8 +147,17 @@ export default function AgentSettingsPage() {
         if (!response.ok) throw new Error('denied');
         setLocalKitConfirming(false);
         await refresh();
+        return localKitButton ? 'Codex scollegato.' : 'Accesso revocato.';
     }
-    useAgentSettingsLoad(() => refresh().catch(() => { setError('Operazione non riuscita. Riprova.'); }));
+    async function revokeMandate(mandate: AgentMandate) {
+        if (!(await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' })).confirmed) return;
+        await run(`mandates:${mandate.id}`, async () => {
+            const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
+            if (!response.ok) throw new Error('denied'); await refresh();
+            return 'Mandato revocato.';
+        });
+    }
+    useAgentSettingsLoad(() => refresh().catch(() => { setOutcome({ section: 'page', tone: 'error', text: 'Operazione non riuscita. Riprova.' }); }));
     const localKitConnected = Boolean(localKit?.connected);
     const localKitCleanupPending = Boolean(localKit?.cleanupPending);
     const localKitActive = Boolean(localKit?.connected && localKit.active && localKit.expiresAt && localKit.expiresAt > readAt);
@@ -142,14 +172,16 @@ export default function AgentSettingsPage() {
         : localKitActive && localKit.expiresAt
             ? `Collegato · attivo ${formatMandateExpiry(localKit.expiresAt, readAt)}`
             : 'Collegato · mandato da rinnovare';
+    const hideKitOutcome = contextUnavailable && outcome?.text === CONTEXT_UNAVAILABLE_MESSAGE;
     return <section aria-labelledby="agenti-title" className="grid min-w-0 gap-[10px]">
         <header className="flex flex-wrap items-center justify-between gap-2 px-1.5">
             <h2 id="agenti-title" className="[font:var(--type-record-island)]">Agenti</h2>
-            <div className="flex flex-wrap gap-2">
-                <Link href="/da-decidere" className={SETTINGS_SECONDARY_BUTTON_CLASS}>Da decidere</Link>
-                <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run(refresh, false); }}>Aggiorna</button>
+            <div className="flex flex-wrap items-center gap-2">
+                <Link href="/da-decidere" className="mf-button-text">Da decidere</Link>
+                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('page:refresh', reread, false); }}>{label('page:refresh', 'Aggiorna', 'Aggiornamento…')}</button>
             </div>
         </header>
+        <ActionOutcome outcome={outcome} section="page" />
         <nav aria-label="In questa pagina" className="flex flex-wrap gap-x-4 gap-y-2 px-1.5">
             <span>In questa pagina</span>
             <a href="#codex-ambulatorio" className="font-semibold">Codex · Ambulatorio</a>
@@ -177,56 +209,47 @@ export default function AgentSettingsPage() {
                         </p>
                     ) : null}
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {localKit === null ? (
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run(refresh, false); }}>
-                            Leggi lo stato
+                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('kit:read', reread, false); }}>
+                            {label('kit:read', 'Leggi lo stato', 'Lettura…')}
                         </button>
-                    ) : localKitConnected || localKitCleanupPending ? (
+                    ) : localKitCleanupPending ? (
+                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('kit:disconnect', async () => {
+                            if (!localKit.agentRef) return;
+                            const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
+                                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
+                            if (!response.ok) throw new Error(await readFailureMessage(response));
+                            await refresh();
+                            return 'Pulizia completata.';
+                        })}>
+                            {label('kit:disconnect', 'Riprova pulizia', 'Pulizia…')}
+                        </button>
+                    ) : localKitConnected ? (
                         <>
-                            {localKitConnected && !localKitActive ? (
-                                <button
-                                    type="button"
-                                    className={SETTINGS_SECONDARY_BUTTON_CLASS}
-                                    disabled={busy}
-                                    onClick={() => {
-                                        void run(async () => {
-                                            const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH', headers: { 'Content-Type': 'application/json' } });
-                                            if (!response.ok) throw new Error(await readFailureMessage(response));
-                                            await refresh();
-                                        });
-                                    }}
-                                >
-                                    Rinnova ora
+                            {!localKitActive ? (
+                                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
+                                    void run('kit:renew', async () => {
+                                        const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH', headers: { 'Content-Type': 'application/json' } });
+                                        if (!response.ok) throw new Error(await readFailureMessage(response));
+                                        await refresh();
+                                        return 'Mandato rinnovato.';
+                                    });
+                                }}>
+                                    {label('kit:renew', 'Rinnova ora', 'Rinnovo…')}
                                 </button>
                             ) : null}
-                            <button
-                                type="button"
-                                className={SETTINGS_SECONDARY_BUTTON_CLASS}
-                                disabled={busy}
-                                onClick={() => run(async () => {
-                                    if (!localKit?.agentRef) return;
-                                    if (!localKitCleanupPending) return revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true);
-                                    const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
-                                        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
-                                    if (!response.ok) throw new Error(await readFailureMessage(response));
-                                    await refresh();
-                                })}
-                            >
-                                {localKitCleanupPending ? 'Riprova pulizia' : 'Scollega'}
+                            <button type="button" className="mf-button-text" disabled={busy}
+                                onClick={() => void run('kit:disconnect', async () => localKit.agentRef ? revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true) : undefined)}>
+                                {label('kit:disconnect', 'Scollega', 'Scollegamento…')}
                             </button>
                         </>
                     ) : (
-                        <button
-                            type="button"
-                            className={SETTINGS_SECONDARY_BUTTON_CLASS}
-                            disabled={busy}
-                            onClick={() => {
-                                setLocalKitConfirming(current => !current);
-                                setLocalKitPin('');
-                                setLocalKitPinSubmitError(null);
-                            }}
-                        >
+                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
+                            setLocalKitConfirming(current => !current);
+                            setLocalKitPin('');
+                            setLocalKitPinSubmitError(null);
+                        }}>
                             Collega
                         </button>
                     )}
@@ -237,7 +260,7 @@ export default function AgentSettingsPage() {
                     event.preventDefault();
                     const problem = localKitPinEntry.submissionError;
                     if (problem) { setLocalKitPinSubmitError(problem); return; }
-                    void run(async () => {
+                    void run('kit:connect', async () => {
                         const keys = await generateMandateKeys();
                         const payload: Record<string, unknown> = {
                             pin: localKitPin,
@@ -259,6 +282,7 @@ export default function AgentSettingsPage() {
                         if (!response.ok) throw new Error(await readFailureMessage(response));
                         setLocalKitConfirming(false);
                         await refresh();
+                        return 'Codex collegato.';
                     });
                 }}>
                     <p>OpenAI (Codex) con passaggio di documenti e trascrizioni. Registrazione permanente con mandato di 24 ore rinnovato a ogni sblocco.</p>
@@ -281,9 +305,9 @@ export default function AgentSettingsPage() {
                     </label>
                     {localKitPinEntry.legacyControl}
                     {localKitPinError && <p id="local-kit-pin-error" role="alert">{localKitPinError}</p>}
-                    <div className="flex flex-wrap gap-2">
-                        <button type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>Consenti</button>
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button type="button" className="mf-button-text" disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
+                        <button type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>{label('kit:connect', 'Consenti', 'Autorizzazione…')}</button>
                     </div>
                 </form>
             )}
@@ -292,34 +316,31 @@ export default function AgentSettingsPage() {
                     <p className="[font:var(--type-meta)]">
                         {contextUnavailable ? CONTEXT_UNAVAILABLE_MESSAGE : `Contesti paziente pronti per Codex: ${localKitContextCount}`}
                     </p>
-                    <button
-                        type="button"
-                        className={SETTINGS_SECONDARY_BUTTON_CLASS}
-                        disabled={busy}
-                        onClick={() => {
-                            void run(async () => {
-                                const response = await fetch('/api/agent-mandates/local-kit/context', {
-                                    method: 'DELETE',
-                                    headers: { 'Content-Type': 'application/json' },
-                                });
-                                const failure = response.ok ? null : await readFailureMessage(response);
-                                await refresh().catch(error => {
-                                    if (!failure) throw error;
-                                    setLocalKitContextCount(null);
-                                });
-                                if (failure) throw new Error(failure);
-                            }, false);
-                        }}
-                    >
-                        Svuota contesti
+                    <button type="button" className="mf-button-text" disabled={busy} onClick={() => {
+                        void run('kit:context', async () => {
+                            const response = await fetch('/api/agent-mandates/local-kit/context', {
+                                method: 'DELETE',
+                                headers: { 'Content-Type': 'application/json' },
+                            });
+                            const failure = response.ok ? null : await readFailureMessage(response);
+                            await refresh().catch(error => {
+                                if (!failure) throw error;
+                                setLocalKitContextCount(null);
+                            });
+                            if (failure) throw new Error(failure);
+                            return 'Contesti rimossi.';
+                        }, false);
+                    }}>
+                        {label('kit:context', 'Svuota contesti', 'Svuotamento…')}
                     </button>
                 </div>
             ) : null}
+            {hideKitOutcome ? null : <ActionOutcome outcome={outcome} section="kit" />}
             <details className="space-y-3 border-t border-[var(--lume-record-island-rule)] pt-3">
                 <summary className="cursor-pointer font-semibold">Cartella del kit</summary>
                 <form className="mt-3 space-y-3" onSubmit={event => {
                     event.preventDefault();
-                    void run(async () => {
+                    void run('kit:path', async () => {
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
@@ -327,6 +348,7 @@ export default function AgentSettingsPage() {
                         });
                         if (!response.ok) throw new Error(await readFailureMessage(response));
                         await refresh();
+                        return 'Percorso salvato.';
                     });
                 }}>
                     <label className="block">
@@ -340,7 +362,7 @@ export default function AgentSettingsPage() {
                         />
                     </label>
                     {localKitConnected ? <p>Scollega Codex per cambiare cartella.</p> : null}
-                    <button type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !kitPathDraft.trim() || localKitConnected || localKitCleanupPending}>Salva percorso</button>
+                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathDraft.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
                 </form>
             </details>
         </section>
@@ -348,13 +370,14 @@ export default function AgentSettingsPage() {
             event.preventDefault();
             const pinProblem = pinEntry.submissionError;
             if (pinProblem) { setPinSubmitError(pinProblem); return; }
-            void run(async () => {
+            void run('mandate:create', async () => {
                 const keys = await generateMandateKeys();
                 const response = await fetch('/api/agent-mandates', { method: 'POST', headers: { ...pinEntry.headers, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ pin, mandate: { id: crypto.randomUUID(), durationMs: Number(hours) * 3600000,
                         operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }) });
                 if (!response.ok) throw new Error('denied');
                 await refresh();
+                return 'Mandato creato.';
             });
         }}>
             <h3 id="mandato-nuovo-title" className="[font:var(--type-record-island)]">Nuovo mandato</h3>
@@ -372,20 +395,22 @@ export default function AgentSettingsPage() {
             }} /></label>
             {pinEntry.legacyControl}
             {pinError && <p id="agent-mandate-pin-error" role="alert">{pinError}</p>}
+            <ActionOutcome outcome={outcome} section="mandate" />
             <div className="flex justify-end">
                 <button className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
-                    disabled={busy || !operations.length || !pinEntry.valid}>Crea mandato</button>
+                    disabled={busy || !operations.length || !pinEntry.valid}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
             </div>
         </form>
-        {error && !(contextUnavailable && error === CONTEXT_UNAVAILABLE_MESSAGE) && <p role="alert">{error}</p>}
         <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
             {pairings.length > 0 ? <p>Confronta il codice con quello mostrato dall’agente prima di approvare.</p>
                 : readAt > 0 && <p className="type-meta">Nessuna richiesta di abbinamento.</p>}
+            <ActionOutcome outcome={outcome} section="pairings" />
             <ul>{pairings.map(pairing => {
                 const compatible = mandates.filter(mandate => mandate.revokedAt === null && mandate.expiresAt > readAt
                     && pairing.operations.every(operation => mandate.operations.includes(operation)));
                 const selected = compatible.find(mandate => mandate.id === selectedMandates[pairing.id])?.id ?? compatible[0]?.id ?? '';
                 const renewOnUnlock = renewing === pairing.id;
+                const approveKey: ActionKey = `pairings:${pairing.id}`;
                 return <li className="space-y-3 border-t border-[var(--lume-record-island-rule)] py-4" key={pairing.id}>
                     <h3 className="type-section-heading">{pairing.name} <strong>{pairing.code}</strong></h3>
                     <p>{pairing.operations.map(operation => operationLabels[MANDATE_OPERATIONS.indexOf(operation)]).join(', ')}</p>
@@ -408,42 +433,39 @@ export default function AgentSettingsPage() {
                         {approvalPinEntry.legacyControl}
                         {approvalPinError && <p role="alert">{approvalPinError}</p>}
                     </>}
-                    <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
+                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
                         if (renewOnUnlock) {
                             const approvalProblem = approvalPinEntry.submissionError;
                             if (approvalProblem) { setApprovalPinSubmitError(approvalProblem); return; }
                         }
-                        void run(async () => {
+                        void run(approveKey, async () => {
                             const response = await fetch('/api/agent-mandates/pairings', { method: 'POST', headers: { ...approvalPinEntry.headers, 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ requestId: pairing.id, code: pairing.code, mandateRef: selected, ...(renewOnUnlock ? { renewOnUnlock, pin: approvalPin } : {}) }) });
                             if (!response.ok) throw new Error('denied'); await refresh();
+                            return `${pairing.name} abbinato.`;
                         });
-                    }}>Approva {pairing.code}</button>
+                    }}>{label(approveKey, `Approva ${pairing.code}`, 'Autorizzazione…')}</button>
                 </li>;
             })}</ul>
         </section>
         {registrations.length > 0 && <section id="client" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Client registrati</h3>
+            <ActionOutcome outcome={outcome} section="clients" />
             <ul>{registrations.map(registration => <li key={registration.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
                 <div>
                     <p>{registration.name}</p>
                     <p>{registration.revokedAt !== null ? 'Revocato' : registration.lastRenewalAt === null ? 'In attesa del primo sblocco'
                         : `Ultimo rinnovo · ${new Date(registration.lastRenewalAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}`}</p>
                 </div>
-                {registration.revokedAt === null && <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
-                    aria-label={`Revoca ${registration.name}`} onClick={() => run(() => revokeAgent(registration.id, registration.name))}>Revoca</button>}
+                {registration.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy}
+                    aria-label={`Revoca ${registration.name}`} onClick={() => void run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>}
         <section id="mandati" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Mandati</h3>
             {readAt > 0 && mandates.length === 0 && <p className="type-meta">Nessun mandato registrato.</p>}
+            <ActionOutcome outcome={outcome} section="mandates" />
             <ul>{mandates.map(mandate => <li key={mandate.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
                 <span>{mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : formatMandateExpiry(mandate.expiresAt, readAt)}</span>
-                {mandate.revokedAt === null && <button className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={async () => {
-                    const answer = await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' });
-                    if (!answer.confirmed) return;
-                    await run(async () => {
-                    const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
-                    if (!response.ok) throw new Error('denied'); await refresh();
-                }); }}>Revoca</button>}
+                {mandate.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>
     </section>;

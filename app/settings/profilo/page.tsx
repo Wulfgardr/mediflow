@@ -55,6 +55,8 @@ export default function SettingsProfilePage() {
         };
     }, [userId]);
     const profile = state.draft;
+    const saving = state.busy && !state.requiresRead;
+    const reloadOffered = state.requiresRead && (state.current !== null || state.message !== '');
     const [workProfileOpen, setWorkProfileOpen] = useState(false);
     useRuntimeTwinPendingForm(state.current !== null
         && (profile.doctorName !== (state.current.displayName ?? '')
@@ -120,8 +122,8 @@ export default function SettingsProfilePage() {
                         Valori salvati: {state.current.displayName || 'Nome medico vuoto'} · {state.current.ambulatoryName || 'Nome ambulatorio vuoto'}
                     </p>}
                     <div className={styles.actions}>
-                        <button type="button" onClick={() => void editor.current?.read()} disabled={state.busy}
-                            className={SETTINGS_SECONDARY_BUTTON_CLASS}>Rileggi profilo mantenendo la bozza</button>
+                        {reloadOffered && <button type="button" onClick={() => void editor.current?.read()} disabled={state.busy}
+                            className={SETTINGS_SECONDARY_BUTTON_CLASS}>Ricarica</button>}
                         <button
                             onClick={() => void editor.current?.save()}
                             disabled={state.busy || state.requiresRead || !state.current}
@@ -129,7 +131,7 @@ export default function SettingsProfilePage() {
                             data-settings-primary={!workProfileOpen ? true : undefined}
                         >
                             <Save className="w-4 h-4" />
-                            {state.busy ? 'Attendi...' : 'Salva profilo'}
+                            {saving ? 'Salvataggio…' : 'Salva profilo'}
                         </button>
                     </div>
                 </div>

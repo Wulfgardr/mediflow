@@ -15,8 +15,17 @@
 .advancedRow :global([data-choice-field]) { flex: 1 1 180px; max-width: 100%; }
 .reviewState { color: var(--lume-signal-critical); font-size: 0.8125rem; font-weight: 600; }
 .rowTitle { font-weight: 600; }
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.fact { min-width: 0; padding-block: 12px; border-block: 1px solid var(--lume-record-island-rule); }
+.modes { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.modes legend { margin-bottom: 4px; padding: 0; }
+.mode { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; min-height: 44px; padding-block: 8px; cursor: pointer; }
+.mode input { margin-top: 3px; accent-color: var(--lume-accent); }
+.mode > span { display: grid; gap: 2px; min-width: 0; }
+.mode :global(.type-meta) { color: var(--lume-ink-muted); }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding-block: 12px; border-block: 1px solid var(--lume-record-island-rule); font: var(--type-meta); }
+.facts dt { color: var(--lume-ink-muted); }
+.facts dd { margin: 0; font: var(--type-body); color: var(--lume-ink); }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 8px; }
+.field { display: grid; min-width: 0; }
 .save { padding-top: 16px; border-top: 1px solid var(--lume-record-island-rule); }
 .save button { max-width: 100%; white-space: normal; text-align: center; }
-@media (max-width: 600px) { .facts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .facts, .fields { grid-template-columns: minmax(0, 1fr); } }

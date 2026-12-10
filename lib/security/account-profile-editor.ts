@@ -106,7 +106,7 @@ export class AccountProfileEditor {
             const profile = this.parse(body, false);
             this.apply(profile, () => this.current(request));
             this.publish({ current: profile, draft: { doctorName: profile.displayName ?? '', clinicName: profile.ambulatoryName ?? '', ...(profile.doctorTaxCode ? { doctorTaxCode: profile.doctorTaxCode } : {}) },
-                message: body.changed ? 'Profilo aggiornato.' : 'Il profilo è già aggiornato.' });
+                message: body.changed ? 'Profilo salvato.' : 'Il profilo è già aggiornato.' });
         } catch {
             if (this.current(request)) this.publish({ requiresRead: true, message: 'Salvataggio non confermato. La bozza è conservata. Verifica l’accesso e rileggi il profilo prima di riprovare.' });
         } finally {

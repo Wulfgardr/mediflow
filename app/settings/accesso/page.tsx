@@ -67,7 +67,7 @@ export default function SettingsAccessPage() {
             }
 
             setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
-            setPinFeedback({ tone: 'success', message: 'PIN aggiornato con successo. Usa il nuovo PIN dal prossimo sblocco.' });
+            setPinFeedback({ tone: 'success', message: 'PIN aggiornato.' });
         } finally {
             setIsChangingPin(false);
         }
@@ -116,7 +116,7 @@ export default function SettingsAccessPage() {
                         </div>}
                         <div className={styles.actions}>
                             <button onClick={handleChangePin} disabled={isChangingPin || Boolean(pinLengthError)} className={SETTINGS_PRIMARY_BUTTON_CLASS}>
-                                <Shield className="w-4 h-4" />{isChangingPin ? 'Aggiornamento...' : 'Aggiorna PIN'}
+                                <Shield className="w-4 h-4" />{isChangingPin ? 'Aggiornamento…' : 'Aggiorna PIN'}
                             </button>
                         </div>
                     </div>
