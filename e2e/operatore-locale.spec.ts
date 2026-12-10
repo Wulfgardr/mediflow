@@ -136,9 +136,9 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const panel = page.getByTestId('dossier-import');
         await panel.getByLabel('Scheda', { exact: true }).selectOption(id);
         const proposed = panel.locator('[data-testid="dossier-fact"][data-kind="diagnosis"][data-origin="prepared"]')
-            .filter({ hasText: 'Proposta ICD-11: BA00' });
+            .filter({ has: page.getByRole('radio', { name: /^Proposta ICD-11 · BA00/u }) });
         await expect(proposed).toHaveAttribute('data-decision', 'pending');
-        await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
+        await expect(proposed.getByRole('radio', { name: 'Codice del documento · I10 · ICD-10' })).toBeVisible();
         await expect(proposed.getByLabel('Codice ICD-11 da registrare')).toHaveValue('');
         await openUnlockedDocument(page, `/patients/${id}/edit`, PIN);
         await expect(page.locator('input[name="lastName"]')).toHaveValue(/^inventata$/iu);
