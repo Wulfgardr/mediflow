@@ -147,7 +147,7 @@ test('WUL-949: la cartella del Fascicolo entra nell’import dalla scheda, si fe
         expect(await attachmentCount(page, patientId)).toBe(3);
         expect(await attachmentCount(page, otherId)).toBe(0);
 
-        await page.goto('/patients/new');
+        await page.goto('/patients/new#documento');
         await unlockIfNeeded(page, PIN);
         await expect(page.getByRole('button', { name: 'Documenti dal Fascicolo', exact: true })).toBeVisible();
         await page.getByTestId('dossier-import').getByTestId('fse-folder').setInputFiles(folder);
@@ -181,7 +181,7 @@ test('WUL-949: la cartella del Fascicolo entra nell’import dalla scheda, si fe
         await unlockIfNeeded(page, PIN);
         await expect(page.getByRole('button', { name: 'Scegli cartella', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Documenti dal Fascicolo', exact: true })).toHaveCount(0);
-        await page.goto('/patients/new');
+        await page.goto('/patients/new#documento');
         await unlockIfNeeded(page, PIN);
         await expect(page.getByTestId('patient-document-create')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Documenti dal Fascicolo', exact: true })).toHaveCount(0);

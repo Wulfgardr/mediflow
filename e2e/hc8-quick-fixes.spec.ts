@@ -56,23 +56,21 @@ test('ricerca a 390: un solo Cancella intero, attivabile e con ritorno al campo'
     await expect(clear).toHaveCount(0);
 });
 
-test('Nuova scheda a 390: tab nella colonna e testo con spazio interno', async ({ page }) => {
+test('Nuova scheda a 390: partenze su una riga dentro la colonna e foglio a 14 px', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 960 });
     await openUnlockedDocument(page, '/patients/new');
-    const nav = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
+    const modes = page.getByRole('group', { name: 'Da che cosa parti', exact: true });
     const title = await page.getByRole('heading', { name: 'Nuova scheda', exact: true }).boundingBox();
-    for (const link of await nav.getByRole('link').all()) {
-        await assertNotClippedInViewport(link, 'Tab nuova scheda');
-        const style = await link.evaluate(element => {
-            const css = getComputedStyle(element);
-            return { left: element.getBoundingClientRect().left, padding: parseFloat(css.paddingLeft), border: parseFloat(css.borderLeftWidth), background: css.backgroundColor, align: css.justifyContent };
-        });
-        expect(style.left).toBeGreaterThanOrEqual(title!.x - 1);
-        if (style.border > 0 || style.background !== 'rgba(0, 0, 0, 0)') expect(style.padding).toBe(16);
-        expect(style.align).toBe('flex-start');
+    const tops = new Set<number>();
+    for (const mode of await modes.getByRole('button').all()) {
+        await assertNotClippedInViewport(mode, 'Partenza nuova scheda');
+        const box = (await mode.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(title!.x - 1);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        tops.add(Math.round(box.y));
     }
-    await expect(page.locator('#documento')).toHaveCSS('border-radius', '16px');
-    expect(await page.locator('#documento').evaluate(element => getComputedStyle(element, '::before').opacity)).toBe('0');
+    expect(tops.size).toBe(1);
+    await expect(page.locator('#dati form')).toHaveCSS('border-radius', '14px');
 });
 
 test('CSV: selettore italiano da tastiera, stato del file e allineamento alla colonna', async ({ page }) => {
