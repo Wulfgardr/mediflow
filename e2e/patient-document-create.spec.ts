@@ -26,6 +26,7 @@ async function patientCount(page: Page): Promise<number> {
 
 async function stage(page: Page, lastName: string, pin = PIN) {
     await openUnlockedDocument(page, '/patients/new', pin);
+    await page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Da documenti', exact: true }).click();
     await page.getByTestId('patient-document-create').locator('input[type="file"]').setInputFiles({ name: `referto-${lastName}.pdf`, mimeType: 'application/pdf', buffer: await syntheticPdf(lastName) });
     const panel = page.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
     await panel.getByRole('button', { name: 'Avvia la revisione del documento' }).click({ timeout: 60_000 });
@@ -228,6 +229,7 @@ test('annullamento: la lavorazione si ritira e nessuna scheda viene creata', asy
     expect(await patientCount(page)).toBe(before);
     await page.reload();
     await unlockIfNeeded(page, PIN);
+    await page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Da documenti', exact: true }).click();
     await expect(page.getByTestId('patient-document-create').getByRole('heading', { name: 'Trascina qui uno o più documenti del paziente, oppure sceglili.' })).toBeVisible();
 });
 
@@ -238,7 +240,7 @@ test('arrivo da documento e lettura tardiva rispettano il focus già scelto', as
     await openUnlockedDocument(page, '/patients/new#documento', PIN);
     const panel = page.getByTestId('patient-document-create');
     await expect(panel.getByRole('button', { name: 'Scegli i documenti' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /^Nome\b/u })).not.toBeFocused();
+    await expect(page.locator('#dati input[name="firstName"]')).not.toBeFocused();
     const picker = page.waitForEvent('filechooser');
     await panel.getByRole('button', { name: 'Scegli i documenti' }).click();
     await (await picker).setFiles({ name: 'referto-focus-sintetico.pdf', mimeType: 'application/pdf', buffer: await syntheticPdf(lastName) });

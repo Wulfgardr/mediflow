@@ -37,7 +37,6 @@
     "components/observation-manager.tsx": 3,
     "components/patient-bulk-import-panel.tsx": 1,
     "components/patient-document-create.tsx": 3,
-    "components/patient-document-import-review.tsx": 1,
     "components/patient-header-actions.tsx": 1,
     "components/patient-profile-access-action.tsx": 1,
     "components/patient-profile-notes.tsx": 1,

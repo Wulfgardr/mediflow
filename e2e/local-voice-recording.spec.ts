@@ -163,7 +163,7 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     ]);
     await syntheticMicrophone(page, { tone: TONE_HZ });
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByRole('heading', { name: 'Registra la prima visita' })).toBeVisible();
     await capture(info, page, '5-nuova-scheda-con-registrazione.png');
@@ -217,7 +217,7 @@ test('servizio assente o modello mancante: la pagina lo dice e non offre di regi
     await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
     await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Manca il modello della voce su questo Mac.');
     await expect(recorder.getByRole('button')).toHaveCount(0);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
     await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Manca il modello della voce su questo Mac.');
     await expect(recorder.getByRole('button')).toHaveCount(0);
     expect(service().state.requests.filter((item) => item.path === '/v1/sessions')).toEqual([]);
@@ -249,7 +249,7 @@ test('il testo di un altro paziente o di un’altra prima visita non viene prepa
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText('');
     await capture(info, page, '11-cambio-paziente.png');
 
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
     await recordUntilReview(page, recorder, false);
     await lockAllTabsAndSignIn(page, pin);
     await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();

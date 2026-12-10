@@ -94,7 +94,7 @@ test('servizio vero: prima visita detta, proposte d’anagrafica dalla trascrizi
     ]);
     await syntheticMicrophone(page, { pcm16k: visit.pcm16k });
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
     const review = await recordAll(page, info, visit.seconds);
     const text = await review.inputValue();
     await info.attach('trascrizione-prima-visita.txt', { body: text, contentType: 'text/plain' });

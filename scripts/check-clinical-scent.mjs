@@ -46,7 +46,6 @@ export const surfaces = {
         'components/document-viewer.tsx',
         'components/kree8/areas/live-document-review-area.tsx',
         'components/document-insights-panel.tsx',
-        'components/document-decision-review-card.tsx',
         'components/patient-review-queue-summary.tsx',
         'lib/domain/documents/patient-review-queue-summary.ts',
     ],
