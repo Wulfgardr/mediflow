@@ -766,30 +766,30 @@ test('keeps the current-binding predicate inside its exact test seam, with no pr
     const ambiguousLoader = `${sources['app/api/patients/route.test.ts']}\nconst opaque = pick(); load.resolve(opaque);`;
     assert.ok(validateControlImports({ 'app/api/patients/route.test.ts': ambiguousLoader }).errors.includes('app/api/patients/route.test.ts:protected-loader-unsupported:*'));
     assert.notDeepEqual(repositoryControlImportErrors({ ...sources, 'app/api/patients/route.test.ts': ambiguousLoader }), []);
-    const benchmark = repositoryTypeScript()['scripts/benchmark-redaction.ts']; assert.ok(benchmark);
+    const benchmark = repositoryTypeScript()['scripts/benchmark-smart-import.ts']; assert.ok(benchmark);
     const errors = validateControlImports({
-        'scripts/benchmark-redaction.ts': `${benchmark}\nconst suffix=pick();import('./web-auth-control-record'+suffix);`,
+        'scripts/benchmark-smart-import.ts': `${benchmark}\nconst suffix=pick();import('./web-auth-control-record'+suffix);`,
     }).errors;
-    for (const form of ['unsupported-expression', 'module-path', 'dynamic']) assert.ok(errors.includes(`scripts/benchmark-redaction.ts:${form}:*`), form);
-    assert.deepEqual(validateControlImports({ 'scripts/benchmark-redaction.ts': benchmark }).errors, []);
+    for (const form of ['unsupported-expression', 'module-path', 'dynamic']) assert.ok(errors.includes(`scripts/benchmark-smart-import.ts:${form}:*`), form);
+    assert.deepEqual(validateControlImports({ 'scripts/benchmark-smart-import.ts': benchmark }).errors, []);
     for (const fixture of unsafeLoaderIdentityFixtures('../lib/security/web-auth-control-record')) {
-        const aliasErrors = validateControlImports({ 'scripts/benchmark-redaction.ts': `${benchmark}\n${fixture}` }).errors;
-        assert.ok(aliasErrors.includes('scripts/benchmark-redaction.ts:reserved-loader-identity:*'), fixture);
+        const aliasErrors = validateControlImports({ 'scripts/benchmark-smart-import.ts': `${benchmark}\n${fixture}` }).errors;
+        assert.ok(aliasErrors.includes('scripts/benchmark-smart-import.ts:reserved-loader-identity:*'), fixture);
     }
     for (const fixture of reservedLoaderBindingFixtures) {
-        const bindingErrors = validateControlImports({ 'scripts/benchmark-redaction.ts': `${benchmark}\n${fixture}` }).errors;
-        assert.equal(bindingErrors.filter((error) => error === 'scripts/benchmark-redaction.ts:reserved-loader-identity:*').length, 1, fixture);
+        const bindingErrors = validateControlImports({ 'scripts/benchmark-smart-import.ts': `${benchmark}\n${fixture}` }).errors;
+        assert.equal(bindingErrors.filter((error) => error === 'scripts/benchmark-smart-import.ts:reserved-loader-identity:*').length, 1, fixture);
     }
     for (const fixture of createRequireBypassFixtures('../lib/security/web-auth-control-record')) {
-        assert.notDeepEqual(validateControlImports({ 'scripts/benchmark-redaction.ts': `${benchmark}\n${fixture}` }).errors, [], fixture);
+        assert.notDeepEqual(validateControlImports({ 'scripts/benchmark-smart-import.ts': `${benchmark}\n${fixture}` }).errors, [], fixture);
     }
     for (const fixture of createRequireShadowFixtures('../lib/security/web-auth-control-record')) {
-        const shadowErrors = validateControlImports({ 'scripts/benchmark-redaction.ts': `${benchmark}\n${fixture}` }).errors;
-        assert.equal(shadowErrors.filter((error) => error === 'scripts/benchmark-redaction.ts:reserved-loader-identity:*').length, 1, fixture);
+        const shadowErrors = validateControlImports({ 'scripts/benchmark-smart-import.ts': `${benchmark}\n${fixture}` }).errors;
+        assert.equal(shadowErrors.filter((error) => error === 'scripts/benchmark-smart-import.ts:reserved-loader-identity:*').length, 1, fixture);
     }
     for (const fixture of createRequireUnresolvedFixtures('../lib/security/web-auth-control-record')) {
-        const unresolvedErrors = validateControlImports({ 'scripts/benchmark-redaction.ts': `${benchmark}\n${fixture}` }).errors;
-        assert.equal(unresolvedErrors.filter((error) => error === 'scripts/benchmark-redaction.ts:protected-loader-unsupported:*').length, 1, fixture);
+        const unresolvedErrors = validateControlImports({ 'scripts/benchmark-smart-import.ts': `${benchmark}\n${fixture}` }).errors;
+        assert.equal(unresolvedErrors.filter((error) => error === 'scripts/benchmark-smart-import.ts:protected-loader-unsupported:*').length, 1, fixture);
     }
     const sessionSource = repositoryTypeScript()['lib/security/server-session.test.ts']; assert.ok(sessionSource);
     const exactBridge = 'const api = createRequire(import.meta.url)(AUTH_CONTROL_MODULE_PATH) as {';
