@@ -50,7 +50,9 @@ for (const width of [768, 1024, 1440, 390]) {
       expect(geometry.field.y).toBeGreaterThanOrEqual(geometry.importa.bottom);
       expect(geometry.importa.right).toBeLessThanOrEqual(geometry.create.x);
       expect(Math.abs(geometry.importa.height - geometry.create.height)).toBeLessThan(1);
-      expect(geometry.create.x).toBeGreaterThanOrEqual(geometry.title.right);
+      expect(Math.abs(geometry.importa.y - geometry.create.y)).toBeLessThan(1);
+      if (width < 700) expect(geometry.importa.y).toBeGreaterThanOrEqual(geometry.title.bottom);
+      else expect(geometry.importa.x).toBeGreaterThanOrEqual(geometry.title.right);
       expect(geometry.create.right).toBeLessThanOrEqual(width);
       if (width === 1440) {
         expect(Math.abs(geometry.field.y - geometry.filter.y)).toBeLessThan(8);
