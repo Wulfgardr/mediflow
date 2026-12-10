@@ -254,7 +254,7 @@ export function TimelineEntryCard({
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <div>
                                 <span className="font-semibold">ELIMINATO: </span>
-                                {typeof window !== 'undefined' && <span className="italic">{entry.deletionReason}</span>}
+                                <span className="italic">{entry.deletionReason}</span>
                                 <div className="text-xs opacity-70 mt-0.5">
                                     {entry.deletedAt && <span className="lume-registro">{formatCalendarDate(new Date(entry.deletedAt), 'dd/MM/yyyy HH:mm')}</span>}
                                 </div>
