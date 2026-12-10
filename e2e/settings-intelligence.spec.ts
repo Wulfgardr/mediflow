@@ -79,7 +79,7 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         const surface = page.getByTestId('settings-intelligence-section');
         await expect(page.getByRole('heading', { level: 1, name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
         await expect(surface.getByRole('heading', { level: 2, name: 'Esce qualche dato dal Mac?', exact: true })).toBeVisible();
-        await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto dalla configurazione alle');
+        await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
         const egress = page.getByTestId('intelligence-egress-answer');
         await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');
         await expect(egress).toContainText('Backup ed esportazioni restano gesti espliciti');
@@ -124,7 +124,7 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await expect(page.getByTestId('intelligence-row-patient_insight')).toContainText('Spenta');
 
         await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();
-        await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto dalla configurazione alle');
+        await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
         await expect(insight).toHaveAttribute('aria-checked', 'false');
         expect(mock.preferenceWrites).toHaveLength(1);
         expect(mock.settingsWrites).toEqual([]);

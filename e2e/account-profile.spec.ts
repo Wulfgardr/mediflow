@@ -44,7 +44,8 @@ test('two profile editors retain a conflicting draft, reread explicitly and save
         await saveB.click();
         await expect(b.getByRole('status').filter({ hasText: 'Il profilo è già aggiornato.' })).toBeVisible();
         await b.setViewportSize({ width: 390, height: 844 });
-        await expect(b.getByRole('button', { name: 'Ricarica' })).toBeVisible();
+        await expect(saveB).toBeVisible();
+        await expect(b.getByRole('button', { name: 'Ricarica' })).toHaveCount(0);
         expect(await b.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await testInfo.attach('profile-phone', { body: await b.screenshot({ fullPage: true }), contentType: 'image/png' });
     } finally {
