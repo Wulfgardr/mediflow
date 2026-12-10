@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
 const USERNAME = process.env.E2E_USERNAME || 'admin';
 const PIN = process.env.E2E_PIN || '1234';
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 const REPORT_PATH = resolveReportPath();
 
 const READ_PATIENTS_CAPABILITY = 'network.replica.readonly-patients';
@@ -236,21 +238,14 @@ function assertValidationSummary(value) {
 }
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', {
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, {
         headers: localApiHeaders(),
     });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function resolveDefaultAmbulatoryId() {
-    const response = await request('GET', '/api/v1/ambulatories', {
-        headers: localApiHeaders(),
-    });
-    assert.equal(response.response.status, 200);
-    assert.ok(Array.isArray(response.json));
-    const defaultAmbulatory = response.json.find((item) => item.isDefault) ?? response.json[0];
-    assert.ok(defaultAmbulatory?.id, 'Expected at least one ambulatory in the smoke database');
-    return defaultAmbulatory.id;
+    return web.defaultAmbulatoryId();
 }
 
 async function enableHomeBaseMode() {
@@ -294,18 +289,14 @@ async function pairClient(requestedCapabilities, deviceName) {
 async function createSeedPatient(ambulatoryId, lastName = 'Discovery') {
     const patientId = crypto.randomUUID();
     const suffix = patientId.replace(/-/g, '').slice(0, 13).toUpperCase();
-    const response = await request('POST', '/api/v1/patients', {
-        headers: localApiHeaders(),
-        body: {
-            id: patientId,
-            firstName: 'Network',
-            lastName,
-            taxCode: `NDS${suffix}`,
-            ambulatoryId,
-            notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtZGlzY292ZXJ5LXJlYWQtc21va2U=',
-            isAdi: false,
-            isArchived: false,
-        },
+    const response = await web.createPatient(ambulatoryId, {
+        id: patientId,
+        firstName: 'Network',
+        lastName,
+        taxCode: `NDS${suffix}`,
+        notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtZGlzY292ZXJ5LXJlYWQtc21va2U=',
+        isAdi: false,
+        isArchived: false,
     });
     assert.equal(response.response.status, 201);
     assert.equal(response.json?.id, patientId);
@@ -313,16 +304,7 @@ async function createSeedPatient(ambulatoryId, lastName = 'Discovery') {
 }
 
 async function cleanupPatient(patientId) {
-    const detail = await request('GET', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-    });
-    if (detail.response.status !== 200) return;
-
-    const deletion = await request('DELETE', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-        body: { version: detail.json?.version },
-    });
-    assert.equal(deletion.response.status, 200);
+    await web.deletePatient(patientId);
 }
 
 function removePatientAmbulatoryMembership(patientId, ambulatoryId) {

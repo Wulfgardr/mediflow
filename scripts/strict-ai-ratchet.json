@@ -276,9 +276,6 @@
   "app/api/therapies/route.ts": {
     "type-assertion": 1
   },
-  "app/api/v1/drugs/route.ts": {
-    "type-assertion": 5
-  },
   "app/api/v1/network/ambulatories/[id]/route.ts": {
     "type-assertion": 1
   },
@@ -317,38 +314,6 @@
   },
   "app/api/v1/network/visit-draft/route.ts": {
     "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/checkups/[checkupId]/route.ts": {
-    "await-thenable": 3,
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/checkups/route.ts": {
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/entries/[entryId]/route.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/entries/route.ts": {
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/observations/[observationId]/route.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/observations/route.ts": {
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/therapies/[therapyId]/route.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/[id]/therapies/route.ts": {
-    "type-assertion": 1
-  },
-  "app/api/v1/patients/route.ts": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 2
   },
   "app/api/visit-session/draft/route.ts": {
     "type-assertion": 1
@@ -2429,8 +2394,8 @@
   },
   "lib/aifa-catalog-server.test.ts": {
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 10,
-    "type-assertion": 25
+    "no-unchecked-indexed-access": 9,
+    "type-assertion": 20
   },
   "lib/aifa-catalog-source-server.ts": {
     "catch-discards-error": 4,
@@ -3060,7 +3025,7 @@
     "type-assertion": 8
   },
   "lib/checkup-date-validation.test.ts": {
-    "type-assertion": 16
+    "type-assertion": 14
   },
   "lib/checkup-json-body.ts": {
     "catch-discards-error": 1,
@@ -3068,13 +3033,13 @@
   },
   "lib/checkup-json-envelope.test.ts": {
     "no-unchecked-indexed-access": 45,
-    "type-assertion": 14
+    "type-assertion": 12
   },
   "lib/checkup-required-audit.test.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 5,
-    "type-assertion": 31
+    "type-assertion": 29
   },
   "lib/checkup-status-transitions.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3700,7 +3665,7 @@
     "await-thenable": 1,
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 8,
-    "type-assertion": 80
+    "type-assertion": 78
   },
   "lib/entry-soft-delete-invariant.test.ts": {
     "type-assertion": 1
@@ -4225,7 +4190,7 @@
   },
   "lib/observation-required-audit.test.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 38
+    "type-assertion": 33
   },
   "lib/observation-service-item-link-schema.test.ts": {
     "type-assertion": 2
@@ -4290,7 +4255,7 @@
     "type-assertion": 7
   },
   "lib/patient-create-required-audit.test.ts": {
-    "type-assertion": 35
+    "type-assertion": 31
   },
   "lib/patient-create-service.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -4302,7 +4267,7 @@
   "lib/patient-delete-operation.test.ts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 13
+    "type-assertion": 12
   },
   "lib/patient-delete-operation.ts": {
     "exact-optional-property-types": 1
@@ -4429,7 +4394,7 @@
   },
   "lib/patient-json-envelope.test.ts": {
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 16
+    "type-assertion": 15
   },
   "lib/patient-json-object.ts": {
     "type-assertion": 1
@@ -4499,7 +4464,7 @@
   },
   "lib/patient-profile-service.test.ts": {
     "no-unchecked-indexed-access": 18,
-    "type-assertion": 23
+    "type-assertion": 22
   },
   "lib/patient-profile-service.ts": {
     "await-thenable": 2,
@@ -4525,7 +4490,7 @@
   },
   "lib/patient-required-audit.test.ts": {
     "no-unchecked-indexed-access": 3,
-    "type-assertion": 39
+    "type-assertion": 36
   },
   "lib/patient-restore-required-audit.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -4579,7 +4544,7 @@
   },
   "lib/patient-update-operation.test.ts": {
     "no-unchecked-indexed-access": 9,
-    "type-assertion": 13
+    "type-assertion": 12
   },
   "lib/patient-update-operation.ts": {
     "exact-optional-property-types": 1,
@@ -5249,7 +5214,7 @@
     "catch-discards-error": 1
   },
   "lib/security/passphrase-account-routes.test.ts": {
-    "type-assertion": 7
+    "type-assertion": 6
   },
   "lib/security/passphrase-adoption-validation.ts": {
     "type-assertion": 5
@@ -5424,7 +5389,6 @@
   "lib/security/server-auth.ts": {
     "catch-discards-error": 9,
     "empty-catch": 2,
-    "exact-optional-property-types": 1,
     "type-assertion": 5
   },
   "lib/security/server-session-authenticated-selection.ts": {
@@ -5937,7 +5901,7 @@
     "catch-discards-error": 1,
     "exact-optional-property-types": 1,
     "no-misused-promises": 1,
-    "type-assertion": 50
+    "type-assertion": 44
   },
   "lib/therapy-status-command-admission.test.ts": {
     "type-assertion": 2
@@ -6019,7 +5983,7 @@
     "type-assertion": 6
   },
   "lib/v1-sealed-writes.test.ts": {
-    "type-assertion": 9
+    "type-assertion": 1
   },
   "lib/version-concurrency.test.ts": {
     "type-assertion": 2

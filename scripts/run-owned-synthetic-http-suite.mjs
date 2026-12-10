@@ -9,8 +9,6 @@ import { localTestCommands } from './local-test-selection.mjs';
 import { assertNodeRuntime, readNodeContract } from './node-runtime-contract.mjs';
 
 export const OWNED_HTTP_FILES = Object.freeze([
-    "scripts/api-v1-put-negative-routes-test.sh",
-    "scripts/api-v1-put-negative-routes.test.mjs",
     "scripts/legacy-clinical-writes-test.sh",
     "scripts/legacy-clinical-writes.test.mjs",
     "scripts/mediflow-headless-supervisor-standalone-smoke.mjs",

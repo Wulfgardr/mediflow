@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
 const USERNAME = process.env.E2E_USERNAME || 'admin';
 const PIN = process.env.E2E_PIN || '1234';
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 const REPORT_PATH = resolveReportPath();
 const READ_PATIENTS_CAPABILITY = 'network.replica.readonly-patients';
 const READ_DOCUMENTS_CAPABILITY = 'network.replica.readonly-documents';
@@ -122,16 +124,12 @@ function sealedDocumentProjection() {
 }
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', { headers: localApiHeaders() });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: localApiHeaders() });
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function resolveDefaultAmbulatoryId() {
-    const response = await request('GET', '/api/v1/ambulatories', { headers: localApiHeaders() });
-    assert.equal(response.response.status, 200);
-    const ambulatory = response.json?.find((item) => item.isDefault) ?? response.json?.[0];
-    assert.ok(ambulatory?.id, 'Smoke database must have a default ambulatory');
-    return ambulatory.id;
+    return web.defaultAmbulatoryId();
 }
 
 async function enableHomeBaseMode() {
@@ -161,10 +159,8 @@ async function login() {
 async function createSeedPatient(ambulatoryId) {
     const id = crypto.randomUUID();
     const suffix = id.replace(/-/g, '').slice(0, 13).toUpperCase();
-    const response = await request('POST', '/api/v1/patients', {
-        headers: localApiHeaders(),
-        body: { id, firstName: 'Network', lastName: 'Document', taxCode: `NWD${suffix}`, ambulatoryId, isAdi: false, isArchived: false },
-    });
+    const response = await web.createPatient(ambulatoryId,
+        { id, firstName: 'Network', lastName: 'Document', taxCode: `NWD${suffix}`, isAdi: false });
     assert.equal(response.response.status, 201, 'Synthetic document-smoke patient must be created');
     return id;
 }
@@ -187,10 +183,7 @@ function openSmokeDatabase() {
 }
 
 async function cleanupPatient(patientId) {
-    const detail = await request('GET', `/api/v1/patients/${patientId}`, { headers: localApiHeaders() });
-    if (detail.response.status !== 200) return;
-    const deletion = await request('DELETE', `/api/v1/patients/${patientId}`, { headers: localApiHeaders(), body: { version: detail.json?.version } });
-    assert.equal(deletion.response.status, 200, 'Synthetic document-smoke patient must be deleted');
+    await web.deletePatient(patientId);
 }
 
 function localApiHeaders() { return { Authorization: `Bearer ${LOCAL_API_TOKEN}`, 'Cache-Control': 'no-store' }; }

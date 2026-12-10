@@ -27,7 +27,6 @@ const replacements: Record<string, string> = {
     '@/lib/security/local-api-auth': seam('local-api-auth.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer ${token}'?null:Response.json({error:'Unauthorized'},{status:401});`),
     '@/lib/security/server-auth': seam('server-auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(stateKey)})];
 exports.requireSession=async()=>state.session;exports.readAuthenticatedWebSession=exports.requireSession;exports.requireSessionOrLocalToken=exports.requireSession;
-exports.requireLocalApiActorSession=async(request)=>request.headers.get('authorization')==='Bearer ${token}'?{...state.session,authChannel:'native'}:null;
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`),
 };
 const { registerHooks } = load('node:module') as { registerHooks: (hooks: { resolve: (specifier: string, context: unknown,
@@ -83,7 +82,7 @@ const version = sql.prepare('SELECT version FROM patients WHERE id=?').pluck().g
 assert.equal(deletePatientOperation({ patientId: ids('cestino').patient, expectedVersion: version, deletionReason: 'Sintetico',
     audit: { archiveGeneration, actorType: 'user', actorRef: 'trash-matrix-admin', sourceSurface: 'web', flags: [] } }).status, 200);
 
-type Channel = 'web' | 'v1' | 'network';
+type Channel = 'web' | 'network';
 type Cell = { route: string; channel: Channel; query?: (owner: Owner) => Record<string, string>; params?: (owner: Owner) => Record<string, string>; global?: true;
     headers?: Record<string, string>; control?: string; count?: { read: (body: string) => number; afterRestore: number } };
 const patientQuery = (owner: Owner) => ({ patientId: ids(owner).patient });
@@ -115,16 +114,6 @@ const CELLS: Cell[] = [
     { route: 'fse/validate-patient', channel: 'web', query: patientQuery },
     { route: 'system/icd11-reference-count', channel: 'web', global: true,
         count: { read: body => JSON.parse(body).plainCount, afterRestore: 3 } },
-    { route: 'v1/patients', channel: 'v1', global: true },
-    { route: 'v1/patients/[id]', channel: 'v1', params: patientParam },
-    { route: 'v1/patients/[id]/entries', channel: 'v1', params: patientParam },
-    { route: 'v1/patients/[id]/entries/[entryId]', channel: 'v1', params: owner => ({ id: ids(owner).patient, entryId: ids(owner).entry }) },
-    { route: 'v1/patients/[id]/checkups', channel: 'v1', params: patientParam },
-    { route: 'v1/patients/[id]/checkups/[checkupId]', channel: 'v1', params: owner => ({ id: ids(owner).patient, checkupId: ids(owner).checkup }) },
-    { route: 'v1/patients/[id]/observations', channel: 'v1', params: patientParam },
-    { route: 'v1/patients/[id]/observations/[observationId]', channel: 'v1', params: owner => ({ id: ids(owner).patient, observationId: ids(owner).observation }) },
-    { route: 'v1/patients/[id]/therapies', channel: 'v1', params: patientParam },
-    { route: 'v1/patients/[id]/therapies/[therapyId]', channel: 'v1', params: owner => ({ id: ids(owner).patient, therapyId: ids(owner).therapy }) },
     { route: 'v1/network/patients', channel: 'network', global: true },
     { route: 'v1/network/patients/[id]', channel: 'network', params: patientParam },
     { route: 'v1/network/entries', channel: 'network', global: true },
@@ -153,7 +142,7 @@ const MARKERS = { identity: ['Cestinata', 'SYN-CESTINO'], text: ['TESTO-CESTINO'
 function request(cell: Cell, owner: Owner): Request {
     const url = new URL(`http://127.0.0.1/api/${cell.route.replace(/\[(\w+)\]/g, (_, key) => (cell.params?.(owner) ?? {})[key] ?? key)}`);
     for (const [key, value] of Object.entries(cell.query?.(owner) ?? {})) url.searchParams.set(key, value);
-    const headers = new Headers(cell.channel === 'network' ? network.request.headers : cell.channel === 'v1' ? { authorization: `Bearer ${token}` } : {});
+    const headers = new Headers(cell.channel === 'network' ? network.request.headers : {});
     for (const [key, value] of Object.entries(cell.headers ?? {})) headers.set(key, value);
     return syntheticLoopbackRequest(url, { headers });
 }
@@ -175,16 +164,6 @@ const ROUTE_MODULES: Record<string, () => RouteModule> = {
     'siss-handoffs': () => load('../app/api/siss-handoffs/route.ts'),
     'fse/validate-patient': () => load('../app/api/fse/validate-patient/route.ts'),
     'system/icd11-reference-count': () => load('../app/api/system/icd11-reference-count/route.ts'),
-    'v1/patients': () => load('../app/api/v1/patients/route.ts'),
-    'v1/patients/[id]': () => load('../app/api/v1/patients/[id]/route.ts'),
-    'v1/patients/[id]/entries': () => load('../app/api/v1/patients/[id]/entries/route.ts'),
-    'v1/patients/[id]/entries/[entryId]': () => load('../app/api/v1/patients/[id]/entries/[entryId]/route.ts'),
-    'v1/patients/[id]/checkups': () => load('../app/api/v1/patients/[id]/checkups/route.ts'),
-    'v1/patients/[id]/checkups/[checkupId]': () => load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts'),
-    'v1/patients/[id]/observations': () => load('../app/api/v1/patients/[id]/observations/route.ts'),
-    'v1/patients/[id]/observations/[observationId]': () => load('../app/api/v1/patients/[id]/observations/[observationId]/route.ts'),
-    'v1/patients/[id]/therapies': () => load('../app/api/v1/patients/[id]/therapies/route.ts'),
-    'v1/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts'),
     'v1/network/patients': () => load('../app/api/v1/network/patients/route.ts'),
     'v1/network/patients/[id]': () => load('../app/api/v1/network/patients/[id]/route.ts'),
     'v1/network/entries': () => load('../app/api/v1/network/entries/route.ts'),

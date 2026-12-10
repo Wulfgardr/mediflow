@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
 const USERNAME = process.env.E2E_USERNAME || 'admin';
 const PIN = process.env.E2E_PIN || '1234';
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 const REPORT_PATH = resolveReportPath();
 const READ_CAPABILITY = 'network.replica.readonly-patients';
 const WRITE_CAPABILITY = 'network.ambulatories.write';
@@ -90,14 +92,14 @@ test('paired ambulatory audit failures roll back indirect defaults and patient c
     } finally { sql.exec('DROP TRIGGER IF EXISTS synthetic_paired_ambulatory_audit'); sql.close(); }
 });
 
-async function assertServerReady() { const result = await request('GET', '/api/v1/ambulatories', { headers: localApiHeaders() }); assert.equal(result.response.status, 200); }
+async function assertServerReady() { const result = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: localApiHeaders() }); assert.equal(result.response.status, 200); }
 async function enableHomeBaseMode() { const result = await request('PUT', '/api/settings/network.mode', { headers: localApiHeaders(), body: { value: 'network-home-base' } }); assert.equal(result.response.status, 200); }
 async function pairClient(requestedCapabilities, deviceName) { const intent = await request('POST', '/api/v1/network/pairing-intents', { body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.1-smoke', requestedCapabilities } }); assert.equal(intent.response.status, 201); const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { headers: localApiHeaders() }); assert.equal(confirmed.response.status, 201); return { pairedClientId: confirmed.json.pairedClient.clientId, pairedClientToken: confirmed.json.pairedClientToken }; }
 async function create(client, sessionHeaders, body) { return mutate('POST', '/api/v1/network/ambulatories', client, sessionHeaders, body); }
 async function list(client, sessionHeaders) { return request('GET', '/api/v1/network/ambulatories', { headers: { ...pairedHeaders(client), ...sessionHeaders } }); }
 async function mutate(method, pathname, client, sessionHeaders, body) { return request(method, pathname, { headers: { ...pairedHeaders(client), ...sessionHeaders }, body }); }
-async function createLocalPatient(ambulatoryId) { const id = crypto.randomUUID(); const suffix = id.replace(/-/g, '').slice(0, 13).toUpperCase(); const created = await request('POST', '/api/v1/patients', { headers: localApiHeaders(), body: { id, firstName: 'Ambulatory', lastName: 'Membership', taxCode: `AMB${suffix}`, ambulatoryId, isAdi: false } }); assert.equal(created.response.status, 201); return id; }
-async function cleanupPatient(id) { const detail = await request('GET', `/api/v1/patients/${id}`, { headers: localApiHeaders() }); if (detail.response.status === 200) { const deleted = await request('DELETE', `/api/v1/patients/${id}`, { headers: localApiHeaders(), body: { version: detail.json.version } }); assert.equal(deleted.response.status, 200); } }
+async function createLocalPatient(ambulatoryId) { const id = crypto.randomUUID(); const suffix = id.replace(/-/g, '').slice(0, 13).toUpperCase(); const created = await web.createPatient(ambulatoryId, { id, firstName: 'Ambulatory', lastName: 'Membership', taxCode: `AMB${suffix}`, isAdi: false }); assert.equal(created.response.status, 201); return id; }
+async function cleanupPatient(id) { await web.deletePatient(id); }
 async function cleanupAmbulatory(id, client, sessionHeaders, intentionallyGuardedIds) { if (intentionallyGuardedIds.has(id)) return; const rows = await list(client, sessionHeaders); const row = rows.json?.find((item) => item.id === id); if (!row || row.isDefault) return; await deleteWithConfirmedCommand(id, row.version, sessionHeaders); }
 async function deleteWithConfirmedCommand(id, version, sessionHeaders) { const headers = { ...sessionHeaders, Origin: new URL(BASE_URL).origin, 'Sec-Fetch-Site': 'same-origin' }; const prepared = await request('POST', '/api/ambulatories/commands/prepare', { headers, body: { operation: 'ambulatory.delete.v1', ambulatoryId: id, expectedVersion: version } }); assert.equal(prepared.response.status, 200, prepared.text); const executed = await request('POST', '/api/ambulatories/commands/execute', { headers, body: { reference: prepared.json.reference, pin: PIN } }); assert.equal(executed.response.status, 200, executed.text); assert.equal(executed.json.outcome, 'applied'); }
 function localApiHeaders() { return { Authorization: `Bearer ${LOCAL_API_TOKEN}`, 'Cache-Control': 'no-store' }; }
