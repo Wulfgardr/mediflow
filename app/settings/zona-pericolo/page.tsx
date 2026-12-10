@@ -49,7 +49,7 @@ function ReceiptState({ receipt, onDiscard, discarding, needsVerification }: { r
     </div>;
     if (receipt.outcome === 'aborted') return <div data-reset-outcome="aborted"><ViewState state="unavailable" title="Ripristino annullato, archivio precedente intatto" detail={detail} action={discarding ? undefined : discard} />{verification}</div>;
     if (receipt.outcome === 'in_progress') return <div data-reset-outcome="in_progress"><ViewState state="loading" title="Ripristino in corso" detail={detail} /></div>;
-    return <div data-reset-outcome="undetermined"><ViewState state="error" title="Esito del ripristino non determinabile. Conserva la cartella dati e la cartella del giornale accanto all’archivio." detail={detail} /></div>;
+    return <div data-reset-outcome="undetermined"><ViewState state="error" title="Impossibile verificare l’esito del ripristino. Non cancellare la cartella dati e riprova o chiedi assistenza." detail={detail} /></div>;
 }
 
 export default function SettingsDangerZonePage() {

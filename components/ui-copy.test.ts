@@ -21,6 +21,11 @@ for (const surface of ['web', 'apple']) {
         assert.ok(backup.some(row => row.text === 'Salva pianificazione'));
         for (const row of backup) assert.doesNotMatch(row.text, /schedulazione|scheduling|runner headless|keep-last-N|retention|artifact|Preflight|Data dir|Database target|\b(?:PASS|FAIL)\b|\be (?:disponibile|limitata)\b/i, `${row.file}:${row.text}`);
     });
+    if (surface === 'web') test('settings screens keep plain Italian instead of internal jargon', () => {
+        const settings = rows.filter(row => /^(?:app|components)\/settings\//.test(row.file));
+        assert.ok(settings.some(row => row.text === 'Impostazioni salvate.'));
+        for (const row of settings) assert.doesNotMatch(row.text, /hard delete|client paired|IA plane|edit post-create|schedulazion|runner headless|keep-last-N|shell nativa|app(?:licazione)? nativa/i, `${row.file}:${row.text}`);
+    });
     test(`${surface} has no retired visible names`, () => {
         assert.equal(execFileSync(process.execPath, ['scripts/ui-copy-census.mjs', `--surface=${surface}`, '--check'], { cwd: root, env: process.env, encoding: 'utf8' }).trim(), '[]');
     });
