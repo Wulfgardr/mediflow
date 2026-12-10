@@ -200,7 +200,7 @@ export default function EditPatientPage() {
                             {patient.archiveReason && patient.archiveNote ? ' · ' : null}
                             {patient.archiveNote}
                         </span>}
-                        <button type="button" onClick={handleRestore} className="mf-button-text">Riattiva</button>
+                        <button type="button" onClick={handleRestore} className="mf-button-text">Riattiva scheda</button>
                     </p>
                 )}
 
