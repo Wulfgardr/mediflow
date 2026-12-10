@@ -128,5 +128,10 @@
     "file": "lib/treatment-reasoning-contract.test.ts",
     "sentinel": "/chatgpt_subscription|sourceBindings/u",
     "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-decision.test.ts",
+    "sentinel": "prescription_is_not_active_therapy",
+    "reason": "buildPatientDocumentDecision e la revisione d'importazione della nuova scheda sono stati rimossi come codice senza chiamanti in produzione (WUL-1072, D1); l'asserzione resta verificata da lib/domain/documents/document-decision.test.ts."
   }
 ]

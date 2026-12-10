@@ -83,6 +83,8 @@ for (const viewport of VIEWPORTS) {
         '/?area=turno',
         `/patients/${patientId}/modules`,
         '/patients/new',
+        '/patients/new#documento',
+        '/patients/new#registrazione',
         `/patients/${patientId}/modules?voce=nuova`,
       ];
       const violations: string[] = [];
@@ -97,19 +99,23 @@ for (const viewport of VIEWPORTS) {
   }
 }
 
-test('nuova scheda: è segnata solo la sezione corrente', async ({ page }) => {
+test('nuova scheda: è segnata solo la partenza scelta', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await openUnlockedDocument(page, '/patients/new');
-  const current = page.locator('a[href="#documento"]');
-  const other = page.locator('a[href="#dati"]');
-  await expect(current).toHaveAttribute('aria-current', 'location');
-  await expect(other).not.toHaveAttribute('aria-current', 'location');
+  const modes = page.getByRole('group', { name: 'Da che cosa parti', exact: true });
+  const current = modes.getByRole('button', { name: 'Compila', exact: true });
+  const others = [modes.getByRole('button', { name: 'Da documenti', exact: true }), modes.getByRole('button', { name: 'A voce', exact: true })];
+  await expect(current).toHaveAttribute('aria-pressed', 'true');
   const look = (locator: typeof current) => locator.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { background: style.backgroundColor, border: style.borderTopWidth, shadow: style.boxShadow };
+    return { background: style.backgroundColor, shadow: style.boxShadow };
   });
-  const [currentLook, otherLook] = await Promise.all([look(current), look(other)]);
-  expect(otherLook).toEqual({ background: 'rgba(0, 0, 0, 0)', border: '0px', shadow: 'none' });
-  expect(currentLook.shadow).toMatch(/0px -2px 0px 0px inset/);
+  for (const other of others) {
+    await expect(other).toHaveAttribute('aria-pressed', 'false');
+    expect(await look(other)).toEqual({ background: 'rgba(0, 0, 0, 0)', shadow: 'none' });
+  }
+  const currentLook = await look(current);
+  expect(currentLook.background).not.toBe('rgba(0, 0, 0, 0)');
+  expect(currentLook.shadow).toMatch(/0px 0px 0px 1px/);
 });
