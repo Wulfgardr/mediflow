@@ -34,7 +34,8 @@ test('Nuova scheda keeps CSV and folder import as text below the chosen panel', 
     const source = read('app/patients/new/page.tsx');
     assert.match(source, /<Link href="\/patients\/import" className="mf-button-text">Importa elenco CSV<\/Link>/u);
     assert.match(source, /<Link href="\/patients\/import\/dossier" className="mf-button-text">Importa documenti da cartella<\/Link>/u);
-    assert.doesNotMatch(source, /headerActions=|primaryAction=|navItems=/u);
+    assert.doesNotMatch(source, /primaryAction=/u);
+    assert.doesNotMatch(source, /headerActions=|navItems=/u);
 });
 test('server route awaits Next cookies and passes an observation, not a session credential', () => {
     const source = read('app/patients/import/page.tsx');
