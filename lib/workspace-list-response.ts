@@ -10,14 +10,24 @@ import { unauthorizedResponse, type ServerSession } from './security/server-auth
 
 type Transaction = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type Changes = { local: number; external: number };
+type TagContext = { sessionId: string; generation: string; selected: string | null; ambulatory: string | null;
+    revision: PublicAppRevisionSummary; changes: Changes };
 
-export function workspaceListTag(url: URL, body: string, context: {
-    sessionId: string; generation: string; selected: string | null; ambulatory: string | null;
-    revision: PublicAppRevisionSummary; changes: Changes;
-}) {
+const MAX_REMEMBERED_TAGS = 32;
+let remembered = { generation: '', tags: new Map<string, string>() };
+
+export function workspaceListTag(url: URL, body: string, context: TagContext) {
     const digest = createHash('sha256').update(JSON.stringify([url.pathname, url.search, context])).update(body);
     return `W/"${digest.digest('base64url')}"`;
 }
+
+function rememberedTags(generation: string) {
+    if (remembered.generation !== generation) remembered = { generation, tags: new Map() };
+    return remembered.tags;
+}
+
+const matches = (request: Request, etag: string) => request.headers.get('If-None-Match')?.split(',')
+    .some(tag => tag.trim().replace(/^W\//u, '') === etag.slice(2));
 
 export function workspaceListResponse(
     request: Request,
@@ -35,14 +45,19 @@ export function workspaceListResponse(
         const changes = tx.get<Changes>(
             sql`SELECT total_changes() AS local, data_version AS external FROM pragma_data_version`,
         );
-        const body = JSON.stringify(readRows(tx, ambulatory));
-        const etag = workspaceListTag(url, body, { sessionId: session.id, generation, selected, ambulatory,
-            revision: getPublicAppRevisionSummary(), changes });
-        const headers = { 'Cache-Control': 'private, no-store', ETag: etag };
         if (session.expiresAt <= Date.now()) return unauthorizedResponse();
-        if (request.headers.get('If-None-Match')?.split(',').some(tag => tag.trim().replace(/^W\//u, '') === etag.slice(2))) {
-            return new Response(null, { status: 304, headers });
+        const context: TagContext = { sessionId: session.id, generation, selected, ambulatory, revision: getPublicAppRevisionSummary(), changes };
+        const tags = rememberedTags(generation);
+        const key = JSON.stringify([url.pathname, url.search, context]);
+        const known = tags.get(key);
+        if (known && matches(request, known)) {
+            return new Response(null, { status: 304, headers: { 'Cache-Control': 'private, no-store', ETag: known } });
         }
-        return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+        const body = JSON.stringify(readRows(tx, ambulatory));
+        const etag = workspaceListTag(url, body, context);
+        tags.delete(key);
+        tags.set(key, etag);
+        if (tags.size > MAX_REMEMBERED_TAGS) tags.delete(tags.keys().next().value!);
+        return new Response(body, { headers: { 'Cache-Control': 'private, no-store', ETag: etag, 'Content-Type': 'application/json' } });
     });
 }

@@ -29,7 +29,7 @@
     "components/intelligent-host-checkup-action.tsx": 3,
     "components/kree8/areas/incarico-area.tsx": 9,
     "components/kree8/collapsible-section.tsx": 1,
-    "components/kree8/kree8-clinical-cockpit.tsx": 7,
+    "components/kree8/kree8-clinical-cockpit.tsx": 6,
     "components/kree8/kree8-command-center.tsx": 1,
     "components/kree8/kree8-workspace-shell.tsx": 3,
     "components/local-ui-runtime-lease.tsx": 1,

@@ -1,3 +1,4 @@
+import { subscribeDbChange } from './live-query';
 import { ARCHIVE_REPLACED_EVENT, captureClientAccountAuthority, subscribeClientAccountAuthority } from './security/client-auth-api';
 
 export function clientAmbulatoryCookie(): string | null {
@@ -6,14 +7,15 @@ export function clientAmbulatoryCookie(): string | null {
     return values[0]?.length > 'ambulatory_id='.length ? values[0] : null;
 }
 
-type Representation = { url: string; tag: string; body: string };
+type Representation = { tag: string; rows: unknown[] };
 type Scope = {
     session: AbortSignal;
     cookie: string | null;
     authorized: () => boolean;
-    lists: Map<string, Representation>;
+    lists: Map<string, Map<string, Representation>>;
 };
 
+const WORKSPACE_LISTS = { '/api/patients': ['patients', 'patients_to_ambulatories'], '/api/checkups': ['checkups'], '/api/entries': ['entries'] };
 let active: Scope | undefined;
 
 function discard() {
@@ -23,6 +25,7 @@ function discard() {
 }
 
 subscribeClientAccountAuthority(discard);
+Object.entries(WORKSPACE_LISTS).forEach(([endpoint, tables]) => subscribeDbChange(() => active?.lists.get(endpoint)?.clear(), tables));
 const cookieChanges = typeof window !== 'undefined' ? window.cookieStore : undefined;
 if (cookieChanges) {
     window.addEventListener(ARCHIVE_REPLACED_EVENT, discard);
@@ -32,21 +35,20 @@ if (cookieChanges) {
     });
 }
 
-export function hasWorkspaceListValidator(endpoint: string, session: AbortSignal): boolean {
+export function hasWorkspaceListValidator(endpoint: string, url: string, session: AbortSignal): boolean {
     return !session.aborted && active?.session === session && active.authorized()
-        && active.cookie === clientAmbulatoryCookie() && active.lists.get(endpoint)?.url === endpoint;
+        && active.cookie === clientAmbulatoryCookie() && active.lists.get(endpoint)?.has(url) === true;
 }
 
 export function captureWorkspaceList(endpoint: string, url: string, session: AbortSignal | null) {
-    if (!session || session.aborted || !cookieChanges
-        || !['/api/patients', '/api/checkups', '/api/entries'].includes(endpoint)
+    if (!session || session.aborted || !cookieChanges || !Object.hasOwn(WORKSPACE_LISTS, endpoint)
         || new URLSearchParams(url.split('?')[1]).has('patientId')) return;
     const cookie = clientAmbulatoryCookie();
     if (active?.session !== session || active.cookie !== cookie || !active.authorized()) {
         discard();
         const authorized = captureClientAccountAuthority();
         if (!authorized()) return;
-        active = { session, cookie, authorized, lists: new Map() };
+        active = { session, cookie, authorized, lists: new Map(Object.keys(WORKSPACE_LISTS).map(list => [list, new Map()])) };
         session.addEventListener('abort', discard, { once: true });
     }
     const scope = active;
@@ -57,10 +59,9 @@ export function captureWorkspaceList(endpoint: string, url: string, session: Abo
     };
     return {
         assertCurrent,
-        async fetch(signal?: AbortSignal) {
+        async fetch(signal: AbortSignal | undefined, decode: (response: Response) => Promise<unknown[]>): Promise<Response | unknown[]> {
             assertCurrent();
-            const previous = scope.lists.get(endpoint);
-            const match = previous?.url === url ? previous : undefined;
+            const match = scope.lists.get(endpoint)?.get(url);
             const response = await fetch(url, { signal, cache: 'no-store',
                 headers: match ? { 'If-None-Match': match.tag } : undefined });
             if (response.status === 401 || response.status === 403) {
@@ -71,14 +72,14 @@ export function captureWorkspaceList(endpoint: string, url: string, session: Abo
             const tag = response.headers.get('ETag');
             if (response.status === 304) {
                 if (!match || tag !== match.tag) throw new Error('Invalid list validator.');
-                return new Response(match.body);
+                return structuredClone(match.rows);
             }
             if (response.status !== 200 || !tag) return response;
-            const body = await response.text();
+            const rows = await decode(response);
             signal?.throwIfAborted();
             assertCurrent();
-            scope.lists.set(endpoint, { url, tag, body });
-            return new Response(body);
+            scope.lists.get(endpoint)?.set(url, { tag, rows: structuredClone(rows) });
+            return rows;
         },
     };
 }

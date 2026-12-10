@@ -72,7 +72,7 @@ test('Web unlock shares pending directory reads and retires them before another 
         window.heldDirectory = state;
         window.fetch = async (input, init) => {
           const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
-          if (url.pathname !== '/api/patients' || url.search || (init?.method ?? 'GET') !== 'GET') return original(input, init);
+          if (url.pathname !== '/api/patients' || url.search !== '?metadata=true' || (init?.method ?? 'GET') !== 'GET') return original(input, init);
           const gate = delivery;
           state.requests++;
           state.signals.push(init?.signal ?? undefined);

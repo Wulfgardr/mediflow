@@ -213,9 +213,6 @@ export interface SissHandoffEvent {
 // Fields that should be encrypted for each table
 const ENCRYPTED_FIELDS: Record<string, string[]> = backupEncryptedFields;
 
-/* STREAM B: serializable list-query params consumed by the server list handlers.
-   Only plaintext columns may appear in orderBy (the server whitelists them and
-   returns 400 otherwise). metadataOnly is attachments-only. */
 export interface ApiTableQuery {
     patientId?: string;
     conversationId?: string;
@@ -331,17 +328,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return clone;
     }
 
-    reverse(): ApiTable<T> {
-        const clone = this.clone();
-        clone._reverse = true;
-        return clone;
-    }
-
     // Internal state for query building
     private _filterFn?: (item: T) => boolean;
     private _limit?: number;
-    private _reverse?: boolean;
-    private _includeDeleted?: boolean;
     /* STREAM B: server-side query params (kill the full-table fetch). Only set via
        .query(); serialized into buildListEndpoint so the server filters/sorts and
        we decrypt only what returns. */
@@ -351,16 +340,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const copy = new ApiTable<T>(this.endpoint, this.tableName, this.getMasterKey, this.getReadSession);
         copy._filterFn = this._filterFn;
         copy._limit = this._limit;
-        copy._reverse = this._reverse;
-        copy._includeDeleted = this._includeDeleted;
         copy._serverQuery = this._serverQuery;
         return copy;
-    }
-
-    includeDeleted(): ApiTable<T> {
-        const clone = this.clone();
-        clone._includeDeleted = true;
-        return clone;
     }
 
     /* STREAM B: parametrized server-side query. Unlike .filter(fn) (a JS predicate
@@ -378,40 +359,28 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const { signal, sessionSignal, assertCurrent } = captureApiReadSession(this.getReadSession, options?.signal);
         assertCurrent();
         const url = this.buildListEndpoint();
+        const decode = async (response: Response): Promise<T[]> => {
+            const rawJson: unknown[] = await response.json();
+            assertCurrent();
+            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveDates(item))));
+            assertCurrent();
+            return rows;
+        };
         const workspace = captureWorkspaceList(this.endpoint, url, sessionSignal);
-        const res = workspace ? await workspace.fetch(signal) : await fetch(url, { cache: 'no-store', signal });
+        const res = workspace ? await workspace.fetch(signal, decode) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
-        if (isApiTableAuthUnavailableStatus(res.status)) {
+        let data: T[];
+        if (Array.isArray(res)) data = res.map(row => this.reviveDates(row));
+        else if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
             assertCurrent();
             if (options?.rejectAuthUnavailable) throw new Error('Authenticated list unavailable.');
             return [];
-        }
-        if (!res.ok) throw new Error(`Failed to fetch ${this.endpoint}`);
+        } else if (!res.ok) throw new Error(`Failed to fetch ${this.endpoint}`);
+        else data = await decode(res);
         workspace?.assertCurrent();
-        const rawJson = await res.json();
-        assertCurrent();
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let data = await Promise.all(rawJson.map(async (item: any) => {
-            const revived = this.reviveDates(item);
-            return await this.decryptItem(revived);
-        }));
-        assertCurrent();
-
-        workspace?.assertCurrent();
-        if (this._filterFn) {
-            data = data.filter(this._filterFn);
-        }
-
-        if (this._reverse) {
-            data.reverse();
-        }
-
-        if (this._limit) {
-            data = data.slice(0, this._limit);
-        }
-
+        if (this._filterFn) data = data.filter(this._filterFn);
+        if (this._limit) data = data.slice(0, this._limit);
         return data;
     }
 
@@ -431,21 +400,12 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (q.orderDir) search.set('orderDir', q.orderDir);
             if (q.metadataOnly) search.set('metadata', 'true');
         }
-        // includeDeleted may come from either the chain shim or the query params.
-        if (this._includeDeleted || q?.includeDeleted) search.set('includeDeleted', 'true');
+        if (q?.includeDeleted) search.set('includeDeleted', 'true');
 
         const qs = search.toString();
         if (!qs) return this.endpoint;
         const separator = this.endpoint.includes('?') ? '&' : '?';
         return `${this.endpoint}${separator}${qs}`;
-    }
-
-
-
-    // Deprecated orderBy shim (just returns self for chaining)
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    orderBy(field: string) {
-        return this;
     }
 
     async get(id: string, options?: { signal?: AbortSignal }): Promise<T | undefined> {
@@ -941,40 +901,32 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const fields = ENCRYPTED_FIELDS[this.tableName];
         if (!fields) return item;
 
-        for (const field of fields) {
-            if (item[field] && typeof item[field] === 'string' && isEncryptedFieldValue(item[field])) {
-                try {
-                    const envelope = item[field];
-                    if (envelope.startsWith('ENC2:')) {
-                        if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');
-                        item[field] = await openPatientDocumentFile(envelope, key);
-                        await noteDecryptedEnvelope(item.id, field, envelope);
-                        continue;
-                    }
-                    const parts = item[field].split(':');
-                    if (parts.length === 3) {
-                        const iv = parts[1];
-                        const ciphertext = parts[2];
-                        const decrypted = await decryptData(ciphertext, iv, key);
-                        // decryptData returns null on failure (wrong/stale key):
-                        // treat it like a thrown error, never expose null as data.
-                        if (decrypted === null) {
-                            rememberLockedCiphertext(item, field, item[field]);
-                            item[field] = LOCKED_DATA_PLACEHOLDER;
-                        } else {
-                            item[field] = decrypted;
-                            await noteDecryptedEnvelope(item.id, field, envelope);
-                        }
-                    }
-                } catch (e) {
-                    console.error(`Decryption failed for ${this.tableName}.${field}`, e);
-                    // WUL-323: keep the original ciphertext aside so a later save
-                    // restores it; the placeholder is presentation-only.
-                    rememberLockedCiphertext(item, field, item[field]);
-                    item[field] = LOCKED_DATA_PLACEHOLDER;
+        await Promise.all(fields.map(async field => {
+            const value = item[field];
+            if (!isEncryptedFieldValue(value)) return;
+            try {
+                if (value.startsWith('ENC2:')) {
+                    if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');
+                    item[field] = await openPatientDocumentFile(value, key);
+                    await noteDecryptedEnvelope(item.id, field, value);
+                    return;
                 }
+                const parts = value.split(':');
+                if (parts.length !== 3) return;
+                const decrypted = await decryptData(parts[2], parts[1], key);
+                if (decrypted === null) {
+                    rememberLockedCiphertext(item, field, value);
+                    item[field] = LOCKED_DATA_PLACEHOLDER;
+                } else {
+                    item[field] = decrypted;
+                    await noteDecryptedEnvelope(item.id, field, value);
+                }
+            } catch (e) {
+                console.error(`Decryption failed for ${this.tableName}.${field}`, e);
+                rememberLockedCiphertext(item, field, value);
+                item[field] = LOCKED_DATA_PLACEHOLDER;
             }
-        }
+        }));
 
         if (this.tableName === 'patients' && item && typeof item === 'object') {
             return revivePatientStructuredFields(item);
