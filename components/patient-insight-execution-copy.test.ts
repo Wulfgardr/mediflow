@@ -45,6 +45,7 @@ for (const remote of [false, true]) for (const context of ['territorio', 'urgenz
             '@/components/clinical-markdown': { ClinicalMarkdown: (props: Record<string, unknown>) => element('div', props) },
             '@/components/privacy-blur': { default: (props: Record<string, unknown>) => element('span', props) },
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
+            '@/components/ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
             '@/lib/ai-patient-insight-kill-switch': { isAiPatientInsightEnabledValue: () => true },
             '@/lib/ai-providers/fabric/patient-insight-preview-contract': contract,
             '@/lib/db': { db: {} }, '@/lib/live-query': { useLiveQuery: () => null },
