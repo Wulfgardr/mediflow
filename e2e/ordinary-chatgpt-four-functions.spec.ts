@@ -55,7 +55,7 @@ test('Quadro paziente ordinary ChatGPT: consent, catalog, review-only source pro
   const proposal = page.getByTestId('patient-insight-review-proposal');
   await expect(proposal).toContainText('Sintesi remota sintetica da rivedere. [S1]');
   await expect(proposal).toContainText('Fonte clinica sintetica. [S1]');
-  await expect(proposal).toContainText('0 scritture');
+  await expect(proposal).not.toContainText('0 scritture');
   await expect(proposal).toContainText('chatgpt_subscription · synthetic-current-model · Servizio esterno · Contenuti oscurati inviati con consenso');
   await expect(disclosure.getByRole('button', { name: 'Nuova proposta', exact: true })).toBeDisabled();
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();

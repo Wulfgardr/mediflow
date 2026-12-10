@@ -98,8 +98,7 @@ test('Quadro paziente invia un payload strict e mostra una proposta review-only'
   await expect(proposal).toContainText('Proposta · da rivedere');
   await expect(proposal.locator('[data-ink="pencil"]')).toBeVisible();
   await expect(proposal).toContainText('Fonti della proposta');
-  await expect(proposal).toContainText('0 scritture');
-  await expect(proposal).toContainText('Applicazione non consentita');
+  await expect(proposal).not.toContainText('0 scritture');
   await expect(proposal).toContainText('Proposta sintetica da revisionare. [S1]');
   await expect(proposal).toContainText('Ricevuta, provenienza e validità');
   await expect(proposal).toContainText(`ollama · ${MODEL} · Processo locale · Nessuna uscita dati`);

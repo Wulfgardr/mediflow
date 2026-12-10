@@ -31,7 +31,7 @@ test('patient proposal keeps source review and removes repeated chart reassuranc
     assert.match(source, /PATIENT_INSIGHT_REVIEW_NOTICE/);
     const proposal = source.slice(source.indexOf('data-testid="patient-insight-review-proposal"'), source.indexOf('title="Dettagli di verifica"'));
     assert.doesNotMatch(proposal, /cartella.*(?:invariata|non cambia)/);
-    assert.match(source, /!preview && <p[^>]*>La cartella non cambia\./);
+    assert.doesNotMatch(source, /La cartella non cambia|Generazione manuale|0 scritture/);
 });
 
 test('context bytes and fingerprint are inside Details at the context consent', () => {
