@@ -1,4 +1,3 @@
-// Ordinary Web/local-v1 checkup DELETE callers retain the optional-body contract.
 import { readBoundedJsonBody } from './bounded-request-body';
 
 export const LOCAL_CHECKUP_DELETE_JSON_MAX_BYTES = 4 * 1024 * 1024;
@@ -19,7 +18,7 @@ function hasOwn(input: Record<string, unknown>, key: string): boolean {
 
 export async function parseClinicalDeleteBody(
     request: Request,
-    defaultDeletionReason = 'api-v1-delete',
+    defaultDeletionReason: string,
 ): Promise<ClinicalDeleteBodyResult> {
     let body: Record<string, unknown>;
     try {

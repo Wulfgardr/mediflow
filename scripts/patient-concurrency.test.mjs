@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 function readProofs() {
     const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_E2E_DATA_DIR;
@@ -96,38 +97,20 @@ after(() => {
     console.log(`[patient-concurrency] Report written to ${REPORT_PATH}`);
 });
 
-test('web update wins over native stale update', async () => {
+test('a web session update wins over another web session stale update', async () => {
     await runConflictScenario({
-        name: 'web update wins over native stale update',
+        name: 'a web session update wins over another web session stale update',
         winnerLane: 'web',
-        loserLane: 'native-v1',
+        loserLane: 'web-second',
         loserOperation: 'update'
     });
 });
 
-test('native update wins over web stale update', async () => {
+test('a web session update wins over another web session stale delete', async () => {
     await runConflictScenario({
-        name: 'native update wins over web stale update',
-        winnerLane: 'native-v1',
-        loserLane: 'web',
-        loserOperation: 'update'
-    });
-});
-
-test('web update wins over native stale delete', async () => {
-    await runConflictScenario({
-        name: 'web update wins over native stale delete',
+        name: 'a web session update wins over another web session stale delete',
         winnerLane: 'web',
-        loserLane: 'native-v1',
-        loserOperation: 'delete'
-    });
-});
-
-test('native update wins over web stale delete', async () => {
-    await runConflictScenario({
-        name: 'native update wins over web stale delete',
-        winnerLane: 'native-v1',
-        loserLane: 'web',
+        loserLane: 'web-second',
         loserOperation: 'delete'
     });
 });
@@ -316,30 +299,18 @@ async function runConflictScenario({ name, winnerLane, loserLane, loserOperation
             currentState: conflict.currentState
         });
     } finally {
-        await cleanupPatient(context.native, patientId);
+        await cleanupPatient(context.web, patientId);
     }
 }
 
 async function createAuthContext() {
     await assertServerReady();
-    const nativeAuthHeaders = {
-        Authorization: `Bearer ${LOCAL_API_TOKEN}`
-    };
-    const auth = await login();
-
-    const nativeLane = new LaneClient('native-v1', '/api/v1/patients', {
-        ...nativeAuthHeaders
+    const webLane = async (label) => new LaneClient(label, '/api/patients', {
+        ...(await login()).webHeaders,
+        Origin: new URL(BASE_URL).origin,
+        'Sec-Fetch-Site': 'same-origin',
     });
-
-    return {
-        web: new LaneClient('web', '/api/patients', {
-            ...auth.webHeaders,
-            Origin: new URL(BASE_URL).origin,
-            'Sec-Fetch-Site': 'same-origin',
-        }),
-        'native-v1': nativeLane,
-        native: nativeLane
-    };
+    return { web: await webLane('web'), 'web-second': await webLane('web-second') };
 }
 
 async function login() {
@@ -350,11 +321,11 @@ async function login() {
     return result;
 }
 
-async function cleanupPatient(nativeLane, patientId) {
-    const latest = await nativeLane.getPatient(patientId);
+async function cleanupPatient(lane, patientId) {
+    const latest = await lane.getPatient(patientId);
     if (!latest) return;
 
-    const result = await nativeLane.deletePatient(patientId, latest.version);
+    const result = await lane.deletePatient(patientId, latest.version);
     assert.equal(result.response.status, 200, `Cleanup delete should succeed for ${patientId}`);
 }
 
@@ -378,14 +349,14 @@ async function delay(milliseconds) {
 }
 
 async function assertServerReady() {
-    const response = await fetch(new URL('/api/v1/patients', BASE_URL), {
+    const response = await fetch(new URL(LOCAL_TOKEN_READY_PATH, BASE_URL), {
         headers: {
             Authorization: `Bearer ${LOCAL_API_TOKEN}`,
             'Cache-Control': 'no-store'
         }
     });
 
-    assert.equal(response.status, 200, `Expected ${BASE_URL}/api/v1/patients to be reachable`);
+    assert.equal(response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 function buildPatientPayload(name) {

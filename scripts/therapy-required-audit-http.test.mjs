@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:51804';
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
@@ -53,9 +54,9 @@ function readBack(patientId, therapyId) {
     } finally { fresh.close(); }
 }
 
-test('real Web cookie and local v1 token admit therapy writes, enforce 4 MiB and rollback audit faults',
+test('real Web cookie admits therapy writes, enforces 4 MiB and rolls back audit faults',
     { skip: process.env.MEDIFLOW_THERAPY_HTTP_ONLY_PAIRED === '1' }, async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { authorization: `Bearer ${token}` } });
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(ready.status, 200);
     const ambulatory = writer.prepare('SELECT id FROM ambulatories WHERE is_default=1 LIMIT 1').get();
     assert.ok(ambulatory);
@@ -63,60 +64,57 @@ test('real Web cookie and local v1 token admit therapy writes, enforce 4 MiB and
     assert.equal(login.response.status, 200);
     assert.ok(login.webHeaders);
 
-    for (const surface of ['web', 'v1']) {
-        const patientId = randomUUID();
-        const therapyId = randomUUID();
-        seedPatient(patientId, ambulatory.id);
-        const route = surface === 'web' ? '/api/therapies' : `/api/v1/patients/${patientId}/therapies`;
-        const headers = surface === 'web'
-            ? { ...login.webHeaders, authorization: `Bearer ${token}`,
-                'x-mediflow-source-surface': 'job', 'x-actor-ref': 'synthetic-spoof' }
-            : { authorization: `Bearer ${token}` };
-        const body = { id: therapyId, ...(surface === 'web' ? { patientId } : {}),
-            drugName: 'ENC:c3ludGhldGlj:ZHJ1Zw==', dosage: 'ENC:c3ludGhldGlj:ZG9zZQ==',
-            motivation: 'ENC:c3ludGhldGlj:bW90aXZhdGlvbg==', startDate: '2026-05-02T09:00:00.000Z' };
-        const before = readBack(patientId, therapyId);
-        const raw = JSON.stringify(body);
-        const oversized = `${raw}${' '.repeat(4_194_305 - Buffer.byteLength(raw, 'utf8'))}`;
-        const denied = await request('POST', route, { headers, rawBody: oversized });
-        assert.equal(denied.status, 413);
-        assert.deepEqual(readBack(patientId, therapyId), before);
-        const authDenied = await request('POST', route,
-            { headers: {}, rawBody: oversized });
-        assert.equal(authDenied.status, 401);
-        assert.deepEqual(readBack(patientId, therapyId), before);
+    const surface = 'web';
+    const patientId = randomUUID();
+    const therapyId = randomUUID();
+    seedPatient(patientId, ambulatory.id);
+    const route = '/api/therapies';
+    const headers = { ...login.webHeaders, authorization: `Bearer ${token}`,
+        'x-mediflow-source-surface': 'job', 'x-actor-ref': 'synthetic-spoof' };
+    const body = { id: therapyId, patientId,
+        drugName: 'ENC:c3ludGhldGlj:ZHJ1Zw==', dosage: 'ENC:c3ludGhldGlj:ZG9zZQ==',
+        motivation: 'ENC:c3ludGhldGlj:bW90aXZhdGlvbg==', startDate: '2026-05-02T09:00:00.000Z' };
+    const before = readBack(patientId, therapyId);
+    const raw = JSON.stringify(body);
+    const oversized = `${raw}${' '.repeat(4_194_305 - Buffer.byteLength(raw, 'utf8'))}`;
+    const denied = await request('POST', route, { headers, rawBody: oversized });
+    assert.equal(denied.status, 413);
+    assert.deepEqual(readBack(patientId, therapyId), before);
+    const authDenied = await request('POST', route,
+        { headers: {}, rawBody: oversized });
+    assert.equal(authDenied.status, 401);
+    assert.deepEqual(readBack(patientId, therapyId), before);
 
-        const created = await request('POST', route, { headers, body });
-        assert.equal(created.status, 201);
-        assert.deepEqual(created.json, { id: therapyId, version: 1 });
-        const after = readBack(patientId, therapyId);
-        assert.equal(after.therapies.length, 1);
-        assert.equal(after.audit.length, 1);
-        assert.equal(after.audit[0].event_type, 'therapy.created');
-        assert.equal(after.audit[0].subject_ref, therapyId);
-        assert.equal(after.audit[0].actor_type, surface === 'web' ? 'user' : 'system');
-        assert.equal(after.audit[0].source_surface, surface === 'web' ? 'web' : 'api');
-        assert.deepEqual(after.patient, before.patient);
-        assert.deepEqual(after.membership, before.membership);
+    const created = await request('POST', route, { headers, body });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.json, { id: therapyId, version: 1 });
+    const after = readBack(patientId, therapyId);
+    assert.equal(after.therapies.length, 1);
+    assert.equal(after.audit.length, 1);
+    assert.equal(after.audit[0].event_type, 'therapy.created');
+    assert.equal(after.audit[0].subject_ref, therapyId);
+    assert.equal(after.audit[0].actor_type, 'user');
+    assert.equal(after.audit[0].source_surface, 'web');
+    assert.deepEqual(after.patient, before.patient);
+    assert.deepEqual(after.membership, before.membership);
 
-        const failedId = randomUUID();
-        const failedBody = { ...body, id: failedId };
-        const beforeFailure = readBack(patientId, failedId);
-        writer.exec("CREATE TRIGGER c05_therapy_http_audit_fail BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END");
-        try {
-            const failed = await request('POST', route, { headers, body: failedBody });
-            assert.equal(failed.status, 500);
-            assert.deepEqual(readBack(patientId, failedId), beforeFailure);
-        } finally { writer.exec('DROP TRIGGER c05_therapy_http_audit_fail'); }
-        observations.push({ surface, deniedStatus: denied.status, authDeniedStatus: authDenied.status,
-            createStatus: created.status, failedAuditStatus: 500,
-            therapyVersion: after.therapies[0].version, auditCount: after.audit.length,
-            actorType: after.audit[0].actor_type, sourceSurface: after.audit[0].source_surface });
-    }
+    const failedId = randomUUID();
+    const failedBody = { ...body, id: failedId };
+    const beforeFailure = readBack(patientId, failedId);
+    writer.exec("CREATE TRIGGER c05_therapy_http_audit_fail BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit failure'); END");
+    try {
+        const failed = await request('POST', route, { headers, body: failedBody });
+        assert.equal(failed.status, 500);
+        assert.deepEqual(readBack(patientId, failedId), beforeFailure);
+    } finally { writer.exec('DROP TRIGGER c05_therapy_http_audit_fail'); }
+    observations.push({ surface, deniedStatus: denied.status, authDeniedStatus: authDenied.status,
+        createStatus: created.status, failedAuditStatus: 500,
+        therapyVersion: after.therapies[0].version, auditCount: after.audit.length,
+        actorType: after.audit[0].actor_type, sourceSurface: after.audit[0].source_surface });
 });
 
 test('real paired therapy create and PUT rollback audit FAIL and IGNORE', async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { authorization: `Bearer ${token}` } });
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(ready.status, 200);
     const ambulatory = writer.prepare('SELECT id FROM ambulatories WHERE is_default=1 LIMIT 1').get();
     assert.ok(ambulatory);

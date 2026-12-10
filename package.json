@@ -111,7 +111,6 @@
     "test:test-selection": "node --test scripts/check-test-selection.test.mjs scripts/unit-test-selection.test.mjs scripts/explicit-npm-test-selection.test.mjs scripts/report-xcuitest-retries.test.mjs scripts/prove-a-mano.test.mjs",
     "check:test-selection": "node scripts/check-test-selection.mjs",
     "test:api-v1-contract-negative": "bash scripts/api-v1-contract-negative-test.sh",
-    "test:api-v1-put-negative-routes": "bash scripts/api-v1-put-negative-routes-test.sh",
     "test:legacy-clinical-writes": "bash scripts/legacy-clinical-writes-test.sh",
     "test:backup-restore:date-fields": "node --test scripts/backup-restore-date-fields.test.mjs",
     "test:backup-restore:drill": "node scripts/run-strip-types.mjs scripts/backup-restore-drill.mjs",

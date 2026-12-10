@@ -32,7 +32,6 @@ const replacements: Record<string, string> = {
     '@/lib/security/local-api-auth': seam('local-api-auth.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer ${token}'?null:Response.json({error:'Unauthorized'},{status:401});`),
     '@/lib/security/server-auth': seam('server-auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(stateKey)})];
 exports.requireSession=async()=>state.session;exports.readAuthenticatedWebSession=exports.requireSession;exports.requireSessionOrLocalToken=exports.requireSession;
-exports.requireLocalApiActorSession=async(request)=>request.headers.get('authorization')==='Bearer ${token}'?{...state.session,authChannel:'native'}:null;
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`),
 };
 const { registerHooks } = load('node:module') as { registerHooks: (hooks: { resolve: (specifier: string, context: unknown,
@@ -149,33 +148,31 @@ for (const [table, route, idKey] of [
 }
 
 const webCells = [...cells];
-for (const namespace of ['v1', 'v1/network'] as const) {
-    for (const cell of webCells) {
-        const scoped = namespace === 'v1/network';
-        const routing = { entries: ['entryId', 'entry'], therapies: ['therapyId', 'therapy'],
-            checkups: ['checkupId', 'checkup'], observations: ['observationId', 'observation'] } as const;
-        if (cell.table in routing) {
-            if (scoped && cell.method === 'DELETE') continue;
-            const [param, key] = routing[cell.table as keyof typeof routing];
-            cells.push({ ...cell, route: namespace + '/patients/[id]/' + cell.table + (cell.method === 'POST' ? '' : '/[' + param + ']'),
-                params: id => ({ id: id.patient, [param]: id[key] }), body: id => {
-                    const body = cell.body(id); delete body.patientId; return body;
-                }, legacyRefusal: true });
-        } else if (cell.table === 'patients') {
-            cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true,
-                fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients,
-                body: id => {
-                    const body = cell.body(id);
-                    if (scoped && cell.method === 'POST') delete body.ambulatoryId;
-                    return body;
-                } });
-        } else if (scoped && ['prosthetic_prescriptions', 'service_prescriptions', 'service_prescription_items'].includes(cell.table)) {
-            cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true, body: id => {
+const namespace = 'v1/network';
+for (const cell of webCells) {
+    const routing = { entries: ['entryId', 'entry'], therapies: ['therapyId', 'therapy'],
+        checkups: ['checkupId', 'checkup'], observations: ['observationId', 'observation'] } as const;
+    if (cell.table in routing) {
+        if (cell.method === 'DELETE') continue;
+        const [param, key] = routing[cell.table as keyof typeof routing];
+        cells.push({ ...cell, route: namespace + '/patients/[id]/' + cell.table + (cell.method === 'POST' ? '' : '/[' + param + ']'),
+            params: id => ({ id: id.patient, [param]: id[key] }), body: id => {
+                const body = cell.body(id); delete body.patientId; return body;
+            }, legacyRefusal: true });
+    } else if (cell.table === 'patients') {
+        cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true,
+            fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients,
+            body: id => {
                 const body = cell.body(id);
-                for (const field of cell.fields) if (Object.hasOwn(body, field)) body[field] = sealed;
+                if (cell.method === 'POST') delete body.ambulatoryId;
                 return body;
             } });
-        }
+    } else if (['prosthetic_prescriptions', 'service_prescriptions', 'service_prescription_items'].includes(cell.table)) {
+        cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true, body: id => {
+            const body = cell.body(id);
+            for (const field of cell.fields) if (Object.hasOwn(body, field)) body[field] = sealed;
+            return body;
+        } });
     }
 }
 cells.push({ route: 'v1/network/patients/[id]/attachments', method: 'POST', table: 'attachments', legacyRefusal: true, params: item('patient'),
@@ -259,22 +256,11 @@ const routeModules: Record<string, () => Record<Method, Route>> = {
     'v1/network/service-prescriptions/complete': () => load('../app/api/v1/network/service-prescriptions/complete/route.ts'),
     'v1/network/service-prescriptions': () => load('../app/api/v1/network/service-prescriptions/route.ts'),
     'v1/network/service-prescriptions/[id]': () => load('../app/api/v1/network/service-prescriptions/[id]/route.ts'),
-    'v1/patients': () => load('../app/api/v1/patients/route.ts'),
-    'v1/patients/[id]': () => load('../app/api/v1/patients/[id]/route.ts'),
-    'v1/patients/[id]/checkups': () => load('../app/api/v1/patients/[id]/checkups/route.ts'),
-    'v1/patients/[id]/checkups/[checkupId]': () => load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts'),
-    'v1/patients/[id]/entries': () => load('../app/api/v1/patients/[id]/entries/route.ts'),
-    'v1/patients/[id]/entries/[entryId]': () => load('../app/api/v1/patients/[id]/entries/[entryId]/route.ts'),
-    'v1/patients/[id]/observations': () => load('../app/api/v1/patients/[id]/observations/route.ts'),
-    'v1/patients/[id]/observations/[observationId]': () => load('../app/api/v1/patients/[id]/observations/[observationId]/route.ts'),
-    'v1/patients/[id]/therapies': () => load('../app/api/v1/patients/[id]/therapies/route.ts'),
-    'v1/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts'),
 };
 async function call(cell: Cell, id: Seed, body: Body, proofs?: string) {
     const params = cell.params?.(id) ?? {};
     const path = cell.route.replace(/\[(\w+)\]/gu, (_, key: string) => params[key] ?? key);
-    const headers = new Headers(cell.route.startsWith('v1/network/') ? network.request.headers
-        : cell.route.startsWith('v1/') ? { authorization: `Bearer ${token}` } : {});
+    const headers = new Headers(cell.route.startsWith('v1/network/') ? network.request.headers : {});
     headers.set('content-type', 'application/json');
     headers.set('x-mediflow-archive-generation', archiveGeneration);
     if (proofs !== undefined) headers.set('x-mediflow-read-proofs', proofs);

@@ -1,5 +1,4 @@
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
-/* WUL-720 real synthetic SQLite and real Web/API-v1 DELETE route checks. */
 import { storedReadProofs } from './test-fixtures/read-proofs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -17,7 +16,7 @@ const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-c05-delete-synthetic-'));
 process.env.MEDIFLOW_DATA_DIR = dataDir;
 const previousToken = process.env.MEDIFLOW_LOCAL_API_TOKEN;
 process.env.MEDIFLOW_LOCAL_API_TOKEN = 'c05-delete-synthetic-token';
-const state = { web: true, v1: true, actorSession: false, generation: '' };
+const state = { web: true, v1: true, generation: '' };
 const stateKey = Symbol.for(`c05-delete-auth-${dataDir}`);
 (globalThis as unknown as Record<symbol, typeof state>)[stateKey] = state;
 function seam(name: string, source: string) {
@@ -27,7 +26,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `const s=globalThis[Symbol.for(${JSON.stringify(`c05-delete-auth-${dataDir}`)})];
 exports.requireSession=async()=>s.web?({id:'web-session',authChannel:'web',userId:'c05-web-user',role:'admin'}):null;
-exports.requireLocalApiActorSession=async()=>s.actorSession?({id:'native-session',userId:'c05-native-user',role:'admin'}):({id:'local-api',archiveGeneration:s.generation,userId:'local-api',role:'admin'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});`);
 const token = seam('token.cjs', `const s=globalThis[Symbol.for(${JSON.stringify(`c05-delete-auth-${dataDir}`)})];
 exports.requireLocalApiToken=()=>s.v1?null:Response.json({error:'Unauthorized'},{status:401});
@@ -45,7 +43,6 @@ const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db
 openDbServer();
 state.generation = bindSyntheticArchiveSessions('web-session', 'native-session');
 const web = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
-const v1 = load('../app/api/v1/patients/[id]/route.ts') as typeof import('../app/api/v1/patients/[id]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
 const id = 'c05-delete-patient';
 
@@ -70,7 +67,7 @@ function reset(archived = false) {
     dbServer.insert(patientsToAmbulatories).values({ patientId: id, ambulatoryId: 'c05-delete-a' }).run();
     dbServer.insert(entries).values({ id: 'c05-delete-entry', patientId: id, type: 'note',
         title: 'Voce sintetica', date: new Date('2026-01-01'), content: 'Segnaposto sintetico' }).run();
-    state.web = true; state.v1 = true; state.actorSession = false;
+    state.web = true; state.v1 = true;
 }
 
 function snapshot() {
@@ -82,11 +79,10 @@ function snapshot() {
         events: sql.prepare('SELECT event_type, actor_type, actor_ref, source_surface, subject_ref, redacted_metadata FROM audit_events WHERE subject_ref=? ORDER BY rowid').all(id) as Array<Record<string, unknown>> };
 }
 
-type Route = typeof web | typeof v1;
+type Route = typeof web;
 function requestFor(route: Route, body: string) {
     return syntheticArchiveRequest(state.generation, `http://127.0.0.1/api/patients/${id}`, { method: 'DELETE', body,
         headers: { 'content-type': 'application/json',
-            authorization: route === v1 ? 'Bearer c05-delete-synthetic-token' : '',
             'x-request-id': 'c05-delete-request', 'x-mediflow-source-surface': 'job',
             'x-actor-ref': 'spoofed', 'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'patients'),
         } });
@@ -96,7 +92,7 @@ function del(route: Route, body: string | Request) {
         { params: Promise.resolve({ id }) });
 }
 
-for (const [name, route] of [['web', web], ['v1', v1]] as const) {
+for (const [name, route] of [['web', web]] as const) {
     for (const timing of ['BEFORE', 'AFTER'] as const) {
         test(`${name}: audit FAIL ${timing} rolls back the tombstone`, async () => {
             reset();
@@ -129,7 +125,7 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
     test(`${name}: successful delete commits one event and preserves child and membership`, async () => {
         reset();
         const before = snapshot();
-        const deletionReason = name === 'v1' ? 'ENC:c3ludGhldGlj:bW90aXZv' : 'motivo sintetico';
+        const deletionReason = 'motivo sintetico';
         const response = await del(route, JSON.stringify({ version: 3, deletionReason,
             actorRef: 'forged', sourceSurface: 'job', clinicalSentinel: 'SECRET_SYNTHETIC_CLINICAL' }));
         assert.equal(response.status, 200);
@@ -144,11 +140,11 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
         const event = after.events.at(-1)!;
         assert.equal(event.event_type, 'patient.deleted');
         assert.equal(event.subject_ref, id);
-        assert.equal(event.actor_type, name === 'web' ? 'user' : 'system');
-        assert.equal(event.actor_ref, name === 'web' ? 'c05-web-user' : 'local-api');
-        assert.equal(event.source_surface, name === 'web' ? 'web' : 'api');
+        assert.equal(event.actor_type, 'user');
+        assert.equal(event.actor_ref, 'c05-web-user');
+        assert.equal(event.source_surface, 'web');
         assert.deepEqual(JSON.parse(String(event.redacted_metadata)), {
-            resourceVersion: 4, flags: [`auth:${name === 'web' ? 'session' : 'local-token'}`],
+            resourceVersion: 4, flags: ['auth:session'],
         });
         assert.doesNotMatch(JSON.stringify(event), /motivo sintetico|SECRET_SYNTHETIC_CLINICAL|forged|job/);
         assert.equal(JSON.stringify(event).includes(deletionReason), false);
@@ -212,18 +208,6 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
         });
     }
 }
-
-test('v1 paired actor session takes precedence over spoofed source and body identity', async () => {
-    reset(); state.actorSession = true;
-    const before = snapshot();
-    const response = await del(v1, JSON.stringify({ version: 3, actorRef: 'forged', sourceSurface: 'job' }));
-    assert.equal(response.status, 200);
-    const event = snapshot().events.at(-1)!;
-    assert.equal(snapshot().events.length, before.events.length + 1);
-    assert.equal(event.actor_type, 'user');
-    assert.equal(event.actor_ref, 'c05-native-user');
-    assert.equal(event.source_surface, 'native');
-});
 
 test('two SQLite writer processes with the same version produce one tombstone and one audit event', async () => {
     reset();
@@ -289,8 +273,8 @@ console.log(JSON.stringify({status:result.status}));
 });
 
 
-test('Web and local-v1 delete reject version exhaustion before tombstone or audit', async () => {
-    for (const route of [web, v1]) {
+test('Web delete rejects version exhaustion before tombstone or audit', async () => {
+    for (const route of [web]) {
         reset();
         sql.prepare('UPDATE patients SET version=? WHERE id=?').run(Number.MAX_SAFE_INTEGER, id);
         const before = snapshot();

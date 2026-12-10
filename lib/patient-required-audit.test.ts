@@ -18,7 +18,7 @@ process.env.MEDIFLOW_DATA_DIR = dataDir;
 const cleanupCookies = installNetworkPatientCookieFixture(dataDir, {
     cookies: new Map([['ambulatory_id', 'c04-a']]),
 });
-const state = { webAllowed: true, v1Allowed: true, v1ActorLocal: true, generation: '', sessionId: 'synthetic-web' };
+const state = { webAllowed: true, v1Allowed: true, generation: '', sessionId: 'synthetic-web' };
 const priorLocalApiToken = process.env.MEDIFLOW_LOCAL_API_TOKEN;
 process.env.MEDIFLOW_LOCAL_API_TOKEN = 'c04-synthetic-local-token';
 const stateKey = Symbol.for(`mediflow-c04-auth-${dataDir}`);
@@ -30,8 +30,7 @@ const { registerHooks } = load('node:module') as {
 const authPath = join(dataDir, 'auth-seam.cjs');
 writeFileSync(authPath, `const state=globalThis[Symbol.for(${JSON.stringify(`mediflow-c04-auth-${dataDir}`)})];
 exports.requireSession=async()=>state.webAllowed?({id:state.sessionId,userId:'synthetic-user',role:'admin',authChannel:'web',expiresAt:9999999999999}):null;
-exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
-exports.requireLocalApiActorSession=async()=>state.v1ActorLocal?({id:'local-api',userId:'local-api',role:'admin',archiveGeneration:state.generation}):({id:'native:synthetic-user',userId:'synthetic-user',role:'admin',authChannel:'native',archiveGeneration:state.generation});`, { mode: 0o600 });
+exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});`, { mode: 0o600 });
 const tokenPath = join(dataDir, 'token-seam.cjs');
 writeFileSync(tokenPath, `const state=globalThis[Symbol.for(${JSON.stringify(`mediflow-c04-auth-${dataDir}`)})];
 exports.requireLocalApiToken=()=>state.v1Allowed?null:Response.json({error:'Unauthorized'},{status:401});
@@ -47,7 +46,6 @@ const generations = load('./security/archive-session-generation.ts') as typeof i
 state.generation = generations.currentArchiveGeneration();
 generations.bindSessionToArchive({ id: 'synthetic-web', expiresAt: 9999999999999 }, state.generation);
 const web = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
-const v1 = load('../app/api/v1/patients/[id]/route.ts') as typeof import('../app/api/v1/patients/[id]/route.ts');
 const { updateNetworkScopedPatient } = load('./network-patient-write.ts') as typeof import('./network-patient-write.ts');
 const { updatePatientOperation } = load('./patient-update-operation.ts') as typeof import('./patient-update-operation.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
@@ -74,15 +72,14 @@ function reset() {
     dbServer.insert(patients).values({ id: 'c04-patient', firstName: 'Ada', lastName: 'Sintetica',
         taxCode: 'C04SYNTHETIC', ambulatoryId: 'c04-a', version: 3 }).run();
     dbServer.insert(patientsToAmbulatories).values({ patientId: 'c04-patient', ambulatoryId: 'c04-a' }).run();
-    state.webAllowed = true; state.v1Allowed = true; state.v1ActorLocal = true;
+    state.webAllowed = true; state.v1Allowed = true;
 }
 
-async function put(route: typeof web | typeof v1, body: Record<string, unknown>) {
+async function put(route: typeof web, body: Record<string, unknown>) {
     return route.PUT(new Request('http://127.0.0.1/api/patients/c04-patient', {
         method: 'PUT', headers: {
             'content-type': 'application/json', 'x-request-id': 'c04-synthetic-request',
             'x-mediflow-archive-generation': state.generation,
-            'authorization': route === v1 ? 'Bearer c04-synthetic-local-token' : '',
             'x-actor-ref': 'spoofed-actor', 'x-mediflow-source-surface': 'job',
         },
         body: JSON.stringify(body),
@@ -161,7 +158,7 @@ function networkContext() {
     };
 }
 
-for (const [name, route] of [['web', web], ['v1', v1]] as const) {
+for (const [name, route] of [['web', web]] as const) {
     for (const timing of ['BEFORE', 'AFTER'] as const) {
         test(`${name}: required audit insert failure ${timing} rolls patient and membership back`, async () => {
             reset();
@@ -186,7 +183,7 @@ test('ignored required audit insert cannot return success or commit patient and 
     assert.equal(events().length, before);
 });
 
-for (const [name, route] of [['web', web], ['v1', v1]] as const) {
+for (const [name, route] of [['web', web]] as const) {
     test(`${name}: one required sanitized event, no event on invalid/stale/denied`, async () => {
         reset();
         const before = events().length;
@@ -203,9 +200,9 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
         assert.equal(event.outcome, 'success');
         assert.equal(event.subject_ref, 'c04-patient');
         assert.equal(event.request_id, 'c04-synthetic-request');
-        assert.equal(event.actor_type, name === 'web' ? 'user' : 'system');
-        assert.equal(event.actor_ref, name === 'web' ? 'synthetic-user' : 'local-api');
-        assert.equal(event.source_surface, name === 'web' ? 'web' : 'api');
+        assert.equal(event.actor_type, 'user');
+        assert.equal(event.actor_ref, 'synthetic-user');
+        assert.equal(event.source_surface, 'web');
         const metadata = JSON.parse(event.redacted_metadata as string) as Record<string, unknown>;
         assert.equal(metadata.resourceVersion, 4);
         assert.deepEqual((metadata.changedFields as string[]).sort(), ['ambulatoryId', 'firstName', 'notes']);
@@ -214,8 +211,7 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
         const after = events().length;
         assert.equal((await put(route, { version: 3, firstName: 'Retry' })).status, 409);
         assert.equal((await put(route, { version: 4, birthDate: 'not-a-date' })).status, 400);
-        if (name === 'web') state.webAllowed = false;
-        else state.v1Allowed = false;
+        state.webAllowed = false;
         assert.equal((await put(route, { version: 4, firstName: 'Denied' })).status, 401);
         assert.equal(events().length, after);
         assert.equal(patientState().firstName, 'Bea');
@@ -229,21 +225,8 @@ for (const [name, route] of [['web', web], ['v1', v1]] as const) {
     });
 }
 
-test('v1 with token and associated session attributes native user, never request spoof', async () => {
-    reset();
-    state.v1ActorLocal = false;
-    const before = events().length;
-    assert.equal((await put(v1, { version: 3, firstName: 'Native', actorRef: 'spoofed-body' })).status, 200);
-    assert.equal(events().length, before + 1);
-    const event = events().at(-1)!;
-    assert.equal(event.actor_type, 'user');
-    assert.equal(event.actor_ref, 'synthetic-user');
-    assert.equal(event.source_surface, 'native');
-});
-
 for (const [name, invoke] of [
     ['web', () => put(web, { version: 3, isArchived: false })],
-    ['v1', () => put(v1, { version: 3, isArchived: false })],
     ['network', () => updateNetworkScopedPatient(networkContext(), { version: 3, isArchived: false })],
 ] as const) {
     test(`${name}: restore classification comes from stored pre-update archive state`, async () => {
@@ -442,27 +425,6 @@ test('an admitted A write cannot change B; a new B session cannot promote an A d
     assert.equal((await put(web, { version: 3, firstName: 'Current B' })).status, 200);
 });
 
-
-test('local-token admission also carries A across an awaited body and denies B', async () => {
-    reset();
-    let body!: ReadableStreamDefaultController<Uint8Array>;
-    const request = new Request('http://127.0.0.1/api/v1/patients/c04-patient', {
-        method: 'PUT', headers: { authorization: 'Bearer c04-synthetic-local-token' },
-        body: new ReadableStream<Uint8Array>({ start(controller) { body = controller; } }), duplex: 'half',
-    } as RequestInit);
-    const pending = v1.PUT(request, { params: Promise.resolve({ id: 'c04-patient' }) });
-    while (!request.bodyUsed) await new Promise(resolve => setImmediate(resolve));
-    const { rotateSqliteArchiveGeneration } = load('./archive-generation.ts') as typeof import('./archive-generation');
-    sql.transaction(() => { state.generation = rotateSqliteArchiveGeneration(sql); }).immediate();
-    const before = patientState(), auditBefore = events();
-    body.enqueue(new TextEncoder().encode(JSON.stringify({ version: 3, firstName: 'Old local-token A' })));
-    body.close();
-    const response = await pending;
-    assert.equal(response.status, 409);
-    assert.equal((await response.json()).code, 'ARCHIVE_REPLACED');
-    assert.deepEqual(patientState(), before);
-    assert.deepEqual(events(), auditBefore);
-});
 
 test('opaque request context preserves auth/scope denials and cannot be bypassed by a forged bearer header', async () => {
     const { withArchiveRequestContext, assertArchiveRequestAfterAdmission } = load('./security/archive-request-context.ts') as typeof import('./security/archive-request-context');

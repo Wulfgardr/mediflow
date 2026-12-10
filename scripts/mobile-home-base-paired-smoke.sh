@@ -249,13 +249,6 @@ const request = async (baseUrl, method, pathname, { headers = {}, body } = {}) =
   return { response, json, text };
 };
 
-const ambulatories = await request(httpUrl, 'GET', '/api/v1/ambulatories', {
-  headers: { Authorization: `Bearer ${localApiToken}`, 'Cache-Control': 'no-store' },
-});
-assertStatus(ambulatories, 200, 'Failed to load ambulatories');
-if (!Array.isArray(ambulatories.json) || ambulatories.json.length === 0) throw new Error('No ambulatories available in local database');
-const ambulatoryId = (ambulatories.json.find((item) => item.isDefault) ?? ambulatories.json[0]).id;
-
 const authHeaders = { Authorization: `Bearer ${localApiToken}`, 'Cache-Control': 'no-store' };
 assertStatus(await request(httpUrl, 'PUT', '/api/settings/network.mode', { headers: authHeaders, body: { value: 'network-home-base' } }), 200, 'Failed to enable network-home-base mode');
 const nodeSummary = await request(httpUrl, 'GET', '/api/v1/network/node', { headers: authHeaders });
@@ -309,6 +302,12 @@ const sessionCookie = extractCookie(
   sessionCookieValue,
   'Operator login',
 );
+const ambulatories = await request(httpsUrl, 'GET', '/api/ambulatories', {
+  headers: { Cookie: `${controlCookie}; ${sessionCookie}`, 'Cache-Control': 'no-store' },
+});
+assertStatus(ambulatories, 200, 'Failed to load ambulatories');
+if (!Array.isArray(ambulatories.json) || ambulatories.json.length === 0) throw new Error('No ambulatories available in local database');
+const ambulatoryId = (ambulatories.json.find((item) => item.isDefault) ?? ambulatories.json[0]).id;
 assertStatus(await request(httpsUrl, 'GET', '/api/v1/network/patients', {
   headers: {
     Cookie: `${controlCookie}; ${sessionCookie}; ambulatory_id=${ambulatoryId}`,

@@ -9,7 +9,7 @@ import { runHeadlessPortableImportGuard, validateHeadlessPortableSource } from '
 async function profileSurfaces(root) {
     for (const file of [
         'packages/patient-profile-contracts/src/query.ts',
-        'app/api/patients/[id]/route.ts', 'app/api/v1/patients/[id]/route.ts',
+        'app/api/patients/[id]/route.ts',
         'app/api/v1/network/patients/[id]/route.ts', 'app/api/patients/[id]/notes-commit/route.ts',
         'app/api/patients/[id]/profile-query/route.ts',
         'app/api/v1/network/patients/[id]/profile-query/route.ts',
@@ -73,7 +73,7 @@ test('scans all mandatory surfaces, optional MCP package and rejects symlink esc
     }
     try {
         await reset();
-        assert.deepEqual(await runHeadlessPortableImportGuard(root), { files: 14, surfaces: 14 });
+        assert.deepEqual(await runHeadlessPortableImportGuard(root), { files: 13, surfaces: 13 });
 
         await writeFile(path.join(root, 'packages/mcp/src/server.ts'), "import '../../../lib/db-server.ts';\n");
         await assert.rejects(runHeadlessPortableImportGuard(root), /database or Web boundary import/u);

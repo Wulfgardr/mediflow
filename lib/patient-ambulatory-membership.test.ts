@@ -158,7 +158,6 @@ test('all patient PUT adapters wire one transactional set-primary operation with
     // transaction owner. Real-SQLite tests cover rollback and preservation.
     const profileImports: Array<[string, RegExp]> = [
         ['app/api/patients/[id]/route.ts', /import\s*\{[^}]*\bupdatePatientProfile\b[^}]*\}\s*from\s*'@\/lib\/patient-profile-service'/],
-        ['app/api/v1/patients/[id]/route.ts', /import\s*\{[^}]*\bupdatePatientProfile\b[^}]*\}\s*from\s*'@\/lib\/patient-profile-service'/],
         ['lib/network-patient-write.ts', /import\s*\{\s*updatePatientProfile\s*\}\s*from\s*'\.\/patient-profile-service'/],
     ];
     const deleteMemberships = /delete\s*\(\s*patientsToAmbulatories\s*\)/;

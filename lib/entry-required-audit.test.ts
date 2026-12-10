@@ -22,7 +22,7 @@ const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-c05-diary-synthetic-'));
 process.env.MEDIFLOW_DATA_DIR = dataDir;
 process.env.MEDIFLOW_LOCAL_API_TOKEN = 'c05-diary-synthetic-token';
-const state: { session: Record<string, unknown> | null; localActorSession?: Record<string, unknown>; networkContext?: ReturnType<typeof syntheticNetworkPatientAuthority> } = {
+const state: { session: Record<string, unknown> | null; networkContext?: ReturnType<typeof syntheticNetworkPatientAuthority> } = {
     session: { id: 'synthetic-web', userId: 'synthetic-admin', role: 'admin', authChannel: 'web' },
 };
 const stateKey = Symbol.for(`c05-diary-seam-${dataDir}`);
@@ -34,7 +34,6 @@ const seam = (name: string, source: string) => {
 };
 const auth = seam('auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(`c05-diary-seam-${dataDir}`)})];
 exports.requireSession=async()=>state.session;
-exports.requireLocalApiActorSession=async()=>state.localActorSession??({id:'synthetic-local',userId:'synthetic-local',role:'admin',authChannel:'system'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = seam('token.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer c05-diary-synthetic-token'?null:Response.json({error:'Unauthorized'},{status:401});
@@ -69,8 +68,6 @@ const cleanupCookies = installNetworkPatientCookieFixture(dataDir, cookieState);
 const { ambulatories, patients, patientsToAmbulatories, entries, users } = load('./schema.ts') as typeof import('./schema.ts');
 const webCreate = load('../app/api/entries/route.ts') as typeof import('../app/api/entries/route.ts');
 const webItem = load('../app/api/entries/[id]/route.ts') as typeof import('../app/api/entries/[id]/route.ts');
-const v1Create = load('../app/api/v1/patients/[id]/entries/route.ts') as typeof import('../app/api/v1/patients/[id]/entries/route.ts');
-const v1Item = load('../app/api/v1/patients/[id]/entries/[entryId]/route.ts') as typeof import('../app/api/v1/patients/[id]/entries/[entryId]/route.ts');
 const networkCreate = load('../app/api/v1/network/patients/[id]/entries/route.ts') as typeof import('../app/api/v1/network/patients/[id]/entries/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/entries/[entryId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/entries/[entryId]/route.ts');
 const { readEntryRevisionPage } = load('./entry-revision-read.ts') as typeof import('./entry-revision-read.ts');
@@ -125,7 +122,7 @@ function request(method: string, body: unknown, surface: string, raw?: string, e
     });
 }
 
-type Surface = 'web' | 'v1' | 'network';
+type Surface = 'web' | 'network';
 type Operation = 'POST' | 'PUT' | 'DELETE';
 async function invoke(surface: Surface, operation: Operation, ids: { patientId: string; entryId: string }, body: unknown,
     raw?: string, extraHeaders: Record<string, string> = {}, suppliedRequest?: Request) {
@@ -134,11 +131,6 @@ async function invoke(surface: Surface, operation: Operation, ids: { patientId: 
         return operation === 'POST' ? webCreate.POST(req)
             : operation === 'PUT' ? webItem.PUT(req, { params: Promise.resolve({ id: ids.entryId }) })
                 : webItem.DELETE(req, { params: Promise.resolve({ id: ids.entryId }) });
-    }
-    if (surface === 'v1') {
-        return operation === 'POST' ? v1Create.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
-            : operation === 'PUT' ? v1Item.PUT(req, { params: Promise.resolve({ id: ids.patientId, entryId: ids.entryId }) })
-                : v1Item.DELETE(req, { params: Promise.resolve({ id: ids.patientId, entryId: ids.entryId }) });
     }
     for (const [key, value] of state.networkContext!.request.headers) req.headers.set(key, value);
     return operation === 'POST' ? networkCreate.POST(req, { params: Promise.resolve({ id: ids.patientId }) })
@@ -189,7 +181,7 @@ function assertAccepted(result: Awaited<ReturnType<typeof capture>>, status: num
     assert.equal(result.after.audit.length, 1);
 }
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const operation of (surface === 'network' ? ['POST', 'PUT'] : ['POST', 'PUT', 'DELETE']) as Operation[]) {
         for (const [timing, fault] of auditInsertFaults) {
             test(`${surface} ${operation} audit ${timing} INSERT ${fault} candidate`, async () => {
@@ -205,7 +197,7 @@ for (const surface of ['web', 'v1', 'network'] as const) {
     }
 }
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const operation of ['POST', 'PUT'] as const) {
         for (const raw of ['null', '[]', '{']) {
             test(`${surface} ${operation} envelope ${raw}`, async () => {
@@ -215,7 +207,7 @@ for (const surface of ['web', 'v1', 'network'] as const) {
     }
 }
 
-for (const surface of ['web', 'v1'] as const) {
+for (const surface of ['web'] as const) {
     for (const raw of ['null', '[]', '{']) {
         test(`${surface} DELETE envelope ${raw}`, async () => {
             assertRejected(await capture(`${surface}-DELETE-envelope-${raw}`, surface, 'DELETE', { raw }), 400);
@@ -223,7 +215,7 @@ for (const surface of ['web', 'v1'] as const) {
     }
 }
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const operation of ['POST', 'PUT'] as const) {
         test(`${surface} ${operation} unknown property with valid mutation candidate`, async () => {
             assertRejected(await capture(`${surface}-${operation}-unknown`, surface, operation,
@@ -290,7 +282,7 @@ for (const surface of ['web', 'v1', 'network'] as const) {
     }
 }
 
-for (const surface of ['web', 'v1'] as const) {
+for (const surface of ['web'] as const) {
         test(`${surface} DELETE unknown own property with valid payload`, async () => {
             assertRejected(await capture(`${surface}-DELETE-unknown`, surface, 'DELETE',
                 { mutateBody: (body) => ({ ...body, unknownSyntheticProperty: 'nonclinical' }) }), 400);
@@ -300,7 +292,7 @@ for (const surface of ['web', 'v1'] as const) {
                 { deletedPatient: true }), 404);
         });
 }
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
         test(`${surface} POST boolean date true`, async () => {
             assertRejected(await capture(`${surface}-POST-date-boolean`, surface, 'POST',
                 { mutateBody: (body) => ({ ...body, date: true }) }), 400);
@@ -323,7 +315,7 @@ test('Web POST spoofed headers without bearer retains session attribution', asyn
         assert.equal((result.after.audit[0] as Record<string, unknown>).source_surface, 'web');
 });
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const operation of (surface === 'network' ? ['POST', 'PUT'] : ['POST', 'PUT', 'DELETE']) as Operation[]) {
         test(`${surface} ${operation} successful single atomic row and audit`, async () => {
             assertAccepted(await capture(`${surface}-${operation}-positive`, surface, operation),
@@ -397,7 +389,6 @@ function streamedRequest(surface: Surface, operation: Operation, chunks: Uint8Ar
     }, { highWaterMark: 0 });
     const req = new Request('http://127.0.0.1/api/entries', { method: operation, body: stream,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
-            ...(surface === 'v1' ? { authorization: 'Bearer c05-diary-synthetic-token' } : {}),
             'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'entries'), ...headers }, duplex: 'half' } as RequestInit);
     return { req, counts: () => ({ pulls, cancels }) };
 }
@@ -410,7 +401,7 @@ function paddedBytes(body: unknown, size: number) {
     return encoder.encode(`${text}${' '.repeat(padding)}`);
 }
 
-for (const surface of ['web', 'v1'] as const) {
+for (const surface of ['web'] as const) {
     for (const operation of ['POST', 'PUT', 'DELETE'] as const) {
         test(`${surface} ${operation} local JSON 4 MiB + 1 byte is 413 with no effects`, async () => {
             const ids = seed(`${surface}-${operation}-budget-over`, operation !== 'POST');
@@ -476,7 +467,7 @@ test('declared oversize rejects without pulling, misleading length cannot bypass
     assert.deepEqual(readBack(ids.patientId, ids.entryId), before);
 });
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     test(`${surface} POST rejects explicitly blank ID without generating another`, async () => {
         assertRejected(await capture(`${surface}-blank-id`, surface, 'POST',
             { mutateBody: (body) => ({ ...body, id: '  ' }) }), 400);
@@ -501,7 +492,7 @@ for (const surface of ['web', 'v1', 'network'] as const) {
     });
 }
 
-for (const surface of ['web', 'v1'] as const) {
+for (const surface of ['web'] as const) {
     test(`${surface} DELETE invalid tombstone preserves legacy error and state`, async () => {
         const result = await capture(`${surface}-DELETE-invalid-tombstone-compat`, surface, 'DELETE',
             { mutateBody: (body) => ({ ...body, deletedAt: 'not-a-date' }) });
@@ -565,7 +556,7 @@ test('local and paired sealed metadata are stored as sent', async () => {
     assert.equal(JSON.stringify(metadata).includes('bWV0YWRhdGF'), false);
 });
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const state of ['archived', 'deleted', 'missing'] as const) {
         test(`scale ${surface} rejects ${state} after client read at the shared writer`, async () => {
             const ids = seed(`scale-${surface}-${state}`, false);
@@ -682,7 +673,7 @@ test('paired scale denial does not distinguish missing and out-of-scope patient 
 });
 
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const state of ['archived', 'deleted'] as const) {
         test(`scale ${surface} cannot update an existing result under ${state} patient`, async () => {
             const ids = seed(`scale-update-${surface}-${state}`, true);
@@ -747,31 +738,27 @@ test('scale committed response from a retired session cannot publish success or 
     } finally { db.setKey(null); }
 });
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     test(`${surface} registra il nome del profilo autenticato e conserva lo snapshot dopo una modifica`, async () => {
         dbServer.update(users).set({ displayName: 'Ada Sintetica' }).where(eq(users.id, 'synthetic-admin')).run();
-        state.localActorSession = { ...state.session, authChannel: 'native' };
-        try {
-            const result = await capture(`autore-${surface}`, surface, 'POST');
-            assertAccepted(result, 201);
-            const row = result.after.allPatientEntries[0] as Record<string, unknown>;
-            assert.equal(row.recorded_by, 'Ada Sintetica');
-            dbServer.update(users).set({ displayName: 'Nome successivo' }).where(eq(users.id, 'synthetic-admin')).run();
-            if (surface === 'network') {
-                const retry = await invoke(surface, 'POST', result.ids, validBody(surface, 'POST', result.ids));
-                assert.equal(retry.status, 200);
-                assert.equal((readBack(result.ids.patientId, result.ids.entryId).allPatientEntries[0] as Record<string, unknown>).recorded_by, 'Ada Sintetica');
-            }
-            const updated = await invoke(surface, 'PUT', result.ids, { version: 1, content: 'ENC:bmV3:Y29udGVudA==' });
-            assert.equal(updated.status, 200);
+        const result = await capture(`autore-${surface}`, surface, 'POST');
+        assertAccepted(result, 201);
+        const row = result.after.allPatientEntries[0] as Record<string, unknown>;
+        assert.equal(row.recorded_by, 'Ada Sintetica');
+        dbServer.update(users).set({ displayName: 'Nome successivo' }).where(eq(users.id, 'synthetic-admin')).run();
+        if (surface === 'network') {
+            const retry = await invoke(surface, 'POST', result.ids, validBody(surface, 'POST', result.ids));
+            assert.equal(retry.status, 200);
             assert.equal((readBack(result.ids.patientId, result.ids.entryId).allPatientEntries[0] as Record<string, unknown>).recorded_by, 'Ada Sintetica');
-            const response = surface === 'web' ? await webCreate.GET(request('GET', undefined, surface))
-                : surface === 'v1' ? await v1Item.GET(request('GET', undefined, surface), { params: Promise.resolve({ id: result.ids.patientId, entryId: result.ids.entryId }) })
-                    : await networkItem.GET(state.networkContext!.request, { params: Promise.resolve({ id: result.ids.patientId, entryId: result.ids.entryId }) });
-            assert.equal(response.status, 200);
-            const dto = await response.json();
-            assert.equal((Array.isArray(dto) ? dto.find((entry: { id: string }) => entry.id === result.ids.entryId) : dto).recordedBy, 'Ada Sintetica');
-        } finally { delete state.localActorSession; }
+        }
+        const updated = await invoke(surface, 'PUT', result.ids, { version: 1, content: 'ENC:bmV3:Y29udGVudA==' });
+        assert.equal(updated.status, 200);
+        assert.equal((readBack(result.ids.patientId, result.ids.entryId).allPatientEntries[0] as Record<string, unknown>).recorded_by, 'Ada Sintetica');
+        const response = surface === 'web' ? await webCreate.GET(request('GET', undefined, surface))
+            : await networkItem.GET(state.networkContext!.request, { params: Promise.resolve({ id: result.ids.patientId, entryId: result.ids.entryId }) });
+        assert.equal(response.status, 200);
+        const dto = await response.json();
+        assert.equal((Array.isArray(dto) ? dto.find((entry: { id: string }) => entry.id === result.ids.entryId) : dto).recordedBy, 'Ada Sintetica');
     });
     for (const operation of ['POST', 'PUT'] as const) test(`${surface} ${operation} rifiuta l'autore inviato dal client senza scritture`, async () => {
         assertRejected(await capture(`autore-falso-${surface}`, surface, operation, {
@@ -780,18 +767,15 @@ for (const surface of ['web', 'v1', 'network'] as const) {
     });
 }
 
-test('profilo senza displayName usa lo username corrente, storico e sistema restano senza autore', async () => {
+test('profilo senza displayName usa lo username corrente, lo storico resta senza autore', async () => {
     dbServer.update(users).set({ displayName: null }).where(eq(users.id, 'synthetic-admin')).run();
     const created = await capture('autore-username', 'web', 'POST');
     assertAccepted(created, 201);
     const user = dbServer.select().from(users).where(eq(users.id, 'synthetic-admin')).get()!;
     assert.equal((created.after.allPatientEntries[0] as Record<string, unknown>).recorded_by, user.username);
-    const system = await capture('autore-sistema', 'v1', 'POST');
-    assertAccepted(system, 201);
-    assert.equal((system.after.allPatientEntries[0] as Record<string, unknown>).recorded_by, null);
     const historical = seed('autore-storico', true);
-    const dto = await v1Item.GET(request('GET', undefined, 'v1'), { params: Promise.resolve({ id: historical.patientId, entryId: historical.entryId }) });
-    assert.equal((await dto.json()).recordedBy, null);
+    const listed = await (await webCreate.GET(request('GET', undefined, 'web'))).json() as { id: string; recordedBy: string | null }[];
+    assert.equal(listed.find(entry => entry.id === historical.entryId)?.recordedBy, null);
 });
 
 const DIARY_SEALED_FIELDS = ['title', 'content', 'metadata', 'attachments', 'deletionReason'] as const;
@@ -913,11 +897,11 @@ test('two corrections read back in order and share the identity and time of the 
 
     sql.exec('CREATE TRIGGER synthetic_revision_failure BEFORE INSERT ON entry_revisions BEGIN SELECT RAISE(IGNORE); END');
     try {
-        assert.equal((await invoke('v1', 'PUT', ids, { version: 4, content: ciphertext[2] })).status, 500);
+        assert.equal((await invoke('web', 'PUT', ids, { version: 4, content: ciphertext[2] })).status, 500);
         assert.deepEqual(readBack(ids.patientId, ids.entryId), first);
     } finally { sql.exec('DROP TRIGGER synthetic_revision_failure'); }
 
-    assert.equal((await invoke('v1', 'PUT', ids, { version: 4, content: ciphertext[2] })).status, 200);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 4, content: ciphertext[2] })).status, 200);
     const last = readBack(ids.patientId, ids.entryId);
     assert.deepEqual(last.revisions.map(row => (row as Record<string, unknown>).event_id),
         last.audit.map(row => (row as Record<string, unknown>).event_id));

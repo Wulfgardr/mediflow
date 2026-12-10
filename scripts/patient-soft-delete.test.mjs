@@ -8,7 +8,6 @@ import { normalizeSynchronousTransactionCore, validateRequiredPatientDeleteAudit
 const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 const PATIENT_DELETE_ROUTES = [
-    { file: 'app/api/v1/patients/[id]/route.ts', deletionReason: 'api-v1-delete', projection: 'api-v1', auditContextExport: 'auditContextFromRequest' },
     { file: 'app/api/patients/[id]/route.ts', deletionReason: 'web-delete', projection: 'web', auditContextExport: 'auditContextFromSession' },
 ];
 
@@ -299,7 +298,7 @@ test('profile tombstone guard rejects broken imports, delegation, filters, 404s 
 });
 
 test('primary patient list reads exclude soft-deleted patients', () => {
-    for (const file of ['app/api/patients/route.ts', 'app/api/v1/patients/route.ts']) {
+    for (const file of ['app/api/patients/route.ts']) {
         const source = read(file);
         assert.match(source, /activePatients\(\)/, `${file} must filter tombstoned patients from lists`);
     }
@@ -341,7 +340,6 @@ test('the membership-clear helper tombstones with the dedicated reason', () => {
 const UNFILTERED_PATIENTS_READ_ALLOWLIST = [
     ['app/api/patients/route.ts', 'tx.select({ id: patients.id }).from(patients).where(eq(patients.id, values.id)).get()', 1],
     ['app/api/patients/route.ts', 'tx.select({ id: patients.id }).from(patients).where(eq(patients.id, normalized.values.id)).get()', 1],
-    ['app/api/v1/patients/route.ts', 'tx.select({ id: patients.id }).from(patients).where(eq(patients.id, normalized.values.id)).get()', 1],
     ['lib/agent-visit-application.ts', 'tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).get()', 1],
     ['lib/network-patient-lifecycle.ts', 'tx.select({ id: patients.id }).from(patients).where(eq(patients.id, normalized.values.id)).get()', 1],
     ['app/api/siss-handoffs/route.ts', 'tx.select({ deletedAt: patients.deletedAt }).from(patients) .where(eq(patients.id, patientId)).get()', 1],

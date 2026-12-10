@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import test from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture } from './test-support/web-patient-fixture.mjs';
 
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const local = { Authorization: `Bearer ${process.env.MEDIFLOW_LOCAL_API_TOKEN}` };
@@ -30,15 +31,14 @@ const cases = [
 ];
 
 test('revocation during a slow HTTP body leaves clinical rows and success audit unchanged', async t => {
-    const ambulatories = await call('GET', '/api/v1/ambulatories');
-    assert.equal(ambulatories.status, 200);
-    const ambulatoryId = ambulatories.body.find(row => row.isDefault).id;
     assert.equal((await call('PUT', '/api/settings/network.mode', { value: 'network-home-base' })).status, 200);
     const login = await loginWithWebAuthControl(base, { username: 'admin', password: '1234' });
     assert.equal(login.response.status, 200);
+    const web = createWebPatientFixture({ baseUrl: base, username: 'admin', password: '1234' });
+    const ambulatoryId = await web.defaultAmbulatoryId();
     for (const [resource, capability, payload] of cases) await t.test(resource, async () => {
         const patientId = randomUUID();
-        assert.equal((await call('POST', '/api/v1/patients', { id: patientId, firstName: 'Synthetic', lastName: 'Revocation', taxCode: patientId, ambulatoryId })).status, 201);
+        assert.equal((await web.createPatient(ambulatoryId, { id: patientId, firstName: 'Synthetic', lastName: 'Revocation', taxCode: patientId })).response.status, 201);
         const intent = await call('POST', '/api/v1/network/pairing-intents', { deviceName: 'Synthetic revocation', clientPlatform: 'ipados', appVersion: 'test', requestedCapabilities: [`network.replica.write-${capability}`, 'network.replica.readonly-patients'] });
         assert.equal(intent.status, 201);
         const pairing = await call('POST', `/api/v1/network/pairing-intents/${intent.body.intentId}/confirm`);

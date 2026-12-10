@@ -73,8 +73,6 @@
   "system/territorial-packs": "stato del sistema e della rete",
   "system/update-awareness": "stato del sistema e della rete",
   "therapy-status-commands/[commandId]/receipt": "ricevuta di un comando che solo chi lo ha emesso interroga con l'intera tupla; la storia resta leggibile",
-  "v1/ambulatories": "elenco delle sedi",
-  "v1/drugs": "catalogo dei farmaci",
   "v1/network/ai-runtime": "stato e configurazione dei modelli e delle funzioni",
   "v1/network/ai/chatgpt/ordinary/status": "stato e configurazione dei modelli e delle funzioni",
   "v1/network/ai/fabric/status": "stato e configurazione dei modelli e delle funzioni",

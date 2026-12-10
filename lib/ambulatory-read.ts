@@ -1,6 +1,3 @@
-// A18: shared read for the ambulatory list, used by both the local-token route
-// (/api/v1/ambulatories) and the paired-network route (/api/v1/network/ambulatories)
-// so the row -> AmbulatorySummary mapping lives in one place.
 import { desc } from 'drizzle-orm';
 import { dbServer } from '@/lib/db-server';
 import { ambulatories } from '@/lib/schema';

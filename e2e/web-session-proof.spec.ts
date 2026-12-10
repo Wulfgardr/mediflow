@@ -173,8 +173,8 @@ pinAccount('con il PIN transitorio la ricarica di /settings/backup lascia la pag
     expect(await (await documentRequests(page).get('/api/auth/check')).json()).toMatchObject({ hasSession: false });
 });
 
-standalone('il client API locale legge la lista pazienti con il proprio token e senza la prova del documento', async ({ isolatedRuntime }) => {
-    const endpoint = new URL('/api/v1/patients', isolatedRuntime.url);
+standalone('il client API locale legge lo stato della rete con il proprio token e senza la prova del documento', async ({ isolatedRuntime }) => {
+    const endpoint = new URL('/api/system/network-overview', isolatedRuntime.url);
     const anonymous = await fetch(endpoint, { redirect: 'error' });
     expect(anonymous.status).toBe(401);
     const tokenFile = join(isolatedRuntime.dataDirectory, 'local-api-token');

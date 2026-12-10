@@ -43,7 +43,7 @@ file `v2`; quelli esistenti non si modificano.
 ## Allergie del paziente
 
 ADR 0182 aggiunge `allergies` al dettaglio restituito da
-`GET /api/v1/patients/{id}` e `GET /api/v1/network/patients/{id}`.
+`GET /api/patients/{id}` e `GET /api/v1/network/patients/{id}`.
 È una stringa `ENC:iv:ciphertext` o null. Il JSON decifrato è un elenco:
 `[{"substance":"Amoxicillina","reaction":"Orticaria","severity":"moderate"}]`.
 Solo `substance` è obbligatoria. Le gravità ammesse sono `mild`, `moderate`,
