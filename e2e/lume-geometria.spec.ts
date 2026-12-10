@@ -83,6 +83,8 @@ for (const viewport of VIEWPORTS) {
         '/?area=turno',
         `/patients/${patientId}/modules`,
         '/patients/new',
+        '/patients/new#documento',
+        '/patients/new#registrazione',
         `/patients/${patientId}/modules?voce=nuova`,
       ];
       const violations: string[] = [];

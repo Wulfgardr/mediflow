@@ -128,11 +128,11 @@ export default function NewPatientPage() {
                         onClick={() => dispatchMode({ kind: 'choose', hash: window.location.hash, mode: item.mode })}>{item.label}</button>)}
                 </div>
 
-                <section id="documento" className={styles.documentSection} data-mode={mode} hidden={mode === 'compila'}>
+                <section id="documento" className={styles.documentSection} data-record-island hidden={mode === 'compila'}>
                     <DossierNewPatientImport source={mode === 'voce' ? 'voice' : 'documents'} onActiveChange={onFlowActiveChange} />
                 </section>
 
-                <div id="dati" ref={focusManualEntry} className={styles.manualSection} hidden={mode !== 'compila'}>
+                <div id="dati" ref={focusManualEntry} className={styles.manualSection} data-record-island hidden={mode !== 'compila'}>
                     <PatientForm onSubmit={onSubmit} />
                 </div>
 

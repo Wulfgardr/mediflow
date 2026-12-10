@@ -240,7 +240,7 @@ test('arrivo da documento e lettura tardiva rispettano il focus già scelto', as
     await openUnlockedDocument(page, '/patients/new#documento', PIN);
     const panel = page.getByTestId('patient-document-create');
     await expect(panel.getByRole('button', { name: 'Scegli i documenti' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /^Nome\b/u })).not.toBeFocused();
+    await expect(page.locator('#dati input[name="firstName"]')).not.toBeFocused();
     const picker = page.waitForEvent('filechooser');
     await panel.getByRole('button', { name: 'Scegli i documenti' }).click();
     await (await picker).setFiles({ name: 'referto-focus-sintetico.pdf', mimeType: 'application/pdf', buffer: await syntheticPdf(lastName) });
