@@ -51,10 +51,12 @@ const inbox = '/api/agent-mandates/incoming';
 let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
 let beforeIndexRead: ((signal?: AbortSignal | null) => Promise<void>) | undefined;
+const visitReads: number[] = [];
 
 db.setKey(masterKey);
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
 mock.method(db.patients, 'toArray', async () => [patient()]);
+mock.method(db.patients, 'query', () => ({ toArray: async () => [patient()] }));
 mock.method(db.patients, 'get', async () => patientAvailableForApplication ? patient() : undefined);
 mock.method(db.exemptions, 'toArray', async () => []);
 mock.method(db.observations, 'query', () => ({ toArray: async () => [] }));
@@ -72,8 +74,14 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         catch (error) { return Response.json({ status: 'not_applied' }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
     }
     const visit = url.searchParams.get('visit');
-    if (visit) return Response.json({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit),
-        discardedItemIds: agentDiscardedItemIds(visit), correctedItemIds: agentCorrectedItemIds(visit) });
+    if (visit) {
+        const body = JSON.stringify({ ...readAgentCassette(database, visit, actor)!, appliedItemIds: agentAppliedItemIds(visit),
+            discardedItemIds: agentDiscardedItemIds(visit), correctedItemIds: agentCorrectedItemIds(visit) });
+        const ETag = `"${createHash('sha256').update(body).digest('base64url')}"`;
+        const revalidated = new Headers(init?.headers).get('If-None-Match') === ETag;
+        visitReads.push(revalidated ? 304 : 200);
+        return revalidated ? new Response(null, { status: 304, headers: { ETag } }) : new Response(body, { headers: { ETag, 'Content-Type': 'application/json' } });
+    }
     await beforeIndexRead?.(init?.signal);
     return Response.json(readAgentCassetteIndex(database, actor, url.searchParams.get('after')));
 });
@@ -189,8 +197,10 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
     await refreshAgentIncoming(signal, reader);
     const opened = parsed;
     assert.ok(opened > 0);
+    visitReads.length = 0;
     await refreshAgentIncoming(signal, reader);
     assert.equal(parsed, opened, 'una visita invariata non si riapre a ogni rilettura');
+    assert.ok(visitReads.length > 0 && visitReads.every(status => status === 304), 'una visita invariata non si riscarica a ogni rilettura');
     const original = globalThis.fetch;
     let indexReads = 0, offline = true;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -678,7 +688,7 @@ test('a new chart choice survives an unreadable reread and is cleared with an er
     const realFetch = globalThis.fetch;
     let chartExists = false;
     let detailsAvailable = true;
-    t.mock.method(db.patients, 'toArray', async () => chartExists ? [patient()] : []);
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => chartExists ? [patient()] : [] }));
     t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
         if (input === '/api/context') return Promise.resolve(Response.json({ ambulatoryId: 'amb-synthetic' }));
         if (!detailsAvailable && input === inbox + '?visit=' + visit.visitId) return Promise.resolve(new Response(null, { status: 503 }));

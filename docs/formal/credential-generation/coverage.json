@@ -7,8 +7,8 @@
     "lib/security/passphrase-adoption-validation.ts": "a99b273a05996faa33e114c67a155275839a414cfae10c7a5af7036df7102962",
     "lib/security/pin-change-service.test.ts": "3cc9efc332a7d412237a99443ffa119192767e7e5fa5b6588fd70c20118784bf",
     "lib/security/pin-change-service.ts": "e7726a544d0ed6b6df4e1bea7e510fe6b5a177bb6113e890fcf1cd8690329107",
-    "lib/security/security.ts": "955a523ba8a72be25d7876aa9bdaa831359ace956bd34f6dec7f01dc8d246140",
+    "lib/security/security.ts": "4d9b7a8a9c5a70d374a2b2f672e54800b70d5def72be36415f908e60bdcb0471",
     "lib/security/unlock-credential.ts": "e6f5df77e6c8871a95853a3794ef17e7d073deb1a0f3be456655bbb61abc01cb"
   },
-  "filesSha256": "f16a921ab00f78ca22ce9287739e769e54dca169c67bad897e6b47ebe6bc5f7c"
+  "filesSha256": "b273b6d490af63cee3b72d3ca85790fccfd7db7572039cd9ed6c65211c6616bb"
 }

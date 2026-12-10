@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import { startAgentIncoming } from '../../agent-incoming';
+import { refreshAgentIncoming, startAgentIncoming } from '../../agent-incoming';
 
-export function useAgentIncoming() {
+export function useAgentIncoming(pathname: string) {
     useEffect(startAgentIncoming, []);
+    const reviewing = pathname.startsWith('/da-decidere');
+    useEffect(() => { void refreshAgentIncoming(); }, [reviewing]);
 }

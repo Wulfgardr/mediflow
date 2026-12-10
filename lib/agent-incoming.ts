@@ -54,11 +54,14 @@ function publishApplicationError(visitId: string, error: ApplicationError) {
 
 const inbox = '/api/agent-mandates/incoming';
 
-async function fetchIncoming<T>(query: string, signal: AbortSignal): Promise<T> {
-    const response = await fetch(inbox + query, { cache: 'no-store', signal }).catch(() => Response.error());
+const validatedVisits = new Map<string, { tag: string | null; row: IncomingAgentCassette }>();
+
+async function readIncoming<T>(response: Response): Promise<T> {
     if (!response.ok) throw new Error('Cassetta non disponibile. Riprova.');
     return response.json();
 }
+const fetchIncoming = async <T>(query: string, signal: AbortSignal): Promise<T> =>
+    readIncoming(await fetch(inbox + query, { cache: 'no-store', signal }).catch(() => Response.error()));
 
 export async function readIncomingAgentPdf(visitId: string, revision: number, itemId: string) {
     const signal = db.getSessionReadSignal();
@@ -199,7 +202,10 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                 signal.throwIfAborted();
                 let review: AgentVisitReview, cassette: string;
                 try {
-                    const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + summary.id, signal);
+                    const validated = validatedVisits.get(summary.id);
+                    const response = await fetch(inbox + '?visit=' + summary.id, { cache: 'no-store', signal, headers: { 'If-None-Match': validated?.tag ?? '' } });
+                    const row: IncomingAgentCassette = response.status === 304 ? validated!.row : await readIncoming(response);
+                    validatedVisits.set(summary.id, { tag: response.headers.get('ETag'), row });
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
                     const known = snapshot.visits.find(value => value.visit.cassette.id === row.id && inspected.get(value) === cassette + chart(value));
                     if (known) { visits.push(known); continue; }
@@ -247,16 +253,26 @@ async function writeAgentIncoming(write: (signal: AbortSignal) => Promise<void>)
     }
 }
 
+export const agentIncomingPollDelay = (pathname: string) => pathname.startsWith('/da-decidere') ? 5000 : 15000;
+
 export function startAgentIncoming(): () => void {
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, db.getSessionReadSignal()]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined, running = false;
     const run = async () => {
-        await refreshAgentIncoming(signal);
-        await attemptNativeConfirmation(signal).catch(() => undefined);
-        if (!signal.aborted) timer = setTimeout(() => { void run(); }, 5000);
+        clearTimeout(timer);
+        if (running || document.visibilityState !== 'visible') return;
+        running = true;
+        try {
+            await refreshAgentIncoming(signal);
+            await attemptNativeConfirmation(signal).catch(() => undefined);
+        } finally { running = false; }
+        if (!signal.aborted) timer = setTimeout(() => { void run(); }, agentIncomingPollDelay(location.pathname));
     };
+    const resume = () => { void run(); };
+    document.addEventListener('visibilitychange', resume);
+    signal.addEventListener('abort', () => validatedVisits.clear(), { once: true });
     void run();
-    return () => { controller.abort(); clearTimeout(timer); publish(empty); };
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); publish(empty); };
 }
 type ConfirmedAgentPatient = { visitId: string; revision: number; identity: AgentPatientIdentity };
 export function applyReviewedAgentVisitAndCreatePatient(confirmation: ConfirmedAgentPatient, choices?: AgentPhysicianChoices): Promise<number> {

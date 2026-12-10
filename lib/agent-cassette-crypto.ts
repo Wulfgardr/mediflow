@@ -11,7 +11,9 @@ export function agentBase64(bytes: Uint8Array): string {
     return btoa(value);
 }
 export function agentBytes(value: string): Uint8Array<ArrayBuffer> {
-    return Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    const binary = atob(value), bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return bytes;
 }
 function canonicalBase64(value: unknown, min: number, max: number): value is string {
     if (typeof value !== 'string' || value.length > 4 * Math.ceil(max / 3) || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(value)) return false;
