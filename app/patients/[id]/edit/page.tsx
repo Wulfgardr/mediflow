@@ -5,7 +5,6 @@ import { db } from '@/lib/db';
 import { writeFailureMessage } from '@/lib/write-failure-message';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useRouter, useParams } from 'next/navigation';
-import { Trash2, Archive, Download, ShieldAlert, RotateCcw } from 'lucide-react';
 import PatientEditForm, { type PatientEditLoadedRecord } from '@/components/patient-edit-form';
 import { useLiveQuery } from '@/lib/live-query';
 import PatientActionModal, { ActionData } from '@/components/patient-action-modal';
@@ -13,9 +12,10 @@ import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { patientAllergiesForHeader } from '@/lib/patient-allergies';
-import { Kree8WorkspaceShell, type Kree8WorkspaceNavItem } from '@/components/kree8/kree8-workspace-shell';
+import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import surface from '@/components/record-surface.module.css';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
+import styles from '@/components/clinical-register.module.css';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
@@ -177,17 +177,9 @@ export default function EditPatientPage() {
         // Stay on page but refresh UI (automatic via liveQuery)
     };
 
-    const workspaceNavItems: Kree8WorkspaceNavItem[] = [
-        { href: '#dati', label: 'Dati' },
-        { href: '#azioni', label: 'Azioni' },
-    ];
-
     if (!patient || patient.id !== id) {
         return (
-            <Kree8WorkspaceShell
-                title="Modifica dati"
-                navItems={[]}
-            >
+            <Kree8WorkspaceShell title="Modifica dati">
                 <div className={workspaceStyles.loadingCard}>Caricamento scheda...</div>
             </Kree8WorkspaceShell>
         );
@@ -198,42 +190,21 @@ export default function EditPatientPage() {
             title="Modifica dati"
             patientDetails={patientAllergiesForHeader(patient.allergies)}
             patientLabel={patientDisplayName(patient)}
-            navItems={workspaceNavItems}
         >
-            <div className="mx-auto grid w-full max-w-5xl min-w-0 gap-4 pb-8">
+            <div className={styles.patientEditPage}>
                 {patient.isArchived && (
-                    <div className={surface.island} data-record-island>
-                        <div className="mf-icon-disc h-12 w-12 shrink-0 !text-[color:var(--lume-signal-warning)]">
-                            <Archive className="w-6 h-6 shrink-0" />
-                        </div>
-                        <div>
-                            <h3 className="text-lg font-semibold" style={{ color: 'var(--lume-ink)' }}>Paziente archiviato</h3>
-                            <p className="mt-1 text-sm font-medium leading-relaxed" style={{ color: 'var(--lume-ink-muted)' }}>
-                                Questa scheda è attualmente in sola lettura per l&apos;agenda corrente. Riattiva per tornare alle operazioni standard.
-                            </p>
-                            {patient.archiveReason && (
-                                <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--lume-ink)' }}>
-                                    Motivo: {patient.archiveReason === 'assigned_mmg' ? 'Assegnato a MMG' : patient.archiveReason === 'deceased' ? 'Decesso' : 'Altro'}
-                                </p>
-                            )}
-                            {patient.archiveNote && (
-                                <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--lume-ink-muted)' }}>
-                                    {patient.archiveNote}
-                                </p>
-                            )}
-                            <button
-                                onClick={handleRestore}
-                                className="mf-btn-secondary mt-4 !text-[color:var(--lume-signal-warning)]"
-                            >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                Riattiva in elenco Attivi
-                            </button>
-                        </div>
-                    </div>
+                    <p className={styles.archivedNotice}>
+                        <span className={surface.pillWarning}>Archiviata</span>
+                        {(patient.archiveReason || patient.archiveNote) && <span className="type-meta">
+                            {patient.archiveReason ? `Motivo: ${patient.archiveReason === 'assigned_mmg' ? 'Assegnato a MMG' : patient.archiveReason === 'deceased' ? 'Decesso' : 'Altro'}` : null}
+                            {patient.archiveReason && patient.archiveNote ? ' · ' : null}
+                            {patient.archiveNote}
+                        </span>}
+                        <button type="button" onClick={handleRestore} className="mf-button-text">Riattiva scheda</button>
+                    </p>
                 )}
 
-                <div id="dati" className={`${workspaceStyles.anchorStack} ${surface.tray}`} data-record-tray="dati">
-                    {/* one snapshot per mounted patient, not per live-query revision. */}
+                <div id="dati" className={workspaceStyles.anchorStack}>
                     <PatientEditForm
                         key={id}
                         initialRecord={patient}
@@ -243,60 +214,24 @@ export default function EditPatientPage() {
                     />
                 </div>
 
-                <div id="azioni" className={surface.tray} data-record-tray="azioni">
-                    <section className={surface.island} data-record-island>
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><ShieldAlert size={16} /></span>
-                            <h3>Stato scheda ed export</h3>
-                        </div>
-                        <div className="border-t border-[color:rgba(112,106,100,0.12)] pt-3">
-                            <div className="flex w-full flex-wrap gap-3 border-b border-[color:rgba(163,58,47,0.22)] pb-3">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActionType('export');
-                                        setIsActionModalOpen(true);
-                                    }}
-                                    className="mf-btn-secondary flex-1 lg:flex-none"
-                                >
-                                    <Download className="w-4 h-4" />
-                                    Esporta FHIR
-                                </button>
-
-                                {!patient.isArchived ? (
-                                    <button
-                                        onClick={() => {
-                                            setActionType('archive');
-                                            setIsActionModalOpen(true);
-                                        }}
-                                        className="mf-btn-secondary flex-1 !text-[color:var(--lume-signal-warning)] lg:flex-none"
-                                    >
-                                        <Archive className="w-4 h-4" />
-                                        Archivia
-                                    </button>
-                                ) : (
-                                    <button
-                                        onClick={handleRestore}
-                                        className="mf-btn-secondary flex-1 !text-[color:var(--lume-signal-success)] lg:flex-none"
-                                    >
-                                        <RotateCcw className="w-4 h-4" />
-                                        Riattiva
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => {
-                                        setActionType('delete');
-                                        setIsActionModalOpen(true);
-                                    }}
-                                    className="mf-button-destructive flex-1 lg:flex-none"
-                                >
-                                    <Trash2 className="w-4 h-4" />
-                                    Elimina
-                                </button>
-                            </div>
-                        </div>
-                    </section>
-                </div>
+                <section id="azioni" aria-labelledby="patient-actions-title" className={styles.patientActions}>
+                    <h2 id="patient-actions-title">Archiviazione ed eliminazione</h2>
+                    <div className={styles.patientActionRow}>
+                        <p>Esporta la scheda in formato FHIR.</p>
+                        <button type="button" onClick={() => { setActionType('export'); setIsActionModalOpen(true); }} className="mf-button-secondary">Esporta FHIR</button>
+                    </div>
+                    {!patient.isArchived ? <div className={styles.patientActionRow}>
+                        <p>La scheda esce dall’elenco degli attivi. Si può riattivare.</p>
+                        <button type="button" onClick={() => { setActionType('archive'); setIsActionModalOpen(true); }} className="mf-button-secondary">Archivia</button>
+                    </div> : <div className={styles.patientActionRow}>
+                        <p>La scheda è archiviata. Riattivata, torna fra gli attivi.</p>
+                        <button type="button" onClick={handleRestore} className="mf-button-secondary">Riattiva</button>
+                    </div>}
+                    <div className={styles.patientActionRow}>
+                        <p>La scheda va nel Cestino con il motivo indicato.</p>
+                        <button type="button" onClick={() => { setActionType('delete'); setIsActionModalOpen(true); }} className="mf-button-destructive">Elimina</button>
+                    </div>
+                </section>
 
                 <PatientActionModal
                     isOpen={isActionModalOpen}

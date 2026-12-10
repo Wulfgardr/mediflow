@@ -1,6 +1,5 @@
 {
   "app/mockups/commands/page.tsx": 4,
-  "app/patients/[id]/edit/page.tsx": 4,
   "components/ai-patient-insight.tsx": 5,
   "components/app-startup-screen.tsx": 1,
   "components/auth-health-screen.tsx": 2,
@@ -11,9 +10,7 @@
   "components/document-viewer-canvas.tsx": 4,
   "components/document-viewer.tsx": 3,
   "components/patient-document-import-review.tsx": 1,
-  "components/patient-edit-form.tsx": 2,
   "components/patient-entry-composer.tsx": 1,
-  "components/patient-form.tsx": 7,
   "components/patient-smart-import-fabric-preview-card.tsx": 4,
   "components/prosthetic-prescription-manager.tsx": 2,
   "components/prosthetics-catalog-manager.tsx": 1,
