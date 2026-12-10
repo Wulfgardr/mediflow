@@ -85,7 +85,6 @@ test('Node smoke callers delegate login to the exact control helper', () => {
         ...networkCallers,
         'legacy-clinical-writes.test.mjs',
         'patient-concurrency.test.mjs',
-        'benchmark-list-routes.mjs',
     ];
 
     for (const caller of callers) {

@@ -6407,70 +6407,15 @@
     "no-unchecked-indexed-access": 10,
     "type-assertion": 4
   },
-  "scripts/benchmark-aifa-resolver.ts": {
-    "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 8,
-    "type-assertion": 4
-  },
-  "scripts/benchmark-clinical-entities-repeat.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 3
-  },
-  "scripts/benchmark-clinical-entities-validate.ts": {
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 3
-  },
-  "scripts/benchmark-clinical-entities.ts": {
-    "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 4
-  },
-  "scripts/benchmark-document-router.ts": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 4
-  },
-  "scripts/benchmark-evidence-absorption.ts": {
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 2
-  },
   "scripts/benchmark-gestures.mts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 8,
     "type-assertion": 14
   },
-  "scripts/benchmark-list-routes.mjs": {
-    "catch-discards-error": 1,
-    "empty-catch": 1
-  },
   "scripts/benchmark-model-stack.ts": {
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 6,
     "type-assertion": 3
-  },
-  "scripts/benchmark-openmed-redaction.mjs": {
-    "catch-discards-error": 1
-  },
-  "scripts/benchmark-patient-insight.ts": {
-    "catch-discards-error": 1,
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 17,
-    "type-assertion": 8
-  },
-  "scripts/benchmark-redaction-repeat.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 2
-  },
-  "scripts/benchmark-redaction-threshold-sweep.ts": {
-    "no-unchecked-indexed-access": 6,
-    "type-assertion": 1
-  },
-  "scripts/benchmark-redaction-validate.ts": {
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 2
-  },
-  "scripts/benchmark-redaction.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 6
   },
   "scripts/benchmark-rollout-readiness.ts": {
     "no-unchecked-indexed-access": 6,
@@ -6732,15 +6677,6 @@
     "exact-optional-property-types": 2,
     "type-assertion": 3
   },
-  "scripts/measure-local-interventions.mjs": {
-    "catch-discards-error": 1
-  },
-  "scripts/measure-local-load.mjs": {
-    "catch-discards-error": 1
-  },
-  "scripts/measure-local-paths.mjs": {
-    "catch-discards-error": 1
-  },
   "scripts/measure-web-gestures.mjs": {
     "empty-catch": 1
   },
@@ -6817,11 +6753,6 @@
   },
   "scripts/network-home-base-write.test.mjs": {
     "catch-discards-error": 1
-  },
-  "scripts/openmed-redaction-adapter.ts": {
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 5
   },
   "scripts/package-desktop-chat.mjs": {
     "catch-discards-error": 1
