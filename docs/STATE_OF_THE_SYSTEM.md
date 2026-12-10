@@ -874,7 +874,6 @@ I controlli specifici restano legati alla superficie modificata:
 - home-base network: `npm run test:network:home-base-readonly`, `npm run test:network:home-base-write`, `npm run test:network:home-base-diary-write`, `npm run test:network:home-base-therapy-write`, `npm run test:network:home-base-checkup-write`, `npm run test:network:home-base-observation-write`
 - document intelligence: `npm run test:document-synthesis`, `npm run
   test:ai-context`, `npm run test:pdf-service`
-- nuova anagrafica da documento: `npm run test:patient-document-import`
 
 ---
 

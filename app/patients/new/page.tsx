@@ -1,20 +1,14 @@
 'use client';
 
 import { patientDisplayName, PatientIdentifierConflictError } from '@/lib/patient-identity';
-import { formatCountLabel } from '@/lib/format-count';
 import surface from '@/components/record-surface.module.css';
 import styles from './new-patient.module.css';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useReducer, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import {
-    db,
-    type ServicePrescriptionCategory,
-    type ServicePrescriptionPriority,
-} from '@/lib/db';
+import { db } from '@/lib/db';
 import { useRouter } from 'next/navigation';
 import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
-import { AlertTriangle, CheckCircle2, FileSearch, FileSpreadsheet, FolderOpen } from 'lucide-react'; // manual CSV and folder entrypoints
 import { v4 as uuidv4 } from 'uuid';
 import PatientForm from '@/components/patient-form';
 import { DossierNewPatientImport } from '@/components/dossier-import-panel';
@@ -22,84 +16,50 @@ import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
-import PatientDocumentImportReview from '@/components/patient-document-import-review';
-import {
-    type PatientDocumentReviewDraft,
-    type ReviewedPatientImportDefaults,
-} from '@/lib/domain/documents/patient-document-review';
 
-type ImportedServicePrescriptionDraft = NonNullable<ReviewedPatientImportDefaults['servicePrescriptions']>[number];
+type Mode = 'compila' | 'documenti' | 'voce';
+type FlowMode = Exclude<Mode, 'compila'>;
 
-type ImportedPatientDraft = {
-    firstName?: string;
-    lastName?: string;
-    taxCode?: string;
-    birthDate?: Date;
-    address?: string;
-    phone?: string;
-    notes?: string;
-    diagnoses?: {
-        code: string;
-        description: string;
-        system: 'ICD-9' | 'ICD-10' | 'ICD-11';
-        date: Date;
-    }[];
-    therapies?: Array<{
-        drugName: string;
-        dosage: string;
-        activePrinciple?: string;
-        motivation?: string;
-        aic?: string;
-        atc?: string;
-    }>;
-    servicePrescriptions?: ImportedServicePrescriptionDraft[];
-};
+const MODES: readonly { mode: Mode; label: string }[] = [
+    { mode: 'compila', label: 'Compila' },
+    { mode: 'documenti', label: 'Da documenti' },
+    { mode: 'voce', label: 'A voce' },
+];
 
-const SERVICE_PRESCRIPTION_CATEGORIES = new Set<ServicePrescriptionCategory>([
-    'lab',
-    'imaging',
-    'visit',
-    'rehab',
-    'screening',
-    'procedure',
-    'other',
-]);
+type ModeState = { chosen: { hash: string; mode: Mode } | null; flow: FlowMode | null };
+type ModeAction = { kind: 'choose'; hash: string; mode: Mode } | { kind: 'flow'; hash: string; active: boolean };
 
-const SERVICE_PRESCRIPTION_PRIORITIES = new Set<ServicePrescriptionPriority>([
-    'U',
-    'B',
-    'D',
-    'P',
-    'routine',
-    'unknown',
-]);
-
-function normalizeServicePrescriptionCategory(
-    value: ImportedServicePrescriptionDraft['category'],
-): ServicePrescriptionCategory {
-    return value && SERVICE_PRESCRIPTION_CATEGORIES.has(value) ? value : 'other';
+function modeFromHash(hash: string): Mode {
+    if (hash === '#documento') return 'documenti';
+    if (hash === '#registrazione') return 'voce';
+    return 'compila';
 }
 
-function normalizeServicePrescriptionPriority(value: string | undefined): ServicePrescriptionPriority {
-    return value && SERVICE_PRESCRIPTION_PRIORITIES.has(value as ServicePrescriptionPriority)
-        ? value as ServicePrescriptionPriority
-        : 'unknown';
+function shownMode(state: ModeState, hash: string): Mode {
+    if (state.flow) return state.flow;
+    return state.chosen?.hash === hash ? state.chosen.mode : modeFromHash(hash);
 }
 
-function parseImportedServicePrescriptionDate(value: string | undefined, fallback: Date): Date {
-    if (!value) return fallback;
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+function reduceMode(state: ModeState, action: ModeAction): ModeState {
+    if (action.kind === 'choose') return state.flow ? state : { ...state, chosen: { hash: action.hash, mode: action.mode } };
+    if (!action.active) return state.flow ? { ...state, flow: null } : state;
+    if (state.flow) return state;
+    return { ...state, flow: shownMode(state, action.hash) === 'voce' ? 'voce' : 'documenti' };
+}
+
+function subscribeToHash(onChange: () => void) {
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
 }
 
 export default function NewPatientPage() {
     const router = useRouter();
     const { showToast } = useToast();
     const confirm = useConfirm();
-    const [importedData, setImportedData] = useState<ImportedPatientDraft | null>(null);
-    const [pendingImportReview, setPendingImportReview] = useState<PatientDocumentReviewDraft | null>(null);
-    const [documentFlowActive, setDocumentFlowActive] = useState(false);
-    const [formSeed, setFormSeed] = useState(0);
+    const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => '');
+    const [modeState, dispatchMode] = useReducer(reduceMode, { chosen: null, flow: null });
+    const mode = shownMode(modeState, hash);
+    const onFlowActiveChange = useCallback((active: boolean) => dispatchMode({ kind: 'flow', hash: window.location.hash, active }), []);
     const enteredManualForm = useRef(false);
     const focusManualEntry = useCallback((container: HTMLDivElement | null) => {
         if (!container || enteredManualForm.current) return;
@@ -108,21 +68,12 @@ export default function NewPatientPage() {
         const firstName = container.querySelector('form')?.elements.namedItem('firstName');
         if (firstName instanceof HTMLInputElement) focusPatientCreationTarget(firstName);
     }, []);
-    const [importMeta, setImportMeta] = useState<{
-        quality?: { level: string; reason?: string };
-        diagnosisCount: number;
-        medicationCount: number;
-        reviewPending: boolean;
-    } | null>(null);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const onSubmit = async (data: any) => {
         try {
-            // DUPLICATE CHECK: Enforce uniqueness on Tax Code
-            // We check manually here because the DB schema (historical reasons) might not have unique index
             if (data.taxCode) {
-                const existing = (await readWorkspacePatientDirectory(db.getSessionReadSignal()))
-                    .find(patient => patient.taxCode === data.taxCode && patient.identifierType === data.identifierType);
+                const existing = (await readWorkspacePatientDirectory(db.getSessionReadSignal())).find(patient => patient.taxCode === data.taxCode && patient.identifierType === data.identifierType);
                 if (existing) {
                     const { confirmed } = await confirm({
                         title: 'Scheda già esistente',
@@ -130,13 +81,8 @@ export default function NewPatientPage() {
                         confirmLabel: 'Apri scheda esistente',
                         cancelLabel: 'Annulla',
                     });
-                    if (confirmed) {
-                        router.push(`/patients/${existing.id}`);
-                        return;
-                    } else {
-                        // If they say Cancel, we abort the save to prevent duplicate
-                        return;
-                    }
+                    if (confirmed) router.push(`/patients/${existing.id}`);
+                    return;
                 }
             }
 
@@ -151,7 +97,6 @@ export default function NewPatientPage() {
                 updatedAt: new Date(),
             });
 
-            // Checkups
             if (checkups && checkups.length > 0) {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 const toPut = checkups.map((c: any) => ({
@@ -167,165 +112,35 @@ export default function NewPatientPage() {
                 await db.checkups.bulkPut(toPut);
             }
 
-            if (Array.isArray(importedData?.therapies) && importedData.therapies.length > 0) {
-                const therapyItems = importedData.therapies.map((therapy) => ({
-                    id: uuidv4(),
-                    patientId,
-                    drugName: therapy.drugName,
-                    aic: therapy.aic,
-                    atc: therapy.atc,
-                    activePrinciple: therapy.activePrinciple,
-                    dosage: therapy.dosage,
-                    motivation: therapy.motivation,
-                    status: 'active' as const,
-                    startDate: new Date(),
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                }));
-                await db.therapies.bulkPut(therapyItems);
-            }
-
-            if (Array.isArray(importedData?.servicePrescriptions) && importedData.servicePrescriptions.length > 0) {
-                const now = new Date();
-                const servicePrescriptionItems = importedData.servicePrescriptions
-                    .filter((item) => item.serviceName.trim().length > 0)
-                    .map((item) => ({
-                        id: uuidv4(),
-                        patientId,
-                        prescribedAt: parseImportedServicePrescriptionDate(item.prescribedAt, now),
-                        status: 'prescribed' as const,
-                        category: normalizeServicePrescriptionCategory(item.category),
-                        priority: normalizeServicePrescriptionPriority(item.priority),
-                        codeSystem: item.codeSystem,
-                        serviceCode: item.serviceCode,
-                        serviceName: item.serviceName.trim(),
-                        clinicalQuestion: item.clinicalQuestion,
-                        provider: item.provider,
-                        requestReference: item.requestReference,
-                        source: 'document_review' as const,
-                        notes: item.evidence ? `Evidenza documento: ${item.evidence}` : undefined,
-                        version: 1,
-                        createdAt: now,
-                        updatedAt: now,
-                    }));
-                await db.servicePrescriptions.bulkPut(servicePrescriptionItems);
-            }
-
-            router.push('/?area=incarico'); // WUL-732: torna alla lista anche senza profilo confermato.
+            router.push('/?area=incarico');
         } catch (error) {
             console.error("Failed to save patient", error);
             showToast({ tone: 'error', title: 'Errore durante il salvataggio', description: error instanceof PatientIdentifierConflictError ? error.message : 'Controlla i dati e riprova.' });
         }
     };
 
-    const navItems = [
-        { href: '#documento', label: 'Da un documento', meta: 'facoltativo' },
-        ...(importMeta ? [{
-            href: '#controllo',
-            label: 'Controllo',
-            meta: pendingImportReview ? 'pre-compilazione' : 'completato',
-        }] : []),
-        { href: '#dati', label: 'Dati del paziente' },
-    ];
-
     return (
-        <Kree8WorkspaceShell
-            title="Nuova scheda"
-            navItems={navItems}
-            navigationClassName={styles.navigation}
-            headerActions={<>
-                <Link href="/patients/import" className="mf-button-secondary"><FileSpreadsheet size={16} aria-hidden="true" />Importa elenco CSV</Link>
-                <Link href="/patients/import/dossier" className="mf-button-secondary"><FolderOpen size={16} aria-hidden="true" />Importa documenti da cartella</Link>
-            </>}
-        >
+        <Kree8WorkspaceShell title="Nuova scheda">
             <div className={styles.content}>
-                <section id="documento" className={`${surface.tray} ${styles.documentSection} scroll-mt-40`} data-record-tray="documento">
-                    <div className={surface.island}>
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><FileSearch size={16} /></span>
-                            <h2>Crea la scheda dai documenti</h2>
-                        </div>
-                        <p className={surface.pageMeta}>
-                            I documenti si leggono su questo computer. Confermi i dati anagrafici proposti e il PIN; diagnosi, farmaci ed esami
-                            restano da rivedere, ognuno con la sua fonte.
-                        </p>
-                    </div>
-                    <DossierNewPatientImport onActiveChange={setDocumentFlowActive} />
+                <div className={`${surface.segmented} ${styles.modes}`} role="group" aria-label="Da che cosa parti">
+                    {MODES.map((item) => <button key={item.mode} type="button" aria-pressed={mode === item.mode}
+                        disabled={modeState.flow !== null && item.mode !== mode}
+                        onClick={() => dispatchMode({ kind: 'choose', hash: window.location.hash, mode: item.mode })}>{item.label}</button>)}
+                </div>
+
+                <section id="documento" className={styles.documentSection} data-mode={mode} hidden={mode === 'compila'}>
+                    <DossierNewPatientImport source={mode === 'voce' ? 'voice' : 'documents'} onActiveChange={onFlowActiveChange} />
                 </section>
 
-            {importMeta && (
-                <section id="controllo" className={`${surface.tray} scroll-mt-40`} data-record-tray="controllo">
-                    <div className={`mf-alert animate-in fade-in slide-in-from-top-4 duration-500 !p-6 ${
-                        importMeta.quality?.level === 'red'
-                            ? 'mf-alert-critical'
-                            : importMeta.quality?.level === 'green'
-                                ? 'mf-alert-success'
-                                : 'mf-alert-info'
-                        }`}>
-                        <div className="flex items-start gap-4">
-                            <div className="mf-icon-disc h-12 w-12 shrink-0">
-                                {importMeta.quality?.level === 'red' ? (
-                                    <AlertTriangle className="h-6 w-6 shrink-0" />
-                                ) : (
-                                    <CheckCircle2 className="h-6 w-6 shrink-0" />
-                                )}
-                            </div>
-                            <div className="space-y-1">
-                                <h3 className="text-lg font-semibold tracking-tight" style={{ color: 'var(--lume-ink)' }}>
-                                    {importMeta.reviewPending ? 'Documento pronto: scegli cosa portare nella scheda' : 'Dati importati nella scheda'}
-                                </h3>
-                                <p className="text-sm font-medium leading-relaxed" style={{ color: 'var(--lume-ink-muted)' }}>
-                                    {importMeta.diagnosisCount > 0
-                                        ? `${formatCountLabel(importMeta.diagnosisCount, 'Trovata {count} diagnosi candidata', 'Trovate {count} diagnosi candidate', { template: true })}${importMeta.medicationCount > 0 ? `; ${formatCountLabel(importMeta.medicationCount, 'terapia', 'terapie')} da valutare` : ''}: scegli cosa tenere prima di compilare la scheda.`
-                                        : importMeta.medicationCount > 0
-                                            ? formatCountLabel(importMeta.medicationCount, 'Trovata {count} terapia da valutare: conferma, correggi o escludi prima di portarla nella scheda.', 'Trovate {count} terapie da valutare: conferma, correggi o escludi prima di portarle nella scheda.', { template: true })
-                                            : 'Il documento è stato letto, ma non contiene dati clinici abbastanza strutturati da proporre automaticamente.'}
-                                </p>
-                                {importMeta.quality?.reason && (
-                                    <p className="mt-2 text-xs font-semibold uppercase" style={{ color: 'var(--lume-ink-muted)' }}>
-                                        Qualità documento: {importMeta.quality.reason}
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    </div>
+                <div id="dati" ref={focusManualEntry} className={styles.manualSection} hidden={mode !== 'compila'}>
+                    <PatientForm onSubmit={onSubmit} />
+                </div>
 
-                    {pendingImportReview && (
-                        <PatientDocumentImportReview
-                            draft={pendingImportReview}
-                            onDismiss={() => {
-                                setPendingImportReview(null);
-                                setImportMeta(null);
-                            }}
-                            onApply={(reviewedDefaults: ReviewedPatientImportDefaults) => {
-                                setImportedData({
-                                    firstName: reviewedDefaults.firstName,
-                                    lastName: reviewedDefaults.lastName,
-                                    taxCode: reviewedDefaults.taxCode,
-                                    birthDate: reviewedDefaults.birthDate,
-                                    address: reviewedDefaults.address,
-                                    phone: reviewedDefaults.phone,
-                                    notes: reviewedDefaults.notes,
-                                    diagnoses: reviewedDefaults.diagnoses,
-                                    therapies: reviewedDefaults.therapies,
-                                    servicePrescriptions: reviewedDefaults.servicePrescriptions,
-                                });
-                                setPendingImportReview(null);
-                                setImportMeta((current) => current ? { ...current, reviewPending: false } : current);
-                                setFormSeed((current) => current + 1);
-                            }}
-                        />
-                    )}
-                </section>
-            )}
-
-            <div id="dati" ref={focusManualEntry} className={`${surface.tray} ${styles.manualSection} scroll-mt-40`} data-record-tray="dati" hidden={documentFlowActive}>
-                <PatientForm
-                    onSubmit={onSubmit}
-                    defaultValues={importedData || undefined}
-                    key={`patient-form-${formSeed}-${importedData ? 'loaded' : 'empty'}`}
-                />
-            </div>
+                <p className={styles.bulkImport}>
+                    Più pazienti insieme:
+                    <Link href="/patients/import" className="mf-button-text">Importa elenco CSV</Link>
+                    <Link href="/patients/import/dossier" className="mf-button-text">Importa documenti da cartella</Link>
+                </p>
             </div>
         </Kree8WorkspaceShell>
     );

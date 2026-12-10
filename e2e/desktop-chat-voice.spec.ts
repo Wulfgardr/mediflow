@@ -313,7 +313,7 @@ test('nessuna fonte per la chat da annullamento, cambio paziente, prima visita, 
         await refused(context, second.id, await chat.ask());
         await capture(info, page, '5-cambio-paziente.png');
 
-        await openUnlockedDocument(page, '/patients/new', agentVisitPin);
+        await openUnlockedDocument(page, '/patients/new#registrazione', agentVisitPin);
         const firstVisit = await record(page, pcm);
         expect(service().state.session?.subject).toMatch(/^prima-visita:/u);
         await expect(firstVisit.recorder.getByRole('button', { name: 'Prepara per la chat' })).toHaveCount(0);

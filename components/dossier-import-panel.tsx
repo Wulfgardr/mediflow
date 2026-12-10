@@ -175,7 +175,8 @@ export default function DossierImportPanel({ initialPatientId }: { initialPatien
 }
 
 type FolderOrigin = { declaredTaxCode: string; patientId: string | null; unread: number };
-type DossierEntry = { kind: 'folder'; framed: boolean } | { kind: 'new-patient'; onActiveChange: (active: boolean) => void };
+export type NewPatientSource = 'documents' | 'voice';
+type DossierEntry = { kind: 'folder'; framed: boolean } | { kind: 'new-patient'; source: NewPatientSource; onActiveChange: (active: boolean) => void };
 const FOLDER_ENTRY: DossierEntry = { kind: 'folder', framed: true };
 const EMBEDDED_FOLDER_ENTRY: DossierEntry = { kind: 'folder', framed: false };
 
@@ -205,10 +206,10 @@ export function DossierFolderReview({ initialPatientId }: { initialPatientId: st
     return <ActiveDossierImport key={user.id} initialPatientId={initialPatientId} entry={EMBEDDED_FOLDER_ENTRY} />;
 }
 
-export function DossierNewPatientImport({ onActiveChange }: { onActiveChange: (active: boolean) => void }) {
+export function DossierNewPatientImport({ source, onActiveChange }: { source: NewPatientSource; onActiveChange: (active: boolean) => void }) {
     const { isAuthenticated, isLocked, user, authRecoveryState } = useSecurity();
     if (!isAuthenticated || isLocked || !user?.id || authRecoveryState !== 'ready') return null;
-    return <ActiveDossierImport key={user.id} initialPatientId={null} entry={{ kind: 'new-patient', onActiveChange }} />;
+    return <ActiveDossierImport key={user.id} initialPatientId={null} entry={{ kind: 'new-patient', source, onActiveChange }} />;
 }
 
 function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: string | null; entry: DossierEntry }) {
@@ -456,19 +457,23 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                 {newPatient ? groups.length ? <div className={styles.actions}>
                     <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>Scegli altri documenti</button>
                 </div> : <>
-                    <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
-                        if (loneDocumentImage(files)) return false;
-                        setBackupChoice({ kind: 'pending' });
-                        void readFiles(files.map(inputFile), null);
-                        return true;
-                    }} />
-                    {lombardy ? <div className={styles.actions}>
-                        <FseFolderButton patient={null} disabled={Boolean(busy)} onReady={(reading) => readFseFolder(reading, null)} />
-                    </div> : null}
-                    <FirstVisitRecorder onSource={(file) => {
-                        setBackupChoice({ kind: 'pending' });
-                        void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
-                    }} />
+                    <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
+                        <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
+                            if (loneDocumentImage(files)) return false;
+                            setBackupChoice({ kind: 'pending' });
+                            void readFiles(files.map(inputFile), null);
+                            return true;
+                        }} />
+                        {lombardy ? <div className={styles.actions}>
+                            <FseFolderButton patient={null} disabled={Boolean(busy)} onReady={(reading) => readFseFolder(reading, null)} />
+                        </div> : null}
+                    </div>
+                    <div data-new-patient-source="voice" hidden={newPatient.source !== 'voice'}>
+                        <FirstVisitRecorder onSource={(file) => {
+                            setBackupChoice({ kind: 'pending' });
+                            void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
+                        }} />
+                    </div>
                 </>
                 : <section className={styles.section} aria-labelledby={`${ids}-pick`}>
                     <h2 id={`${ids}-pick`}>1. Scegli i documenti</h2>
