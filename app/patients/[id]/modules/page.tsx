@@ -978,7 +978,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         </DocumentUpload>
                     </MountOnSectionOpen>
                     {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <Disclosure id="smart-import" className={disclosure.clinicalSupport}
-                        title={smartImportProposalCapture !== null && smartImportProposalCapture === smartImportFabricCaptureInput ? 'Smart Import · 1 proposta' : 'Smart Import'}>
+                        title={smartImportProposalCapture === smartImportFabricCaptureInput ? 'Smart Import · 1 proposta' : 'Smart Import'}>
                         <PatientSmartImportFabricPreviewCard patientId={patient.id}
                             captureInput={smartImportFabricCaptureInput}
                             enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
