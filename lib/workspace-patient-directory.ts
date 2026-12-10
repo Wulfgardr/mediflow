@@ -28,7 +28,7 @@ subscribeDbChange(retireDirectory, scope);
 if (typeof window !== 'undefined') window.addEventListener('pagehide', retireDirectory);
 
 export async function prefetchWorkspacePatientDirectory(signal: AbortSignal) {
-  if (hasWorkspaceListValidator('/api/patients', signal)) await readWorkspacePatientDirectory(signal);
+  if (hasWorkspaceListValidator('/api/patients', '/api/patients?metadata=true', signal)) await readWorkspacePatientDirectory(signal);
 }
 
 export async function readWorkspacePatientDirectory(signal: AbortSignal) {
@@ -46,7 +46,7 @@ export async function readWorkspacePatientDirectory(signal: AbortSignal) {
   };
   assertCurrent();
   if (pending?.session !== session || pending.cookie !== cookie || !pending.currentAuthority()) {
-    const promise = db.patients.toArray({ signal: session, rejectAuthUnavailable: true })
+    const promise = db.patients.query({ metadataOnly: true }).toArray({ signal: session, rejectAuthUnavailable: true })
       .finally(() => { if (pending?.promise === promise) pending = undefined; });
     pending = { session, cookie, currentAuthority, promise };
   }

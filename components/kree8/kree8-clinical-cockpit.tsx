@@ -275,11 +275,6 @@ export function Kree8ClinicalCockpit({
   const [agendaBridge, setAgendaBridge] = useState<ClinicalAgendaBridgeClientState>({
     status: 'idle',
   });
-  const [patientState, setPatientState] = useState<Kree8PatientClientState>(() => (
-    isReview
-      ? { status: 'ready', patients: REVIEW_PATIENT_LIST }
-      : { status: 'idle', patients: [] }
-  ));
   const snapshotVisibility = useRef({ valid: true });
   const [, invalidateVisibleSnapshots] = useState(0);
   useEffect(() => {
@@ -397,28 +392,6 @@ export function Kree8ClinicalCockpit({
     return () => window.removeEventListener('keydown', handleGlobalCommand);
   }, []);
 
-  const selectedPatient = useMemo(
-    () => {
-      const selected = patientState.patients.find((patient) => patient.id === selectedPatientId);
-      if (selected) return selected;
-      if (!isReview && initialPatientId && selectedPatientId === initialPatientId) return null;
-      return patientState.patients[0] ?? null;
-    },
-    [initialPatientId, isReview, patientState.patients, selectedPatientId],
-  );
-
-  /* a single owner resolves batched patient selection + Apri quadro.
-     A child redirect must not replace the explicit hash with a generic folder.
-     The original comparison keeps its existing replace navigation. */
-  const folderPatientId = selectedPatientId ?? selectedPatient?.id;
-  const liveSchedaHref = isReview || area !== 'scheda' ? null
-    : proposal && folderPatientId ? `/patients/${folderPatientId}/modules#quadro`
-      : selectedPatient?.modulesHref ?? null;
-  useEffect(() => {
-    if (!liveSchedaHref) return;
-    if (proposal) router.push(liveSchedaHref);
-    else router.replace(liveSchedaHref);
-  }, [liveSchedaHref, proposal, router]);
 
   const {
     data: patientSnapshot,
@@ -459,17 +432,39 @@ export function Kree8ClinicalCockpit({
     data: liveCheckupRows, loading: !isReview && checkupLoading, error: checkupError,
   }), [liveCheckupRows, isReview, checkupLoading, checkupError]);
   const liveDiaryRows = diarySnapshot?.isCurrent() ? diarySnapshot.rows : undefined;
-  const directoryPatientState: Kree8PatientClientState = (() => {
-    if (isReview || area !== 'incarico') return patientState;
-    if (livePatientLoading) return { status: 'loading', patients: [] };
-    if (livePatientError || (patientSnapshot && !livePatientRows)) return { status: 'error', patients: [] };
-    const currentRows = new Set<object>(livePatientRows);
-    const projectionCurrent = livePatientRows && patientState.status === 'ready'
-      && patientState.patients.length === livePatientRows.length
-      && patientState.patients.every(patient => currentRows.has(patient.raw));
-    return projectionCurrent ? patientState : { status: 'loading', patients: [] };
-  })();
-  const mappedPatients = useMemo(() => mapPatientsForKree8(livePatientRows ?? []), [livePatientRows]);
+  const mappedPatients = useMemo(() => mapPatientsForKree8([...(livePatientRows ?? [])].sort((left, right) =>
+    new Date(right.updatedAt ?? right.createdAt ?? 0).getTime() - new Date(left.updatedAt ?? left.createdAt ?? 0).getTime())), [livePatientRows]);
+  const patientState = useMemo((): Kree8PatientClientState => isReview ? { status: 'ready', patients: REVIEW_PATIENT_LIST }
+    : livePatientLoading ? { status: 'loading', patients: [] }
+      : livePatientError || (patientSnapshot && !livePatientRows) ? { status: 'error', patients: [] } : { status: 'ready', patients: mappedPatients },
+  [isReview, livePatientLoading, livePatientError, patientSnapshot, livePatientRows, mappedPatients]);
+  const [selectionSource, setSelectionSource] = useState(patientState.patients);
+  if (patientState.status === 'ready' && selectionSource !== patientState.patients) {
+    setSelectionSource(patientState.patients);
+    if (!selectedPatientId || !patientState.patients.some((patient) => patient.id === selectedPatientId)) {
+      setSelectedPatientId(initialPatientId ?? patientState.patients[0]?.id);
+    }
+  }
+
+  const selectedPatient = useMemo(
+    () => {
+      const selected = patientState.patients.find((patient) => patient.id === selectedPatientId);
+      if (selected) return selected;
+      if (!isReview && initialPatientId && selectedPatientId === initialPatientId) return null;
+      return patientState.patients[0] ?? null;
+    },
+    [initialPatientId, isReview, patientState.patients, selectedPatientId],
+  );
+
+  const folderPatientId = selectedPatientId ?? selectedPatient?.id;
+  const liveSchedaHref = isReview || area !== 'scheda' ? null
+    : proposal && folderPatientId ? `/patients/${folderPatientId}/modules#quadro`
+      : selectedPatient?.modulesHref ?? null;
+  useEffect(() => {
+    if (!liveSchedaHref) return;
+    if (proposal) router.push(liveSchedaHref);
+    else router.replace(liveSchedaHref);
+  }, [liveSchedaHref, proposal, router]);
   const agendaLoading = livePatientLoading || checkupLoading;
   const agendaError = Boolean(livePatientError || checkupError);
   const agendaHasSnapshot = Boolean(livePatientRows && liveCheckupRows
@@ -520,43 +515,6 @@ export function Kree8ClinicalCockpit({
 
     return () => controller.abort();
   }, [area, isReview]);
-
-  useEffect(() => {
-    if (isReview) return;
-
-    if (livePatientLoading) {
-      setPatientState({ status: 'loading', patients: [] });
-      return;
-    }
-
-    if (livePatientError) {
-      setPatientState({ status: 'error', patients: [] });
-      return;
-    }
-
-    /* WUL-UIUX: ordina per aggiornamento piu recente (updatedAt, poi
-       createdAt) cosi la lista pazienti non esce in ordine di inserimento
-       IndexedDB e lo scanning "recenti" e possibile. */
-    const recentFirst = [...(livePatientRows ?? [])]
-      .sort((left, right) => {
-        const leftTime = new Date(left.updatedAt ?? left.createdAt ?? 0).getTime();
-        const rightTime = new Date(right.updatedAt ?? right.createdAt ?? 0).getTime();
-        return rightTime - leftTime;
-      });
-    const patients = mapPatientsForKree8(recentFirst);
-    setPatientState({ status: 'ready', patients });
-    setSelectedPatientId((current) => {
-      if (current && patients.some((patient) => patient.id === current)) return current;
-      if (initialPatientId) return initialPatientId;
-      return patients[0]?.id;
-    });
-  }, [
-    initialPatientId,
-    isReview,
-    livePatientError,
-    livePatientLoading,
-    livePatientRows,
-  ]);
 
   const patientNavMeta =
     isReview
@@ -714,7 +672,7 @@ export function Kree8ClinicalCockpit({
                   area={area}
                   filter={filter}
                   agendaBridge={agendaBridge}
-                  patientState={directoryPatientState}
+                  patientState={patientState}
                   agendaState={agendaState}
                   diaryState={diaryState}
                   worklistTodos={worklistTodos}

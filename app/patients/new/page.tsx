@@ -13,6 +13,7 @@ import {
     type ServicePrescriptionPriority,
 } from '@/lib/db';
 import { useRouter } from 'next/navigation';
+import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { AlertTriangle, CheckCircle2, FileSearch, FileSpreadsheet, FolderOpen } from 'lucide-react'; // manual CSV and folder entrypoints
 import { v4 as uuidv4 } from 'uuid';
 import PatientForm from '@/components/patient-form';
@@ -120,7 +121,8 @@ export default function NewPatientPage() {
             // DUPLICATE CHECK: Enforce uniqueness on Tax Code
             // We check manually here because the DB schema (historical reasons) might not have unique index
             if (data.taxCode) {
-                const existing = (await db.patients.filter((p) => p.taxCode === data.taxCode && p.identifierType === data.identifierType).toArray())[0];
+                const existing = (await readWorkspacePatientDirectory(db.getSessionReadSignal()))
+                    .find(patient => patient.taxCode === data.taxCode && patient.identifierType === data.identifierType);
                 if (existing) {
                     const { confirmed } = await confirm({
                         title: 'Scheda già esistente',
