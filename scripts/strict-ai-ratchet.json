@@ -389,9 +389,7 @@
   },
   "app/patients/new/page.tsx": {
     "eslint-disable-without-reason": 2,
-    "exact-optional-property-types": 4,
-    "no-explicit-any": 2,
-    "type-assertion": 2
+    "no-explicit-any": 2
   },
   "app/scales/page.tsx": {
     "no-unchecked-indexed-access": 2
@@ -727,9 +725,6 @@
   "components/patient-document-create.tsx": {
     "catch-discards-error": 4,
     "type-assertion": 3
-  },
-  "components/patient-document-import-review.tsx": {
-    "exact-optional-property-types": 1
   },
   "components/patient-edit-form.tsx": {
     "catch-discards-error": 2,
@@ -3396,12 +3391,6 @@
   "lib/domain/documents/document-decision-benchmark.ts": {
     "type-assertion": 1
   },
-  "lib/domain/documents/document-decision-review-view-model.test.ts": {
-    "no-unchecked-indexed-access": 2
-  },
-  "lib/domain/documents/document-decision-review-view-model.ts": {
-    "exact-optional-property-types": 1
-  },
   "lib/domain/documents/document-decision.test.ts": {
     "no-unchecked-indexed-access": 3
   },
@@ -3594,18 +3583,6 @@
   "lib/domain/documents/lab-report-parser.ts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 8
-  },
-  "lib/domain/documents/patient-document-decision.test.ts": {
-    "no-unchecked-indexed-access": 1
-  },
-  "lib/domain/documents/patient-document-decision.ts": {
-    "exact-optional-property-types": 5
-  },
-  "lib/domain/documents/patient-import-decision.test.ts": {
-    "no-unchecked-indexed-access": 1
-  },
-  "lib/domain/documents/patient-import-decision.ts": {
-    "exact-optional-property-types": 10
   },
   "lib/domain/documents/patient-review-queue-summary.test.ts": {
     "exact-optional-property-types": 1,
