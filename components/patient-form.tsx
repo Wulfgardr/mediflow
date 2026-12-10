@@ -1,14 +1,12 @@
 'use client';
 import { ALLERGY_SEVERITY_LABELS } from '@/lib/patient-allergies';
-import { patientDisplayName, IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
+import { IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
 
-import { formatCountLabel } from '@/lib/format-count';
 import styles from './clinical-register.module.css';
-import PrivacyBlur from './privacy-blur';
-import { useRef, useState } from 'react';
-import { useForm, useFieldArray, Control, Controller, FieldErrors, UseFormRegister, UseFormSetValue, UseFormWatch, type DefaultValues } from 'react-hook-form';
+import { useRef, useState, type ReactNode } from 'react';
+import { useForm, useFieldArray, useWatch, Control, Controller, FieldErrors, UseFormRegister, UseFormSetValue, type DefaultValues, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Save, Phone, HeartHandshake, Activity, Plus, Trash2, AlertTriangle, Calendar, ChevronDown } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import ICDAutocomplete from '@/components/icd-autocomplete';
 import { WhoCodeCheck } from '@/components/who-code-check';
 
@@ -24,257 +22,180 @@ interface PatientFormProps {
     onSubmit: (data: PatientFormValues) => Promise<void>;
     isSubmitting?: boolean;
     isEditMode?: boolean;
-
     disabled?: boolean;
+    thresholdStart?: ReactNode;
 }
 
-const FORM_SECTION_CLASS = styles.patientSection;
-
-const FORM_TITLE_CLASS = 'flex items-center gap-3';
+type DiagnosisSystem = 'ICD-9' | 'ICD-10' | 'ICD-11';
+const diagnosisSystem = (value: string | undefined): DiagnosisSystem => value === 'ICD-9' || value === 'ICD-10' ? value : 'ICD-11';
 
 const FORM_LABEL_CLASS = 'mf-field-label';
-
 const FORM_INPUT_CLASS = 'mf-input';
 
-function DiagnosesFieldArray({ control, register, errors, setValue, watch }: { control: Control<PatientFormValues>, register: UseFormRegister<PatientFormValues>, errors: FieldErrors<PatientFormValues>, setValue: UseFormSetValue<PatientFormValues>, watch: UseFormWatch<PatientFormValues> }) {
-    const { fields, append, remove } = useFieldArray({
-        control,
-        name: "diagnoses"
-    });
-
-    return (
-        <div className="space-y-4">
-            {fields.length === 0 && (
-                <div className="mf-section mf-section-tight flex flex-col items-center justify-center py-8 px-6 border-dashed text-center">
-                    <Activity className="w-7 h-7 mb-2" style={{ color: 'var(--lume-ink-muted)' }} />
-                    <p className="text-sm font-medium" style={{ color: 'var(--lume-ink-muted)' }}>Nessuna diagnosi registrata.</p>
-                </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4">
-                {fields.map((field, index) => (
-                    <div key={field.id} className="diagnosis-form-card mf-section mf-section-tight relative group">
-                        <button
-                            type="button"
-                            onClick={() => remove(index)}
-                            className="absolute -right-2 -top-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity mf-btn-secondary p-2 z-10"
-                            aria-label="Rimuovi diagnosi"
-                        >
-                            <Trash2 className="w-4 h-4" />
-                        </button>
-
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-[7rem_9rem_minmax(0,1fr)] md:items-start">
-                            <div className="w-full min-w-0">
-                                <p className="mf-field-label">Sistema</p>
-                                {(() => {
-                                    const sys = watch(`diagnoses.${index}.system`) || 'ICD-11';
-                                    const isV11 = sys === 'ICD-11';
-                                    return (
-                                        <div className={`diagnosis-system-pill patient-code-pill ${isV11 ? 'patient-code-pill-primary' : 'patient-code-pill-plum'} w-full justify-center text-xs font-semibold`}>
-                                            {sys}
-                                        </div>
-                                    );
-                                })()}
-                                <input type="hidden" {...register(`diagnoses.${index}.system`)} />
-                            </div>
-
-                            <div className="w-full min-w-0">
-                                <label className="mf-field-label" htmlFor={`diagnosis-${field.id}-code`}>Codice</label>
-                                <input
-                                    id={`diagnosis-${field.id}-code`}
-                                    {...register(`diagnoses.${index}.code`)}
-                                    readOnly={!!watch(`diagnoses.${index}.canonicalUri`)}
-                                    placeholder="Es. 8A80.0"
-                                    className="mf-input mf-input-sm lume-code"
-                                    aria-invalid={!!errors.diagnoses?.[index]?.code}
-                                />
-                            </div>
-
-                            <div className="flex-1 w-full min-w-0">
-                                <label className="mf-field-label" htmlFor={`diagnosis-${field.id}-search`}>Diagnosi o ricerca clinica</label>
-                                <div className="relative">
-                                    <ICDAutocomplete
-                                        inputId={`diagnosis-${field.id}-search`}
-                                        value={{
-                                            code: watch(`diagnoses.${index}.code`) || "",
-                                            description: watch(`diagnoses.${index}.description`) || "",
-                                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                            system: (watch(`diagnoses.${index}.system`) as any) || "ICD-11",
-                                            canonicalUri: watch(`diagnoses.${index}.canonicalUri`),
-                                            reference: watch(`diagnoses.${index}.reference`),
-                                        }}
-                                        onChange={(val) => {
-                                            // user edits must update the unsaved-navigation guard.
-                                            setValue(`diagnoses.${index}.code`, val.code, { shouldDirty: true });
-                                            setValue(`diagnoses.${index}.description`, val.description, { shouldDirty: true });
-                                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                            setValue(`diagnoses.${index}.system`, val.system as any, { shouldDirty: true });
-                                            // replacement/free text also clears an old WHO association.
-                                            setValue(`diagnoses.${index}.canonicalUri`, val.canonicalUri, { shouldDirty: true });
-                                            setValue(`diagnoses.${index}.reference`, val.reference, { shouldDirty: true });
-                                        }}
-                                    />
-                                    <input type="hidden" {...register(`diagnoses.${index}.description`)} />
-                                </div>
-                                {/* persisted URI remains inspectable after a fresh read. */}
-                                {watch(`diagnoses.${index}.canonicalUri`) && <details className="mt-2 text-xs break-words">
-                                    <summary>Riferimento della selezione WHO</summary>
-                                    <p>{watch(`diagnoses.${index}.canonicalUri`)}</p>
-                                    <p>Per cambiare codice, sostituisci o cancella la selezione nella ricerca.</p>
-                                </details>}
-                                {errors.diagnoses?.[index]?.description && (
-                                    <span className="mf-field-error block">Campo obbligatorio</span>
-                                )}
-                                {(watch(`diagnoses.${index}.system`) || 'ICD-11') === 'ICD-11' && Boolean(watch(`diagnoses.${index}.code`)) && (
-                                    <WhoCodeCheck
-                                        key={`${watch(`diagnoses.${index}.code`)}-${watch(`diagnoses.${index}.reference`)?.releaseId ?? '2026-01'}`}
-                                        code={watch(`diagnoses.${index}.code`) || ''}
-                                        release={watch(`diagnoses.${index}.reference`)?.releaseId ?? '2026-01'}
-                                    />
-                                )}
-                            </div>
-                        </div>
-
-                        {/* existing diagnosis dates belong to the displayed snapshot. */}
-                        <input type="hidden" {...register(`diagnoses.${index}.date`)} />
-                    </div>
-                ))}
-            </div>
-
-            <button
-                type="button"
-                onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })}
-                className="mf-btn-secondary w-full md:w-auto"
-            >
-                <Plus className="w-4 h-4" />
-                Aggiungi diagnosi
-            </button>
-        </div>
-    );
+function Required() {
+    return <span className={styles.required}>*</span>;
 }
 
-function AllergiesFieldArray({ control, register, errors }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues> }) {
-    const { fields, append, remove } = useFieldArray({ control, name: 'allergies' });
-    return <section aria-labelledby="patient-allergies-title" className="space-y-4">
-        <h4 id="patient-allergies-title">Allergie</h4>
-        {fields.length === 0 ? <p className="type-meta">Nessuna allergia registrata</p> : null}
-        {fields.map((field, index) => <div key={field.id} className="grid grid-cols-1 gap-4 border-b pb-4 md:grid-cols-2" style={{ borderColor: 'var(--lume-line)' }}>
-            <div>
-                <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-substance`}>Sostanza *</label>
-                <input id={`allergy-${field.id}-substance`} {...register(`allergies.${index}.substance`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.substance} />
-                {errors.allergies?.[index]?.substance ? <p role="alert">{errors.allergies[index]?.substance?.message}</p> : null}
-            </div>
-            <div>
-                <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-reaction`}>Reazione</label>
-                <input id={`allergy-${field.id}-reaction`} {...register(`allergies.${index}.reaction`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.reaction} />
-                {errors.allergies?.[index]?.reaction ? <p role="alert">{errors.allergies[index]?.reaction?.message}</p> : null}
-            </div>
-            <div>
-                <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-severity`}>Gravità della reazione</label>
-                <select id={`allergy-${field.id}-severity`} {...register(`allergies.${index}.severity`, { setValueAs: value => value || undefined })} className={FORM_INPUT_CLASS}>
-                    <option value="">Non indicata</option>
-                    {Object.entries(ALLERGY_SEVERITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-            </div>
-            <button type="button" onClick={() => remove(index)} className="ui-btn-secondary self-end" aria-label={`Rimuovi allergia ${index + 1}`}>Rimuovi allergia</button>
-        </div>)}
-        <button type="button" onClick={() => append({ substance: '' })} disabled={fields.length >= 100} className="ui-btn-secondary">Aggiungi allergia</button>
-        {errors.allergies?.root?.message ? <p role="alert">{errors.allergies.root.message}</p> : null}
+function SectionHeading({ id, title, action }: { id: string; title: string; action?: ReactNode }) {
+    return <div className={styles.patientSectionHead}>
+        <h3 id={id}>{title}</h3>
+        {action}
+    </div>;
+}
+
+function PatientBirthAgeHint({ control }: { control: Control<PatientFormValues> }) {
+    const [taxCode, identifierType, birthDate, birthDatePrecision, birthYear] = useWatch({
+        control,
+        name: ['taxCode', 'identifierType', 'birthDate', 'birthDatePrecision', 'birthYear'],
+    });
+    const ageLabel = patientAgeLabel({ taxCode, identifierType: identifierType ?? 'cf', birthDate, birthDatePrecision: birthDatePrecision ?? 'unknown', birthYear });
+    return ageLabel ? <p className={styles.ageHint}>{ageLabel}</p> : null;
+}
+
+function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onRemove }: {
+    index: number;
+    fieldId: string;
+    control: Control<PatientFormValues>;
+    register: UseFormRegister<PatientFormValues>;
+    errors: FieldErrors<PatientFormValues>;
+    setValue: UseFormSetValue<PatientFormValues>;
+    onRemove: () => void;
+}) {
+    const [code, description, storedSystem, canonicalUri, reference] = useWatch({
+        control,
+        name: [`diagnoses.${index}.code`, `diagnoses.${index}.description`, `diagnoses.${index}.system`, `diagnoses.${index}.canonicalUri`, `diagnoses.${index}.reference`],
+    });
+    const system = diagnosisSystem(storedSystem);
+    const release = reference?.releaseId ?? '2026-01';
+    return <div className={styles.patientRow} data-row="diagnosis">
+        <div className="min-w-0">
+            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{system}</span></label>
+            <input
+                id={`diagnosis-${fieldId}-code`}
+                {...register(`diagnoses.${index}.code`)}
+                readOnly={!!canonicalUri}
+                placeholder="Es. 8A80.0"
+                className="mf-input lume-code"
+                aria-invalid={!!errors.diagnoses?.[index]?.code}
+            />
+            <input type="hidden" {...register(`diagnoses.${index}.system`)} />
+        </div>
+        <div className="min-w-0">
+            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-search`}>Diagnosi o ricerca clinica</label>
+            <ICDAutocomplete
+                inputId={`diagnosis-${fieldId}-search`}
+                value={{ code: code || '', description: description || '', system, canonicalUri, reference }}
+                onChange={(val) => {
+                    setValue(`diagnoses.${index}.code`, val.code, { shouldDirty: true });
+                    setValue(`diagnoses.${index}.description`, val.description, { shouldDirty: true });
+                    setValue(`diagnoses.${index}.system`, diagnosisSystem(val.system), { shouldDirty: true });
+                    setValue(`diagnoses.${index}.canonicalUri`, val.canonicalUri, { shouldDirty: true });
+                    setValue(`diagnoses.${index}.reference`, val.reference, { shouldDirty: true });
+                }}
+            />
+            <input type="hidden" {...register(`diagnoses.${index}.description`)} />
+            {canonicalUri && <details className={`${styles.rowDetails} type-meta`}>
+                <summary>Riferimento della selezione WHO</summary>
+                <p>{canonicalUri}</p>
+                <p>Per cambiare codice, sostituisci o cancella la selezione nella ricerca.</p>
+            </details>}
+            {errors.diagnoses?.[index]?.description && <span className="mf-field-error block">Campo obbligatorio</span>}
+            {system === 'ICD-11' && Boolean(code) && <WhoCodeCheck key={`${code}-${release}`} code={code || ''} release={release} />}
+        </div>
+        <button type="button" onClick={onRemove} className="mf-button-icon" aria-label="Rimuovi diagnosi">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <input type="hidden" {...register(`diagnoses.${index}.date`)} />
+    </div>;
+}
+
+function DiagnosesSection({ control, register, errors, setValue }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues>; setValue: UseFormSetValue<PatientFormValues> }) {
+    const { fields, append, remove } = useFieldArray({ control, name: 'diagnoses' });
+    return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
+        <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
+            <button type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
+        } />
+        {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna diagnosi registrata.</p> : <div className={styles.patientRows}>
+            {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} onRemove={() => remove(index)} />)}
+        </div>}
     </section>;
 }
 
-function CheckupsFieldArray({ control, register, errors }: { control: Control<PatientFormValues>, register: UseFormRegister<PatientFormValues>, errors: FieldErrors<PatientFormValues> }) {
-    const { fields, append, remove: removeField } = useFieldArray({
-        control,
-        name: "checkups",
-        /* RHF row keys must not shadow persisted checkup IDs. */
-        keyName: "formKey",
-    });
-
-    return (
-        <div className="space-y-4">
-            {fields.length === 0 && (
-                <div className="mf-section mf-section-tight flex flex-col items-center justify-center py-8 px-6 border-dashed text-center">
-                    <Calendar className="w-7 h-7 mb-2" style={{ color: 'var(--lume-ink-muted)' }} />
-                    <p className="text-sm font-medium" style={{ color: 'var(--lume-ink-muted)' }}>Nessun passaggio programmato.</p>
-                    <p className="mt-1 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>Pianifica PRIAMO, valutazioni, visite o follow-up.</p>
-                </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4">
-                {fields.map((field, index) => (
-                    <div key={field.formKey} className="mf-section mf-section-tight relative group">
-                        <button
-                            type="button"
-                            onClick={() => removeField(index)}
-                            className="absolute -right-2 -top-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity mf-btn-secondary p-2 z-10"
-                            aria-label="Rimuovi pianificazione"
-                        >
-                            <Trash2 className="w-4 h-4" />
-                        </button>
-
-                        <div className="flex flex-col md:flex-row gap-5 items-end">
-                            <div className="w-full md:w-40 shrink-0">
-                                <label className="mf-field-label" htmlFor={`checkup-${field.id}-date`}>Data prevista</label>
-                                <input
-                                    type="date"
-                                    id={`checkup-${field.id}-date`}
-                                    {...register(`checkups.${index}.date`)}
-                                    className="mf-input mf-input-sm dark:[color-scheme:dark]"
-                                    aria-invalid={!!errors.checkups?.[index]?.date}
-                                />
-                            </div>
-
-                            <div className="flex-1 w-full">
-                                <label className="mf-field-label" htmlFor={`checkup-${field.id}-title`}>Prossimo passaggio</label>
-                                <input
-                                    id={`checkup-${field.id}-title`}
-                                    {...register(`checkups.${index}.title`)}
-                                    placeholder="Es. PRIAMO, valutazione ADL, visita programmata, ECG..."
-                                    className="mf-input mf-input-sm"
-                                    aria-invalid={!!errors.checkups?.[index]?.title}
-                                />
-                            </div>
-                        </div>
-                        <div className="mt-4">
-                            <label className="mf-field-label" htmlFor={`checkup-${field.id}-notes`}>Note operative</label>
-                            <textarea
-                                id={`checkup-${field.id}-notes`}
-                                {...register(`checkups.${index}.notes`)}
-                                placeholder="Materiali, scale da somministrare, contesto utile per il prossimo passaggio..."
-                                rows={2}
-                                className="mf-input resize-y leading-relaxed"
-                            />
-                        </div>
-
-                        <input type="hidden" {...register(`checkups.${index}.id`)} />
-                        <input type="hidden" {...register(`checkups.${index}.status`)} />
-                        <input type="hidden" {...register(`checkups.${index}.source`)} />
+function AllergiesSection({ control, register, errors }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues> }) {
+    const { fields, append, remove } = useFieldArray({ control, name: 'allergies' });
+    return <section aria-labelledby="patient-allergies-title" className={styles.patientSection}>
+        <SectionHeading id="patient-allergies-title" title="Allergie" action={
+            <button type="button" onClick={() => append({ substance: '' })} disabled={fields.length >= 100} className="mf-button-text">Aggiungi allergia</button>
+        } />
+        {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna allergia registrata.</p> : <div className={styles.patientRows}>
+            {fields.map((field, index) => <div key={field.id} className={styles.patientRow} data-row="allergy">
+                <div className={styles.patientRowFields}>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-substance`}>Sostanza <Required /></label>
+                        <input id={`allergy-${field.id}-substance`} {...register(`allergies.${index}.substance`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.substance} />
+                        {errors.allergies?.[index]?.substance ? <p className="mf-field-error" role="alert">{errors.allergies[index]?.substance?.message}</p> : null}
                     </div>
-                ))}
-            </div>
-
-            <button
-                type="button"
-                onClick={() => append({ date: new Date(), title: '', notes: '', status: 'pending', source: 'manual' })}
-                className="mf-btn-secondary w-full md:w-auto"
-            >
-                <Plus className="w-4 h-4" />
-                Aggiungi passaggio
-            </button>
-        </div>
-    );
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-reaction`}>Reazione</label>
+                        <input id={`allergy-${field.id}-reaction`} {...register(`allergies.${index}.reaction`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.reaction} />
+                        {errors.allergies?.[index]?.reaction ? <p className="mf-field-error" role="alert">{errors.allergies[index]?.reaction?.message}</p> : null}
+                    </div>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-severity`}>Gravità della reazione</label>
+                        <select id={`allergy-${field.id}-severity`} {...register(`allergies.${index}.severity`, { setValueAs: value => value || undefined })} className={FORM_INPUT_CLASS}>
+                            <option value="">Non indicata</option>
+                            {Object.entries(ALLERGY_SEVERITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                    </div>
+                </div>
+                <button type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label={`Rimuovi allergia ${index + 1}`}>
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+            </div>)}
+        </div>}
+        {errors.allergies?.root?.message ? <p className="mf-field-error" role="alert">{errors.allergies.root.message}</p> : null}
+    </section>;
 }
 
-export default function PatientForm({ defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false }: PatientFormProps) {
-    /* useForm caches defaults; its comparison baseline must share that lifetime. */
+function CheckupsSection({ control, register, errors }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues> }) {
+    const { fields, append, remove } = useFieldArray({ control, name: 'checkups', keyName: 'formKey' });
+    return <section id="pianificazione" aria-labelledby="patient-section-checkups" className={styles.patientSection}>
+        <SectionHeading id="patient-section-checkups" title="Prossimi passaggi" action={
+            <button type="button" onClick={() => append({ date: new Date(), title: '', notes: '', status: 'pending', source: 'manual' })} className="mf-button-text">Aggiungi passaggio</button>
+        } />
+        {fields.length === 0 ? <p className={styles.emptyLine}>Nessun passaggio programmato.</p> : <div className={styles.patientRows}>
+            {fields.map((field, index) => <div key={field.formKey} className={styles.patientRow} data-row="checkup">
+                <div className={styles.checkupFields}>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-date`}>Data prevista</label>
+                        <input type="date" id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
+                    </div>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-title`}>Prossimo passaggio</label>
+                        <input id={`checkup-${field.id}-title`} {...register(`checkups.${index}.title`)} placeholder="Es. PRIAMO, valutazione ADL, visita programmata, ECG..." className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.title} />
+                    </div>
+                    <div className={`min-w-0 ${styles.spanAll}`}>
+                        <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-notes`}>Note operative</label>
+                        <textarea id={`checkup-${field.id}-notes`} {...register(`checkups.${index}.notes`)} placeholder="Materiali, scale da somministrare, contesto utile per il prossimo passaggio..." rows={2} className={`${FORM_INPUT_CLASS} resize-y`} />
+                    </div>
+                </div>
+                <button type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label="Rimuovi pianificazione">
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <input type="hidden" {...register(`checkups.${index}.id`)} />
+                <input type="hidden" {...register(`checkups.${index}.status`)} />
+                <input type="hidden" {...register(`checkups.${index}.source`)} />
+            </div>)}
+        </div>}
+    </section>;
+}
+
+export default function PatientForm({ defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
     const submittingRef = useRef(false);
-    const { register, control, handleSubmit, setValue, watch, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        resolver: zodResolver(formSchema) as any,
-        // HTML dates are strings; the existing resolver returns Date objects.
+    const { register, control, handleSubmit, setValue, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
+        resolver: zodResolver(formSchema) as unknown as Resolver<PatientFormValues>,
         defaultValues: formattedDefaults as unknown as DefaultValues<PatientFormValues>,
     });
     const submitting = isSubmitting || formSubmitting;
@@ -285,37 +206,20 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
         try { await onSubmit(data); } finally { submittingRef.current = false; }
     };
 
-    // eslint-disable-next-line react-hooks/incompatible-library
-    const currentStatus = watch('monitoringProfile');
+    const [currentStatus, watchedIdentifierType, watchedPrecision] = useWatch({ control, name: ['monitoringProfile', 'identifierType', 'birthDatePrecision'] });
     const initialStatus = formattedDefaults?.monitoringProfile || 'taken_in_charge';
     const hasStatusChanged = currentStatus !== initialStatus;
-
-    const watchedTaxCode = watch('taxCode');
-    const watchedBirthDate = watch('birthDate');
-    const identifierType = watch('identifierType') ?? 'cf';
-    const birthPrecision = watch('birthDatePrecision') ?? 'unknown';
-    const ageLabel = patientAgeLabel({ taxCode: watch('taxCode'), identifierType, birthDate: watch('birthDate'), birthDatePrecision: birthPrecision, birthYear: watch('birthYear') });
+    const identifierType = watchedIdentifierType ?? 'cf';
+    const birthPrecision = watchedPrecision ?? 'unknown';
 
     return (
-        <form onSubmit={handleSubmit(submitOnce)} className={`${styles.register} ${styles.review} ${styles.patientForm}`}>
-            {/* freeze a pending/partial plan instead of accepting ignored edits. */}
-            <fieldset disabled={disabled || submitting} className="min-w-0">
-            <div className={styles.patientFormLayout}><div className={styles.patientFields}>
-
-            {/* Personal Info Section */}
-            <div className={FORM_SECTION_CLASS}>
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 graphite-divider pt-3 pb-5 mb-2">
-                    <div className="flex items-center gap-4">
-
-                        <div>
-                            <h3 className={FORM_TITLE_CLASS}>Profilo paziente</h3>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="space-y-1">
-                        <label className={FORM_LABEL_CLASS} htmlFor="patient-firstName">Nome <span className="text-[color:var(--lume-signal-critical)]">*</span></label>
+        <form onSubmit={handleSubmit(submitOnce)} className={styles.patientForm}>
+            <fieldset disabled={disabled || submitting} className={styles.patientFields}>
+            <section aria-labelledby="patient-section-identity" className={styles.patientSection}>
+                <SectionHeading id="patient-section-identity" title="Anagrafica" />
+                <div className={styles.patientGrid}>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor="patient-firstName">Nome <Required /></label>
                         <input
                             id="patient-firstName"
                             aria-invalid={!!errors.firstName}
@@ -326,9 +230,8 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
                         />
                         {errors.firstName && <p id="patient-firstName-error" className="mf-field-error" role="alert">{errors.firstName.message}</p>}
                     </div>
-
-                    <div className="space-y-1">
-                        <label className={FORM_LABEL_CLASS} htmlFor="patient-lastName">Cognome <span className="text-[color:var(--lume-signal-critical)]">*</span></label>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor="patient-lastName">Cognome <Required /></label>
                         <input
                             id="patient-lastName"
                             aria-invalid={!!errors.lastName}
@@ -339,253 +242,127 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
                         />
                         {errors.lastName && <p id="patient-lastName-error" className="mf-field-error" role="alert">{errors.lastName.message}</p>}
                     </div>
-
-                    <div className="space-y-1">
+                    <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor="patient-identifierType">Identificativo</label>
                         <select id="patient-identifierType" {...register('identifierType', { onChange: event => {
                             if (event.target.value === 'none') setValue('taxCode', '', { shouldDirty: true });
                         } })} className={FORM_INPUT_CLASS}>
                             {IDENTIFIER_TYPES.map(type => <option key={type} value={type}>{IDENTIFIER_LABELS[type]}</option>)}
                         </select>
+                    </div>
+                    <div className="min-w-0">
                         {identifierType !== 'none' && <>
-                            <label className={`${FORM_LABEL_CLASS} mt-4 block`} htmlFor="patient-taxCode">{IDENTIFIER_LABELS[identifierType]}</label>
+                            <label className={FORM_LABEL_CLASS} htmlFor="patient-taxCode">{IDENTIFIER_LABELS[identifierType]}</label>
                             <input id="patient-taxCode" aria-invalid={!!errors.taxCode} {...register('taxCode')} className={FORM_INPUT_CLASS} maxLength={['cf', 'stp', 'eni'].includes(identifierType) ? 16 : 128} />
                         </>}
                         {errors.taxCode && <p className="mf-field-error" role="alert">{errors.taxCode.message}</p>}
                     </div>
-                    <div className="space-y-1">
-                        {/* La precisione segue ciò che si compila: data → esatta, solo anno → stima,
-                            nulla → sconosciuta. Nessuna scelta preliminare da fare. */}
-                        {birthPrecision !== 'estimated' ? <>
-                            <label className={FORM_LABEL_CLASS} htmlFor="patient-birthDate">Data di nascita</label>
-                            <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
-                                setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
-                            } })} className={FORM_INPUT_CLASS} />
-                        </> : <>
-                            <label className={FORM_LABEL_CLASS} htmlFor="patient-birthYear">Anno di nascita stimato</label>
-                            <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />
-                        </>}
-                        <label className="flex min-h-11 items-center gap-2 text-sm">
-                            <input type="checkbox" checked={birthPrecision === 'estimated'} onChange={event => {
-                                setValue('birthDate', '', { shouldDirty: true });
-                                setValue('birthYear', null, { shouldDirty: true });
-                                setValue('birthDatePrecision', event.target.checked ? 'estimated' : 'unknown', { shouldDirty: true });
-                            }} />
-                            Conosco solo l’anno
-                        </label>
-                        {ageLabel && <p>{ageLabel}</p>}
+                    <div className={`min-w-0 ${styles.spanAll}`}>
+                        {birthPrecision !== 'estimated' ? <label className={FORM_LABEL_CLASS} htmlFor="patient-birthDate">Data di nascita</label>
+                            : <label className={FORM_LABEL_CLASS} htmlFor="patient-birthYear">Anno di nascita stimato</label>}
+                        <div className={styles.birthRow}>
+                            {birthPrecision !== 'estimated'
+                                ? <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
+                                    setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
+                                } })} className={FORM_INPUT_CLASS} />
+                                : <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />}
+                            <label className={styles.choice}>
+                                <input type="checkbox" checked={birthPrecision === 'estimated'} onChange={event => {
+                                    setValue('birthDate', '', { shouldDirty: true });
+                                    setValue('birthYear', null, { shouldDirty: true });
+                                    setValue('birthDatePrecision', event.target.checked ? 'estimated' : 'unknown', { shouldDirty: true });
+                                }} />
+                                Conosco solo l’anno
+                            </label>
+                            <PatientBirthAgeHint control={control} />
+                        </div>
                         {errors.birthDate && <p className="mf-field-error" role="alert">{errors.birthDate.message}</p>}
                         {errors.birthYear && <p className="mf-field-error" role="alert">{errors.birthYear.message}</p>}
                     </div>
                 </div>
-            </div>
+            </section>
 
-            {/* Contact Info Section */}
-            <div className={FORM_SECTION_CLASS}>
-                <div className="flex items-center gap-4 graphite-divider pt-3 pb-5 mb-2">
-
-                    <div>
-                        <h3 className={FORM_TITLE_CLASS}>Contatti e recapiti</h3>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="space-y-1">
-                        <label className={FORM_LABEL_CLASS} htmlFor="patient-address">Indirizzo di residenza</label>
-                        <input
-                            id="patient-address"
-                            {...register('address')}
-                            className={FORM_INPUT_CLASS}
-                            placeholder="Es. Via Roma 1, Milano"
-                        />
-                    </div>
-
-                    <div className="space-y-1">
+            <section aria-labelledby="patient-section-contacts" className={styles.patientSection}>
+                <SectionHeading id="patient-section-contacts" title="Recapiti" />
+                <div className={styles.patientGrid}>
+                    <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor="patient-phone">Cellulare / Telefono</label>
-                        <div className="relative">
-                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--lume-ink-muted)' }} />
-                            <input
-                                id="patient-phone"
-                                {...register('phone')}
-                                className={FORM_INPUT_CLASS}
-                                style={{ paddingLeft: '2.75rem' }}
-                                placeholder="Es. +39 333 1234567"
-                            />
-                        </div>
+                        <input id="patient-phone" {...register('phone')} className={FORM_INPUT_CLASS} placeholder="Es. +39 333 1234567" />
                     </div>
-
-                    <div className="col-span-full space-y-1">
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor="patient-address">Indirizzo di residenza</label>
+                        <input id="patient-address" {...register('address')} className={FORM_INPUT_CLASS} placeholder="Es. Via Roma 1, Milano" />
+                    </div>
+                    <div className={`min-w-0 ${styles.spanAll}`}>
                         <label className={FORM_LABEL_CLASS} htmlFor="patient-caregiver">Caregiver</label>
-                        <div className="relative">
-                            <HeartHandshake className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--lume-accent)' }} />
-                            <input
-                                id="patient-caregiver"
-                                {...register('caregiver')}
-                                className={`${FORM_INPUT_CLASS} pl-11`}
-                                placeholder="Es. Maria Rossi, figlia, +39..."
-                            />
-                        </div>
+                        <input id="patient-caregiver" {...register('caregiver')} className={FORM_INPUT_CLASS} placeholder="Es. Maria Rossi, figlia, +39..." />
                     </div>
                 </div>
-            </div>
+            </section>
 
-            {/* Diagnosi & Patologie */}
-            <div className={`${FORM_SECTION_CLASS} diagnosis-section-card`}>
-                <div className="flex items-center gap-4 graphite-divider pt-3 pb-5 mb-2">
-                    <div className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--lume-signal-critical) 10%, transparent)' }}>
-                        <Activity className="w-5 h-5" style={{ color: 'var(--lume-signal-critical)' }} />
+            <section aria-labelledby="patient-section-care" className={styles.patientSection}>
+                <SectionHeading id="patient-section-care" title="Presa in carico" />
+                <div className={styles.patientGrid}>
+                    <div className="min-w-0">
+                        <label className={FORM_LABEL_CLASS} htmlFor="patient-monitoringProfile">Tipo di presa in carico</label>
+                        <select id="patient-monitoringProfile" {...register('monitoringProfile')} className="mf-input">
+                            <option value="taken_in_charge">Continuativa</option>
+                            <option value="extemporaneous">Episodica</option>
+                        </select>
                     </div>
-                    <div>
-                        <h3 className={FORM_TITLE_CLASS}>Diagnosi e problemi attivi</h3>
-                    </div>
-                </div>
-
-                <DiagnosesFieldArray register={register} control={control} errors={errors} setValue={setValue} watch={watch} />
-            </div>
-
-            {/* Pianificazione operativa */}
-            {/* WUL-678: stable anchor for the existing follow-up planner. */}
-            <div id="pianificazione" className={FORM_SECTION_CLASS}>
-                <div className="flex items-center gap-4 graphite-divider pt-3 pb-5 mb-2">
-
-                    <div>
-                        <h3 className={FORM_TITLE_CLASS}>Prossimi passaggi</h3>
-                        <p className="mt-1 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>PRIAMO, valutazioni, visite programmate, follow-up.</p>
-                    </div>
-                </div>
-                <CheckupsFieldArray register={register} control={control} errors={errors} />
-            </div>
-
-            <div className={FORM_SECTION_CLASS}>
-                <div className="flex items-center gap-4 graphite-divider pt-3 pb-5 mb-2">
-
-                    <div>
-                        <h3 className={FORM_TITLE_CLASS}>Esenzioni</h3>
-                    </div>
-                </div>
-
-                <div className="mf-section mf-section-tight border-dashed">
-                    <Controller
-                        name="exemptions"
-                        control={control}
-                        render={({ field }) => (
-                            <ExemptionSelector
-                                value={Array.isArray(field.value) ? field.value : []}
-                                onChange={field.onChange}
-                            />
-                        )}
-                    />
-                    <div className="mt-3 mf-alert mf-alert-warning text-xs" role="note">
-                        <span className="inline-flex items-start gap-2">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                            I codici selezionati verranno salvati in modo cifrato nella scheda del paziente.
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <div className={FORM_SECTION_CLASS}>
-                <div className="flex items-center gap-4 graphite-divider pt-3 pb-5 mb-2">
-
-                    <div>
-                        <h3 className={FORM_TITLE_CLASS}>Inquadramento clinico</h3>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-8">
-                    <div className="mf-section mf-section-tight flex flex-col md:flex-row gap-8">
-                        <div className="flex items-center gap-4 px-2">
-                            <input
-                                type="checkbox"
-                                id="adi"
-                                {...register('isAdi')}
-                                className="peer h-5 w-5 rounded-md cursor-pointer"
-                                style={{ accentColor: 'var(--lume-accent)' }}
-                            />
-                            <label htmlFor="adi" className="mf-choice-target flex-col !items-start justify-center font-semibold cursor-pointer select-none" style={{ color: 'var(--lume-ink)' }}>
-                                Paziente in ADI
-                                <span className="block text-xs font-normal" style={{ color: 'var(--lume-ink-muted)' }}>Assistenza Domiciliare Integrata</span>
-                            </label>
-                        </div>
-
-                        <div className="flex-1 space-y-2">
-                            <label className={FORM_LABEL_CLASS} htmlFor="patient-monitoringProfile">Tipo di presa in carico</label>
-                            <div className="relative">
-                                <select
-                                    id="patient-monitoringProfile"
-                                    {...register('monitoringProfile')}
-                                    className={`mf-input appearance-none cursor-pointer pr-10 font-semibold ${currentStatus === 'taken_in_charge' ? 'graphite-chip-tone-success' : 'graphite-chip-tone-warning'}`}
-                                >
-                                    <option value="taken_in_charge">Continuativa</option>
-                                    <option value="extemporaneous">Episodica</option>
-                                </select>
-                                <div className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2">
-                                    <ChevronDown className="h-4 w-4" style={{ color: 'var(--lume-ink-muted)' }} />
-                                </div>
-                            </div>
-
-                            {hasStatusChanged && isEditMode && (
-                                <div className="animate-in fade-in slide-in-from-top-2 pt-2">
-                                    <label htmlFor="patient-statusReason" className="mf-field-label flex items-center gap-1.5">
-                                        <AlertTriangle className="w-3.5 h-3.5" style={{ color: 'var(--lume-signal-warning)' }} />
-                                        Motivo cambio stato (obbligatorio)
-                                    </label>
-                                    <textarea
-                                        id="patient-statusReason"
-                                        {...register('statusReason')}
-                                        required
-                                        className="mf-input resize-y leading-relaxed"
-                                        placeholder="Specificare il motivo del cambio di profilo (es. trasferimento, fine cure…)"
-                                        rows={2}
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    <AllergiesFieldArray control={control} register={register} errors={errors} />
-
-                    <div className="space-y-1">
-                        <label className={FORM_LABEL_CLASS} htmlFor="patient-notes">Note cliniche e contesto</label>
+                    <label className={`${styles.choice} ${styles.adiChoice}`} htmlFor="adi">
+                        <input type="checkbox" id="adi" {...register('isAdi')} />
+                        <span>In ADI <span className="type-meta">Assistenza domiciliare integrata</span></span>
+                    </label>
+                    {hasStatusChanged && isEditMode && <div className={`min-w-0 ${styles.spanAll}`}>
+                        <label htmlFor="patient-statusReason" className={FORM_LABEL_CLASS}>Motivo cambio stato (obbligatorio)</label>
                         <textarea
-                            id="patient-notes"
-                            {...register('notes')}
-                            className={`${FORM_INPUT_CLASS} min-h-[140px] leading-relaxed`}
-                            placeholder="Informazioni utili, contesto familiare, accessi, preferenze del paziente..."
+                            id="patient-statusReason"
+                            {...register('statusReason')}
+                            required
+                            className={`${FORM_INPUT_CLASS} resize-y`}
+                            placeholder="Specificare il motivo del cambio di profilo (es. trasferimento, fine cure…)"
+                            rows={2}
                         />
-                    </div>
+                    </div>}
                 </div>
-            </div>
+            </section>
 
-            </div>
-            <aside className={styles.patientSummary} aria-label="Riepilogo del modulo" data-testid="patient-form-summary">
-                <h3>Riepilogo del modulo</h3>
-                <p className={styles.previewName}><PrivacyBlur>{patientDisplayName({ firstName: watch('firstName'), lastName: watch('lastName') }) || 'Nome da completare'}</PrivacyBlur></p>
-                <p className={styles.muted}>{disabled ? 'Compilazione sospesa: verifica l’esito prima di continuare.' : isEditMode ? 'Dati del modulo aperto. Le modifiche richiedono il salvataggio.' : 'Controlla i dati prima di salvare.'}</p>
-                <dl>
-                    <dt>{IDENTIFIER_LABELS[identifierType]}</dt><dd className={watchedTaxCode ? 'type-code' : 'type-meta'}><PrivacyBlur>{watchedTaxCode || 'Da completare'}</PrivacyBlur></dd>
-                    <dt>Data di nascita</dt><dd className="lume-registro"><PrivacyBlur>{watchedBirthDate ? new Date(watchedBirthDate).toLocaleDateString('it-IT') : 'Non indicata'}</PrivacyBlur></dd>
-                    <dt>Telefono</dt><dd><PrivacyBlur>{watch('phone') || 'Non indicato'}</PrivacyBlur></dd>
-                    <dt>Indirizzo</dt><dd><PrivacyBlur>{watch('address') || 'Non indicato'}</PrivacyBlur></dd>
-                    <dt>Diagnosi nel modulo</dt><dd>{formatCountLabel(watch('diagnoses')?.length ?? 0, 'riga', 'righe')}</dd>
-                    <dt>Prossimi passaggi nel modulo</dt><dd>{formatCountLabel(watch('checkups')?.length ?? 0, 'riga', 'righe')}</dd>
-                </dl>
-            </aside>
-            </div>
-            <div className={styles.threshold}>
-                <p className="text-xs font-medium" style={{ color: 'var(--lume-ink-muted)' }}>
-                    I campi con <span style={{ color: 'var(--lume-signal-critical)' }}>*</span> sono obbligatori.
-                </p>
-                <button
-                    type="submit"
-                    disabled={disabled || submitting}
-                    className="ui-btn-primary w-full md:w-auto px-8 py-3.5 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                    <Save className="w-5 h-5" />
+            <AllergiesSection control={control} register={register} errors={errors} />
+            <DiagnosesSection control={control} register={register} errors={errors} setValue={setValue} />
+
+            <section aria-labelledby="patient-section-exemptions" className={styles.patientSection}>
+                <SectionHeading id="patient-section-exemptions" title="Esenzioni" />
+                <Controller
+                    name="exemptions"
+                    control={control}
+                    render={({ field }) => <ExemptionSelector value={Array.isArray(field.value) ? field.value : []} onChange={field.onChange} />}
+                />
+            </section>
+
+            <CheckupsSection control={control} register={register} errors={errors} />
+
+            <section aria-labelledby="patient-section-notes" className={styles.patientSection}>
+                <SectionHeading id="patient-section-notes" title="Note" />
+                <label className={FORM_LABEL_CLASS} htmlFor="patient-notes">Note cliniche e contesto</label>
+                <textarea
+                    id="patient-notes"
+                    {...register('notes')}
+                    rows={5}
+                    className={`${FORM_INPUT_CLASS} resize-y`}
+                    placeholder="Informazioni utili, contesto familiare, accessi, preferenze del paziente..."
+                />
+            </section>
+            </fieldset>
+            <div className={styles.patientThreshold}>
+                <div className={styles.thresholdStart}>
+                    {thresholdStart}
+                    <p className="type-meta">{disabled ? 'Compilazione sospesa: verifica l’esito prima di continuare.' : <><Required /> campi obbligatori</>}</p>
+                </div>
+                <button type="submit" disabled={disabled || submitting} className="mf-button-primary">
                     {submitting ? 'Salvataggio in corso…' : (isEditMode ? 'Aggiorna scheda' : 'Crea scheda')}
                 </button>
             </div>
-            </fieldset>
         </form>
     );
 }

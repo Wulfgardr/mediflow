@@ -750,11 +750,9 @@
     "no-misused-promises": 1
   },
   "components/patient-form.tsx": {
-    "eslint-disable-without-reason": 4,
     "exact-optional-property-types": 2,
-    "no-explicit-any": 3,
     "no-misused-promises": 1,
-    "type-assertion": 5
+    "type-assertion": 4
   },
   "components/patient-header-actions.tsx": {
     "type-assertion": 2
