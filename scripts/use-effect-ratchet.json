@@ -50,7 +50,7 @@
     "components/prosthetics-catalog-manager-lookup.tsx": 2,
     "components/prosthetics-catalog-manager.tsx": 1,
     "components/prosthetics-source-documents.tsx": 1,
-    "components/runtime-twin-design.tsx": 4,
+    "components/runtime-twin-design.tsx": 3,
     "components/runtime-twin-workspace.tsx": 4,
     "components/security-provider.tsx": 4,
     "components/service-architecture-panel.tsx": 1,
