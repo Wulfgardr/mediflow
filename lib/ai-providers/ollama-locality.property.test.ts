@@ -71,7 +71,7 @@ test('property: stable releases from 0.40.16 require closed-schema attestation',
         fc.property(fc.nat(8), fc.nat(100), fc.nat(999), (major, minor, patch) => {
             const version = `${major}.${minor}.${patch}`;
             if (major > 0 || minor > 40 || (minor === 40 && patch >= 16)) {
-                assert.equal(ollamaLocalityRule(version), 'closed_schema');
+                assert.equal(ollamaLocalityRule(version), major === 0 && minor === 40 && patch < 20 ? '0.40.16' : '0.40.20');
             }
             assert.equal(ollamaLocalityRule(version + '\n'), null);
             assert.equal(ollamaLocalityRule(version + '+build'), null);

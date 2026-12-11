@@ -522,3 +522,38 @@ e i digest di catalogo e processo coincidono. I casi 0.41.0 e 1.0.0 sono
 prove simulate sui dati registrati. La misura del 29 novembre usava la
 0.40.18. Nel confronto dei tempi e della memoria occorre tenere conto del
 cambio di runtime. La candidata 0.9.1 conserva il limite alla serie 0.40.
+
+## Risposta di `show` dalla 0.40.20, WUL-840, 11 dicembre 2026
+
+Il [formato della 0.40.20](https://github.com/ollama/ollama/blob/v0.40.20/api/types.go)
+aggiunge due campi facoltativi. Lo schema precedente respingeva `licenses`
+prima di caricare il modello. Sul Mac di riferimento il problema interessava
+13 dei 14 modelli controllati con Ollama 0.40.22.
+
+Dalla 0.40.20 il controllo di `show` ammette questi due campi.
+
+- `licenses` contiene da 1 a 16 testi. Unendoli con un a capo si deve
+  ottenere `license`, come nel [server di Ollama](https://github.com/ollama/ollama/blob/v0.40.20/server/routes.go).
+- `serving_context_length` è un intero sicuro da 4 al limite di contesto
+  dell'architettura dichiarata in `model_info`. Se manca il limite, il
+  controllo rifiuta il campo.
+
+Un valore fuori specifica ferma la richiesta con `provider_field_unknown`.
+Dalla 0.40.16 alla 0.40.19 entrambi i campi restano sconosciuti. Restano
+invariati gli schemi di `tags` e `ps` ed i controlli sulla località del modello.
+
+### Verifica
+
+Sul Mac con macOS 27.3 build `26C60` le 14 risposte di `show` superano il
+nuovo controllo. Su una porta locale dedicata abbiamo provato i binari
+0.40.19, 0.40.20, 0.40.21 e 0.40.22 con una copia isolata dello stesso
+modello GGUF. Il codice precedente accettava solo la 0.40.19. Con la
+correzione, per tutte e quattro le versioni coincidono le impronte del
+modello in catalogo ed in esecuzione. Il provider di MediFlow ha completato
+una richiesta sintetica su ciascuna versione.
+
+`ollama-locality-closed-schema.test.ts` usa le risposte `tags` e `show`
+della 0.40.22 e la risposta `ps` della 0.40.18, il cui formato è invariato.
+Verifica le versioni precedenti e successive, i limiti dei due campi ed il
+rifiuto di valori incoerenti e campi sconosciuti prima del precaricamento.
+L'ultima versione osservata nel controllo settimanale è `v0.40.22`.
