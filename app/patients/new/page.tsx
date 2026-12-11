@@ -12,6 +12,7 @@ import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory
 import { v4 as uuidv4 } from 'uuid';
 import PatientForm from '@/components/patient-form';
 import { DossierNewPatientImport } from '@/components/dossier-import-panel';
+import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -58,7 +59,8 @@ export default function NewPatientPage() {
     const confirm = useConfirm();
     const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => '');
     const [modeState, dispatchMode] = useReducer(reduceMode, { chosen: null, flow: null });
-    const mode = shownMode(modeState, hash);
+    const { pendingVoice } = useRuntimeTwinDesign();
+    const mode = pendingVoice ? 'voce' : shownMode(modeState, hash);
     const onFlowActiveChange = useCallback((active: boolean) => dispatchMode({ kind: 'flow', hash: window.location.hash, active }), []);
     const enteredManualForm = useRef(false);
     const focusManualEntry = useCallback((container: HTMLDivElement | null) => {
@@ -124,7 +126,7 @@ export default function NewPatientPage() {
             <div className={styles.content}>
                 <div className={`${surface.segmented} ${styles.modes}`} role="group" aria-label="Da che cosa parti">
                     {MODES.map((item) => <button key={item.mode} type="button" aria-pressed={mode === item.mode}
-                        disabled={modeState.flow !== null && item.mode !== mode}
+                        disabled={(pendingVoice || modeState.flow !== null) && item.mode !== mode}
                         onClick={() => dispatchMode({ kind: 'choose', hash: window.location.hash, mode: item.mode })}>{item.label}</button>)}
                 </div>
 

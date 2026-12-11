@@ -468,12 +468,12 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             <FseFolderButton patient={null} disabled={Boolean(busy)} onReady={(reading) => readFseFolder(reading, null)} />
                         </div> : null}
                     </div>
-                    <div data-new-patient-source="voice" hidden={newPatient.source !== 'voice'}>
+                    {newPatient.source === 'voice' ? <div data-new-patient-source="voice">
                         <FirstVisitRecorder onSource={(file) => {
                             setBackupChoice({ kind: 'pending' });
                             void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
                         }} />
-                    </div>
+                    </div> : null}
                 </>
                 : <section className={styles.section} aria-labelledby={`${ids}-pick`}>
                     <h2 id={`${ids}-pick`}>1. Scegli i documenti</h2>
