@@ -385,7 +385,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
-    const voiceRecorder = <LocalVoiceRecorderPanel key="voice" subject={`paziente:${id}`} vocabulary={voiceVocabulary} modes={['visit', 'dictation']}
+    const holdForVoice = useRef<() => boolean>(null);
+    const voiceRecorder = <LocalVoiceRecorderPanel key="voice" reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} modes={['visit', 'dictation']}
         title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text) => {
             appendReviewedText(text);
             requestAnimationFrame(() => editorFocus.current?.resume());
@@ -418,6 +419,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
         if (localDraft.state === 'loading' || isSubmitting || savedId) return;
+        if (holdForVoice.current?.()) return;
         const normalizedContent = sanitizeClinicalRichTextHtml(content);
 
         if (isClinicalRichTextBlank(normalizedContent)) {
