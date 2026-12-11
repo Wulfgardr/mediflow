@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "snapshotDate": "2026-11-28",
+  "snapshotDate": "2026-12-10",
   "scope": "mediflow",
   "attribution": {
     "method": "verified-repository-checkout",
@@ -11,28 +11,28 @@
       "environment": "codex",
       "source": "Codex local token records + historical CodexBar 0.60.3",
       "from": "2026-02-02",
-      "to": "2026-11-28",
+      "to": "2026-12-06",
       "historyCoverageEstablished": false,
-      "totalTokens": 39228860784,
-      "cacheReadTokens": 37901086703
+      "totalTokens": 42967822127,
+      "cacheReadTokens": 41588296815
     },
     {
       "environment": "claude",
       "source": "Claude Code local response records",
       "from": "2026-07-02",
-      "to": "2026-11-28",
+      "to": "2026-12-09",
       "historyCoverageEstablished": false,
-      "totalTokens": 12083344094,
-      "cacheReadTokens": 11874997667
+      "totalTokens": 15002452332,
+      "cacheReadTokens": 14717737491
     }
   ],
   "effortSource": {
     "method": "unique-codex-response-usage-with-matching-turn-context",
     "timezone": "Europe/Rome",
     "from": "2026-09-03",
-    "to": "2026-11-28",
-    "totalTokens": 14227201012,
-    "responseRecords": 88900,
+    "to": "2026-12-06",
+    "totalTokens": 17966162355,
+    "responseRecords": 109585,
     "missingFiles": 130,
     "completeHistory": false
   },
@@ -3644,6 +3644,286 @@
       "model": "gpt-6.2-sol",
       "effort": "unknown",
       "tokens": 160621510
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-mythos-5-2",
+      "effort": "unknown",
+      "tokens": 455055335
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 113179756
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 407804662
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 894480930
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 146615999
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-mythos-5-2",
+      "effort": "unknown",
+      "tokens": 94011816
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 256084700
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 158753119
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 269327512
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 786619890
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "effort": "unknown",
+      "tokens": 11002419
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 50254101
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 979824499
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-daybreak-blue-latest",
+      "effort": "unknown",
+      "tokens": 43059093
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 6702343
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 229306065
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 537985269
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 65209523
+    },
+    {
+      "date": "2026-12-03",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 200759
+    },
+    {
+      "date": "2026-12-03",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 212947692
+    },
+    {
+      "date": "2026-12-04",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 10477510
+    },
+    {
+      "date": "2026-12-04",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 25114992
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 54656723
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 128765218
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 42944712
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 151492035
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "unknown",
+      "tokens": 110970
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 115879413
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "unknown",
+      "tokens": 54677782
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "unknown",
+      "tokens": 64067463
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "unknown",
+      "tokens": 116747651
+    },
+    {
+      "date": "2026-12-07",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 17403302
+    },
+    {
+      "date": "2026-12-08",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 114514747
+    },
+    {
+      "date": "2026-12-09",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-fable-5-2",
+      "effort": "unknown",
+      "tokens": 10144712
+    },
+    {
+      "date": "2026-12-09",
+      "environment": "claude",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "tokens": 32646869
     }
   ],
   "effort": [
@@ -4894,6 +5174,222 @@
       "model": "gpt-6.2-sol",
       "effort": "medium",
       "tokens": 160621510
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "tokens": 399042788
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 8761874
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 635648537
+    },
+    {
+      "date": "2026-11-29",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "xhigh",
+      "tokens": 258832393
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "tokens": 16581668
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "max",
+      "tokens": 15986974
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 105351192
+    },
+    {
+      "date": "2026-11-30",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "xhigh",
+      "tokens": 20833285
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "effort": "low",
+      "tokens": 11002419
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 50254101
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "tokens": 417103738
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 562720761
+    },
+    {
+      "date": "2026-12-01",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-daybreak-blue-latest",
+      "effort": "high",
+      "tokens": 43059093
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "tokens": 537985269
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "tokens": 43438764
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 5203460
+    },
+    {
+      "date": "2026-12-02",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "xhigh",
+      "tokens": 16567299
+    },
+    {
+      "date": "2026-12-03",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "tokens": 9447877
+    },
+    {
+      "date": "2026-12-03",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 203499815
+    },
+    {
+      "date": "2026-12-04",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 25114992
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 24318315
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "tokens": 104446903
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "tokens": 1107217
+    },
+    {
+      "date": "2026-12-05",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 41837495
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "tokens": 64067463
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "tokens": 11213736
+    },
+    {
+      "date": "2026-12-06",
+      "environment": "codex",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "tokens": 105533915
     }
   ]
 }

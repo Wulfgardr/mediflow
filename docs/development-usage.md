@@ -69,7 +69,7 @@ hanno elaborato per costruire MediFlow, per provider, modello ed effort. I
 
 ### Modelli nelle verifiche di sicurezza
 
-Nello storico fino al 28 novembre 2026 compaiono **418.142.168 token** per `claude-mythos-5-2` e **245.228.853 token** per `gpt-daybreak-blue-latest`. Sono aggregati della serie storica. La fonte è il [dataset pubblico](./data/development-usage.json), con attribuzione per checkout verificata e cache inclusa. Lo storico arriva al 28 novembre ed ha copertura parziale. Non isola i consumi della 0.9.1 né quelli di singole verifiche.
+La [tabella per modello](#storico-mensile-completo-per-modello) riporta i totali di `claude-mythos-5-2` e `gpt-daybreak-blue-latest`, cache inclusa. I [dati](./data/development-usage.json) coprono solo le sessioni attribuite a MediFlow. Non permettono di isolare i consumi di una release o di una singola verifica.
 
 Il [Cyber Verification Program di Anthropic](https://www.anthropic.com/news/cyber-verification-program) dà accesso a capacità avanzate di sicurezza ad organizzazioni verificate, tra cui l'accesso a [Claude Mythos 5.2](https://www.anthropic.com/claude/mythos). [Daybreak Blue](https://help.openai.com/en/articles/20001258-openai-daybreak-trusted-access-for-cyber-overview) è un livello di accesso del programma OpenAI per attività difensive autorizzate, con meno rifiuti sui modelli supportati. `gpt-daybreak-blue-latest` è l'identificatore registrato nello storico. Le fonti pubbliche non ne attestano il modello sottostante.
 
@@ -187,94 +187,95 @@ le sessioni T3 Code registrate dai rispettivi harness con cwd attribuibile.
 
 <!-- usage-dashboard:start -->
 
-Snapshot: **2026-11-28**. Token registrati nelle checkout verificate di **MediFlow: 51.312.204.878**. Altri progetti e attribuzioni incerte esclusi.
+Snapshot: **2026-12-10**. Token registrati nelle checkout verificate di **MediFlow: 57.970.274.459**. Altri progetti e attribuzioni incerte esclusi.
 
 | Ambiente che registra | Fonte | Periodo disponibile | Token | Cache letta (inclusa) | Copertura |
 | :-- | :-- | :-- | --: | --: | :-- |
-| Codex | Codex local token records + historical CodexBar 0.60.3 | 2026-02-02 → 2026-11-28 | 39.228.860.784 | 37.901.086.703 | Parziale |
-| Claude Code | Claude Code local response records | 2026-07-02 → 2026-11-28 | 12.083.344.094 | 11.874.997.667 | Parziale |
+| Codex | Codex local token records + historical CodexBar 0.60.3 | 2026-02-02 → 2026-12-06 | 42.967.822.127 | 41.588.296.815 | Parziale |
+| Claude Code | Claude Code local response records | 2026-07-02 → 2026-12-09 | 15.002.452.332 | 14.717.737.491 | Parziale |
 
 ### Storico mensile per provider
 
-| Provider dedotto | 2026-02 | 2026-03 | 2026-04 | 2026-05 | 2026-06 | 2026-07 | 2026-08 | 2026-09 | 2026-10 | 2026-11 | Totale |
-| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| OpenAI | 392.724.553 | 1.143.437.723 | 1.300.702.147 | 1.650.113.993 | 327.263.594 | 4.848.219.908 | 10.701.770.867 | 8.317.602.702 | 4.706.851.250 | 5.902.447.019 | 39.291.133.756 |
-| Anthropic | 0 | 0 | 0 | 0 | 0 | 713.927.967 | 15.445.581 | 0 | 2.435.537.918 | 8.856.159.656 | 12.021.071.122 |
+| Provider dedotto | 2026-02 | 2026-03 | 2026-04 | 2026-05 | 2026-06 | 2026-07 | 2026-08 | 2026-09 | 2026-10 | 2026-11 | 2026-12 | Totale |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| OpenAI | 392.724.553 | 1.143.437.723 | 1.300.702.147 | 1.650.113.993 | 327.263.594 | 4.848.219.908 | 10.701.770.867 | 8.317.602.702 | 4.706.851.250 | 7.363.485.730 | 2.277.922.632 | 43.030.095.099 |
+| Anthropic | 0 | 0 | 0 | 0 | 0 | 713.927.967 | 15.445.581 | 0 | 2.435.537.918 | 9.921.107.262 | 1.854.160.632 | 14.940.179.360 |
 
 ### Storico mensile completo per modello
 
 Valori zero indicano assenza di token registrati, non prova di mancato utilizzo. L’ultimo mese è parziale.
 
-| Identificatore modello | 2026-02 | 2026-03 | 2026-04 | 2026-05 | 2026-06 | 2026-07 | 2026-08 | 2026-09 | 2026-10 | 2026-11 | Totale |
-| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| gpt-5.6-sol | 0 | 0 | 0 | 0 | 0 | 3.643.888.650 | 4.535.268.418 | 4.032.171.592 | 0 | 0 | 12.211.328.660 |
-| claude-opus-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.413.246.014 | 6.779.128.764 | 9.192.374.778 |
-| gpt-6.1-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3.776.228.101 | 2.953.476.869 | 6.729.704.970 |
-| gpt-5.6-luna | 0 | 0 | 0 | 0 | 0 | 36.160.075 | 4.360.662.683 | 222.688.256 | 0 | 0 | 4.619.511.014 |
-| gpt-6-astra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.933.011.101 | 695.517.009 | 177.975.172 | 3.806.503.282 |
-| gpt-5.6-terra | 0 | 0 | 0 | 0 | 0 | 678.987.477 | 1.689.514.162 | 426.875.063 | 0 | 0 | 2.795.376.702 |
-| gpt-5.5 | 0 | 0 | 166.706.103 | 1.649.938.188 | 327.263.594 | 489.183.706 | 0 | 0 | 0 | 0 | 2.633.091.591 |
-| gpt-5.4 | 0 | 1.091.585.133 | 1.124.469.068 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.216.054.201 |
-| gpt-6.2-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1.760.160.470 | 1.760.160.470 |
-| claude-fable-5-2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1.647.693.417 | 1.647.693.417 |
-| gpt-6.1-terra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 186.496.501 | 556.759.464 | 743.255.965 |
-| claude-fable-5 | 0 | 0 | 0 | 0 | 0 | 682.998.672 | 0 | 0 | 0 | 0 | 682.998.672 |
-| gpt-6-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 537.845.199 | 0 | 0 | 537.845.199 |
-| claude-mythos-5-2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 418.142.168 | 418.142.168 |
-| gpt-6.2-astra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 412.344.911 | 412.344.911 |
-| gpt-5.3-codex | 303.266.404 | 51.642.499 | 9.526.976 | 175.805 | 0 | 0 | 0 | 0 | 0 | 0 | 364.611.684 |
-| gpt-daybreak-blue-latest | 0 | 0 | 0 | 0 | 0 | 0 | 116.325.604 | 38.563.477 | 48.609.639 | 41.730.133 | 245.228.853 |
-| gpt-6-luna | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 126.448.014 | 0 | 0 | 126.448.014 |
-| gpt-5.2-codex | 78.566.024 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 78.566.024 |
-| claude-sonnet-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 21.384.143 | 4.673.509 | 26.057.652 |
-| claude-opus-4-8 | 0 | 0 | 0 | 0 | 0 | 21.305.602 | 0 | 0 | 0 | 0 | 21.305.602 |
-| claude-sonnet-5 | 0 | 0 | 0 | 0 | 0 | 9.623.693 | 8.861.454 | 0 | 0 | 0 | 18.485.147 |
-| gpt-5.2 | 10.892.125 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10.892.125 |
-| claude-haiku-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 907.761 | 6.521.798 | 7.429.559 |
-| claude-opus-5 | 0 | 0 | 0 | 0 | 0 | 0 | 6.584.127 | 0 | 0 | 0 | 6.584.127 |
-| gpt-5.3-codex-spark | 0 | 210.091 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 210.091 |
+| Identificatore modello | 2026-02 | 2026-03 | 2026-04 | 2026-05 | 2026-06 | 2026-07 | 2026-08 | 2026-09 | 2026-10 | 2026-11 | 2026-12 | Totale |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| gpt-5.6-sol | 0 | 0 | 0 | 0 | 0 | 3.643.888.650 | 4.535.268.418 | 4.032.171.592 | 0 | 0 | 0 | 12.211.328.660 |
+| claude-opus-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.413.246.014 | 7.148.393.220 | 1.351.227.768 | 10.912.867.002 |
+| gpt-6.1-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3.776.228.101 | 2.953.476.869 | 0 | 6.729.704.970 |
+| gpt-5.6-luna | 0 | 0 | 0 | 0 | 0 | 36.160.075 | 4.360.662.683 | 222.688.256 | 0 | 0 | 0 | 4.619.511.014 |
+| gpt-6.2-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.813.394.519 | 1.204.726.385 | 4.018.120.904 |
+| gpt-6-astra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.933.011.101 | 695.517.009 | 177.975.172 | 0 | 3.806.503.282 |
+| gpt-5.6-terra | 0 | 0 | 0 | 0 | 0 | 678.987.477 | 1.689.514.162 | 426.875.063 | 0 | 0 | 0 | 2.795.376.702 |
+| gpt-5.5 | 0 | 0 | 166.706.103 | 1.649.938.188 | 327.263.594 | 489.183.706 | 0 | 0 | 0 | 0 | 0 | 2.633.091.591 |
+| claude-fable-5-2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1.794.309.416 | 448.144.112 | 2.242.453.528 |
+| gpt-5.4 | 0 | 1.091.585.133 | 1.124.469.068 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2.216.054.201 |
+| gpt-6.2-astra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 820.149.573 | 1.019.134.735 | 1.839.284.308 |
+| claude-mythos-5-2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 967.209.319 | 0 | 967.209.319 |
+| gpt-6.1-terra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 186.496.501 | 556.759.464 | 11.002.419 | 754.258.384 |
+| claude-fable-5 | 0 | 0 | 0 | 0 | 0 | 682.998.672 | 0 | 0 | 0 | 0 | 0 | 682.998.672 |
+| gpt-6-sol | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 537.845.199 | 0 | 0 | 0 | 537.845.199 |
+| gpt-5.3-codex | 303.266.404 | 51.642.499 | 9.526.976 | 175.805 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 364.611.684 |
+| gpt-daybreak-blue-latest | 0 | 0 | 0 | 0 | 0 | 0 | 116.325.604 | 38.563.477 | 48.609.639 | 41.730.133 | 43.059.093 | 288.287.946 |
+| gpt-6-luna | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 126.448.014 | 0 | 0 | 0 | 126.448.014 |
+| claude-sonnet-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 21.384.143 | 4.673.509 | 54.677.782 | 80.735.434 |
+| gpt-5.2-codex | 78.566.024 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 78.566.024 |
+| claude-opus-4-8 | 0 | 0 | 0 | 0 | 0 | 21.305.602 | 0 | 0 | 0 | 0 | 0 | 21.305.602 |
+| claude-sonnet-5 | 0 | 0 | 0 | 0 | 0 | 9.623.693 | 8.861.454 | 0 | 0 | 0 | 0 | 18.485.147 |
+| gpt-5.2 | 10.892.125 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10.892.125 |
+| claude-haiku-5-5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 907.761 | 6.521.798 | 110.970 | 7.540.529 |
+| claude-opus-5 | 0 | 0 | 0 | 0 | 0 | 0 | 6.584.127 | 0 | 0 | 0 | 0 | 6.584.127 |
+| gpt-5.3-codex-spark | 0 | 210.091 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 210.091 |
 
 ### Provider, modello ed effort registrato
 
-Serie separata: **2026-09-03 → 2026-11-28**, **14.227.201.012 token** in **88.900 risposte**. 130 file indicizzati non erano disponibili: la copertura non è completa.
+Serie separata: **2026-09-03 → 2026-12-06**, **17.966.162.355 token** in **109.585 risposte**. 130 file indicizzati non erano disponibili: la copertura non è completa.
 
 | Provider dedotto | Identificatore modello | Effort registrato | Token |
 | :-- | :-- | :-- | --: |
 | OpenAI | gpt-6.1-sol | xhigh | 2.743.426.269 |
 | OpenAI | gpt-6-astra | ultra | 2.191.566.524 |
+| OpenAI | gpt-6.2-sol | medium | 2.107.492.446 |
 | OpenAI | gpt-6.1-sol | high | 1.358.309.863 |
+| OpenAI | gpt-6.2-sol | xhigh | 1.198.473.478 |
 | OpenAI | gpt-5.6-sol | ultra | 982.521.161 |
-| OpenAI | gpt-6.2-sol | xhigh | 902.240.501 |
+| OpenAI | gpt-6.2-astra | xhigh | 811.730.965 |
 | OpenAI | gpt-6-astra | medium | 771.521.299 |
-| OpenAI | gpt-6.2-sol | medium | 651.197.086 |
+| OpenAI | gpt-6.2-sol | high | 667.051.377 |
+| OpenAI | gpt-6.2-astra | max | 618.913.840 |
 | OpenAI | gpt-5.6-sol | medium | 611.967.864 |
 | OpenAI | gpt-6-sol | medium | 558.849.533 |
 | OpenAI | gpt-6-astra | max | 484.405.483 |
 | OpenAI | gpt-5.6-terra | medium | 436.645.403 |
 | OpenAI | gpt-6.1-terra | max | 430.302.963 |
-| OpenAI | gpt-6.2-astra | max | 242.897.280 |
+| OpenAI | gpt-6.2-astra | high | 408.490.665 |
 | OpenAI | gpt-6-astra | xhigh | 179.589.720 |
-| OpenAI | gpt-6.2-sol | high | 177.606.254 |
 | OpenAI | gpt-5.6-luna | max | 175.251.858 |
 | OpenAI | gpt-6-astra | low | 175.076.068 |
-| OpenAI | gpt-6.2-astra | xhigh | 169.298.793 |
 | OpenAI | gpt-5.6-sol | xhigh | 162.693.375 |
 | OpenAI | gpt-6-luna | medium | 136.135.783 |
 | OpenAI | gpt-6.1-sol | max | 124.015.193 |
+| OpenAI | gpt-daybreak-blue-latest | high | 118.683.692 |
 | Non determinato | chatgpt-web/pro | ultra | 106.373.221 |
 | OpenAI | gpt-6.1-terra | xhigh | 97.856.545 |
 | OpenAI | gpt-daybreak-blue-latest | xhigh | 90.476.076 |
-| OpenAI | gpt-daybreak-blue-latest | high | 75.624.599 |
 | OpenAI | gpt-6.1-terra | high | 71.793.938 |
 | OpenAI | gpt-5.6-luna | medium | 38.184.213 |
 | OpenAI | gpt-6.1-sol | medium | 36.081.164 |
+| OpenAI | gpt-6.2-sol | max | 28.698.584 |
 | OpenAI | gpt-6-astra | high | 15.802.168 |
-| OpenAI | gpt-6.2-sol | max | 12.711.610 |
 | OpenAI | codex-auto-review | low | 12.512.044 |
+| OpenAI | gpt-6.1-terra | low | 11.110.729 |
 | Non determinato | unknown | Non registrato | 1.647.964 |
 | OpenAI | gpt-5.6-sol | low | 1.340.439 |
 | OpenAI | gpt-6.1-terra | medium | 1.021.610 |
 | OpenAI | gpt-6.2-astra | medium | 148.838 |
-| OpenAI | gpt-6.1-terra | low | 108.310 |
 
 <!-- usage-dashboard:end -->
