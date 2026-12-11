@@ -2,7 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, lockAllTabsAndSignIn, openUnlockedDocument } from './utils';
+import { bootstrapUnlockedSession, lockAllTabsAndSignIn, openPatientSection, openUnlockedDocument } from './utils';
 import { liveSyntheticTracks, syntheticMicrophone, syntheticPatient } from './local-voice-utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
 import { randomSyntheticTaxCode } from '../lib/patient-identity.test-support';
@@ -145,8 +145,58 @@ test('dalla scheda: registro una visita a due voci, pausa, ripresa, fine, rilegg
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
     await expect(page.getByText(/^Registrata alle/u)).toBeVisible({ timeout: 30_000 });
-    const entries = await page.evaluate(async (id) => (await fetch(`/api/entries?patientId=${id}`)).json() as Promise<Array<{ content: string }>>, patientId);
+    const entries: unknown = await page.evaluate(async (id) => (await fetch(`/api/entries?patientId=${id}`)).json(), patientId);
     expect(entries).toHaveLength(1);
+});
+
+test('con la registrazione aperta la voce non va in revisione: il testo trascritto arriva nella voce registrata', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await startService();
+    await syntheticMicrophone(page, { tone: TONE_HZ });
+    await bootstrapUnlockedSession(page, pin);
+    const patientId = await syntheticPatient(page, 'Aperta');
+    await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recorder.getByRole('button', { name: 'Ascolta la visita' }).click();
+    const indicator = recorder.getByTestId('local-voice-indicator');
+    await expect(indicator).toContainText('In registrazione', { timeout: 15_000 });
+    const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+    await editor.click();
+    await page.keyboard.type('Nota scritta durante la visita.');
+    const held = page.getByTestId('voice-held');
+
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+    await expect(held).toContainText('Termina la registrazione');
+    await expect(recorder).toBeFocused();
+    await expect(indicator).toBeInViewport();
+    await expect(recorder.getByRole('button', { name: 'Termina' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Conferma e registra', exact: true })).toHaveCount(0);
+    await expect(indicator).toContainText('In registrazione');
+    expect(await liveSyntheticTracks(page)).toBe(1);
+    await expect(recorder).toContainText('Continuiamo così e ci rivediamo fra tre mesi.', { timeout: 15_000 });
+    await capture(info, page, '15-rivedi-con-registrazione-aperta.png');
+
+    await recorder.getByRole('button', { name: 'Termina' }).click();
+    await expect(recorder.getByTestId('local-voice-review')).toBeVisible({ timeout: 15_000 });
+    await expect(held).toContainText('Porta il testo nella nota');
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+    await expect(recorder.getByTestId('local-voice-take')).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Conferma e registra', exact: true })).toHaveCount(0);
+
+    await recorder.getByTestId('local-voice-take').click();
+    await expect(held).toHaveCount(0);
+    await expect.poll(() => service().state.session).toBeNull();
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+    await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
+    await expect(page.getByText(/^Registrata alle/u)).toBeVisible({ timeout: 30_000 });
+    expect(await liveSyntheticTracks(page)).toBe(0);
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`, pin);
+    await openPatientSection(page, 'diario');
+    const saved = page.locator('#diario article');
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText('Nota scritta durante la visita.');
+    await expect(saved).toContainText('Continuiamo così e ci rivediamo fra tre mesi.');
+    await capture(info, page, '16-voce-registrata-con-trascrizione.png');
 });
 
 test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è proposta con il passaggio e creo la scheda con il PIN', async ({ page }, info) => {
