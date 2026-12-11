@@ -6,7 +6,7 @@ import { Disclosure } from '@/components/disclosure';
 
 import { useEffect, useState } from 'react';
 import styles from './siss-workspace.module.css';
-import { BadgePercent, Copy, ExternalLink, IdCard, ListChecks, LoaderCircle, Pill, RefreshCcw, ShieldAlert, ShieldCheck, Stethoscope } from 'lucide-react';
+import { Copy, ExternalLink, LoaderCircle, RefreshCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { completeSissPortalHandoff, prepareSissPortalWindow } from '@/lib/siss';
 import { copyToClipboard } from '@/lib/clipboard';
 import { buildSissPatientContextSummary, type SissPatientContextAction } from '@/lib/siss-patient-context-shared';
@@ -185,6 +185,28 @@ function healthDotClassName(health: SissSessionHealth) {
         default:
             return 'graphite-status-dot is-absent';
     }
+}
+
+function healthChipClassName(health: SissSessionHealth) {
+    if (health === 'recent') return 'graphite-chip-tone-success';
+    if (health === 'stale') return 'graphite-chip-tone-warning';
+    return 'graphite-chip-tone-muted';
+}
+
+const BLOCK_HEADER = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2';
+const FACTS = 'grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(7rem,auto)_1fr]';
+const FACT_LABEL = 'type-meta text-[color:var(--lume-ink-muted)]';
+const MUTED = 'type-meta text-[color:var(--lume-ink-muted)]';
+const ROW = 'flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-[color:var(--lume-record-island-rule)] py-3';
+const ROW_ACTIONS = 'flex flex-wrap items-center justify-end gap-2';
+
+function CopyFieldButton({ field, onCopy }: { field: PrescriptiveCopyField; onCopy: (field: PrescriptiveCopyField) => Promise<void> }) {
+    return (
+        <button type="button" onClick={() => void onCopy(field)} className="mf-button-text" title={`Copia ${field.label.toLowerCase()}`}>
+            <Copy className="h-4 w-4" aria-hidden />
+            {field.label}
+        </button>
+    );
 }
 
 function healthLabel(health: SissSessionHealth, recent: string, stale: string, absent: string) {
@@ -427,15 +449,8 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
     return (
         <section className={embedded ? styles.panel : `${styles.panel} patient-detail-section border p-5 md:p-6`}>
             {!embedded && (
-                <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div className="min-w-0">
-                        <p className="section-kicker">SISS / FSE</p>
-                        <h2 className="mt-1 flex items-center gap-2 text-base font-semibold text-[color:var(--lume-ink)] md:text-lg">
-                            <ShieldCheck className="h-4 w-4 text-[color:var(--lume-accent)]" />
-                            SISS e FSE
-                        </h2>
-                    </div>
-
+                <header>
+                    <h2 className="type-section-heading">SISS e FSE</h2>
                 </header>
             )}
 
@@ -507,359 +522,257 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
             {/* checks are separate from commands and exposed on warnings/errors. */}
             <Disclosure className={styles.disclosure} defaultOpen={Boolean(validation?.hasErrors || validation?.hasWarnings || fseReadiness.error)} title="Requisiti e controllo locale dei dati">
             <div className={styles.support}>
-                <div className="graphite-block">
-                    <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                            Accesso regionale
-                        </h3>
+                <section className="grid gap-2">
+                    <div className={BLOCK_HEADER}>
+                        <h3 className="type-section-heading">Accesso regionale</h3>
                         <button
                             type="button"
                             onClick={() => void refreshSessionStatus()}
                             disabled={sessionStatus.loading}
-                            className="graphite-mini-btn"
+                            className="mf-button-text"
                             aria-label="Aggiorna stato accesso regionale"
                         >
-                            {sessionStatus.loading ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <RefreshCcw className="h-3 w-3" />}
+                            {sessionStatus.loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCcw className="h-4 w-4" aria-hidden />}
                             Aggiorna
                         </button>
                     </div>
 
                     {sessionStatus.error ? (
-                        <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Stato accesso non leggibile in locale.</p>
+                        <p className="type-meta text-[color:var(--lume-signal-critical)]">Stato accesso non leggibile in locale.</p>
                     ) : sessionData ? (
                         <>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                                <span className={`graphite-chip ${
-                                    sessionData.sessionHealth === 'recent'
-                                        ? 'graphite-chip-tone-success'
-                                        : sessionData.sessionHealth === 'stale'
-                                            ? 'graphite-chip-tone-warning'
-                                            : 'graphite-chip-tone-muted'
-                                }`}>
+                            <div className="flex flex-wrap gap-1.5">
+                                <span className={`graphite-chip ${healthChipClassName(sessionData.sessionHealth)}`}>
                                     <span className={healthDotClassName(sessionData.sessionHealth)} aria-hidden />
                                     {healthLabel(sessionData.sessionHealth, 'Accesso attivo', 'Accesso recente', 'Accesso assente')}
                                 </span>
                                 {remoteSignatureCheckpoint && (
-                                    <span className={`graphite-chip ${
-                                        remoteSignatureCheckpoint.health === 'recent'
-                                            ? 'graphite-chip-tone-success'
-                                            : remoteSignatureCheckpoint.health === 'stale'
-                                                ? 'graphite-chip-tone-warning'
-                                                : 'graphite-chip-tone-muted'
-                                    }`}>
+                                    <span className={`graphite-chip ${healthChipClassName(remoteSignatureCheckpoint.health)}`}>
                                         <span className={healthDotClassName(remoteSignatureCheckpoint.health)} aria-hidden />
                                         {healthLabel(remoteSignatureCheckpoint.health, 'Firma remota', 'Firma vista', 'Firma assente')}
                                     </span>
                                 )}
                                 {roleSelectionCheckpoint && (
-                                    <span className={`graphite-chip ${
-                                        roleSelectionCheckpoint.health === 'recent'
-                                            ? 'graphite-chip-tone-success'
-                                            : roleSelectionCheckpoint.health === 'stale'
-                                                ? 'graphite-chip-tone-warning'
-                                                : 'graphite-chip-tone-muted'
-                                    }`}>
+                                    <span className={`graphite-chip ${healthChipClassName(roleSelectionCheckpoint.health)}`}>
                                         <span className={healthDotClassName(roleSelectionCheckpoint.health)} aria-hidden />
                                         {healthLabel(roleSelectionCheckpoint.health, 'Ruolo confermato', 'Ruolo visto', 'Ruolo assente')}
                                     </span>
                                 )}
                             </div>
 
-                            <dl className="mt-3 grid gap-1">
-                                <div className="graphite-row">
-                                    <dt className="text-xs font-medium uppercase tracking-wide text-[color:var(--lume-ink-muted)]">Ultimo modulo</dt>
-                                    <dd className="flex items-center gap-2 text-right">
-                                        <span className="font-semibold text-[color:var(--lume-ink)]">
-                                            {sessionData.lastModule ? SISS_SESSION_OBSERVED_MODULE_LABELS[sessionData.lastModule] : '–'}
-                                        </span>
-                                        <span className="text-xs text-[color:var(--lume-ink-muted)]">{formatObservedAt(sessionData.lastModuleAt)}</span>
-                                    </dd>
-                                </div>
+                            <dl className={FACTS}>
+                                <dt className={FACT_LABEL}>Ultimo modulo</dt>
+                                <dd className="type-body">
+                                    {sessionData.lastModule ? SISS_SESSION_OBSERVED_MODULE_LABELS[sessionData.lastModule] : '–'}
+                                    <span className="text-[color:var(--lume-ink-muted)]"> · {formatObservedAt(sessionData.lastModuleAt)}</span>
+                                </dd>
                             </dl>
 
-                            <p className="mt-2 text-xs uppercase tracking-wide text-[color:var(--lume-ink-muted)]">
-                                Stato letto localmente
-                            </p>
+                            <p className={MUTED}>Stato letto localmente.</p>
 
                             {sessionData.warning && (
-                                <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-warning)]">Stato accesso non aggiornato di recente.</p>
+                                <p className="type-meta text-[color:var(--lume-signal-warning)]">Stato accesso non aggiornato di recente.</p>
                             )}
                         </>
                     ) : (
-                        <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Controllo locale dell&apos;accesso in corso…</p>
+                        <p className={MUTED}>Controllo locale dell&apos;accesso in corso…</p>
                     )}
-                </div>
+                </section>
 
-                <div className="graphite-block">
-                    <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                            Controllo FSE locale
-                        </h3>
+                <section className="grid gap-2">
+                    <div className={BLOCK_HEADER}>
+                        <h3 className="type-section-heading">Controllo FSE locale</h3>
                         <button
                             type="button"
                             onClick={() => void onRefreshFseReadiness()}
                             disabled={fseReadiness.loading}
-                            className="graphite-mini-btn"
+                            className="mf-button-text"
                             aria-label="Aggiorna controllo FSE locale"
                         >
-                            {fseReadiness.loading ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <RefreshCcw className="h-3 w-3" />}
+                            {fseReadiness.loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCcw className="h-4 w-4" aria-hidden />}
                             Aggiorna
                         </button>
                     </div>
 
-                    <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
-                        Verifica locale dei dati che servono prima di operare sul fascicolo regionale.
-                    </p>
+                    <p className={MUTED}>Verifica locale dei dati che servono prima di operare sul fascicolo regionale.</p>
 
                     {fseReadiness.error ? (
-                        <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Controllo FSE non disponibile al momento.</p>
+                        <p className="type-meta text-[color:var(--lume-signal-critical)]">Controllo FSE non disponibile al momento.</p>
                     ) : validation ? (
-                        <dl className="mt-2 grid gap-1">
-                            <div className="graphite-row">
-                                <dt className="flex items-center gap-2 text-xs text-[color:var(--lume-ink)]">
-                                    <span className={`graphite-status-dot ${
-                                        validation.therapyMedication.errorCount > 0
-                                            ? 'is-stale'
-                                            : validation.therapyMedication.warningCount > 0
-                                                ? 'is-stale'
-                                                : 'is-recent'
-                                    }`} aria-hidden />
-                                    Terapie
-                                </dt>
-                                <dd className="text-right text-xs text-[color:var(--lume-ink-muted)]">
-                                    <span className="font-semibold text-[color:var(--lume-ink)]">{validation.therapyMedication.total} record</span>
-                                    {' · '}
-                                    <span>{formatCountLabel(validation.therapyMedication.errorCount, 'blocco', 'blocchi')}</span>
-                                    {' · '}
-                                    <span>{formatCountLabel(validation.therapyMedication.warningCount, 'avviso', 'avvisi')}</span>
-                                </dd>
-                            </div>
-                            <div className="graphite-row">
-                                <dt className="flex items-center gap-2 text-xs text-[color:var(--lume-ink)]">
-                                    <span className={`graphite-status-dot ${
-                                        validation.observationVitals.errorCount > 0
-                                            ? 'is-stale'
-                                            : validation.observationVitals.warningCount > 0
-                                                ? 'is-stale'
-                                                : 'is-recent'
-                                    }`} aria-hidden />
-                                    Parametri
-                                </dt>
-                                <dd className="text-right text-xs text-[color:var(--lume-ink-muted)]">
-                                    <span className="font-semibold text-[color:var(--lume-ink)]">{validation.observationVitals.total} record</span>
-                                    {' · '}
-                                    <span>{formatCountLabel(validation.observationVitals.errorCount, 'blocco', 'blocchi')}</span>
-                                    {' · '}
-                                    <span>{formatCountLabel(validation.observationVitals.warningCount, 'avviso', 'avvisi')}</span>
-                                </dd>
-                            </div>
+                        <dl className={FACTS}>
+                            {([['Terapie', validation.therapyMedication], ['Parametri', validation.observationVitals]] as const).map(([label, group]) => (
+                                <div key={label} className="contents">
+                                    <dt className={`${FACT_LABEL} flex items-center gap-2`}>
+                                        <span className={`graphite-status-dot ${group.errorCount > 0 || group.warningCount > 0 ? 'is-stale' : 'is-recent'}`} aria-hidden />
+                                        {label}
+                                    </dt>
+                                    <dd className="type-body">
+                                        {group.total} record
+                                        {' · '}
+                                        {formatCountLabel(group.errorCount, 'blocco', 'blocchi')}
+                                        {' · '}
+                                        {formatCountLabel(group.warningCount, 'avviso', 'avvisi')}
+                                    </dd>
+                                </div>
+                            ))}
                         </dl>
                     ) : null}
-                </div>
+                </section>
             </div>
 
             </Disclosure>
             <Disclosure className={styles.disclosure} title="Dati da consultare o copiare nel portale">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                    Contesto prescrittivo
-                </h3>
-                <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
-                    Dati locali del paziente da ritrascrivere o consultare nel portale PRREG. Vista di sola lettura: nessuna scrittura da qui.
-                </p>
-
-                <div className="mt-3 graphite-row">
-                    <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[color:var(--lume-ink-muted)]">
-                            <IdCard className="h-3.5 w-3.5" />
-                            Codice fiscale
+                <div className="grid gap-6 pt-3">
+                    <section className="grid gap-2">
+                        <h3 className="type-section-heading">Contesto prescrittivo</h3>
+                        <p className={MUTED}>
+                            Dati locali del paziente da ritrascrivere o consultare nel portale PRREG. Vista di sola lettura: nessuna scrittura da qui.
                         </p>
-                        <p className="truncate font-semibold text-[color:var(--lume-ink)]">{patientTaxCode?.trim() || 'Non disponibile'}</p>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => void handleCopyTaxCode()}
-                        disabled={!hasTaxCode}
-                        className="graphite-mini-btn shrink-0"
-                    >
-                        <Copy className="h-3 w-3" />
-                        Copia CF
-                    </button>
-                </div>
-
-                <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                    <div className="graphite-block">
-                        <div className="flex items-center justify-between gap-2">
-                            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                                <Pill className="h-3.5 w-3.5" />
-                                Terapie attive
-                            </h4>
-                            {therapiesProjection.inactiveCount > 0 && (
-                                <span className="graphite-chip graphite-chip-tone-muted">+{therapiesProjection.inactiveCount} non attive</span>
-                            )}
+                        <div className={BLOCK_HEADER}>
+                            <dl className="grid min-w-0 gap-0.5">
+                                <dt className={FACT_LABEL}>Codice fiscale</dt>
+                                <dd className="type-body break-all">{patientTaxCode?.trim() || 'Non disponibile'}</dd>
+                            </dl>
+                            <button
+                                type="button"
+                                onClick={() => void handleCopyTaxCode()}
+                                disabled={!hasTaxCode}
+                                className="mf-button-secondary"
+                            >
+                                <Copy className="h-4 w-4" aria-hidden />
+                                Copia CF
+                            </button>
                         </div>
+                    </section>
 
-                        {therapiesQuery.loading && !therapiesQuery.data ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Caricamento terapie…</p>
-                        ) : therapiesQuery.error ? (
-                            <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Terapie non disponibili in locale.</p>
-                        ) : therapiesProjection.active.length === 0 ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Nessuna terapia attiva.</p>
-                        ) : (
-                            <ul className="mt-2 grid gap-1.5">
-                                {therapiesProjection.active.map((therapy) => (
-                                    <li key={therapy.id} className="graphite-row">
-                                        <div className="min-w-0">
-                                            <p className="truncate font-semibold text-[color:var(--lume-ink)]">{therapy.drugName}</p>
-                                            <p className="text-xs text-[color:var(--lume-ink-muted)]">
-                                                {therapy.dosage}
-                                                {therapy.aic ? ` · AIC ${therapy.aic}` : ''}
-                                                {therapy.atc ? ` · ATC ${therapy.atc}` : ''}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                                            <span className="graphite-chip graphite-chip-tone-success">{THERAPY_STATUS_LABEL}</span>
-                                            {buildTherapyCopyFields(therapy).map((field) => (
-                                                <button
-                                                    key={field.key}
-                                                    type="button"
-                                                    onClick={() => void handleCopyField(field)}
-                                                    className="graphite-mini-btn"
-                                                    title={`Copia ${field.label.toLowerCase()}`}
-                                                >
-                                                    <Copy className="h-3 w-3" />
-                                                    {field.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
+                    <div className="grid gap-6 lg:grid-cols-2">
+                        <section className="grid content-start gap-1">
+                            <div className={BLOCK_HEADER}>
+                                <h4 className="type-section-heading">Terapie attive</h4>
+                                {therapiesProjection.inactiveCount > 0 && (
+                                    <span className="graphite-chip graphite-chip-tone-muted">+{therapiesProjection.inactiveCount} non attive</span>
+                                )}
+                            </div>
 
-                    <div className="graphite-block">
-                        <div className="flex items-center justify-between gap-2">
-                            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                                <ListChecks className="h-3.5 w-3.5" />
-                                Prescrizioni specialistiche recenti
-                            </h4>
-                        </div>
-
-                        {servicePrescriptionsQuery.loading && !servicePrescriptionsQuery.data ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Caricamento prescrizioni…</p>
-                        ) : servicePrescriptionsQuery.error ? (
-                            <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Prescrizioni non disponibili in locale.</p>
-                        ) : recentServicePrescriptions.length === 0 ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Nessuna prescrizione specialistica recente.</p>
-                        ) : (
-                            <ul className="mt-2 grid gap-1.5">
-                                {recentServicePrescriptions.map((prescription) => (
-                                    <li key={prescription.id} className="graphite-row">
-                                        <div className="min-w-0">
-                                            <p className="truncate font-semibold text-[color:var(--lume-ink)]">{prescription.serviceName}</p>
-                                            <p className="truncate text-xs text-[color:var(--lume-ink-muted)]">
-                                                {formatShortDate(prescription.prescribedAt)}
-                                                {prescription.requestReference ? ` · Rif. ${prescription.requestReference}` : ''}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                                            <span className="graphite-chip">{SERVICE_PRESCRIPTION_STATUS_LABEL[prescription.status]}</span>
-                                            {buildServicePrescriptionCopyFields(prescription).map((field) => (
-                                                <button
-                                                    key={field.key}
-                                                    type="button"
-                                                    onClick={() => void handleCopyField(field)}
-                                                    className="graphite-mini-btn"
-                                                    title={`Copia ${field.label.toLowerCase()}`}
-                                                >
-                                                    <Copy className="h-3 w-3" />
-                                                    {field.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
-
-                    <div className="graphite-block">
-                        <div className="flex items-center justify-between gap-2">
-                            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                                <BadgePercent className="h-3.5 w-3.5" />
-                                Esenzioni
-                            </h4>
-                        </div>
-
-                        {contextPatientQuery.loading && !contextPatientQuery.data ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Caricamento esenzioni…</p>
-                        ) : contextPatientQuery.error ? (
-                            <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Esenzioni non disponibili in locale.</p>
-                        ) : prescriptiveExemptionCodes.length === 0 ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Nessuna esenzione registrata.</p>
-                        ) : (
-                            <ul className="mt-2 grid gap-1.5">
-                                {prescriptiveExemptionCodes.map((code) => {
-                                    const description = exemptionDescriptions?.get(code) ?? '';
-                                    return (
-                                        <li key={code} className="graphite-row">
+                            {therapiesQuery.loading && !therapiesQuery.data ? (
+                                <p className={MUTED}>Caricamento terapie…</p>
+                            ) : therapiesQuery.error ? (
+                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Terapie non disponibili in locale.</p>
+                            ) : therapiesProjection.active.length === 0 ? (
+                                <p className={MUTED}>Nessuna terapia attiva.</p>
+                            ) : (
+                                <ul className="grid">
+                                    {therapiesProjection.active.map((therapy) => (
+                                        <li key={therapy.id} className={ROW}>
                                             <div className="min-w-0">
-                                                <p className="font-semibold text-[color:var(--lume-ink)]">{code}</p>
-                                                {description && (
-                                                    <p className="truncate text-xs text-[color:var(--lume-ink-muted)]">{description}</p>
-                                                )}
+                                                <p className="type-strong">{therapy.drugName}</p>
+                                                <p className={MUTED}>
+                                                    {therapy.dosage}
+                                                    {therapy.aic ? ` · AIC ${therapy.aic}` : ''}
+                                                    {therapy.atc ? ` · ATC ${therapy.atc}` : ''}
+                                                </p>
                                             </div>
-                                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                                                {buildExemptionCopyFields(code).map((field) => (
-                                                    <button
-                                                        key={field.key}
-                                                        type="button"
-                                                        onClick={() => void handleCopyField(field)}
-                                                        className="graphite-mini-btn"
-                                                        title={`Copia ${field.label.toLowerCase()}`}
-                                                    >
-                                                        <Copy className="h-3 w-3" />
-                                                        {field.label}
-                                                    </button>
+                                            <div className={ROW_ACTIONS}>
+                                                <span className="graphite-chip graphite-chip-tone-success">{THERAPY_STATUS_LABEL}</span>
+                                                {buildTherapyCopyFields(therapy).map((field) => (
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
                                                 ))}
                                             </div>
                                         </li>
-                                    );
-                                })}
-                            </ul>
-                        )}
-                    </div>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
 
-                    <div className="graphite-block">
-                        <div className="flex items-center justify-between gap-2">
-                            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[color:var(--lume-ink-muted)]">
-                                <Stethoscope className="h-3.5 w-3.5" />
-                                Diagnosi principali
-                            </h4>
-                        </div>
+                        <section className="grid content-start gap-1">
+                            <h4 className="type-section-heading">Prescrizioni specialistiche recenti</h4>
 
-                        {contextPatientQuery.loading && !contextPatientQuery.data ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Caricamento diagnosi…</p>
-                        ) : contextPatientQuery.error ? (
-                            <p className="mt-2 text-xs font-medium text-[color:var(--lume-signal-critical)]">Diagnosi non disponibili in locale.</p>
-                        ) : principalDiagnoses.length === 0 ? (
-                            <p className="mt-2 text-xs text-[color:var(--lume-ink-muted)]">Nessuna diagnosi registrata.</p>
-                        ) : (
-                            <ul className="mt-2 grid gap-1.5">
-                                {principalDiagnoses.map((diagnosis, index) => (
-                                    <li key={`${diagnosis.code}-${index}`} className="graphite-row">
-                                        <div className="min-w-0">
-                                            <p className="truncate font-semibold text-[color:var(--lume-ink)]">{diagnosis.description || diagnosis.code}</p>
-                                            <p className="text-xs text-[color:var(--lume-ink-muted)]">
-                                                {diagnosis.code}
-                                                {' · '}
-                                                {formatShortDate(diagnosis.date)}
-                                            </p>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                            {servicePrescriptionsQuery.loading && !servicePrescriptionsQuery.data ? (
+                                <p className={MUTED}>Caricamento prescrizioni…</p>
+                            ) : servicePrescriptionsQuery.error ? (
+                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Prescrizioni non disponibili in locale.</p>
+                            ) : recentServicePrescriptions.length === 0 ? (
+                                <p className={MUTED}>Nessuna prescrizione specialistica recente.</p>
+                            ) : (
+                                <ul className="grid">
+                                    {recentServicePrescriptions.map((prescription) => (
+                                        <li key={prescription.id} className={ROW}>
+                                            <div className="min-w-0">
+                                                <p className="type-strong">{prescription.serviceName}</p>
+                                                <p className={MUTED}>
+                                                    {formatShortDate(prescription.prescribedAt)}
+                                                    {prescription.requestReference ? ` · Rif. ${prescription.requestReference}` : ''}
+                                                </p>
+                                            </div>
+                                            <div className={ROW_ACTIONS}>
+                                                <span className="graphite-chip">{SERVICE_PRESCRIPTION_STATUS_LABEL[prescription.status]}</span>
+                                                {buildServicePrescriptionCopyFields(prescription).map((field) => (
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                ))}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+
+                        <section className="grid content-start gap-1">
+                            <h4 className="type-section-heading">Esenzioni</h4>
+
+                            {contextPatientQuery.loading && !contextPatientQuery.data ? (
+                                <p className={MUTED}>Caricamento esenzioni…</p>
+                            ) : contextPatientQuery.error ? (
+                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Esenzioni non disponibili in locale.</p>
+                            ) : prescriptiveExemptionCodes.length === 0 ? (
+                                <p className={MUTED}>Nessuna esenzione registrata.</p>
+                            ) : (
+                                <ul className="grid">
+                                    {prescriptiveExemptionCodes.map((code) => {
+                                        const description = exemptionDescriptions?.get(code) ?? '';
+                                        return (
+                                            <li key={code} className={ROW}>
+                                                <div className="min-w-0">
+                                                    <p className="type-strong">{code}</p>
+                                                    {description && <p className={MUTED}>{description}</p>}
+                                                </div>
+                                                <div className={ROW_ACTIONS}>
+                                                    {buildExemptionCopyFields(code).map((field) => (
+                                                        <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                    ))}
+                                                </div>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </section>
+
+                        <section className="grid content-start gap-1">
+                            <h4 className="type-section-heading">Diagnosi principali</h4>
+
+                            {contextPatientQuery.loading && !contextPatientQuery.data ? (
+                                <p className={MUTED}>Caricamento diagnosi…</p>
+                            ) : contextPatientQuery.error ? (
+                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Diagnosi non disponibili in locale.</p>
+                            ) : principalDiagnoses.length === 0 ? (
+                                <p className={MUTED}>Nessuna diagnosi registrata.</p>
+                            ) : (
+                                <ul className="grid">
+                                    {principalDiagnoses.map((diagnosis, index) => (
+                                        <li key={`${diagnosis.code}-${index}`} className={ROW}>
+                                            <div className="min-w-0">
+                                                <p className="type-strong">{diagnosis.description || diagnosis.code}</p>
+                                                <p className={MUTED}>
+                                                    {diagnosis.code}
+                                                    {' · '}
+                                                    {formatShortDate(diagnosis.date)}
+                                                </p>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
                     </div>
                 </div>
             </Disclosure>
@@ -877,7 +790,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                         </div>
                     ))}
                 </div>
-                <p className="mt-2 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
+                <p className={`mt-2 ${MUTED}`}>
                     Queste operazioni restano da svolgere nel portale ufficiale: il percorso regionale certificato non e ancora disponibile in app.
                 </p>
             </Disclosure>
