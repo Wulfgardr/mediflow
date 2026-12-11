@@ -111,13 +111,7 @@ jobs:
 
       - name: Install Playwright system dependencies
         timeout-minutes: 15
-        run: |
-          if npx --no-install playwright install-deps chromium; then
-            exit 0
-          fi
-          echo "::warning::Playwright system dependency installation failed. Retrying once in 10 seconds."
-          sleep 10
-          npx --no-install playwright install-deps chromium
+        run: bash scripts/ci-install-playwright-deps.sh
 
       - name: Install Playwright chromium
         if: steps.playwright_cache.outputs.cache-hit != 'true'
