@@ -7,408 +7,194 @@ le versioni seguono [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.9.1]
 
-La 0.9.1 è il Web locale avviato dal launcher su macOS, Windows e Linux,
-con l'app per iPhone e iPad nell'aspetto nuovo. Il client GPUI e l'app per
-Mac non ci sono più
-([ADR 0207](./docs/adr/0207-solo-web-con-app-mobile.md)).
+MediFlow 0.9.1 si apre nel browser su macOS, Windows e Linux. Resta l'app per iPhone ed iPad.
+Il client GPUI e l'app per Mac sono stati [ritirati](./docs/adr/0207-solo-web-con-app-mobile.md).
+Il [contratto della 0.9.1](./docs/releases/0.9.1-contract.md) indica quali funzioni e sistemi sono
+stati provati. I pacchetti sono nella [pagina delle release](https://github.com/Wulfgardr/mediflow/releases).
 
-Il [contratto della 0.9.1](./docs/releases/0.9.1-contract.md) descrive le
-funzioni distribuite e i sistemi su cui vengono provate. La [pagina delle
-release](https://github.com/Wulfgardr/mediflow/releases) raccoglie i pacchetti pubblicati.
+**Usa solo dati sintetici.** La versione non è autorizzata per l'uso clinico.
 
-### Aggiornamento dalla 0.9.0
+### Aggiornare dalla 0.9.0 senza perdere dati
 
-- Prima di aggiornare, apri **Impostazioni → Backup** nella 0.9.0 e scegli
-  **Crea backup completo cifrato**. Conserva il kit di recupero corrispondente
-  e tieni separata la chiave cartacea. Al primo avvio la 0.9.1 salva una copia
-  dell’archivio originale prima di aggiornare lo schema da 3 a 18.
-- Per tornare alla 0.9.0, conserva a parte l’archivio aggiornato e riapri
-  la copia iniziale oppure ripristina il backup completo cifrato creato con
-  la 0.9.0 prima dell’aggiornamento. La 0.9.0 rifiuta in anteprima un backup
-  portabile `.mediflow` esportato dalla 0.9.1.
-  Per rileggere le voci scritte dopo l’aggiornamento, usa la 0.9.1.
-- Nella 0.9.1 il backup completo cifrato viene scritto a blocchi. In Chrome o
-  Edge scegli dove salvare il file `.mediflow-recovery`. La 0.9.1 può leggere
-  anche i backup completi cifrati della 0.9.0.
-  [Recuperare l’archivio su un computer nuovo](./docs/backup-restore-drill.md#backup-completo-dopo-la-perdita-del-computer)
-- Aggiorna insieme MediFlow sul computer dello studio e l'app su iPhone e
-  iPad. Un'app non aggiornata non salva le prescrizioni su un computer
-  aggiornato e chiede di aggiornarla; quanto scritto resta nel modulo.
+1. Nella 0.9.0 apri **Impostazioni → Backup** e scegli **Crea backup completo cifrato**. Conserva il
+   kit di recupero e tieni a parte la chiave cartacea.
+2. Al primo avvio la 0.9.1 salva una copia dell'archivio originale, poi porta lo schema da 3 a 19
+   ([#1315](https://github.com/Wulfgardr/mediflow/pull/1315)). La copia resta anche se l'avvio fallisce, e dopo un arresto durante una riparazione o
+   un ripristino MediFlow riapre da solo l'archivio giusto ([#1257](https://github.com/Wulfgardr/mediflow/pull/1257), [#1268](https://github.com/Wulfgardr/mediflow/pull/1268)).
+3. Aggiorna il computer ed installa la **build 94** su iPhone ed iPad. Con un'app precedente il
+   server rifiuta le nuove prescrizioni inviate senza cifratura. Il testo resta nel modulo.
+   La build 93 e le precedenti non inviano la prova di lettura dei campi cifrati. Se provi a modificarli, il server risponde
+   «Aggiorna MediFlow su questo dispositivo per salvare le modifiche.» Se il Web era già aperto,
+   ricarica la pagina prima di continuare ([#1380](https://github.com/Wulfgardr/mediflow/pull/1380)).
+4. Per tornare alla 0.9.0 conserva a parte l'archivio aggiornato, poi riapri la copia iniziale o
+   ripristina il backup completo cifrato fatto con la 0.9.0. La 0.9.0 rifiuta un backup portabile
+   `.mediflow` esportato dalla 0.9.1, e le voci scritte dopo l'aggiornamento si rileggono solo con la 0.9.1.
+5. Il backup completo cifrato viene scritto a blocchi. In Chrome o Edge scegli dove salvare il file
+   `.mediflow-recovery`. Puoi anche [ripristinare i backup completi della 0.9.0](./docs/backup-restore-drill.md#backup-completo-dopo-la-perdita-del-computer).
+6. Avvia `MediFlow.command`, `MediFlow.cmd` o `MediFlow.sh` e scegli «Nel browser» o «Per un agente».
+   La versione compare in testata. I vecchi comandi `Start_MediFlow.command` e `Start-MediFlow.ps1`
+   sono stati rimossi. Un modello della voce già scaricato resta in uso ([#529](https://github.com/Wulfgardr/mediflow/pull/529), [#1254](https://github.com/Wulfgardr/mediflow/pull/1254), [#1311](https://github.com/Wulfgardr/mediflow/pull/1311)).
 
-### Avvio
+### Nelle visite
 
-- Prima di compilare o copiare il runtime di produzione, un controllo dei soli
-  metadati rifiuta archivi DB/SQLite e sidecar, directory dati o ambienti privati
-  e alias non ammessi. Il controllo precede anche la verifica delle dipendenze
-  nel comando `npm run build`; un input rifiutato richiede un'area di build pulita.
-  La DerivedData Mac predefinita rimane esterna ai sorgenti
-  ([guida nativa](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/native-launch.md)).
-- Un solo lanciatore per macOS, Windows e Linux: `MediFlow.command`,
-  `MediFlow.cmd` e `MediFlow.sh` chiedono come vuoi usare MediFlow e avviano
-  la build di produzione nell'uso ordinario. La configurazione sta nella
-  cartella utente del sistema, fuori dall'archivio clinico. I vecchi `Start_MediFlow.command`
-  e `Start-MediFlow.ps1` non esistono più
-  ([#529](https://github.com/Wulfgardr/mediflow/pull/529)).
-- Con il client GPUI e l'app per Mac escono dal repository anche i loro
-  pacchetti, workflow e prove, compreso il pacchetto Mac preparabile senza
-  Xcode completo ([#537](https://github.com/Wulfgardr/mediflow/pull/537)).
-- Nel launcher la riga «iPhone e iPad» dice se il collegamento è acceso,
-  quanti dispositivi sono abbinati e quando c'è stato l'ultimo contatto.
+- Con [**Nuova voce**](https://github.com/Wulfgardr/mediflow/pull/1307) scrivi la nota nella scheda.
+  Per diagnosi, farmaci, presidi, esenzioni e scale MediFlow propone i codici dei cataloghi locali.
+  [Salvi insieme la nota e le proposte che accetti](https://github.com/Wulfgardr/mediflow/pull/1324).
+- Il [riepilogo](https://github.com/Wulfgardr/mediflow/pull/1059) indica la fonte di ogni voce.
+  Mostra i [dati mancanti](https://github.com/Wulfgardr/mediflow/pull/1346), i nuovi documenti e
+  le [prestazioni senza referto](https://github.com/Wulfgardr/mediflow/pull/1351). In [«Urgenza»](https://github.com/Wulfgardr/mediflow/pull/1379)
+  vedi prima allergie, terapie attive e valori fuori intervallo.
+- Sul Mac con processore Apple [**Registra la visita**](./docs/adr/0204-servizio-locale-della-voce.md)
+  trascrive in locale. Decidi tu se [correggere i nomi dei farmaci](https://github.com/Wulfgardr/mediflow/pull/1330).
+  Usa [**Porta nella nota**](https://github.com/Wulfgardr/mediflow/pull/1134) prima di [chiudere o bloccare la scheda](https://github.com/Wulfgardr/mediflow/pull/1308),
+  altrimenti perdi la trascrizione.
+- In [**Nuova scheda**](https://github.com/Wulfgardr/mediflow/pull/1127) scegli «Compila», «Da documenti» o «A voce».
+  «Usa tutte le proposte» combina solo documenti con lo stesso codice fiscale o lo stesso cognome e nome.
+  [Decidi tu sui dati discordanti](https://github.com/Wulfgardr/mediflow/pull/1391), anche quando la data di nascita proposta
+  non corrisponde al codice fiscale.
+- In [**Da decidere**](./docs/adr/0202-da-decidere-e-decisione-voce-per-voce.md) trovi visite degli agenti e Dossier.
+  Puoi applicare l'intera visita o [tenere, correggere o scartare ogni voce](https://github.com/Wulfgardr/mediflow/pull/1372)
+  accanto alla fonte. Se cambi farmaco o principio attivo, [i vecchi codici AIC ed ATC non vengono salvati](https://github.com/Wulfgardr/mediflow/pull/1383).
+- Con Lombardia attiva [**Prestazioni**](https://github.com/Wulfgardr/mediflow/pull/1180) confronta i pacchetti approvati
+  con lo storico e spiega perché propone o esclude una prestazione. Se manca la conferma, puoi
+  riprovare con la stessa richiesta senza duplicare le voci.
+- **Documenti dal Fascicolo** importa la cartella `FSE_<codice fiscale>` scaricata dall'estensione
+  di Chrome e si ferma prima di leggere i file se il codice fiscale non è quello della scheda. Ogni
+  import segnala i documenti già presenti e può prendere solo i nuovi ([ADR 0205](./docs/adr/0205-documenti-dal-fascicolo.md), [#1378](https://github.com/Wulfgardr/mediflow/pull/1378)).
+- Nel Dossier nuovi controlli prima dell'accettazione in blocco cercano farmaci sospesi, diagnosi
+  negate, esami del convivente e differenze rispetto alla fonte. Un documento con più
+  assistiti non scrive in nessuna scheda. Le voci verificate di un CDA2 definitivo entrano nel diario
+  come «Acquisita dal documento» ed aprono l'originale alla pagina giusta ([#1273](https://github.com/Wulfgardr/mediflow/pull/1273), [#1289](https://github.com/Wulfgardr/mediflow/pull/1289), [#1340](https://github.com/Wulfgardr/mediflow/pull/1340), [#1341](https://github.com/Wulfgardr/mediflow/pull/1341), [#1342](https://github.com/Wulfgardr/mediflow/pull/1342), [#1343](https://github.com/Wulfgardr/mediflow/pull/1343), [#1347](https://github.com/Wulfgardr/mediflow/pull/1347), [#1392](https://github.com/Wulfgardr/mediflow/pull/1392)).
+- Una voce del diario si rettifica da **Tutto il diario** e le versioni precedenti restano nello
+  **Storico delle rettifiche**, che il backup comprende ([#1064](https://github.com/Wulfgardr/mediflow/pull/1064)). Un D-dimero senza unità si
+  registra come FEU, la glicata in mmol/mol ha una serie propria e i valori già registrati non
+  cambiano ([#1125](https://github.com/Wulfgardr/mediflow/pull/1125)).
 
-### Accesso per agenti
+### Agenti, Codex e chat
 
-- In **Da decidere → Seduta del giorno** il medico apre la cartella del kit,
-  rilegge i tratti senza paziente e sceglie quali collegare a una scheda o
-  scartare. I tratti per conto di terzi compaiono a parte. Il browser conserva
-  le decisioni cifrate anche dopo una nuova importazione della stessa seduta.
-  [Seduta del giorno](https://github.com/Wulfgardr/mediflow/pull/1178)
-- L’operatore Dossier acquisisce automaticamente un gruppo solo se ogni
-  documento identifica il paziente con lo stesso codice fiscale. Per creare
-  una scheda verifica anche l’identità proposta sul documento. I gruppi incerti
-  restano da confermare nel Web. [Identità nel Dossier](https://github.com/Wulfgardr/mediflow/pull/1181)
-- Quando il kit propone un codice ICD-11 per una diagnosi già codificata nel
-  documento, il Dossier Web mostra entrambi i codici. Il medico può conservare il codice
-  del documento, confermare o correggere quello proposto oppure registrare la
-  diagnosi senza codice. MediFlow verifica la scelta ICD-11 nel catalogo OMS
-  locale. La proposta attende la scelta del medico anche dopo un deposito
-  tramite l’operatore o il comando «Accetta il verificato e applica».
-  [Codici proposti nel Dossier](https://github.com/Wulfgardr/mediflow/pull/1183)
-- Dal plugin di navigazione il medico può chiedere di aprire **Quadro paziente**,
-  **Sintesi dei documenti** o **Smart Import**. Conferma nella scheda Web
-  già aperta, dove sceglie le fonti e decide quando avviare la generazione.
-  [Aprire le tre funzioni dalla chat](https://github.com/Wulfgardr/mediflow/pull/1185)
-- Con il consenso del medico, la chat esterna riceve il profilo
-  pseudonimizzato nei limiti del mandato. Le note, le trascrizioni e i PDF forniti dall’agente
-  attendono il medico in **Da decidere**. Il medico esamina i contenuti prima
-  che entrino nella cartella. [Profilo](https://github.com/Wulfgardr/mediflow/pull/1055) · [Revisione](https://github.com/Wulfgardr/mediflow/pull/1056)
-- La chat lavora con gli pseudonimi. I nomi si rileggono nella scheda Web
-  sbloccata che ha confermato l'accesso
-  ([ADR 0194](./docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md#ricomposizione-nella-scheda-web-sbloccata)).
-- Il mandato di un agente dura fino a 24 ore. Lo interrompono «Blocca»,
-  la revoca in Impostazioni → Agenti o la scadenza. «Esci», il blocco per
-  inattività, la chiusura del browser e il riavvio non lo interrompono: l’agente
-  continua a depositare in **In arrivo** fino alla scadenza
-  ([ADR 0190](./docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md)).
-- **Da decidere** riunisce le visite depositate dagli agenti (filtro Visite,
-  l'ex «In arrivo») e la revisione Dossier (filtro Documenti). Ogni voce di
-  una visita si decide da sola con **Tieni**, **Correggi** o **Scarta**, con
-  il passaggio della fonte accanto. «Applica la visita» resta per la visita
-  intera. Se Correggi cambia il farmaco o il principio attivo, i codici AIC e
-  ATC depositati non entrano in scheda; una diagnosi o un'esenzione già in
-  scheda mostra «Già in scheda.». Una prima visita si applica ancora per
-  intero ([ADR 0202](./docs/adr/0202-da-decidere-e-decisione-voce-per-voce.md)).
-- Il riquadro di conferma con Touch ID si apre solo se il codice fiscale
-  della scheda e l'elenco delle voci coincidono con il piano che verrà
-  scritto. Una voce in più, in meno o diversa, o la scheda di un altro
-  paziente, chiudono il riquadro senza firma e senza scrittura. Su una visita
-  già decisa in parte la conferma non parte e la visita si finisce dal Web
-  ([ADR 0191](./docs/adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md),
-  [#1115](https://github.com/Wulfgardr/mediflow/pull/1115)).
-- **Invia a Codex** identifica il paziente con un riferimento a segreto
-  (HMAC-SHA256) che il lettore v2 usa per ritrovare la scheda. Il file e
-  le ricevute omettono le ultime quattro posizioni del codice fiscale e
-  l’anno di nascita. Il kit già collegato riceve il segreto al primo invio
-  e le visite in attesa restano disponibili per la revisione
-  ([ADR 0197](./docs/adr/0197-contesto-paziente-locale-per-agente.md)).
-- Mini offre l'anteprima del cambio di stato di un controllo tramite lo
-  stesso servizio di MCP. La conferma resta nel Web e l'agente non acquisisce
-  permessi di scrittura
-  ([#538](https://github.com/Wulfgardr/mediflow/pull/538)).
-- L'attivazione Headless verifica le durate con l'orologio del rispettivo
-  processo, evitando il rifiuto osservato su Windows per uno scarto tra
-  Supervisor e Web. Restano invariati scadenza, uso singolo e revoca; lo
-  smoke Windows conserva anche gli errori di avvio e pulizia
-  ([#550](https://github.com/Wulfgardr/mediflow/pull/550),
-  [#546](https://github.com/Wulfgardr/mediflow/pull/546)).
+- Claude Desktop (file `.mcpb`) e Codex in ChatGPT (plugin locale) si collegano alle bozze di visita
+  con l'impronta SHA-256 di ogni file. Il medico controlla l'anteprima e porta un codice di consegna
+  nella chat, che riceve una sola volta i dati autorizzati, senza nome del paziente, codice fiscale, indirizzo e
+  testo originale. In **Da decidere** tornano la nota e fino a 16 proposte, che dicono se vengono
+  dai fatti in scheda o da un'ipotesi del modello ([ADR 0209](./docs/adr/0209-chat-desktop-e-proiezione-clinica.md), [#1316](https://github.com/Wulfgardr/mediflow/pull/1316), [#1321](https://github.com/Wulfgardr/mediflow/pull/1321), [#1328](https://github.com/Wulfgardr/mediflow/pull/1328), [#1329](https://github.com/Wulfgardr/mediflow/pull/1329)).
+- Il mandato di un agente dura fino a 24 ore. Lo interrompono «Blocca», la revoca in Impostazioni →
+  Agenti e la scadenza. «Esci», il blocco per inattività, la chiusura del browser ed il riavvio
+  lasciano valido il mandato fino alla scadenza ([ADR 0190](./docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md)).
+- Il riquadro di Touch ID si apre solo se il codice fiscale della scheda e l'elenco delle voci
+  coincidono con il piano da scrivere, altrimenti si chiude senza firma né scrittura. Una visita già
+  decisa in parte si finisce dal Web ([ADR 0191](./docs/adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md), [#1115](https://github.com/Wulfgardr/mediflow/pull/1115)).
+- **Invia a Codex** usa un [riferimento calcolato con una chiave segreta](./docs/adr/0197-contesto-paziente-locale-per-agente.md)
+  per riconoscere il paziente. File e ricevute omettono le ultime quattro posizioni del codice
+  fiscale e l'anno di nascita.
+- Prima di scollegare un agente Impostazioni dice quante sue visite restano da decidere, che poi si
+  applicano con la provenienza originale. «Rinnova ora», «Scollega» e «Revoca» puliscono la
+  cartella del kit, e un deposito con una credenziale revocata o sostituita viene respinto ([#1261](https://github.com/Wulfgardr/mediflow/pull/1261), [#1266](https://github.com/Wulfgardr/mediflow/pull/1266), [#1303](https://github.com/Wulfgardr/mediflow/pull/1303)).
+- Non ci sono più le rotte `/api/v1` chiamate con il token locale da un programma sullo stesso
+  computer. Restano `/api/v1/network`, usate dall'app su iPhone ed iPad e dal collegamento in rete ([#1368](https://github.com/Wulfgardr/mediflow/pull/1368), [#1387](https://github.com/Wulfgardr/mediflow/pull/1387)).
+- In **Seduta del giorno** il medico collega a una scheda o scarta i tratti dettati senza paziente.
+  L'operatore Dossier del kit acquisisce in automatico un gruppo di documenti solo se ognuno porta lo
+  stesso codice fiscale, e i codici ICD-11 che propone aspettano la scelta del medico. Dalla chat si
+  aprono Quadro paziente, Sintesi dei documenti e Smart Import, da confermare nella scheda Web
+  ([#1178](https://github.com/Wulfgardr/mediflow/pull/1178), [#1181](https://github.com/Wulfgardr/mediflow/pull/1181), [#1183](https://github.com/Wulfgardr/mediflow/pull/1183), [#1185](https://github.com/Wulfgardr/mediflow/pull/1185)).
 
-### Comportamenti dichiarati
+### Riservatezza e consenso
 
-- Sbloccata con la passphrase, la pagina ricaricata chiede di nuovo la
-  passphrase: la chiave resta solo nella pagina aperta. Sbloccata con il PIN,
-  la pagina ricaricata resta aperta finché la sessione è valida
-  ([sicurezza](./SECURITY.md#chiavi-passphrase-e-recupero)).
-- Dopo la cancellazione di un paziente, il ripristino di un backup portabile
-  più vecchio si ferma se il backup contiene visite in arrivo che non si possono
-  attribuire con certezza. Resta disponibile il recupero completo cifrato
-  ([sicurezza](./SECURITY.md#cancellazione-del-paziente-ed-eliminazione-dei-dati)).
-- Dal Web una sede si elimina o si svuota da Impostazioni → Ambulatori,
-  menu «Azioni». Il dialogo mostra prima che cosa succede (quanti pazienti
-  vanno nel Cestino, quanti restano nelle altre sedi) e chiede il PIN di
-  conferma. Una sede con pazienti o reparti collegati non si elimina. Se nel
-  frattempo i dati cambiano, il dialogo mostra il piano nuovo e chiede di
-  confermare di nuovo
-  ([ADR 0201](./docs/adr/0201-sedi-dal-web-comando-confermato.md)).
+- Approfondimento della scheda, Smart Import e sintesi dei documenti con ChatGPT inviano dati del
+  paziente solo dopo il consenso dato per quel contesto. Il consenso riporta impronta e lunghezza del
+  contesto oscurato, non il testo, e l'invio porta esattamente quei byte. Un consenso negato, scaduto
+  o già usato non invia nulla, ed ogni invio lascia una riga nel registro. Questo è provato con test
+  sul codice di questa versione, non su un invio reale. Dopo Codex, MediFlow non vede i byte che
+  arrivano ad OpenAI. Il canale con chiave API porta solo testi di prova sintetici, mostrati per
+  intero prima della conferma ([ADR 0134](./docs/adr/0134-chatgpt-subscription-synthesis-execution.md), [#1355](https://github.com/Wulfgardr/mediflow/pull/1355)).
+- Prima dell'invio a un modello esterno identificativi e date diventano pseudonimi, mentre diagnosi,
+  farmaci con dose, scale e parentele restano leggibili ([#1309](https://github.com/Wulfgardr/mediflow/pull/1309), [#1336](https://github.com/Wulfgardr/mediflow/pull/1336), [#1356](https://github.com/Wulfgardr/mediflow/pull/1356)). La chat riceve
+  il profilo pseudonimizzato nei limiti del mandato. I nomi si rileggono nella scheda Web sbloccata
+  che ha confermato l'accesso, e note, trascrizioni e PDF dell'agente aspettano il medico in **Da decidere**
+  ([ADR 0194](./docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md#ricomposizione-nella-scheda-web-sbloccata), [#1055](https://github.com/Wulfgardr/mediflow/pull/1055), [#1056](https://github.com/Wulfgardr/mediflow/pull/1056)).
+- Prima di sovrascrivere un campo cifrato, il server verifica che il Web o l'app abbia inviato
+  l'impronta del valore corrente. Se manca o è diversa, [il salvataggio si ferma](https://github.com/Wulfgardr/mediflow/pull/1380).
+  Vale per schede, terapie, controlli, osservazioni, Diario, allegati, conversazioni,
+  passaggi SISS, prescrizioni e visite degli agenti.
+- Sbloccata con la passphrase, una pagina ricaricata la chiede di nuovo. Sbloccata con il PIN resta
+  aperta finché la sessione è valida ([sicurezza](./SECURITY.md#chiavi-passphrase-e-recupero)).
+  Il PIN nuovo ha da 4 a 8 cifre, e un PIN più lungo scelto prima resta valido dopo la scelta «È il
+  PIN del mio archivio precedente» ([#1296](https://github.com/Wulfgardr/mediflow/pull/1296)).
+- Eliminare o svuotare una sede dal Web richiede il ruolo di amministratore ed il PIN, dopo un dialogo
+  che mostra quanti pazienti vanno nel Cestino. Una sede con pazienti o reparti collegati non si
+  elimina, e se i dati cambiano nel frattempo il piano va confermato di nuovo ([ADR 0201](./docs/adr/0201-sedi-dal-web-comando-confermato.md)).
+- Dopo la cancellazione di un paziente, il ripristino di un backup portabile più vecchio si ferma se
+  contiene visite in arrivo non attribuibili con certezza ([sicurezza](./SECURITY.md#cancellazione-del-paziente-ed-eliminazione-dei-dati)).
+  Se restano dati cifrati con la chiave precedente, il ripristino della configurazione iniziale elimina la copia
+  dell'archivio precedente solo dopo aver verificato, sul computer dell'archivio, che la credenziale
+  corrente li apre ([#1272](https://github.com/Wulfgardr/mediflow/pull/1272), [#1301](https://github.com/Wulfgardr/mediflow/pull/1301)).
 
-### Limiti dichiarati
+### Limiti da conoscere
 
-- La chat collegata può leggere nelle note i nomi di chi non è in anagrafica.
-  MediFlow lo indica in «Accesso assistente» prima della conferma
-  ([ADR 0194](./docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md)).
+- La chat collegata può leggere nelle note i nomi di chi non è in anagrafica, e MediFlow lo indica
+  in «Accesso assistente» prima della conferma. MediFlow controlla che ogni segnaposto della risposta
+  appartenga alla richiesta, non che il modello abbia scambiato due persone con lo stesso ruolo
+  ([ADR 0192](./docs/adr/0192-segnaposto-con-ruolo-e-date-relative.md), [ADR 0194](./docs/adr/0194-profilo-pseudonimizzato-per-la-chat-esterna.md)).
+- Il programma locale che cerca i nomi prima dell'invio non usa la rete, ma può leggere i file
+  dell'utente del computer. Il processo di accesso a ChatGPT resta fuori dall'isolamento
+  previsto per gli altri processi ([WUL-905](https://linear.app/wulfgardr/issue/WUL-905)).
+- La registrazione della visita funziona solo sui Mac con processore Apple. Il modello della voce si
+  installa dal launcher o dal Web, con peso e provenienza dichiarati prima del download ([ADR 0208](./docs/adr/0208-modello-della-voce-da-launcher-e-web.md)).
+  Alla prima visita il riconoscimento riceve solo 50 farmaci di uso frequente. Se il microfono si
+  scollega, controlla il testo e verifica che la registrazione sia ripartita ([#1375](https://github.com/Wulfgardr/mediflow/pull/1375)).
+- Documenti dal Fascicolo non parla con il portale SISS. Non sono verificati il registro degli
+  accessi visibile al paziente, le condizioni d'uso del portale per lo scarico in blocco e la
+  registrazione presso ARIA richiesta dal canale ufficiale ([ADR 0205](./docs/adr/0205-documenti-dal-fascicolo.md)).
+- In **Da decidere** i controlli sul farmaco corretto e sulla diagnosi già in scheda avvengono nella
+  pagina sbloccata, perché il server riceve valori cifrati. Se scarti una voce per errore,
+  devi reinserirla a mano nella scheda.
+- Nella Nuova scheda una foto singola non porta dati clinici, che arrivano dai PDF. La data di
+  nascita scritta a mano o presa con un clic sul singolo campo non si confronta con il codice fiscale.
+- Le glicemie dei nuovi referti si registrano su siero o plasma. Quelle già in archivio restano
+  nella serie «sangue intero», anche nei grafici.
+- Su iPhone ed iPad le funzioni di generazione del testo non sono ancora provate. La passphrase v3 è ammessa solo negli
+  archivi ad utente unico ([ADR 0143](./docs/adr/0143-strong-unlock-credential.md#client-apple-v3--16-ottobre-2026-wul-777), [#539](https://github.com/Wulfgardr/mediflow/pull/539), [#541](https://github.com/Wulfgardr/mediflow/pull/541)).
 
-- Quando un modello esterno riceve il profilo con i segnaposto al posto dei
-  nomi, MediFlow controlla che ogni segnaposto della risposta appartenga alla
-  richiesta. Non controlla se il modello ha scambiato due persone con lo stesso
-  ruolo. La risposta resta una proposta che il medico rilegge prima che entri
-  in cartella ([ADR 0192](./docs/adr/0192-segnaposto-con-ruolo-e-date-relative.md)).
-- Il programma locale che cerca i nomi nei testi prima dell’invio a un modello
-  esterno non può usare la rete, ma può leggere i file dell’utente del computer.
-- Il processo che gestisce l’accesso all’account ChatGPT usa una cartella e un
-  ambiente propri, senza la gabbia del sistema operativo che isola gli altri
-  processi. Si occupa solo di accesso, catalogo dei modelli e quote e non genera
-  risposte. I primi due limiti si riprendono nel giro successivo
-  ([WUL-905](https://linear.app/wulfgardr/issue/WUL-905)).
-- Da questa versione la glicemia letta da un referto si registra su siero o
-  plasma. Le glicemie dei referti già in archivio restano nella serie «sangue
-  intero», anche nei grafici: MediFlow non riscrive i valori già salvati.
-- Nella nuova scheda dai documenti una foto singola segue ancora il percorso
-  precedente e non porta dati clinici; i dati arrivano dai PDF.
-- La data di nascita scritta a mano o presa con un clic sul singolo campo
-  della nuova scheda non viene confrontata con il codice fiscale.
-- Documenti dal Fascicolo: MediFlow importa la cartella scaricata
-  dall'estensione separata di Chrome e non parla con il portale SISS. Non sono
-  verificati il registro degli accessi visibile al paziente, le condizioni
-  d'uso del portale per lo scarico in blocco e la registrazione presso ARIA
-  richiesta dal canale ufficiale
-  ([ADR 0205](./docs/adr/0205-documenti-dal-fascicolo.md)).
-- La registrazione della visita funziona solo su macOS, sui Mac con
-  processore Apple ([ADR 0204](./docs/adr/0204-servizio-locale-della-voce.md)).
-  Il programma della voce arriva con l'installazione. Il modello si installa
-  dal launcher (pulsante sulla riga «Registrazione della visita» o
-  `--installa-voce`) e dal Web (registratore e Impostazioni › Voce locale),
-  con peso e provenienza dichiarati prima del download
-  ([ADR 0208](./docs/adr/0208-modello-della-voce-da-launcher-e-web.md)).
-  Alla prima visita mancano i farmaci del paziente che orientano il
-  riconoscimento, quindi i nomi dei farmaci sono meno affidabili.
-- In «Da decidere» i controlli sul farmaco corretto e sulla diagnosi già in
-  scheda avvengono nella pagina sbloccata, perché il server riceve i valori
-  cifrati. Una voce scartata non si riprende dall'interfaccia: il medico la
-  inserisce a mano nella scheda
-  ([ADR 0202](./docs/adr/0202-da-decidere-e-decisione-voce-per-voce.md)).
-- Eliminare una sede dal Web richiede ora il ruolo di amministratore, come
-  già lo svuotamento.
-- Limite noto: la protezione di un campo che la sessione non riesce a
-  leggere sta nel Web e nell'app, non nel server.
+### Altre novità
 
-### Profilo paziente
+- App per iPhone ed iPad: aspetto Punto d'inchiostro, scheda con «Scrivi la visita…» in cima ed
+  elenco accanto alla scheda su iPhone Duo aperto. Se manca la conferma, riprova dalla stessa bozza ancora aperta
+  per evitare doppioni. Cambiando paziente i moduli ripartono vuoti ([#1263](https://github.com/Wulfgardr/mediflow/pull/1263), [#1265](https://github.com/Wulfgardr/mediflow/pull/1265), [#1267](https://github.com/Wulfgardr/mediflow/pull/1267), [#1271](https://github.com/Wulfgardr/mediflow/pull/1271), [#1332](https://github.com/Wulfgardr/mediflow/pull/1332), [#1334](https://github.com/Wulfgardr/mediflow/pull/1334)).
+- Interfaccia: linguette dei pazienti con il nome intero, Impostazioni in sei voci con parole comuni,
+  ultimo backup sempre visibile con data ed esito. Su 250 pazienti sintetici la lista si apre a
+  freddo in 37 ms invece di 286 ([#1312](https://github.com/Wulfgardr/mediflow/pull/1312), [#1313](https://github.com/Wulfgardr/mediflow/pull/1313), [#1314](https://github.com/Wulfgardr/mediflow/pull/1314), [#1373](https://github.com/Wulfgardr/mediflow/pull/1373), [#1388](https://github.com/Wulfgardr/mediflow/pull/1388), [#1389](https://github.com/Wulfgardr/mediflow/pull/1389)).
+- MediFlow accetta anche [Ollama 0.40.4](https://github.com/Wulfgardr/mediflow/pull/524)
+  e [0.40.5](https://github.com/Wulfgardr/mediflow/pull/548). [Dalla 0.40.16](https://github.com/Wulfgardr/mediflow/pull/1279)
+  accetta le versioni stabili solo se le risposte hanno il formato previsto ed il modello gira in locale.
+- Il contratto comprende Quadro paziente, Smart Import e Sintesi documentale sul canale ChatGPT
+  ([#540](https://github.com/Wulfgardr/mediflow/pull/540), [esiti e limiti](./docs/known-limitations.md#chatgpt-e-plugin-stato-delle-prove)). Treatment Reasoning ed il
+  Parlamento dei modelli sono stati tolti ([#1374](https://github.com/Wulfgardr/mediflow/pull/1374), [#1377](https://github.com/Wulfgardr/mediflow/pull/1377)).
+- ICD-11 usa il catalogo WHO MMS 2026-01 in inglese incluso nell'applicazione, senza rete. Il
+  catalogo AIFA si aggiorna solo con **Aggiorna ora** ([#525](https://github.com/Wulfgardr/mediflow/pull/525), [#527](https://github.com/Wulfgardr/mediflow/pull/527)).
 
-- Con Lombardia attiva, **Prestazioni** confronta i pacchetti approvati con
-  lo storico del paziente. Il medico vede perché una prestazione è proposta
-  o esclusa, può cambiare il quesito e sceglie quali prescrivere. Un clic
-  registra insieme le voci scelte e gli eventi di audit. Dopo una risposta
-  persa può riprovare senza duplicare le prescrizioni.
-  [Proposte in visita](https://github.com/Wulfgardr/mediflow/pull/1180)
-- Nel Quadro una diagnosi o una sintesi di documento senza data resta
-  esclusa dai cambiamenti recenti. Per le diagnosi, l’export FHIR riporta la data di
-  registrazione e omette esordio e stato clinico. Una data di registrazione
-  mancante o invalida ferma l’export. [Date cliniche e FHIR](https://github.com/Wulfgardr/mediflow/pull/1062)
-- Sul Web la cancellazione di una prescrizione di prestazioni si ferma
-  se nel frattempo una voce è cambiata. I risultati già collegati restano
-  in cartella e l’audit registra ogni collegamento rimosso. [Prescrizioni e risultati](https://github.com/Wulfgardr/mediflow/pull/1063)
-- Gli ingressi Web, API locale e client abbinati usano un comando interno
-  normalizzato e un dispatch unico verso il writer Node esistente. Una stessa
-  esecuzione riusa il proprio esito senza ripetere gli effetti; richieste HTTP
-  distinte restano protette dal controllo di versione corrente. Non cambiano
-  cifratura, audit, permessi o wire API; non si dichiara idempotenza durevole
-  né una scrittura migrata a Rust
-  ([ADR 0147](./docs/adr/0147-canonical-patient-profile-update-dispatch.md)).
-- Un D-dimero senza l'indicazione FEU o DDU si registra come FEU e
-  confluisce nel suo andamento; quello in DDU resta in una serie a parte.
-  La glicata in mmol/mol si legge dai referti e ha una serie propria,
-  distinta da quella in percentuale. I valori già registrati non vengono
-  riscritti ([#1125](https://github.com/Wulfgardr/mediflow/pull/1125)).
-- Nella Nuova scheda l'anagrafica proposta dai documenti trascinati indica
-  accanto a ogni campo il file da cui viene. «Usa tutte le proposte» riempie i
-  campi con un gesto e ogni campo resta modificabile. Se due documenti
-  propongono valori diversi, o la data di nascita non corrisponde al codice
-  fiscale proposto, il campo resta da decidere e la conferma si sblocca solo
-  dopo la scelta del medico. Il gesto prende un dato solo da un documento che
-  riporta lo stesso codice fiscale, oppure lo stesso cognome e nome; gli altri
-  si prendono con un clic per campo. PIN e controllo dei duplicati restano come
-  prima ([#1127](https://github.com/Wulfgardr/mediflow/pull/1127)).
-- Con il modulo Lombardia, «Documenti dal Fascicolo» importa la cartella
-  `FSE_<codice fiscale>` scaricata dall'estensione di Chrome: dalla scheda,
-  dall'import Dossier, dalla Nuova scheda e dal filtro Documenti di «Da
-  decidere». Se il codice fiscale della cartella è diverso da quello della
-  scheda, MediFlow si ferma prima di leggere i file. Categoria e data vengono
-  dal nome del file, i documenti già importati si saltano e il resto entra in
-  revisione. Quando ogni file è in MediFlow, riletto identico, MediFlow
-  propone di cancellare la cartella dai Download; i file li cancella il medico
-  ([ADR 0205](./docs/adr/0205-documenti-dal-fascicolo.md)).
-- Sul Mac, con il servizio della voce avviato dal launcher, **Registra la
-  visita** nella testata della scheda apre la nuova voce con la registrazione
-  in cima. Dopo pausa, ripresa e fine il testo attribuito a medico e paziente
-  si rivede, con i suggerimenti sui farmaci del paziente, e **Porta nella
-  nota** lo mette nel resoconto. Nella Nuova scheda **Registra la prima
-  visita** e poi «Usa per la nuova scheda» trasformano il testo rivisto in un
-  PDF da cui partono le proposte dell'anagrafica. Prima di questi gesti audio
-  e testo restano in memoria
-  ([ADR 0204](./docs/adr/0204-servizio-locale-della-voce.md),
-  [#1134](https://github.com/Wulfgardr/mediflow/pull/1134)).
+### Problemi risolti
 
-### Repertori
+- Il recupero dopo un arresto forzato del Web non si ferma più sulle registrazioni dei processi
+  terminati, e se i blocchi di conservazione sono illeggibili il ripristino portabile si ferma
+  prima di scrivere ([#1278](https://github.com/Wulfgardr/mediflow/pull/1278), [#1282](https://github.com/Wulfgardr/mediflow/pull/1282), [#1295](https://github.com/Wulfgardr/mediflow/pull/1295)).
+- Un campo o una lista non leggibili restano com'erano al salvataggio e la scheda lo dice in
+  italiano. Una lista cifrata che non si decifra non risulta più vuota e ferma l'esportazione FHIR ([#1359](https://github.com/Wulfgardr/mediflow/pull/1359)).
+- Le voci di una scheda nel Cestino non compaiono più negli elenchi e i suoi allegati non si
+  modificano ([#1269](https://github.com/Wulfgardr/mediflow/pull/1269)). Le bozze scritte nei primi 15 secondi di una pagina non si perdono più ([#1319](https://github.com/Wulfgardr/mediflow/pull/1319)).
+- Il programma che toglie nomi ed identificativi prima dell'invio ad OpenAI si avvia di nuovo: il
+  guasto fermava le funzioni prima del consenso, senza inviare dati ([#1258](https://github.com/Wulfgardr/mediflow/pull/1258)).
+- «Blocca» con il profilo condiviso con una chat chiude la sessione e lo scrive nell'audit ([#1254](https://github.com/Wulfgardr/mediflow/pull/1254)).
+  La cancellazione di una prescrizione di prestazioni si ferma se nel frattempo una voce è cambiata ([#1063](https://github.com/Wulfgardr/mediflow/pull/1063)).
 
-- In **Impostazioni → Repertori** il medico può cercare le prestazioni
-  prescritte spesso insieme. Per ciascun gruppo vede quante prescrizioni
-  e quanti pazienti lo sostengono, e può conservarlo, correggerlo o scartarlo.
-  Le scelte si salvano nel repertorio personale.
-  [Candidati dallo storico](https://github.com/Wulfgardr/mediflow/pull/1177)
-- ICD-11: ricerca, verifica e salvataggio dei codici con il catalogo WHO MMS
-  2026-01 in inglese incluso nell'applicazione, senza Docker, credenziali o
-  rete ([#527](https://github.com/Wulfgardr/mediflow/pull/527)).
-- AIFA: con il consenso alla rete MediFlow controlla al massimo una volta al
-  giorno se esiste una nuova versione del catalogo; l'aggiornamento parte solo
-  con **Aggiorna ora** e chiede conferma se il catalogo si riduce
-  ([#525](https://github.com/Wulfgardr/mediflow/pull/525)).
-- Protesica: fonti proprie, documenti originali conservati nell'archivio e
-  provenienza riportata nella prescrizione; i documenti tornano con il backup
-  completo ([#528](https://github.com/Wulfgardr/mediflow/pull/528)).
+### Per chi sviluppa
 
-### Funzioni AI
-
-- Ollama 0.40.4 e 0.40.5 sono ammessi esplicitamente per le funzioni locali;
-  una versione non supportata viene indicata come tale, non come servizio
-  irraggiungibile. Restano i controlli su località, modello e digest
-  ([#524](https://github.com/Wulfgardr/mediflow/pull/524),
-  [#548](https://github.com/Wulfgardr/mediflow/pull/548)).
-- La verifica del modello locale a freddo attende fino a 60 secondi sull'host
-  e 70 nella pagina, mantenendo annullamento e controllo della sessione,
-  senza tentativi automatici
-  ([#549](https://github.com/Wulfgardr/mediflow/pull/549)).
-- L'accesso ChatGPT riconosce il piano `prolite` e aggiorna i vincoli del
-  sistema Mac dopo la verifica prevista. Accesso e catalogo hanno prove
-  reali. Il contratto comprende Quadro paziente, Smart Import e Sintesi
-  documentale sul canale ChatGPT
-  ([#540](https://github.com/Wulfgardr/mediflow/pull/540),
-  [esiti e limiti](./docs/known-limitations.md#chatgpt-e-plugin-stato-delle-prove)).
-
-### Client Apple
-
-Le modifiche qui elencate riguardano l'app per iPhone e iPad e la
-compatibilità con le app esistenti. Su Mac, Windows e Linux la 0.9.1 si usa
-nel browser, avviata dal launcher
-([ADR 0200](./docs/adr/0200-web-standard-launcher-e-ritiro-app-desktop.md),
-[ADR 0207](./docs/adr/0207-solo-web-con-app-mobile.md)).
-
-- L'app per iPhone e iPad adotta l'aspetto Punto d'inchiostro, come il Web.
-- Accesso con passphrase v3 nei client abbinati, con derivazione locale e
-  verifica della generazione dell'archivio. Il preflight corrente ammette
-  gli account v3 solo negli archivi a utente unico; la qualifica delle app
-  resta distinta dalla presenza del protocollo
-  ([#539](https://github.com/Wulfgardr/mediflow/pull/539),
-  [ADR 0143](./docs/adr/0143-strong-unlock-credential.md#client-apple-v3--16-ottobre-2026-wul-777)).
-- iPhone e iPad includono le quattro viste AI e l'importazione di documenti
-  multipli con esiti per file. L'elaborazione resta sull'host qualificato;
-  le proposte richiedono revisione e le generazioni da mobile non sono
-  ancora provate ([#541](https://github.com/Wulfgardr/mediflow/pull/541)).
-- Importazione delle anagrafiche da CSV con anteprima, controllo dei
-  duplicati e conferma esplicita. La rilettura finale aggiorna l'elenco senza
-  ripetere gli invii ([#542](https://github.com/Wulfgardr/mediflow/pull/542),
-  [#552](https://github.com/Wulfgardr/mediflow/pull/552)).
-- Nuovi allegati dal compositore del diario, conservando testo, allegati
-  precedenti ed esiti confermati. Il salvataggio della voce resta esplicito
-  ([#543](https://github.com/Wulfgardr/mediflow/pull/543)).
-- Comandi di rientro, elenchi annidati e citazioni multiblocco nell'editor
-  ([#544](https://github.com/Wulfgardr/mediflow/pull/544)). Il rientro nella
-  vista di lettura e l'arresto osservato aprendo Diario su iPad simulato
-  restano seguiti nella [PR #553](https://github.com/Wulfgardr/mediflow/pull/553),
-  ancora aperta in attesa della prova UI della correzione.
-- Il messaggio AI iniziale resta visibile finché non parte un'operazione;
-  l'avviso di contesto cambiato segue solo un'attività o una proposta
-  ([#547](https://github.com/Wulfgardr/mediflow/pull/547)).
-- Le app Apple 0.9.0 già installate cambiano lo stato di una prescrizione
-  specialistica e poi di ogni voce a parte. Il server sposta ora le voci
-  nello stato della prescrizione nella stessa transazione, con un motivo
-  proprio in audit, e accetta senza effetti la chiamata successiva sulla voce
-  già spostata. Una voce annullata a parte resta com'è e l'app mostra un
-  conflitto da ricaricare; prescrizione e altre voci restano allineate anche
-  se l'app si ferma a metà.
-
-### Interfaccia
-
-- Nella scheda Web, **Stabile**, **Cambiato** e **Contesto** raccolgono
-  i problemi e le terapie, le variazioni dall’ultima visita e i dati da
-  consultare. Ogni zona ha un fondo opaco. A larghezza ridotta, Cambiato
-  viene per primo. Una bozza si riapre con **Torna alla bozza**. [Scheda Web](https://github.com/Wulfgardr/mediflow/pull/1059)
-- Da **Tutto il diario** il medico può rettificare una voce e rileggerne le
-  versioni precedenti nello **Storico delle rettifiche**. Il backup comprende
-  lo storico cifrato. [Rettifiche del diario](https://github.com/Wulfgardr/mediflow/pull/1064)
-- Azioni e colonne di Pazienti e Repertori si adattano allo spazio; i comandi
-  mobile sono nel menu Altro. La revisione del ragionamento terapeutico usa
-  la composizione Punto d'inchiostro sul Web, con fonti leggibili e
-  identificativi consultabili
-  ([#535](https://github.com/Wulfgardr/mediflow/pull/535)).
-- Nelle pagine secondarie (Nuova scheda, Importa elenco, Dossier, Modifica
-  dati, Scale, Scale del paziente e Analisi) il ritorno è il percorso in
-  alto, come nella vista paziente, al posto del «Torna a…» sopra il titolo
-  ([#1132](https://github.com/Wulfgardr/mediflow/pull/1132)).
-
-### Correzioni
-
-- Con la stessa terapia aperta in due schede, il riquadro di conferma dice
-  quando l'altra scheda ha avviato una richiesta più recente.
-- Il ripristino da un backup portabile corrisponde al piano confermato anche
-  per una scheda senza date.
-- Dopo un ripristino portabile, gli aggiornamenti successivi riconoscono come
-  locali le voci scritte su questo computer.
-- Le voci di una scheda nel Cestino non compaiono più negli elenchi del Web e
-  dell'app, Diario generale compreso.
-- Le prescrizioni protesiche e di prestazioni scritte da iPhone e iPad si
-  salvano e si rileggono come quelle scritte dal Web.
-- Nel diario dell'app un autore non leggibile non compare più: la voce resta
-  senza autore, come sul Web.
-- Salvare una scheda con un campo non leggibile lascia quel campo com'era.
-- Nell'app, modificare una voce con un campo non leggibile lascia quel campo
-  com'era; a schermo compare «Dato protetto».
-- Applicare un dato dal Dossier aggiunge la voce senza cambiare le altre
-  diagnosi della scheda o una lista non leggibile.
-- Una scheda con una lista non leggibile si apre e mostra la lista come non
-  leggibile. Lo stesso vale per la visita depositata da un agente.
-- Quando un campo non è leggibile, Web e app lo dicono in italiano al posto
-  di un messaggio tecnico in inglese.
-
-### Sviluppo assistito
-
-- README, crediti e [pagina sullo sviluppo assistito](./docs/development-usage.md)
-  spiegano chi fa che cosa: intento, pianificazione, architettura, prove e merge
-  restano all'autore, la scrittura del codice agli agenti. Pubblicati i principi
-  dell'autore. Il nuovo modello di PR chiede prove, limiti, fonti esterne e
-  modello e strumento usati; CONTRIBUTING applica le stesse regole a chi
-  contribuisce con un agente. Un test della CI impedisce che questi elementi
-  spariscano.
-
-### Manutenzione
-
-- Il riepilogo paziente usa solo i campi necessari ed evita tre copie superflue
-  delle liste. Rimossi parser, test ed esempio del comparator cloud storico,
-  senza utilizzatori ([WUL-781](https://linear.app/wulfgardr/issue/WUL-781)).
-- Le sintesi della scheda paziente riusano le letture di terapie e osservazioni;
-  gli elenchi documenti trasferiscono i metadati e l’originale viene letto quando lo apri.
-  Il pannello delle misure richiede soltanto le osservazioni del paziente aperto.
-  Cambio documento, aggiornamento dell’elenco e blocco della sessione ritirano
-  la consultazione precedente; caricamento ed errore permettono chiusura e riprova
-  ([WUL-780](https://linear.app/wulfgardr/issue/WUL-780)).
-- Rimossi `framer-motion`, l’SDK `openai` e due dipendenze transitive senza
-  consumatori, oltre al vecchio hook degli avvisi mai collegato all’interfaccia.
-  Il trasporto OpenAI corrente usa il collegamento HTTP già presente
-  ([WUL-779](https://linear.app/wulfgardr/issue/WUL-779)).
-- Rimossi codice inutilizzato e materiale storico superato. I collegamenti
-  storici rimandano al tag `v0.9.0`
-  ([#531](https://github.com/Wulfgardr/mediflow/pull/531)).
-- Ritirati i backend documentali senza chiamanti runtime e i wrapper legacy
-  della sintesi; le regressioni ancora pertinenti verificano i percorsi
-  attivi. Le anteprime Fabric restano proposte da rivedere
-  ([#533](https://github.com/Wulfgardr/mediflow/pull/533)).
-- Rimossi marcatori di processo dai commenti e il parser Ollama pull senza
-  consumatori, conservando contratti, controlli e sorgenti fissati tramite
-  hash ([#534](https://github.com/Wulfgardr/mediflow/pull/534)).
-- Pagine introduttive più concise e prove ordinate per piattaforma, con
-  esiti AI e limiti distinti dalle funzioni presenti nei sorgenti
-  ([#536](https://github.com/Wulfgardr/mediflow/pull/536),
-  [#545](https://github.com/Wulfgardr/mediflow/pull/545),
-  [#551](https://github.com/Wulfgardr/mediflow/pull/551)).
-- [Riflessione sulle prestazioni](https://github.com/Wulfgardr/mediflow/blob/4c7f140ff1becd9066ff45fabdf1862bcd14fd9c/docs/analysis/2026-10-15-riflessione-prestazioni.md)
-  della 0.9.0, con le misure da cui partire
-  ([#526](https://github.com/Wulfgardr/mediflow/pull/526)).
+- Sviluppo assistito: README, crediti e [pagina sullo sviluppo assistito](./docs/development-usage.md)
+  dicono che intento, pianificazione, architettura, prove e merge restano all'autore e la scrittura
+  del codice agli agenti. Modello di PR e CONTRIBUTING chiedono prove, limiti, fonti, modello e
+  strumento, e un test della CI impedisce che questi elementi spariscano.
+- Tolti codice senza chiamanti, l'esperimento `rust-boundary`, la prova `local-operation` e le
+  dipendenze `framer-motion`, `openai`, `date-fns`, `jspdf` e `drizzle-kit`. Il Web scarica meno
+  byte, la build rifiuta archivi DB/SQLite ed ambienti privati, ESLint e tipi sono più severi
+  ([#537](https://github.com/Wulfgardr/mediflow/pull/537), [#1198](https://github.com/Wulfgardr/mediflow/pull/1198), [#1287](https://github.com/Wulfgardr/mediflow/pull/1287), [#1335](https://github.com/Wulfgardr/mediflow/pull/1335), [#1357](https://github.com/Wulfgardr/mediflow/pull/1357), [#1361](https://github.com/Wulfgardr/mediflow/pull/1361), [#1366](https://github.com/Wulfgardr/mediflow/pull/1366), [#1371](https://github.com/Wulfgardr/mediflow/pull/1371)).
 
 ## [0.9.0] - 2026-10-15
 
