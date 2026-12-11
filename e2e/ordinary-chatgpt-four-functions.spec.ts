@@ -89,7 +89,7 @@ test('Smart Import ordinary ChatGPT: selected context returns a source-linked pr
   await setAiLaneKillSwitch(page, 'aiSmartImportKillSwitch', 'enabled');
   const patientId = await createPatient(page, 'Smart', 'Diagnosi sintetica in revisione.');
   await openUnlockedDocument(page, `/patients/${patientId}/modules#quadro`); await openPatientSection(page, 'documenti');
-  await page.locator('#smart-import').getByRole('button', { name: 'Proposte', exact: true }).click();
+  await page.locator('#smart-import').getByRole('button', { name: /^Smart Import/ }).click();
   const card = page.getByTestId('fabric-preview-card');
   await card.getByRole('button', { name: 'Prepara proposta' }).click();
   await card.getByRole('combobox', { name: 'Ambulatorio per questa proposta' }).selectOption(AMBULATORY.id);

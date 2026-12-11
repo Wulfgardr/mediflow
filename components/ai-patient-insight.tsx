@@ -11,6 +11,7 @@ import { ClinicalMarkdown } from '@/components/clinical-markdown';
 
 import PrivacyBlur from '@/components/privacy-blur';
 import { InkState } from '@/components/ui/ink-state';
+import { Button } from '@/components/ui/button';
 import styles from './patient-insight.module.css';
 import disclosure from '@/components/patient-disclosure.module.css';
 import {
@@ -45,8 +46,6 @@ function readInsightSources(patientId: string) {
     ]);
 }
 
-/* scoped control geometry overrides the legacy shared button chrome. */
-const actionStyle = { borderRadius: 'var(--lume-control-radius, 10px)', fontSize: '0.875rem', minHeight: 'var(--lume-control-height, 44px)' };
 const VENUE_LABELS = { local_process: 'Processo locale', cloud: 'Servizio esterno' } as const;
 const EGRESS_LABELS = { none: 'Nessuna uscita dati', redacted_explicit_consent: 'Contenuti oscurati inviati con consenso' } as const;
 const PREPROCESSING_LABELS = {
@@ -161,14 +160,14 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
     if (!patient.aiSummary && !shown && !isGenerating) {
         return enabled ? (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]">
-                <button type="button" onClick={generateInsight} disabled={!picker.canGenerate} className="ui-btn-primary" style={actionStyle}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</button>
+                <Button variant="primary" onClick={generateInsight} disabled={!picker.canGenerate}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</Button>
                 {error && <p role="alert" className="text-[color:var(--lume-signal-critical)]">{error}</p>}
                 <FunctionModelPicker picker={picker} />
             </section>
         ) : (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-disabled-card">
                 <h3 className="text-base font-semibold">Quadro paziente disabilitato</h3>
-                <Link href="/settings/ai/funzioni" className="ui-btn-secondary" style={actionStyle}>Apri Impostazioni IA</Link>
+                <Link href="/settings/ai/funzioni" className="mf-button-secondary">Apri Impostazioni IA</Link>
             </section>
         );
     }
@@ -178,7 +177,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
         <section className="min-w-0 space-y-5 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)] [overflow-wrap:anywhere]">
             <header className="flex flex-wrap items-start justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-64 text-[color:var(--lume-ink-muted)]">{picker.view.remote ? 'OpenAI · dati oscurati' : 'Modello sul Mac'}</p>
-                <button type="button" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate} className="ui-btn-secondary" style={actionStyle}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</button>
+                <Button variant="secondary" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</Button>
             </header>
             <FunctionModelPicker picker={picker} />
             {error && <p role="alert" className="flex items-start gap-2 text-[color:var(--lume-signal-critical)]"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
@@ -186,7 +185,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
             {isGenerating && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-4" role="status">
                     <div><p className="font-semibold">Analisi in corso</p><p className="mt-1 text-[color:var(--lume-ink-muted)]">{progress}</p></div>
-                    <button type="button" onClick={stopGeneration} className="ui-btn-secondary" style={actionStyle}>Interrompi</button>
+                    <Button variant="secondary" onClick={stopGeneration}>Interrompi</Button>
                 </div>
             )}
 
@@ -210,8 +209,8 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
                     {INSIGHT_ORDER[visitContext].map(key => <InsightList key={key} title={INSIGHT_SECTIONS[key]} items={preview.proposal[key]} warning={key === 'alerts'} />)}
                     <div>
                         <h4 className="font-semibold">Fonti della proposta</h4>
-                        <nav aria-label="Dati in cartella per la revisione" className="mt-2 flex flex-wrap gap-2">{([['quadro', 'Quadro clinico'], ['terapie', 'Terapie'], ['diario', 'Diario']] as const).map(([anchor, label]) =>
-                            <Link key={anchor} href={`/patients/${patient.id}/modules#${anchor}`} className="ui-btn-secondary" style={actionStyle}>{label}</Link>)}</nav>
+                        <nav aria-label="Dati in cartella per la revisione" className={`${styles.links} mt-2`}>{([['quadro', 'Quadro clinico'], ['terapie', 'Terapie'], ['diario', 'Diario']] as const).map(([anchor, label]) =>
+                            <Link key={anchor} href={`/patients/${patient.id}/modules#${anchor}`} className="mf-button-text">{label}</Link>)}</nav>
                     </div>
                     <Disclosure className={disclosure.disclosure} title="Dettagli di verifica">
                         <div className="space-y-3 pb-4 text-sm text-[color:var(--lume-ink-muted)]">

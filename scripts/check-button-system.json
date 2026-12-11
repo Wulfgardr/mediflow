@@ -1,6 +1,5 @@
 {
   "app/mockups/commands/page.tsx": 4,
-  "components/ai-patient-insight.tsx": 5,
   "components/app-startup-screen.tsx": 1,
   "components/auth-health-screen.tsx": 2,
   "components/backup-restore-ui.tsx": 4,
@@ -15,7 +14,6 @@
   "components/prosthetics-source-documents.tsx": 2,
   "components/recovery-backup-ui.tsx": 3,
   "components/settings/exemption-db-manager.tsx": 3,
-  "components/timeline-entry-card.tsx": 2,
   "components/ui/confirm-dialog.tsx": 2,
   "components/who-code-check.tsx": 1
 }
