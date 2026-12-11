@@ -4640,10 +4640,6 @@
   "lib/redaction-clinical-fp.test.ts": {
     "no-unchecked-indexed-access": 8
   },
-  "lib/redaction-contracts.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 5
-  },
   "lib/redaction-date-offsets.test.ts": {
     "no-unchecked-indexed-access": 14,
     "type-assertion": 9
