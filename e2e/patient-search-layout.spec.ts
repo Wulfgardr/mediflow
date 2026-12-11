@@ -32,13 +32,14 @@ for (const width of [768, 1024, 1440, 390]) {
           title: rect(document.querySelector('main h1')!),
           filter: rect(toolbar.querySelector('[aria-label="Stato elenco"]')!),
           create: rect(document.querySelector('main [data-page-frame] a[href="/patients/new"]')!),
+          importa: rect(document.querySelector('main [data-page-frame] button[aria-haspopup="menu"]')!),
           textWidth: canvas.measureText((input as HTMLInputElement).value).width,
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       });
       expect(geometry.input.width).toBeGreaterThanOrEqual(geometry.textWidth + 2);
       expect(geometry.overflow).toBe(false);
-      const boxes = { title: geometry.title, create: geometry.create, field: geometry.field, filter: geometry.filter };
+      const boxes = { title: geometry.title, importa: geometry.importa, create: geometry.create, field: geometry.field, filter: geometry.filter };
       const overlaps = Object.entries(boxes).flatMap(([a, first], index) => Object.entries(boxes).slice(index + 1)
         .filter(([, second]) => Math.min(first.right, second.right) - Math.max(first.x, second.x) > 1
           && Math.min(first.bottom, second.bottom) - Math.max(first.y, second.y) > 1)
@@ -46,7 +47,12 @@ for (const width of [768, 1024, 1440, 390]) {
       expect(overlaps).toEqual([]);
       expect(geometry.field.y).toBeGreaterThanOrEqual(geometry.title.bottom);
       expect(geometry.field.y).toBeGreaterThanOrEqual(geometry.create.bottom);
-      expect(geometry.create.x).toBeGreaterThanOrEqual(geometry.title.right);
+      expect(geometry.field.y).toBeGreaterThanOrEqual(geometry.importa.bottom);
+      expect(geometry.importa.right).toBeLessThanOrEqual(geometry.create.x);
+      expect(Math.abs(geometry.importa.height - geometry.create.height)).toBeLessThan(1);
+      expect(Math.abs(geometry.importa.y - geometry.create.y)).toBeLessThan(1);
+      if (width < 700) expect(geometry.importa.y).toBeGreaterThanOrEqual(geometry.title.bottom);
+      else expect(geometry.importa.x).toBeGreaterThanOrEqual(geometry.title.right);
       expect(geometry.create.right).toBeLessThanOrEqual(width);
       if (width === 1440) {
         expect(Math.abs(geometry.field.y - geometry.filter.y)).toBeLessThan(8);
@@ -68,3 +74,31 @@ for (const width of [768, 1024, 1440, 390]) {
     });
   }
 }
+
+test('menu Importa da tastiera nella testata della lista', async ({ page }) => {
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  await page.goto('/?area=incarico');
+  const trigger = page.getByRole('button', { name: 'Importa', exact: true });
+  const menu = page.getByRole('menu', { name: 'Importa', exact: true });
+  const csv = menu.getByRole('menuitem', { name: 'Elenco CSV', exact: true });
+  const dossier = menu.getByRole('menuitem', { name: 'Documenti da cartella', exact: true });
+  await expect(page.locator('main [data-command-bar="testata"] > *').last()).toHaveText('Nuova scheda');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(csv).toBeFocused();
+  await expect(csv).toHaveAttribute('href', '/patients/import');
+  await expect(dossier).toHaveAttribute('href', '/patients/import/dossier');
+  await page.keyboard.press('ArrowDown');
+  await expect(dossier).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(csv).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(csv).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(dossier).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/patients\/import\/dossier$/);
+});

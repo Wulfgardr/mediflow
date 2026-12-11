@@ -95,7 +95,7 @@ test('Da fare: controlli confermati, letture negative, filtri e ritorno alla rig
           expect(age.lines).toBe(1); expect(age.overflow).toBeLessThanOrEqual(1);
         }
         for (const overflow of frame.columnOverflow) expect(overflow).toBeLessThanOrEqual(1);
-        expect(frame.commands).toHaveLength(3);
+        expect(frame.commands.map(command => command.text)).toEqual(['Importa', 'Nuova scheda', 'Attivi', 'Archivio']);
         for (const command of frame.commands) {
           expect(command.height, command.text ?? '').toBeGreaterThanOrEqual(frame.cssWidth <= 700 ? 44 : command.header ? 36 : 40);
           expect(command.width).toBeGreaterThanOrEqual(36);
@@ -124,7 +124,7 @@ test('Da fare: controlli confermati, letture negative, filtri e ritorno alla rig
     const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' });
     await search.fill('Inventata B'); await expect(rows).toHaveCount(1); await expect(search).toBeFocused();
     await expect(search.locator('..').locator('.mf-button-icon')).toBeVisible();
-    await expect(page.locator(directoryCommandSelector)).toHaveCount(3);
+    await expect(page.locator(directoryCommandSelector)).toHaveCount(4);
     await closureGallery(page, 'worklist-todo', 'loading-filtered', worklist);
     fixture.state.checkupHold = null; release();
     await expect(worklist.getByRole('alert')).toContainText('Impossibile leggere i controlli');
