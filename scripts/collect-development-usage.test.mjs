@@ -98,3 +98,19 @@ test('a partial copy of a Codex session does not inflate cumulative deltas',asyn
   assert.equal(records.reduce((n,r)=>n+r.tokens,0),100);
   assert.equal(records.reduce((n,r)=>n+r.cache,0),90);
 });
+test('Codex sessions archived as zstd count once alongside their uncompressed copy',async t=>{
+  const {repo,logs}=fixture(t);
+  const zlib=await import('node:zlib');
+  const event=(n,timestamp)=>({timestamp,type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{total_tokens:n,cached_input_tokens:n-10}}}});
+  const session=(id,timestamp,n)=>[{type:'session_meta',payload:{id,cwd:repo}},{type:'turn_context',payload:{cwd:repo,model:'gpt-6.2-sol',effort:'high'}},event(n,timestamp)].map(JSON.stringify).join('\n');
+  fs.writeFileSync(path.join(logs,'archived.jsonl.zst'),zlib.zstdCompressSync(session('archived','2026-12-01T12:00:00Z',70)));
+  fs.writeFileSync(path.join(logs,'live.jsonl'),session('live','2026-12-02T12:00:00Z',30));
+  fs.writeFileSync(path.join(logs,'live-copy.jsonl.zst'),zlib.zstdCompressSync(session('live','2026-12-02T12:00:00Z',30)));
+  const records=(await collectRecords({codex:[logs]},attribution(repo))).records;
+  assert.deepEqual(records.map(r=>[r.date,r.tokens]).sort(),[['2026-12-01',70],['2026-12-02',30]]);
+});
+test('a corrupt zstd archive stops the collection instead of undercounting',async t=>{
+  const {repo,logs}=fixture(t);
+  fs.writeFileSync(path.join(logs,'broken.jsonl.zst'),Buffer.from([0x28,0xb5,0x2f,0xfd,1,2,3]));
+  await assert.rejects(collectRecords({codex:[logs]},attribution(repo)));
+});
