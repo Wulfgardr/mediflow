@@ -12,17 +12,6 @@ function fallbackLabel(value: string | undefined | null): string {
     return (value ?? '').toString().trim();
 }
 
-/** Confidenza di un suggerimento AI: high | medium | low (| blocked). */
-export function confidenceLabel(value: string | undefined | null): string {
-    switch (fallbackLabel(value).toLowerCase()) {
-        case 'high': return 'Alta';
-        case 'medium': return 'Media';
-        case 'low': return 'Bassa';
-        case 'blocked': return 'bloccata';
-        default: return fallbackLabel(value);
-    }
-}
-
 /** Livello di qualita di un documento analizzato: green | yellow | red. */
 export function qualityLabel(value: string | undefined | null): string {
     switch (fallbackLabel(value).toLowerCase()) {
