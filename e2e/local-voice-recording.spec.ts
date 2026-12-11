@@ -160,6 +160,10 @@ test('con la registrazione aperta la voce non va in revisione: il testo trascrit
     await recorder.getByRole('button', { name: 'Ascolta la visita' }).click();
     const indicator = recorder.getByTestId('local-voice-indicator');
     await expect(indicator).toContainText('In registrazione', { timeout: 15_000 });
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    const leave = page.getByRole('dialog', { name: 'Scartare la registrazione?' });
+    await leave.getByRole('button', { name: 'Resta', exact: true }).click({ timeout: 5_000 });
+    await expect(indicator).toContainText('In registrazione');
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
     await editor.click();
     await page.keyboard.type('Nota scritta durante la visita.');
@@ -179,6 +183,9 @@ test('con la registrazione aperta la voce non va in revisione: il testo trascrit
     await recorder.getByRole('button', { name: 'Termina' }).click();
     await expect(recorder.getByTestId('local-voice-review')).toBeVisible({ timeout: 15_000 });
     await expect(held).toContainText('Porta il testo nella nota');
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    await leave.getByRole('button', { name: 'Resta', exact: true }).click();
+    await expect(recorder.getByTestId('local-voice-review')).toHaveValue(/Continuiamo così/u);
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     await expect(recorder.getByTestId('local-voice-take')).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Conferma e registra', exact: true })).toHaveCount(0);
@@ -217,7 +224,15 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByRole('heading', { name: 'Registra la prima visita' })).toBeVisible();
     await capture(info, page, '5-nuova-scheda-con-registrazione.png');
-    await recordUntilReview(page, recorder, false);
+    await recorder.getByRole('button', { name: 'Ascolta la visita' }).click();
+    await expect.poll(() => service().state.blocks.length).toBeGreaterThanOrEqual(3);
+    const modes = page.getByRole('group', { name: 'Da che cosa parti' });
+    await expect(modes.getByRole('button', { name: 'Compila' })).toBeDisabled();
+    await expect(modes.getByRole('button', { name: 'Da documenti' })).toBeDisabled();
+    await expect(recorder.getByTestId('local-voice-indicator')).toContainText('In registrazione');
+    await recorder.getByRole('button', { name: 'Termina' }).click();
+    await expect(recorder.getByTestId('local-voice-review')).toBeVisible({ timeout: 15_000 });
+    await expect(modes.getByRole('button', { name: 'Compila' })).toBeDisabled();
     expect(service().state.session?.subject).toMatch(/^prima-visita:[a-f0-9-]{36}$/u);
     await capture(info, page, '6-prima-visita-da-rivedere.png');
     await recorder.getByRole('button', { name: 'Usa per la nuova scheda' }).click();

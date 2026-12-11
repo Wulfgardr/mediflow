@@ -5,6 +5,7 @@ import { useCallback, useId, useImperativeHandle, useRef, useState, type ReactNo
 import { Mic, Pause, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import PrivacyBlur from '@/components/privacy-blur';
 import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
 import { useLocalVoiceRecorder } from '@/lib/hooks/effects/use-local-voice-recorder';
@@ -61,6 +62,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
     const ids = useId();
     const confirm = useConfirm();
     const [view, recorder] = useLocalVoiceRecorder(subject);
+    useRuntimeTwinPendingForm(view.phase === 'live' || view.phase === 'review' ? 'voice' : false);
     const panel = useRef<HTMLElement>(null);
     const [held, setHeld] = useState(false);
     if (held && !recordingOpen(view)) setHeld(false);
