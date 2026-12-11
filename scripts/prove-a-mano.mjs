@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir, homedir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -40,7 +40,11 @@ export async function runProof(proof, env, output) {
   return { id: proof.id, status, reason, durationMs: Date.now() - start };
 }
 const node = process.execPath;
-const mac = () => process.platform !== 'darwin' ? 'richiede macOS' : !existsSync('/Applications/Xcode-beta.app') ? 'manca Xcode-beta' : undefined;
+export function activeXcode(env = process.env) {
+  const selected = env.DEVELOPER_DIR || spawnSync('xcode-select', ['-p'], { encoding: 'utf8' }).stdout?.trim();
+  return selected && !selected.includes('CommandLineTools') && existsSync(selected) ? selected : undefined;
+}
+const mac = () => process.platform !== 'darwin' ? 'richiede macOS' : !activeXcode() ? 'manca Xcode completa (xcode-select -p)' : undefined;
 const ts = (id, files, unavailable = mac) => ({ id, command: [node, 'scripts/run-strip-types.mjs', '--test', ...files], unavailable: () => !existsSync('node_modules/typescript') ? 'mancano dipendenze npm' : unavailable() });
 const voiceModel = (home = userInfo().homedir) => ['ggml-large-v3-turbo-q5_0.bin', 'ggml-silero-v6.2.0.bin']
   .map(name => path.join(localVoiceModelsDirectory({ ...process.env, HOME: home }), name));
@@ -90,7 +94,7 @@ export async function main() {
   const temporary = path.join(output, 'tmp'); mkdirSync(temporary);
   writeFileSync(path.join(data, 'SYNTHETIC_ONLY'), 'WUL-830');
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: temporary, LANG: 'it_IT.UTF-8',
-    DEVELOPER_DIR: '/Applications/Xcode-beta.app/Contents/Developer',
+    ...(activeXcode() ? { DEVELOPER_DIR: activeXcode() } : {}),
     MEDIFLOW_DATA_DIR: data, MEDIFLOW_E2E_DATA_DIR: data, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1',
     VISUAL_091_OUTPUT: path.join(output, 'visuale'), ...browserEnv(process.env, homedir()) };
   const results = [];
