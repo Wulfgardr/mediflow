@@ -100,6 +100,26 @@ test('minaccia 1: la conferma vale solo per i byte mostrati', async () => {
     assert.equal(calls.length, 0);
 });
 
+test('minaccia 1: fetch riceve i byte riclassificati anche se il corpo del chiamante cambia', async () => {
+    enable();
+    const egress = sendable(prepareProviderEgress({ provider: 'anthropic', input: synthetic() }));
+    const confirmedBody = egress.body;
+    let callerBody = confirmedBody;
+    const request = {
+        ...egress,
+        get body() {
+            const body = callerBody;
+            callerBody = '{}';
+            return body;
+        },
+    };
+    await sendToProvider(request, sha256(confirmedBody));
+    assert.equal(calls.length, 1);
+    const [call] = calls;
+    assert.ok(call);
+    assert.ok(call.body === confirmedBody, 'Il corpo ricevuto da fetch deve coincidere con il corpo riclassificato');
+});
+
 test('minaccia 2: il testo di un paziente non esce senza la dichiarazione del titolare', async () => {
     enable();
     const input = `Passi del documento:\n[1.1] ${CLINICAL.replace('Ugo Lenti', '[[MF_PER1_a1]]')}`;
