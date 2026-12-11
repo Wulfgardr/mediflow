@@ -17,7 +17,6 @@
   "components/recovery-backup-ui.tsx": 3,
   "components/service-prescription-manager.tsx": 2,
   "components/settings/exemption-db-manager.tsx": 3,
-  "components/siss-patient-context-panel.tsx": 6,
   "components/therapy-manager.tsx": 2,
   "components/timeline-entry-card.tsx": 2,
   "components/ui/confirm-dialog.tsx": 2,
