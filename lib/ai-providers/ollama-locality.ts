@@ -1,5 +1,5 @@
 import { normalizeOllamaBaseUrl } from './base-url';
-import { findUnknownOllamaField, type OllamaSchemaEndpoint } from './ollama-response-schema';
+import { findUnknownOllamaField, type OllamaSchemaEndpoint, type OllamaSchemaRevision } from './ollama-response-schema';
 
 export type OllamaLocalityFailure =
     | 'endpoint_not_loopback'
@@ -21,13 +21,15 @@ const HISTORICAL_OLLAMA_RELEASES = new Set(['0.33.3', '0.34.2', '0.40.4', '0.40.
 export const SUPPORTED_OLLAMA_LOCALITY_VERSIONS = '0.32.x, 0.33.3, 0.34.2, 0.40.4, 0.40.5, 0.40.6, versioni stabili dalla 0.40.16';
 export type OllamaVersionMismatch = Readonly<{ serverVersion: string; supportedVersions: string }>;
 export type OllamaUnknownField = Readonly<{ serverVersion: string; endpoint: OllamaSchemaEndpoint; field: string }>;
-type OllamaLocalityRule = 'observed_version' | 'closed_schema';
+type OllamaLocalityRule = 'observed_version' | OllamaSchemaRevision;
 
 export function ollamaLocalityRule(serverVersion: string): OllamaLocalityRule | null {
     const match = STABLE_OLLAMA_VERSION.exec(serverVersion);
     if (!match) return null;
     const [, major, minor, patch] = match;
-    if (major !== '0' || Number(minor) > 40 || (minor === '40' && Number(patch) >= 16)) return 'closed_schema';
+    if (major !== '0' || Number(minor) > 40 || (minor === '40' && Number(patch) >= 16)) {
+        return /^0\.40\.1\d$/.test(serverVersion) ? '0.40.16' : '0.40.20';
+    }
     if (minor === '32' || HISTORICAL_OLLAMA_RELEASES.has(serverVersion)) return 'observed_version';
     return null;
 }
@@ -169,8 +171,8 @@ export async function attestLocalOllamaModel(
         });
     }
     const knownFieldsOnly = (endpoint: OllamaSchemaEndpoint, data: Record<string, unknown>) => {
-        if (rule !== 'closed_schema') return data;
-        const field = findUnknownOllamaField(endpoint, data);
+        if (rule === 'observed_version') return data;
+        const field = findUnknownOllamaField(endpoint, data, rule);
         if (field !== null) throw new OllamaLocalityError('provider_field_unknown', undefined, { serverVersion, endpoint, field });
         return data;
     };
@@ -194,7 +196,7 @@ export async function attestLocalOllamaModel(
         throw new OllamaLocalityError('model_not_local');
     }
 
-    if (rule === 'closed_schema' && Object.hasOwn(showData, 'manifests')) {
+    if (rule !== 'observed_version' && Object.hasOwn(showData, 'manifests')) {
         const selected = Array.isArray(showData.manifests)
             ? showData.manifests.filter((entry) => entry?.selected === true)
             : [];
