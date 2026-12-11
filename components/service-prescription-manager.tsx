@@ -10,13 +10,9 @@ import { isServicePrescriptionForwardStep, isServicePrescriptionTransitionAllowe
 import styles from './clinical-register.module.css';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-    CalendarClock,
-    FileText,
-    ListChecks,
     LoaderCircle,
     MoreHorizontal,
     Plus,
-    Stethoscope,
 } from 'lucide-react';
 import {
     db,
@@ -430,54 +426,45 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                     className={styles.form}
                 >
                     <div className="grid gap-3 md:grid-cols-2">
-                        <div className="md:col-span-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                            <Stethoscope className="h-3.5 w-3.5" aria-hidden />
-                            Prestazione e voci richieste
-                        </div>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
-                            Nome prestazione (raggruppa le voci) <span aria-hidden className="text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">*</span>
+                        <h3 className="md:col-span-2 type-section-heading">Prestazione e voci richieste</h3>
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Nome prestazione (raggruppa le voci) <span aria-hidden className="text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">*</span></span>
                             <input
-                                className="input-field"
+                                className="mf-input"
                                 value={form.serviceName}
                                 onChange={(event) => updateForm('serviceName', event.target.value)}
                                 placeholder="es. Esami ematochimici di controllo · Visita cardiologica · RX torace"
                                 aria-required="true"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
-                            <span className="flex items-center gap-1.5">
-                                <ListChecks className="h-3.5 w-3.5" aria-hidden />
-                                Voci richieste - una per riga, opzionale CODICE NOME
-                            </span>
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Voci richieste - una per riga, opzionale CODICE NOME</span>
                             <textarea
-                                className="input-field min-h-28 type-code"
+                                className="mf-textarea min-h-28 type-code"
                                 value={form.itemsText}
                                 onChange={(event) => updateForm('itemsText', event.target.value)}
                                 placeholder={`EMOCROMO\nD-DIMERO\nLDH\nAST\nALT\nVITAMINA D`}
                             />
-                            <p className="text-xs font-normal text-[color:var(--lume-ink-muted)]">
+                            <p className="mf-field-helper">
                                 {form.itemsText.trim().length === 0
                                     ? 'Lascia vuoto per una singola voce con il nome della prestazione.'
                                     : `${formatCountLabel(parsedItemsPreview.length, 'voce pronta', 'voci pronte')} al salvataggio.`}
                             </p>
                         </label>
-                        <div className="md:col-span-2 mt-1 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_10%,transparent)] pt-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                            <CalendarClock className="h-3.5 w-3.5" aria-hidden />
-                            Inquadramento e pianificazione
-                        </div>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Data prescrizione
+                        <h3 className="md:col-span-2 mt-1 border-t border-[color:var(--lume-rule)] pt-3 type-section-heading">Inquadramento e pianificazione</h3>
+                        <label className="block">
+                            <span className="mf-field-label">Data prescrizione</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 type="date"
                                 value={form.prescribedAt}
                                 onChange={(event) => updateForm('prescribedAt', event.target.value)}
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Stato
+                        <label className="block">
+                            <span className="mf-field-label">Stato</span>
                             <select
-                                className="input-field"
+                                className="mf-input"
                                 value={form.status}
                                 onChange={(event) => updateForm('status', event.target.value as ServicePrescriptionStatus)}
                             >
@@ -486,10 +473,10 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                                 ))}
                             </select>
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Categoria
+                        <label className="block">
+                            <span className="mf-field-label">Categoria</span>
                             <select
-                                className="input-field"
+                                className="mf-input"
                                 value={form.category}
                                 onChange={(event) => updateForm('category', event.target.value as ServicePrescriptionCategory)}
                             >
@@ -498,10 +485,10 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                                 ))}
                             </select>
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Classe di priorità
+                        <label className="block">
+                            <span className="mf-field-label">Classe di priorità</span>
                             <select
-                                className="input-field"
+                                className="mf-input"
                                 value={form.priority}
                                 onChange={(event) => updateForm('priority', event.target.value as ServicePrescriptionPriority)}
                             >
@@ -510,86 +497,83 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                                 ))}
                             </select>
                         </label>
-                        <div className="md:col-span-2 mt-1 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_10%,transparent)] pt-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                            <FileText className="h-3.5 w-3.5" aria-hidden />
-                            Codifica, contesto e note
-                        </div>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Sistema codice
+                        <h3 className="md:col-span-2 mt-1 border-t border-[color:var(--lume-rule)] pt-3 type-section-heading">Codifica, contesto e note</h3>
+                        <label className="block">
+                            <span className="mf-field-label">Sistema codice</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 value={form.codeSystem}
                                 onChange={(event) => updateForm('codeSystem', event.target.value)}
                                 placeholder="es. nomenclatore regionale, LOINC, SNOMED"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Codice prestazione
+                        <label className="block">
+                            <span className="mf-field-label">Codice prestazione</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 value={form.serviceCode}
                                 onChange={(event) => updateForm('serviceCode', event.target.value)}
                                 placeholder="es. 89.7"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
-                            Quesito clinico
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Quesito clinico</span>
                             <textarea
-                                className="input-field min-h-20"
+                                className="mf-textarea min-h-20"
                                 value={form.clinicalQuestion}
                                 onChange={(event) => updateForm('clinicalQuestion', event.target.value)}
                                 placeholder="Motivazione e quesito alla base della richiesta"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Struttura / erogatore
+                        <label className="block">
+                            <span className="mf-field-label">Struttura / erogatore</span>
                             <input
-                                className="input-field"
+                                className="mf-input"
                                 value={form.provider}
                                 onChange={(event) => updateForm('provider', event.target.value)}
                                 placeholder="es. Ambulatorio Cardiologia ASST"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Riferimento ricetta / impegnativa
+                        <label className="block">
+                            <span className="mf-field-label">Riferimento ricetta / impegnativa</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 value={form.requestReference}
                                 onChange={(event) => updateForm('requestReference', event.target.value)}
                                 placeholder="es. NRE / numero pratica"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Data prenotazione
+                        <label className="block">
+                            <span className="mf-field-label">Data prenotazione</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 type="date"
                                 value={form.scheduledAt}
                                 onChange={(event) => updateForm('scheduledAt', event.target.value)}
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Data esecuzione
+                        <label className="block">
+                            <span className="mf-field-label">Data esecuzione</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 type="date"
                                 value={form.performedAt}
                                 onChange={(event) => updateForm('performedAt', event.target.value)}
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Data referto
+                        <label className="block">
+                            <span className="mf-field-label">Data referto</span>
                             <input
-                                className="input-field lume-registro"
+                                className="mf-input lume-registro"
                                 type="date"
                                 value={form.reportReceivedAt}
                                 onChange={(event) => updateForm('reportReceivedAt', event.target.value)}
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Origine
+                        <label className="block">
+                            <span className="mf-field-label">Origine</span>
                             <select
-                                className="input-field"
+                                className="mf-input"
                                 value={form.source}
                                 onChange={(event) => updateForm('source', event.target.value as FormState['source'])}
                             >
@@ -597,28 +581,28 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                                 <option value="document_review">Da documento revisionato</option>
                             </select>
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
-                            Esito / sintesi referto
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Esito / sintesi referto</span>
                             <textarea
-                                className="input-field min-h-20"
+                                className="mf-textarea min-h-20"
                                 value={form.outcomeNote}
                                 onChange={(event) => updateForm('outcomeNote', event.target.value)}
                                 placeholder="Sintesi dell'esito utile per il decorso clinico"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                            Allegati / riferimenti
+                        <label className="block">
+                            <span className="mf-field-label">Allegati / riferimenti</span>
                             <input
-                                className="input-field"
+                                className="mf-input"
                                 value={form.documentRefs}
                                 onChange={(event) => updateForm('documentRefs', event.target.value)}
                                 placeholder="Nome del file, codice dell’allegato o riferimento della pratica"
                             />
                         </label>
-                        <label className="space-y-1 text-xs font-semibold text-[color:var(--lume-ink-muted)] md:col-span-2">
-                            Note operative
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Note operative</span>
                             <textarea
-                                className="input-field min-h-20"
+                                className="mf-textarea min-h-20"
                                 value={form.notes}
                                 onChange={(event) => updateForm('notes', event.target.value)}
                             />
@@ -627,14 +611,14 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                     <div className="mt-4 flex justify-end gap-3">
                         <button
                             type="button"
-                            className="ui-btn-secondary h-10 px-4 text-sm"
+                            className="mf-button-secondary"
                             onClick={() => setIsFormOpen(false)}
                         >
                             Annulla
                         </button>
                         <button
                             type="submit"
-                            className="ui-btn-primary h-10 px-4 text-sm"
+                            className="mf-button-primary"
                             disabled={isSaving}
                         >
                             {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -712,10 +696,7 @@ export default function ServicePrescriptionManager({ patientId, embedded = false
                                         )}
                                         {childItems.length > 0 && (
                                             <div className="mt-3 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] pt-3">
-                                                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                                                    <ListChecks className="h-3.5 w-3.5" aria-hidden />
-                                                    Voci richieste · {childItems.length}
-                                                </p>
+                                                <h4 className="mb-2 type-section-heading">Voci richieste · {childItems.length}</h4>
                                                 <ul className="divide-y divide-[color:color-mix(in_srgb,var(--lume-ink)_8%,transparent)]">
                                                     {childItems.map((child) => {
                                                         const matchLabel =
