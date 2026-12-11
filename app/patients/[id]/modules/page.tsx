@@ -13,7 +13,7 @@ import { useRuntimeTwinDesign, useRuntimeTwinFolder } from '@/components/runtime
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, Sparkles, UserRound } from 'lucide-react';
+import { Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, UserRound } from 'lucide-react';
 
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
 import { PatientClinicalSupport, PatientProposalsSummary } from '@/components/patient-clinical-support';
@@ -977,18 +977,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : null}
                         </DocumentUpload>
                     </MountOnSectionOpen>
-                    {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <section className={disclosure.clinicalSupport} aria-label="Smart Import">
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><Sparkles size={16} /></span>
-                            <h3>Smart Import</h3>
-                        </div>
-                        <Disclosure id="smart-import" className={disclosure.disclosure} title="Proposte">
-                            <PatientSmartImportFabricPreviewCard patientId={patient.id}
-                                captureInput={smartImportFabricCaptureInput}
-                                enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
-                                onProposalChange={setSmartImportProposalCapture} />
-                        </Disclosure>
-                    </section> : <section id="smart-import" className={`hidden target:block ${disclosure.clinicalSupport}`}>
+                    {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <Disclosure id="smart-import" className={disclosure.clinicalSupport}
+                        title={smartImportProposalCapture === smartImportFabricCaptureInput ? 'Smart Import · 1 proposta' : 'Smart Import'}>
+                        <PatientSmartImportFabricPreviewCard patientId={patient.id}
+                            captureInput={smartImportFabricCaptureInput}
+                            enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
+                            onProposalChange={setSmartImportProposalCapture} />
+                    </Disclosure> : <section id="smart-import" className={`hidden target:block ${disclosure.clinicalSupport}`}>
                         <h3>Smart Import</h3>
                         <p>{entriesError || attachmentsError || therapiesError ? 'Fonti non disponibili.'
                             : !smartImportFabricCaptureInput ? 'Caricamento fonti…'
@@ -1018,9 +1013,11 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : entriesError ? <ViewState state="error" title="Impossibile leggere le valutazioni." action={{ label: 'Riprova', onClick: refreshEntries }} />
                             : <ViewState state="loading" title="Valutazioni in caricamento." />}
                         </div>
-                        {/* WUL-678: one target per scale, with explicit spacing. */}
                         <div className={scaleStyles.quickStart}>
-                            <h4 className="text-base font-semibold text-[color:var(--lume-ink)]">Nuova valutazione</h4>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="type-section-heading text-[color:var(--lume-ink)]">Nuova valutazione</h4>
+                                <Link href={`/patients/${id}/scales`} className="mf-button-text">Apri libreria scale</Link>
+                            </div>
                             <div className={scaleStyles.catalog}>
                                 {[
                                     ['tinetti-poma28-v1', 'Tinetti POMA-28'],
@@ -1031,9 +1028,6 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                                     </Link>
                                 ))}
                             </div>
-                            <Link href={`/patients/${id}/scales`} className={scaleStyles.control}>
-                                Apri libreria scale
-                            </Link>
                         </div>
                     </CollapsibleSection>
 
