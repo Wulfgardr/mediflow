@@ -3,7 +3,7 @@
   "release": "0.9.1",
   "sourceRevision": "bfddf87a5334fd7d86d7c184deac77630a332042",
   "contract": "docs/releases/0.9.1-contract.md",
-  "contractSha256": "6561c2c5b6bcd00e7c9a26181373e3b6e181e4f6369802a837b7ba1729ee584f",
+  "contractSha256": "4d6dafcedee5912a34a2d3e10565d8d1a8735907afb66c6e790fce19d9a153b6",
   "purpose": "coverage_only_no_runtime_admission",
   "capabilities": [
     {
