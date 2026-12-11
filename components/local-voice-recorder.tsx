@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useId, type ReactNode } from 'react';
+import { useCallback, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Mic, Pause, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import PrivacyBlur from '@/components/privacy-blur';
 import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
 import { useLocalVoiceRecorder } from '@/lib/hooks/effects/use-local-voice-recorder';
-import type { RecorderNotice, RecorderView } from '@/lib/local-voice/recorder';
+import { recordingOpen, type RecorderNotice, type RecorderView } from '@/lib/local-voice/recorder';
 import type { LocalVoiceMode } from '@/lib/local-voice/web-bridge';
 import { soapStructured } from '@/lib/local-voice/review-text';
 import styles from './local-voice-recorder.module.css';
@@ -54,12 +54,23 @@ function Indicator({ view }: { view: RecorderView }) {
 export type LocalVoiceTake = (text: string) => void | Promise<void>;
 
 /** Recording surface for one subject: start, live text, attributed review, hand-off of the reviewed text. */
-export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, takeLabel, onTake, chat }: {
+export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, takeLabel, onTake, chat, reviewGuard }: {
+    reviewGuard?: Ref<() => boolean>;
     subject: string; vocabulary: readonly string[]; modes: readonly LocalVoiceMode[]; title: string; takeLabel: string; onTake: LocalVoiceTake; chat?: ReactNode;
 }) {
     const ids = useId();
     const confirm = useConfirm();
     const [view, recorder] = useLocalVoiceRecorder(subject);
+    const panel = useRef<HTMLElement>(null);
+    const [held, setHeld] = useState(false);
+    if (held && !recordingOpen(view)) setHeld(false);
+    useImperativeHandle(reviewGuard, () => () => {
+        if (!recordingOpen(recorder.getSnapshot())) return false;
+        setHeld(true);
+        panel.current?.focus({ preventScroll: true });
+        panel.current?.scrollIntoView({ block: 'center' });
+        return true;
+    }, [recorder]);
     const focusStart = useCallback((button: HTMLButtonElement | null) => {
         if (button && window.location.hash === '#registrazione') button.focus();
     }, []);
@@ -80,12 +91,15 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, modes, title, tak
 
     if (view.phase === 'checking') return null;
 
-    return <section id="registrazione" className={styles.panel} aria-labelledby={`${ids}-title`} data-testid="local-voice-recorder" data-phase={view.phase}>
+    return <section ref={panel} tabIndex={-1} id="registrazione" className={styles.panel} aria-labelledby={`${ids}-title`} data-testid="local-voice-recorder" data-phase={view.phase}>
         <div className={styles.head}>
             <h2 id={`${ids}-title`}>{title}</h2>
-            {['live', 'review', 'opening'].includes(view.phase) ? <Indicator view={view} /> : null}
+            {recordingOpen(view) ? <Indicator view={view} /> : null}
         </div>
 
+        {held ? <p role="alert" className={styles.notice} data-testid="voice-held">
+            {review ? 'Porta il testo nella nota o scarta la registrazione.' : 'Termina la registrazione prima di rivedere la nota.'}
+        </p> : null}
         {view.notice ? <p className={styles.notice} role={view.phase === 'unavailable' || ['draining', 'microphone-switched'].includes(String(view.notice)) ? 'status' : 'alert'} data-testid="local-voice-notice">{NOTICES[view.notice]}</p> : null}
         {['model-missing', 'model-incomplete', 'model-invalid'].includes(String(view.notice))
             ? <LocalVoiceModelInstall repair={view.notice === 'model-invalid'} onInstalled={() => void recorder.refresh()} /> : null}

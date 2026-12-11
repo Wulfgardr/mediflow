@@ -19,6 +19,10 @@ export type RecorderView = Readonly<{
     shared: boolean;
 }>;
 
+export function recordingOpen(view: RecorderView): boolean {
+    return view.phase === 'opening' || view.phase === 'live' || view.phase === 'review';
+}
+
 type Reply = { status: number; body: Record<string, unknown> | null };
 
 const POLL_MS = 500;
