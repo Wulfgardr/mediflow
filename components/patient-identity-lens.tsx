@@ -104,22 +104,19 @@ export function PatientIdentityLens({
             <div className="relative z-10 flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
                 <div className="min-w-0 space-y-4">
                     <div className="space-y-2">
-                        <p className="text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--lume-ink-muted)]">
-                            Identity Lens
-                        </p>
                         <h1 className="type-person text-[color:var(--lume-ink)]">
                             <PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur>
                         </h1>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[color:var(--lume-ink-muted)]">
-                            <span className="lume-registro text-xs tracking-tight">
+                        <p className="type-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[color:var(--lume-ink-muted)]">
+                            <span className="lume-registro">
                                 <PrivacyBlur intensity="sm">{patient.taxCode}</PrivacyBlur>
                             </span>
                             <span>{ageLabel}</span>
                             <span className="inline-flex items-center gap-1.5">
-                                <Calendar className="h-3.5 w-3.5" />
+                                <Calendar className="h-3.5 w-3.5" aria-hidden />
                                 {birthDateLabel}
                             </span>
-                        </div>
+                        </p>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -134,57 +131,44 @@ export function PatientIdentityLens({
                         ) : null}
                     </div>
 
-                    <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-                        <div className="identity-lens-pane rounded-[var(--lume-radius-card)] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] p-4">
-                            <p className="text-xs font-medium uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                                Quadro clinico
-                            </p>
-                            {diagnoses.length > 0 ? (
-                                /* il contenitore nomina la collezione; ogni voce
-                                   conserva codice, descrizione e sistema come contenuto naturale. */
-                                <ul
-                                    aria-label="Diagnosi del quadro clinico"
-                                    className="mt-3 flex flex-wrap gap-2"
-                                >
-                                    {diagnoses.map((diagnosis) => (
-                                        <li
-                                            key={`${diagnosis.system}-${diagnosis.code}`}
-                                            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] px-3 py-1 text-xs font-medium text-[color:var(--lume-ink)]"
-                                        >
-                                            <span className="lume-registro shrink-0 font-semibold text-[color:var(--lume-ink)]">{diagnosis.code}</span>
-                                            <span className="min-w-0 truncate" title={diagnosis.description}>{diagnosis.description}</span>
-                                            <span className="shrink-0 text-xs uppercase tracking-[0.04em] text-[color:var(--lume-ink-muted)]">
-                                                {diagnosisSystemLabel(diagnosis.system)}
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p className="mt-3 text-sm text-[color:var(--lume-ink-muted)]">
-                                    Nessuna diagnosi strutturata in primo piano.
-                                </p>
-                            )}
+                    <dl className="grid gap-x-8 gap-y-4 border-t border-[color:var(--lume-record-island-rule)] pt-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                        <div className="min-w-0 space-y-1">
+                            <dt className="type-meta text-[color:var(--lume-ink-muted)]">Quadro clinico</dt>
+                            <dd className="type-body text-[color:var(--lume-ink)]">
+                                {diagnoses.length > 0 ? (
+                                    <ul aria-label="Diagnosi del quadro clinico" className="space-y-1">
+                                        {diagnoses.map((diagnosis) => (
+                                            <li key={`${diagnosis.system}-${diagnosis.code}`} className="min-w-0">
+                                                <span className="lume-registro font-semibold">{diagnosis.code}</span>
+                                                {' '}
+                                                <span>{diagnosis.description}</span>
+                                                <span className="type-meta text-[color:var(--lume-ink-muted)]"> · {diagnosisSystemLabel(diagnosis.system)}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <span className="text-[color:var(--lume-ink-muted)]">Nessuna diagnosi strutturata in primo piano.</span>
+                                )}
+                            </dd>
                         </div>
 
-                        <div className="identity-lens-pane rounded-[var(--lume-radius-card)] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] p-4">
-                            <p className="text-xs font-medium uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">
-                                Contesto rapido
-                            </p>
-                            <div className="mt-3 space-y-2 text-sm text-[color:var(--lume-ink)]">
-                                <p className="inline-flex items-center gap-1.5">
-                                    <Phone className="h-3.5 w-3.5 text-[color:var(--lume-ink-muted)]" />
+                        <div className="min-w-0 space-y-1">
+                            <dt className="type-meta text-[color:var(--lume-ink-muted)]">Contesto rapido</dt>
+                            <dd className="type-body space-y-1 text-[color:var(--lume-ink)]">
+                                <p className="flex items-center gap-1.5">
+                                    <Phone className="h-3.5 w-3.5 text-[color:var(--lume-ink-muted)]" aria-hidden />
                                     <PrivacyBlur intensity="sm">{patient.phone || 'Telefono non disponibile'}</PrivacyBlur>
                                 </p>
-                                <p className="inline-flex items-center gap-1.5">
-                                    <MapPin className="h-3.5 w-3.5 text-[color:var(--lume-ink-muted)]" />
+                                <p className="flex items-center gap-1.5">
+                                    <MapPin className="h-3.5 w-3.5 text-[color:var(--lume-ink-muted)]" aria-hidden />
                                     <PrivacyBlur intensity="sm">{patient.address || 'Indirizzo non disponibile'}</PrivacyBlur>
                                 </p>
                                 <p>
                                     {exemptions.length > 0 ? `Esenzioni attive: ${exemptions.slice(0, 4).join(', ')}.` : 'Nessuna esenzione strutturata registrata.'}
                                 </p>
-                            </div>
+                            </dd>
                         </div>
-                    </div>
+                    </dl>
                 </div>
 
                 <div className="xl:w-[360px] xl:max-w-[360px]">
