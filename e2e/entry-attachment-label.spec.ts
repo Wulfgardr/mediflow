@@ -55,7 +55,7 @@ test('Allegati del Diario: etichetta neutra senza dedurre generazione dalla sint
         for (const [index, source] of sources.entries()) {
             const card = diary.getByRole('button', { name: new RegExp(source.name.replaceAll('.', '\\.'), 'u') });
             await expect(card).toBeVisible();
-            await expect(card.locator('p').last()).toHaveText(baseline && !causal && index < 2 ? 'Analisi IA disponibile' : 'Allegato');
+            await expect(card.getByText(baseline && !causal && index < 2 ? 'Analisi IA disponibile' : 'Allegato', { exact: true })).toBeVisible();
         }
         if (directory) await mkdir(directory, { recursive: true });
         if (!causal) for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '390', 'zoom-400']) {

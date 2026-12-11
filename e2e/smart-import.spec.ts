@@ -180,7 +180,7 @@ test('[E2E fixture] Smart Import exposes only the Fabric review preview and neve
   await expect(page.locator('#quadro [data-testid="fabric-preview-card"]')).toHaveCount(0);
   await expect(page.getByTestId('patient-proposals-summary')).toContainText('Nessuna proposta da rivedere');
   await openPatientSection(page, 'documenti');
-  await page.locator('#smart-import').getByRole('button', { name: 'Proposte', exact: true }).click();
+  await page.locator('#smart-import').getByRole('button', { name: /^Smart Import/ }).click();
 
   const card = page.getByTestId('fabric-preview-card');
   await expect(page.getByTestId('patient-proposals-summary')).toHaveCount(1);
@@ -362,7 +362,7 @@ test('Proposte combinate: un solo conteggio effettivo e due destinazioni senza r
     await expect(summary.getByRole('link', { name: 'Smart Import', exact: true })).toHaveCount(0);
     await openPatientSection(page, 'documenti');
     const smart = page.locator('#smart-import');
-    const smartToggle = smart.getByRole('button', { name: 'Proposte', exact: true });
+    const smartToggle = smart.getByRole('button', { name: /^Smart Import/ });
     await smartToggle.click();
     await expect(smartToggle).toHaveAttribute('aria-expanded', 'true');
     await smart.getByRole('button', { name: 'Cambia', exact: true }).click();
