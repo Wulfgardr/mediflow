@@ -15,7 +15,7 @@ import {
     ANYDOC_APPLE_VISION_OCR_TIMEOUT_MS,
     appleVisionSandboxProfile,
     createAnyDocAppleVisionDocumentExtractorForTest,
-    createAnyDocAppleVisionImageExtractorForTest,
+    createOwnedAppleVisionDocumentExtractorForTest,
     extractAnyDocAppleVisionImage,
     type AnyDocAppleVisionOcrResult,
 } from './anydoc-apple-vision-ocr';
@@ -40,7 +40,7 @@ function recognized(input: Uint8Array, text = 'RISULTATO SINTETICO'): AnyDocAppl
         review: 'required', writes: 0, apply: 'none' });
 }
 
-test('recognizes a synthetic image offline with bounded PHI-safe provenance', { skip: process.platform !== 'darwin' }, async () => {
+test('reuses a private Swift cache within one document and removes it without saving the input', { skip: process.platform !== 'darwin' }, async () => {
     const scope = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-vision-artifacts-'));
     const sentinel = 'DOCUMENTO SINTETICO', input = image(sentinel);
     let retired = 0;
@@ -55,17 +55,24 @@ test('recognizes a synthetic image offline with bounded PHI-safe provenance', { 
             }
         }
     };
-    const extract = createAnyDocAppleVisionImageExtractorForTest({
+    const extract = createOwnedAppleVisionDocumentExtractorForTest({
         createTemporaryRoot() { return fs.mkdtempSync(path.join(scope, 'owned-')); },
         removeTemporaryRoot(directory: string) {
+            assert.ok(fs.statSync(path.join(directory, 'Modules')).isDirectory());
             inspect(directory); // Observe the real worker's artifacts before normal retirement.
             fs.rmSync(directory, { recursive: true, force: true }); retired += 1;
         },
     });
     try {
-        const result = await extract(input);
-        assert.equal(result.status, 'recognized');
-        if (result.status !== 'recognized') return;
+        const document = await extract([input, input]);
+        assert.equal(document.status, 'recognized');
+        if (document.status !== 'recognized') return;
+        assert.equal(document.pages.length, 2);
+        assert.equal(retired, 1);
+        assert.deepEqual(fs.readdirSync(scope), []);
+        const [result, second] = document.pages;
+        assert.ok(result && second);
+        assert.equal(second.text, result.text);
         assert.match(result.text, /DOCUMENTO SINTETICO/iu);
         assert.match(result.text, /Controllo locale offline/iu);
         assert.deepEqual(result.lines?.map(({ text }) => text), result.text.split('\n'));
@@ -77,7 +84,7 @@ test('recognizes a synthetic image offline with bounded PHI-safe provenance', { 
             ['apple_vision', 'denied', 'none']);
         assert.deepEqual([result.review, result.writes, result.apply], ['required', 0, 'none']);
         assert.doesNotMatch(JSON.stringify(result.receipt), /DOCUMENTO|Controllo|(?:\/Users|\/private\/tmp)/u);
-        assert.equal((await extract(Buffer.from(sentinel))).status, 'review_required');
+        assert.equal((await extract([Buffer.from(sentinel)])).status, 'review_required');
         assert.equal(retired, 2, 'both the successful and malformed-input worker retire their inspected roots');
         assert.deepEqual(fs.readdirSync(scope), []);
     } finally { fs.rmSync(scope, { recursive: true, force: true }); }
@@ -107,12 +114,12 @@ test('maps owned temporary-root creation and cleanup failures without rejecting'
     skip: process.platform !== 'darwin',
 }, async () => {
     let removals = 0;
-    const createFailure = createAnyDocAppleVisionImageExtractorForTest({
+    const createFailure = createOwnedAppleVisionDocumentExtractorForTest({
         createTemporaryRoot() { throw new Error('synthetic create failure'); },
         removeTemporaryRoot() { removals += 1; },
     });
-    let result: Awaited<ReturnType<typeof extractAnyDocAppleVisionImage>> | undefined;
-    await assert.doesNotReject(async () => { result = await createFailure(Buffer.from('not-an-image')); });
+    let result: Awaited<ReturnType<typeof createFailure>> | undefined;
+    await assert.doesNotReject(async () => { result = await createFailure([Buffer.from('not-an-image')]); });
     assert.ok(result);
     assert.equal(result.status, 'review_required');
     if (result.status === 'review_required') assert.equal(result.reason, 'temporary_storage_unavailable');
@@ -121,7 +128,7 @@ test('maps owned temporary-root creation and cleanup failures without rejecting'
     const scope = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-vision-ocr-test-scope-'));
     let ownedRoot = '';
     try {
-        const cleanupFailure = createAnyDocAppleVisionImageExtractorForTest({
+        const cleanupFailure = createOwnedAppleVisionDocumentExtractorForTest({
             createTemporaryRoot() {
                 ownedRoot = fs.mkdtempSync(path.join(scope, 'owned-'));
                 return ownedRoot;
@@ -132,7 +139,7 @@ test('maps owned temporary-root creation and cleanup failures without rejecting'
                 throw new Error('synthetic cleanup failure');
             },
         });
-        await assert.doesNotReject(async () => { result = await cleanupFailure(Buffer.from('not-an-image')); });
+        await assert.doesNotReject(async () => { result = await cleanupFailure([Buffer.from('not-an-image')]); });
         assert.ok(result);
         assert.equal(result.status, 'review_required');
         if (result.status === 'review_required') assert.equal(result.reason, 'cleanup_failed');
