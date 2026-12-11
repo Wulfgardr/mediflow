@@ -92,7 +92,7 @@ function keepActiveRecordInView(tab: HTMLSpanElement) {
 }
 
 export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
-  const { enabled, proposal, composition, pendingForms, discardPendingForms } = useRuntimeTwinDesign();
+  const { enabled, proposal, composition, pendingForms, pendingVoice, discardPendingForms } = useRuntimeTwinDesign();
   const confirm = useConfirm();
   const { showToast } = useToast();
   const { lock, user } = useSecurity();
@@ -148,15 +148,18 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const [railOpen, setRailOpen] = useState(true);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const currentInMore = currentDestinationHref !== null && !destinations.slice(0, 3).some(({ href }) => href === currentDestinationHref);
-  /* one confirmation boundary for the new route shortcuts. Replay the
-     actual link once, so its close-tab action and Next navigation stay atomic.
-     Browser history and security lock keep their existing owners. */
   useEffect(() => {
     if (!enabled || !pendingForms) return;
     let approved: HTMLAnchorElement | null = null;
     let asking = false;
     let live = true;
     const leave = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const history = pendingVoice && 'navigation' in window && window.navigation instanceof EventTarget ? window.navigation : null;
+    const traverse = (event: Event) => {
+      if (!event.cancelable || !('navigationType' in event) || event.navigationType !== 'traverse') return;
+      event.preventDefault();
+      showToast({ tone: 'warning', title: 'Completa o scarta la registrazione prima di cambiare pagina.' });
+    };
     const navigate = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
@@ -167,7 +170,9 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
       event.preventDefault(); event.stopImmediatePropagation();
       if (asking) return;
       asking = true;
-      void confirm({ title: 'Lasciare la compilazione?', message: 'È aperta una compilazione. Le modifiche non salvate andranno perse.', confirmLabel: 'Esci senza salvare', cancelLabel: 'Continua la compilazione', tone: 'danger' }).then(async result => {
+      void confirm(pendingVoice
+        ? { title: 'Scartare la registrazione?', message: 'Se esci, perderai la trascrizione e le modifiche non salvate.', confirmLabel: 'Scarta ed esci', cancelLabel: 'Resta', tone: 'danger' }
+        : { title: 'Lasciare la compilazione?', message: 'È aperta una compilazione. Le modifiche non salvate andranno perse.', confirmLabel: 'Esci senza salvare', cancelLabel: 'Continua la compilazione', tone: 'danger' }).then(async result => {
         try {
           if (live && result.confirmed && anchor.isConnected) {
             await discardPendingForms();
@@ -180,8 +185,14 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     };
     document.addEventListener('click', navigate, true);
     window.addEventListener('beforeunload', leave);
-    return () => { live = false; document.removeEventListener('click', navigate, true); window.removeEventListener('beforeunload', leave); };
-  }, [enabled, pendingForms, confirm, discardPendingForms, showToast]);
+    history?.addEventListener('navigate', traverse);
+    return () => {
+      live = false;
+      document.removeEventListener('click', navigate, true);
+      window.removeEventListener('beforeunload', leave);
+      history?.removeEventListener('navigate', traverse);
+    };
+  }, [enabled, pendingForms, pendingVoice, confirm, discardPendingForms, showToast]);
   useEffect(() => {
     if (proposal && patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
   }, [patientId, proposal]);
