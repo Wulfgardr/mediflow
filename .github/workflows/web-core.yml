@@ -102,7 +102,10 @@ jobs:
           for (const commit of commits) execFileSync('git', ['cat-file', '-e', `${commit}^{commit}`]);
           NODE
       - name: Install Chromium for component tests
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 15
+        run: |
+          bash scripts/ci-install-playwright-deps.sh
+          npx --no-install playwright install chromium
       - name: Allocate synthetic test data directory
         run: |
           DATA_DIR="$(mktemp -d "${RUNNER_TEMP}/mediflow-web-core.XXXXXX")"
@@ -176,7 +179,10 @@ jobs:
           NODE
       - run: npm run build
       - name: Install Chromium for component tests
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 15
+        run: |
+          bash scripts/ci-install-playwright-deps.sh
+          npx --no-install playwright install chromium
       - name: Plugin leases and encrypted draft on production runtime
         timeout-minutes: 14
         env:
