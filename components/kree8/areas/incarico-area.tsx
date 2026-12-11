@@ -8,6 +8,7 @@ import {
   Ellipsis,
   FileSearch,
   FileText,
+  Import,
   Plus,
   Search,
   Stethoscope,
@@ -22,11 +23,7 @@ import {
   normalizeClinicalSearch,
   patientMatchesSearch,
 } from '../cockpit-shared';
-import type {
-  AreaId,
-  InboxScope,
-  Kree8PatientStatus,
-} from '../cockpit-shared';
+import type { AreaId, InboxScope, Kree8PatientStatus } from '../cockpit-shared';
 import type { InboxList, Kree8Patient } from '@/lib/patient-workspace';
 import type { WorklistTodos } from '@/lib/worklist-todo';
 import { formatWorkspaceDate, parseDiagnosisLabels } from '@/lib/patient-workspace';
@@ -37,6 +34,7 @@ import { useDirectoryReturn } from '@/components/runtime-twin-workspace';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
+import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import type { SemanticSignal } from '@/lib/ui-semantic-signal';
 
 const STATUS_PILL: Record<SemanticSignal, string> = {
@@ -358,7 +356,9 @@ function IncaricoArea({
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (selected && anchor?.getAttribute('href')?.startsWith(`/patients/${selected.id}/`)) rememberRow(selected.id);
     }} data-patient-directory={proposal ? 'proposal' : undefined}>
-      <PageHeader title="Pazienti" actions={<Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link>} />
+      <PageHeader title="Pazienti" actions={<><PatientSheetMenu label="Importa" trigger={props => <button {...props} className="mf-button-secondary"><Import size={16} aria-hidden />Importa</button>}>
+        <Link prefetch={false} href="/patients/import" role="menuitem" tabIndex={-1} className="mf-popover-row">Elenco CSV</Link><Link prefetch={false} href="/patients/import/dossier" role="menuitem" tabIndex={-1} className="mf-popover-row">Documenti da cartella</Link>
+      </PatientSheetMenu><Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link></>} />
       <div className={patientStyles.directoryToolbar} data-patient-directory-tools>
         <label className={classNames('mf-composite-field', patientStyles.patientSearchField)}>
           <Search size={16} aria-hidden="true" />
