@@ -166,9 +166,9 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     const cannotKeep = Boolean(review.itemBlockers.get(item.id)?.length) || review.inRecordItemIds.includes(item.id) || missing;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label}>
         <Button variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button variant="secondary" disabled={busy || !canWrite || unreadable} title={unreadable ? UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'] : undefined}
+        {agentItemCorrectable(item.kind) ? <Button variant="text" disabled={busy || !canWrite || unreadable} title={unreadable ? UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'] : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        <Button variant={!canWrite || cannotKeep ? 'secondary' : 'primary'} disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
+        <Button variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
     </div>;
 }
 
@@ -474,7 +474,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                         <aside className={css.proposalSource} aria-label="Fonte">
                                             {source ? (
                                                 sourcePdfId ? (
-                                                    <button type="button" aria-label={`Apri ${sourceLabel}`} className={`${surface.islandAction} ${css.sourceLink}`} disabled={openingPdf}
+                                                    <button type="button" aria-label={`Apri ${sourceLabel}`} className={css.sourceLink} disabled={openingPdf}
                                                         onClick={() => { void showPdf(visit.cassette.id, visit.cassette.revision, sourcePdfId); }}>
                                                         {sourceLabel}
                                                     </button>
