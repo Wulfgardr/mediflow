@@ -1306,8 +1306,7 @@
     "no-unchecked-indexed-access": 3
   },
   "e2e/local-voice-recording.spec.ts": {
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 2
   },
   "e2e/local-voice-utils.ts": {
     "no-unchecked-indexed-access": 4,
@@ -3063,10 +3062,6 @@
   "lib/clinical-date.ts": {
     "no-unchecked-indexed-access": 2
   },
-  "lib/clinical-entities-contracts.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
-  },
   "lib/clinical-entry-matcher.test.ts": {
     "no-unchecked-indexed-access": 29
   },
@@ -3237,9 +3232,8 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/domain/documents/anydoc-apple-vision-ocr.ts": {
-    "catch-discards-error": 10,
+    "catch-discards-error": 9,
     "empty-catch": 3,
-    "no-unchecked-indexed-access": 2,
     "type-assertion": 11
   },
   "lib/domain/documents/anydoc-current-source-composition.test.ts": {
@@ -3521,10 +3515,6 @@
   },
   "lib/domain/documents/dossier-white-prescription.test.ts": {
     "no-unchecked-indexed-access": 1
-  },
-  "lib/domain/documents/evidence-absorption-benchmark.ts": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 2
   },
   "lib/domain/documents/evidence-queue-contract.test.ts": {
     "no-unchecked-indexed-access": 40,
