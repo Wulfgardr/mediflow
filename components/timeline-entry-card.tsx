@@ -85,12 +85,12 @@ function sameCivilDay(left: Date | string | null | undefined, right: Date | stri
     return Boolean(left) && new Date(left!).toDateString() === new Date(right).toDateString();
 }
 
-function EntryAttachments({ attachmentIds, onView }: { attachmentIds: string[], onView: (file: Attachment) => void }) {
+function EntryAttachments({ patientId, attachmentIds, onView }: { patientId: string, attachmentIds: string[], onView: (file: Attachment) => void }) {
     const attachments = useLiveQuery(
         async () => {
-            return await db.attachments.filter((a) => attachmentIds.includes(a.id)).toArray({ signal: db.getSessionReadSignal() });
+            return await db.attachments.filter((a) => a.patientId === patientId && attachmentIds.includes(a.id)).toArray({ signal: db.getSessionReadSignal() });
         },
-        [attachmentIds],
+        [patientId, attachmentIds],
         undefined,
         ['attachments'],
     );
@@ -163,7 +163,9 @@ export function TimelineEntryCard({
     const dossierLink = entry.metadata?.dossierAcquisition;
     const acquisition = useMemo(() => patientDiary ? acquiredDocument(dossierLink, entry.patientId) : null,
         [dossierLink, entry.patientId, patientDiary]);
-    const attachmentIds = entry.attachments?.filter(id => id !== acquisition?.attachmentId);
+    const attachments = entry.attachments;
+    const unreadableAttachments = attachments != null && (!Array.isArray(attachments) || attachments.some(id => typeof id !== 'string'));
+    const attachmentIds = unreadableAttachments ? undefined : attachments?.filter(id => id !== acquisition?.attachmentId);
 
     const prose = <>
         {diaryPresentation && entry.title && !(reading && entry.title.trim().toLocaleLowerCase('it-IT') === typeLabel.toLocaleLowerCase('it-IT')) ? <h4 className={twin.entryTitle}><PrivacyBlur>{entry.title}</PrivacyBlur></h4> : null}
@@ -287,8 +289,9 @@ export function TimelineEntryCard({
                         evidence={acquisition.evidence} label="Acquisita dal documento" />
                 </div> : null}
 
+                {unreadableAttachments && !isDeleted ? <p className={twin.metadataNotice} role="status">Elenco degli allegati non leggibile.</p> : null}
                 {attachmentIds && attachmentIds.length > 0 && !isDeleted && onViewAttachment && (
-                    <EntryAttachments attachmentIds={attachmentIds} onView={onViewAttachment} />
+                    <EntryAttachments patientId={entry.patientId} attachmentIds={attachmentIds} onView={onViewAttachment} />
                 )}
 
                 {scaleNotice && (
