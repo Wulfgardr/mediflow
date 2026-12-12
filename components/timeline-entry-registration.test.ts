@@ -84,3 +84,14 @@ test('un orario assente o non valido non viene sostituito dalla data clinica', (
         assert.equal(text(row).trim(), 'Registrata');
     }
 });
+
+test('il diario conserva la nota quando non può leggere gli identificativi degli allegati', () => {
+    for (const attachments of ['[contenuto non leggibile]', '{"id":"allegato"}', ['allegato', 3], 12]) {
+        const card = text(render(null, { attachments }));
+        assert.match(card, /Testo clinico sintetico/u);
+        assert.match(card, /Elenco degli allegati non leggibile/u);
+    }
+    for (const attachments of [undefined, null, [], ['allegato']]) {
+        assert.doesNotMatch(text(render(null, { attachments })), /Elenco degli allegati non leggibile/u);
+    }
+});
