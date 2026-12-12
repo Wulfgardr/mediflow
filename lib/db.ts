@@ -301,6 +301,12 @@ type ApiDeleteOptions = {
 type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView };
 export type PatientAddOptions = ApiAddOptions & { createContext?: PatientCreateClientContext };
 
+const rowDateFields = [
+    'createdAt', 'updatedAt', 'birthDate', 'date', 'deletedAt', 'startDate',
+    'endDate', 'observedAt', 'prescribedAt', 'collaudoAt', 'startedAt', 'completedAt',
+    'scheduledAt', 'performedAt', 'reportReceivedAt', 'importedAt',
+];
+
 class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private endpoint: string;
     private tableName: string;
@@ -362,7 +368,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const decode = async (response: Response): Promise<T[]> => {
             const rawJson: unknown[] = await response.json();
             assertCurrent();
-            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveDates(item))));
+            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveRow(item))));
             assertCurrent();
             return rows;
         };
@@ -370,7 +376,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const res = workspace ? await workspace.fetch(signal, decode) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
         let data: T[];
-        if (Array.isArray(res)) data = res.map(row => this.reviveDates(row));
+        if (Array.isArray(res)) data = res.map(row => this.reviveRow(row));
         else if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
             assertCurrent();
@@ -422,7 +428,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         if (!res.ok) throw new Error(buildApiTableFetchErrorMessage(this.endpoint, id, res.status, res.statusText));
         const raw = await res.json();
         assertCurrent();
-        const item = await this.decryptItem(this.reviveDates(raw));
+        const item = await this.decryptItem(this.reviveRow(raw));
         assertCurrent();
         return item;
     }
@@ -800,26 +806,16 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return versionsById;
     }
 
-    // Helper to fix JSON date strings back to Date objects
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private reviveDates(obj: any): T {
+    private reviveRow(obj: any): T {
         if (!obj) return obj;
-        if (obj.createdAt) obj.createdAt = new Date(obj.createdAt);
-        if (obj.updatedAt) obj.updatedAt = new Date(obj.updatedAt);
-        if (obj.birthDate) obj.birthDate = new Date(obj.birthDate);
-        if (obj.date) obj.date = new Date(obj.date);
-        if (obj.deletedAt) obj.deletedAt = new Date(obj.deletedAt);
-        if (obj.startDate) obj.startDate = new Date(obj.startDate);
-        if (obj.endDate) obj.endDate = new Date(obj.endDate);
-        if (obj.observedAt) obj.observedAt = new Date(obj.observedAt);
-        if (obj.prescribedAt) obj.prescribedAt = new Date(obj.prescribedAt);
-        if (obj.collaudoAt) obj.collaudoAt = new Date(obj.collaudoAt);
-        if (obj.startedAt) obj.startedAt = new Date(obj.startedAt);
-        if (obj.completedAt) obj.completedAt = new Date(obj.completedAt);
-        if (obj.scheduledAt) obj.scheduledAt = new Date(obj.scheduledAt);
-        if (obj.performedAt) obj.performedAt = new Date(obj.performedAt);
-        if (obj.reportReceivedAt) obj.reportReceivedAt = new Date(obj.reportReceivedAt);
-        if (obj.importedAt) obj.importedAt = new Date(obj.importedAt);
+        for (const field of rowDateFields) {
+            if (obj[field]) obj[field] = new Date(obj[field]);
+        }
+        if (this.tableName === 'entries' && typeof obj.attachments === 'string' && obj.attachments.trimStart().startsWith('[')) {
+            const ids = parseJsonOrNull(obj.attachments);
+            if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) obj.attachments = ids;
+        }
         return obj;
     }
 
