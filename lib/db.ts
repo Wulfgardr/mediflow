@@ -26,7 +26,7 @@ import {
     takeLockedCiphertext,
 } from './locked-field-guard';
 import { LOCKED_FIELD_PLACEHOLDER_REJECTED, LOCKED_FIELD_WRITE_MESSAGE } from './locked-field-write-admission';
-import { clearReadProofLedger, noteDecryptedEnvelope } from './read-proof-ledger';
+import { clearReadProofLedger, noteDecryptedEnvelope, readProofSession, sha256Hex } from './read-proof-ledger';
 import type { PatientVersionConflictPayload } from './patient-concurrency';
 import { isVersionConflictPayload, type VersionConflictPayload } from './version-concurrency';
 import { revivePatientStructuredFields } from './patient-structured-fields';
@@ -865,7 +865,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async decryptItem(item: any): Promise<any> {
-        const key = this.getMasterKey();
+        const key = this.getMasterKey(), session = readProofSession();
         if (!item) return item;
         if (!key) {
             if (this.tableName === 'attachments' && typeof item.data === 'string' && item.data.startsWith('ENC2:')) {
@@ -885,18 +885,18 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 if (value.startsWith('ENC2:')) {
                     if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');
                     item[field] = await openPatientDocumentFile(value, key);
-                    await noteDecryptedEnvelope(item.id, field, value);
+                    noteDecryptedEnvelope(item.id, field, await sha256Hex(value), session);
                     return;
                 }
                 const parts = value.split(':');
                 if (parts.length !== 3) return;
-                const decrypted = await decryptData(parts[2], parts[1], key);
+                const [decrypted, digest] = await Promise.all([decryptData(parts[2], parts[1], key), sha256Hex(value)]);
                 if (decrypted === null) {
                     rememberLockedCiphertext(item, field, value);
                     item[field] = LOCKED_DATA_PLACEHOLDER;
                 } else {
                     item[field] = decrypted;
-                    await noteDecryptedEnvelope(item.id, field, value);
+                    noteDecryptedEnvelope(item.id, field, digest, session);
                 }
             } catch (e) {
                 console.error(`Decryption failed for ${this.tableName}.${field}`, e);
