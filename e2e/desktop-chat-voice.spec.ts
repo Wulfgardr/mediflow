@@ -307,7 +307,11 @@ test('nessuna fonte per la chat da annullamento, cambio paziente, prima visita, 
 
         await record(page, pcm);
         await share(page);
-        await openSyntheticPatient(page, second.lastName, second.lastName, second.id);
+        const leave = page.getByRole('dialog', { name: 'Scartare la registrazione?' });
+        await Promise.all([
+            openSyntheticPatient(page, second.lastName, second.lastName, second.id),
+            leave.getByRole('button', { name: 'Scarta ed esci', exact: true }).click({ timeout: 10_000 }),
+        ]);
         await expect.poll(() => service().state.session).toBeNull();
         await refused(context, first.id, await chat.ask());
         await refused(context, second.id, await chat.ask());
