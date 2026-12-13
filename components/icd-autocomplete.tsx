@@ -118,6 +118,7 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
                 system: item.system, canonicalUri: item.canonicalUri, reference: item.reference });
         }
 
+        setResults([]);
         setQuery(`${item.code} - ${item.description}`);
         setActiveIndex(-1);
         setIsOpen(false);
