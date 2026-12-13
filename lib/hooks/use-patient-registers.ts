@@ -1,5 +1,6 @@
 'use client';
 
+import { readPatientSection } from '../patient-opening';
 import { db } from '@/lib/db';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
 
@@ -24,7 +25,7 @@ export function useProstheticRegister(patientId: string) {
 
 export function useTherapyRegister(patientId: string) {
     return useLiveQueryState(
-        async () => ({ records: await db.therapies.query({ patientId }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
+        async () => ({ records: await readPatientSection(patientId, 'therapies'), readAt: new Date() }),
         [patientId], undefined, ['therapies'],
     );
 }

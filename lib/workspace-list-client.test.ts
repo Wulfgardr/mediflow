@@ -30,6 +30,34 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const decrypts = t.mock.method(globalThis.crypto.subtle, 'decrypt');
     db.setKey(key);
     await checkAuthHealthRequest();
+    const { beginPatientOpening, readPatientSection } = await import('./patient-opening');
+    const original = response;
+    const calls: string[] = [];
+    const detail = t.mock.method(db.patients, 'get', async (id: string) => {
+        calls.push(id);
+        return { id };
+    });
+    response = () => Response.json([]);
+    beginPatientOpening('one');
+    assert.equal((await readPatientSection('one', 'patient'))?.id, 'one');
+    assert.deepEqual(calls, ['one']);
+    await readPatientSection('one', 'patient');
+    beginPatientOpening('two');
+    assert.equal((await readPatientSection('other', 'patient'))?.id, 'other');
+    notifyDbChange('patients');
+    await readPatientSection('two', 'patient');
+    assert.deepEqual(calls, ['one', 'one', 'two', 'other', 'two']);
+    for (const change of [() => browser.dispatchEvent(new Event('pagehide')), () => db.setKey(null), () => { doc.cookie = 'ambulatory_id=other'; }]) {
+        beginPatientOpening('one');
+        const late = readPatientSection('one', 'patient');
+        change();
+        await assert.rejects(late, { name: 'AbortError' });
+        doc.cookie = 'ambulatory_id=first';
+        db.setKey(key);
+    }
+    detail.mock.restore();
+    tags.length = 0;
+    response = original;
     const read = () => db.patients.query({ metadataOnly: true }).toArray({ rejectAuthUnavailable: true });
     const session = db.getSessionReadSignal();
     await prefetchWorkspacePatientDirectory(session);

@@ -14,7 +14,7 @@ function parseJsonField<T>(value: unknown): T | undefined {
     }
 }
 
-function parseArrayField(value: unknown): unknown[] | undefined {
+export function parseArrayField(value: unknown): unknown[] | undefined {
     if (Array.isArray(value)) return value;
     const parsed = parseJsonField<unknown>(value);
     return Array.isArray(parsed) ? parsed : undefined;

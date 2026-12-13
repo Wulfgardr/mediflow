@@ -54,7 +54,6 @@ export function createWhoCatalogStore(databasePath: string) {
         const ordered = parsed.entries.map(({ code, uri, title, chapter, leaf, residual }) => ({ code, uri, title, chapter, leaf, residual })).sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
         if (JSON.stringify(entries(id)) !== JSON.stringify(ordered)) throw new WhoCatalogError('Indice WHO non corrispondente al file originale');
         if (fts) db.prepare("INSERT INTO icd_catalog_fts(icd_catalog_fts,rank) VALUES('integrity-check',1)").run();
-        verified.set(id, parsed.manifest);
         return parsed.manifest;
     }
     function status(): WhoCatalogStatus {
@@ -62,7 +61,7 @@ export function createWhoCatalogStore(databasePath: string) {
         let manifest: WhoCatalogManifest | null = null;
         let validity: WhoCatalogStatus['state'] = current.active ? 'unverified' : 'absent';
         if (current.active) {
-            try { manifest = verified.get(current.active) ?? verify(current.active); validity = 'ready'; }
+            try { manifest = verified.get(current.active) ?? verify(current.active); verified.set(current.active, manifest); validity = 'ready'; }
             catch { verified.delete(current.active); }
         }
         return { state: validity, enabled: true, revision: current.revision, manifest,
@@ -95,16 +94,18 @@ export function createWhoCatalogStore(databasePath: string) {
         return { previewId: id, expectedRevision, manifest: parsed.manifest };
     }
     function activate(previewId: string, expectedRevision: number, assertCurrent: () => void, actor: string): WhoCatalogStatus {
-        db.transaction(() => {
+        const activated = db.transaction(() => {
             guardRevision(expectedRevision); assertCurrent();
             const current = state();
             if (current.staged !== previewId) throw new WhoCatalogError('Anteprima WHO scaduta. Scarica di nuovo il catalogo.', 409);
-            const manifest = verify(previewId);
             db.prepare('UPDATE icd_catalog_state SET active=?,previous=active,staged=NULL,revision=revision+1 WHERE singleton=1').run(previewId);
-            audit('activate', manifest, current.revision + 1, actor);
             prune();
+            const manifest = verify(previewId);
+            audit('activate', manifest, current.revision + 1, actor);
             assertCurrent();
+            return manifest;
         }).immediate();
+        verified.set(previewId, activated);
         return status();
     }
     function rollback(expectedRevision: number, assertCurrent: () => void, actor: string): WhoCatalogStatus {
