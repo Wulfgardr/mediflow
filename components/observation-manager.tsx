@@ -3,7 +3,7 @@
 import { DisclosureControl } from '@/components/disclosure';
 import styles from './clinical-register.module.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQueryState } from '@/lib/live-query';
+import type { Observation } from '@/lib/db';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/choice-field';
 import { ViewState } from '@/components/ui/view-state';
@@ -86,11 +86,16 @@ function Sparkline({ values }: { values: number[] }) {
 export type { ObservationPrefill } from '@/lib/observation-prefill';
 
 export default function ObservationManager({
+    records, observationsLoading, observationsError, refresh,
     patientId,
     embedded = false,
     prefill,
     surfaceClassName = '',
 }: {
+    records: Observation[] | undefined;
+    observationsLoading: boolean;
+    observationsError: unknown;
+    refresh: () => void;
     patientId: string;
     embedded?: boolean;
     prefill?: ObservationPrefill;
@@ -185,18 +190,8 @@ export default function ObservationManager({
     const italianLoincLabel = (analyteCode: string, fallback: string) =>
         loincOptions.find((item) => item.code === analyteCode)?.displayIt ?? fallback;
 
-    const { data: observations, loading: observationsLoading, error: observationsError, refresh } = useLiveQueryState(
-        async () => {
-            if (!patientId) return [];
-            const items = await db.observations.query({ patientId }).toArray({ rejectAuthUnavailable: true });
-            return items.sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['observations'],
-    );
-
-    type Observation = NonNullable<typeof observations>[number];
+    const observations = useMemo(() => records?.slice()
+        .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime()), [records]);
 
     const groups = useMemo(() => {
         if (!observations) return undefined;

@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { checkups } from '@/lib/schema';
-import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, isNull, type SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 import { normalizeCheckupStatus, parseCheckupStatus } from '@/lib/status-normalization';
@@ -17,6 +17,11 @@ import { createCheckupOperation } from '@/lib/checkup-write-operation';
 import { definePlaintextSortColumns, parseListParams } from '@/lib/list-query-params';
 import { checkupCreateSchema } from '@/lib/api-schemas/clinical-writes';
 import { parseApiBody } from '@/lib/api-schemas/parse';
+
+const AGENDA_COLUMNS = {
+    id: checkups.id, patientId: checkups.patientId, date: checkups.date,
+    title: checkups.title, status: checkups.status, deletedAt: checkups.deletedAt,
+};
 
 const CHECKUP_SORT_COLUMNS = definePlaintextSortColumns('checkups', {
     date: checkups.date,
@@ -41,6 +46,7 @@ export async function GET(request: Request) {
 
     const parsed = parseListParams(searchParams, {
         table: 'checkups',
+        allowMetadataOnly: true,
         sortableColumns: Object.keys(CHECKUP_SORT_COLUMNS),
         defaultOrderBy: 'date',
         defaultOrderDir: 'desc',
@@ -58,7 +64,7 @@ export async function GET(request: Request) {
             const sortColumn = CHECKUP_SORT_COLUMNS[(orderBy ?? 'date') as keyof typeof CHECKUP_SORT_COLUMNS];
             const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-            let query = tx.select().from(checkups).where(whereClause).orderBy(orderExpr).$dynamic();
+            let query = tx.select(parsed.params.metadataOnly ? AGENDA_COLUMNS : getTableColumns(checkups)).from(checkups).where(whereClause).orderBy(orderExpr).$dynamic();
             if (typeof limit === 'number') query = query.limit(limit);
             if (typeof offset === 'number') query = query.offset(offset);
 

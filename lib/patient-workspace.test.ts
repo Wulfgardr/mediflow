@@ -25,7 +25,7 @@ function checkup(id: string, patientId: string, date: Date): Kree8CheckupSource 
 
 test('due appuntamenti identici per ora e titolo restano due righe distinte', () => {
     const when = inTwoHours();
-    const rows = mapCheckupsForKree8(
+    const { rows } = mapCheckupsForKree8(
         [checkup('checkup-a', 'p1', when), checkup('checkup-b', 'p2', when)],
         [patient('p1', 'Xone Zcase'), patient('p2', 'Xlist Zsample')],
     );
@@ -40,7 +40,7 @@ test('due appuntamenti identici per ora e titolo restano due righe distinte', ()
 });
 
 test("l'identificatore della riga e quello del controllo, non un indice", () => {
-    const rows = mapCheckupsForKree8(
+    const { rows } = mapCheckupsForKree8(
         [checkup('checkup-xyz', 'p1', inTwoHours())],
         [patient('p1', 'Xone Zcase')],
     );
@@ -57,10 +57,11 @@ test('il filtro Manuali raggiunge il settimo appuntamento prima del limite di se
         checkup('tomorrow-seventh', 'p1', tomorrow),
     ];
     const before = structuredClone(input);
-    const visible = mapCheckupsForKree8(input, [patient('p1', 'Persona inventata')], 'manual')
-        .filter(row => row.filterCategory === 'manual');
-    assert.deepEqual(visible.map(row => row.id), ['tomorrow-seventh']);
-    assert.equal(mapCheckupsForKree8(input, []).length, 6);
+    const visible = mapCheckupsForKree8(input, [patient('p1', 'Persona inventata')], 'manual');
+    assert.equal(visible.todayCount, 6);
+    assert.equal(visible.plannedCount, 7);
+    assert.deepEqual(visible.rows.map(row => row.id), ['tomorrow-seventh']);
+    assert.equal(mapCheckupsForKree8(input, []).rows.length, 6);
     assert.deepEqual(input, before);
 });
 
