@@ -665,6 +665,9 @@ test('manual route exposes the snapshot and returns 409 without writes after a c
     if (resolved.status !== 'active') throw new Error('synthetic session setup failed');
     t.mock.method(auth, 'requireSession', async () => resolved.projection);
     bindSyntheticArchiveSessions(resolved.projection.id);
+    const summary = await (await route.GET(new Request('http://localhost/api/drugs?count=1&summary=1'))).json();
+    assert.equal(summary.count, 1);
+    assert.equal(Object.hasOwn(summary, 'snapshot'), false);
     const status = await (await route.GET(new Request('http://localhost/api/drugs?count=1'))).json();
     assert.equal(status.snapshot, catalog.getAifaCatalogSnapshot());
     const form = new FormData();

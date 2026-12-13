@@ -601,9 +601,8 @@ export function buildPatientPreviewSummary(
   return 'Nessuna sintesi clinica disponibile.';
 }
 
-function patientMatchesSearch(patient: Kree8Patient, query: string): boolean {
-  if (!query) return true;
-  const searchable = normalizeClinicalSearch([
+function patientSearchText(patient: Kree8Patient): string {
+  return normalizeClinicalSearch([
     patient.name,
     patient.code,
     patient.raw.taxCode ?? '',
@@ -614,7 +613,6 @@ function patientMatchesSearch(patient: Kree8Patient, query: string): boolean {
     patient.summary,
     ...patient.diagnoses,
   ].join(' '));
-  return searchable.includes(query);
 }
 
 function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.DateTimeFormat): Kree8Patient {
@@ -677,6 +675,7 @@ function buildGlobalDiaryState(
   if (!includeEntries) return { status: 'ready', entries: [], activeCount, patientCount };
 
   const patientById = new Map(patients.map((patient) => [patient.id, patient]));
+  const month = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' });
   const mappedEntries = recentEntries.map((entry) => {
     const patient = patientById.get(entry.patientId);
     const deleted = Boolean(entry.deletedAt);
@@ -699,7 +698,7 @@ function buildGlobalDiaryState(
       ...projection,
       presentation: entryPresentation(projection, entry),
       monthLabel: date && Number.isFinite(date.getTime())
-        ? new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(date)
+        ? month.format(date)
         : 'Voci recenti',
     };
   });
@@ -952,7 +951,7 @@ export {
   REVIEW_PATIENT_LIST,
   REVIEW_DIARY_STATE,
   normalizeClinicalSearch,
-  patientMatchesSearch,
+  patientSearchText,
   mapPatientsForKree8,
   buildGlobalDiaryState,
   classNames,

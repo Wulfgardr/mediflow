@@ -18,8 +18,6 @@ import { CircleHelp, X } from 'lucide-react';
 import { db } from '@/lib/db';
 /* WUL-UIUX Fase 7: pipeline dati del Quadro condivisa con la Scheda. */
 import {
-  countPlannedCheckups,
-  countTodayCheckups,
   mapCheckupsForKree8,
   type Kree8Patient,
 } from '@/lib/patient-workspace';
@@ -31,6 +29,8 @@ import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory
 import { ThemeToggle } from '@/components/theme-toggle';
 // WUL-297: persistent privacy affordance in the app header.
 import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
+import { DiarioArea } from './areas/diario-area';
+import { RepertoriArea } from './areas/repertori-area';
 import { IncaricoArea } from './areas/incarico-area';
 import type { CommandCenterMode } from './kree8-command-center';
 import {
@@ -67,9 +67,7 @@ const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => mo
 const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea), { loading: AreaLoading });
 const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea), { loading: AreaLoading });
 const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea), { loading: AreaLoading });
-const DiarioArea = dynamic(() => import('./areas/diario-area').then(module => module.DiarioArea), { loading: AreaLoading });
 const RevisioneArea = dynamic(() => import('./areas/revisione-area').then(module => module.RevisioneArea), { loading: AreaLoading });
-const RepertoriArea = dynamic(() => import('./areas/repertori-area').then(module => module.RepertoriArea), { loading: AreaLoading });
 const HandoffArea = dynamic(() => import('./areas/handoff-area').then(module => module.HandoffArea), { loading: AreaLoading });
 const GovernanceArea = dynamic(() => import('./areas/governance-area').then(module => module.GovernanceArea), { loading: AreaLoading });
 const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(module => module.Kree8CommandCenter), { loading: () => null });
@@ -406,7 +404,7 @@ export function Kree8ClinicalCockpit({
   );
 
   const { data: checkupSnapshot, loading: checkupLoading, error: checkupError, refresh: refreshCheckups } = useLiveQueryState(
-    async () => isReview ? null : readCockpitRows(options => db.checkups.toArray(options), snapshotVisibility.current),
+    async () => isReview ? null : readCockpitRows(options => db.checkups.query({ metadataOnly: true }).toArray(options), snapshotVisibility.current),
     [isReview],
     undefined,
     ['checkups'],
@@ -465,31 +463,29 @@ export function Kree8ClinicalCockpit({
     if (proposal) router.push(liveSchedaHref);
     else router.replace(liveSchedaHref);
   }, [liveSchedaHref, proposal, router]);
-  const agendaLoading = livePatientLoading || checkupLoading;
-  const agendaError = Boolean(livePatientError || checkupError);
-  const agendaHasSnapshot = Boolean(livePatientRows && liveCheckupRows
-    && (!(agendaLoading || agendaError) || (patientSnapshot?.retainOnRefresh && checkupSnapshot?.retainOnRefresh)));
+  function sectionRead(rows: unknown[] | undefined, loading: boolean, error: unknown, retain?: boolean) {
+    const pending = livePatientLoading || loading;
+    const failed = Boolean(livePatientError || error);
+    const canRefresh = Boolean(livePatientRows && rows);
+    const hasSnapshot = canRefresh && (!(pending || failed) || Boolean(patientSnapshot?.retainOnRefresh && retain));
+    const status: Kree8AgendaClientState['status'] = pending ? 'loading' : failed ? 'error' : hasSnapshot ? 'ready' : 'loading';
+    return { status, hasSnapshot, canRefresh, patientsUnavailable: Boolean(livePatientError) };
+  }
+  const agendaRead = sectionRead(liveCheckupRows, checkupLoading, checkupError, checkupSnapshot?.retainOnRefresh);
   const agendaState: Kree8AgendaClientState = isReview ? { status: 'ready', rows: REVIEW_AGENDA } : {
-    status: agendaLoading ? 'loading' : agendaError ? 'error' : agendaHasSnapshot ? 'ready' : 'loading',
-    rows: agendaHasSnapshot ? mapCheckupsForKree8(liveCheckupRows!, mappedPatients, filter) : [],
-    hasSnapshot: agendaHasSnapshot,
-    canRefresh: Boolean(livePatientRows && liveCheckupRows),
-    patientsUnavailable: Boolean(livePatientError),
-    todayCount: agendaHasSnapshot ? countTodayCheckups(liveCheckupRows!) : undefined,
-    plannedCount: agendaHasSnapshot ? countPlannedCheckups(liveCheckupRows!) : undefined,
+    ...agendaRead,
+    ...(area === 'turno' && agendaRead.hasSnapshot ? mapCheckupsForKree8(liveCheckupRows!, mappedPatients, filter) : { rows: [] }),
   };
-  const diaryPending = livePatientLoading || diaryLoading;
-  const diaryFailed = Boolean(livePatientError || diaryError);
-  const diaryHasSnapshot = Boolean(livePatientRows && liveDiaryRows
-    && (!(diaryPending || diaryFailed) || (patientSnapshot?.retainOnRefresh && diarySnapshot?.retainOnRefresh)));
+  const diaryRead = sectionRead(liveDiaryRows, diaryLoading, diaryError, diarySnapshot?.retainOnRefresh);
+  const diaryHasSnapshot = diaryRead.hasSnapshot;
+  const inDiary = area === 'diario';
+  const diaryProjection = useMemo(() => diaryHasSnapshot
+    ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients, inDiary)
+    : { entries: [], activeCount: 0, patientCount: 0 }, [diaryHasSnapshot, liveDiaryRows, mappedPatients, inDiary]);
   const diaryState: Kree8DiaryClientState = isReview ? REVIEW_DIARY_STATE : {
-    ...(diaryHasSnapshot ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients, area === 'diario') : { entries: [], activeCount: 0, patientCount: 0 }),
-    status: diaryPending ? 'loading' : diaryFailed ? 'error' : diaryHasSnapshot ? 'ready' : 'loading',
-    hasSnapshot: diaryHasSnapshot,
-    canRefresh: Boolean(livePatientRows && liveDiaryRows),
-    patientsUnavailable: Boolean(livePatientError),
+    ...diaryProjection,
+    ...diaryRead,
   };
-
 
   useEffect(() => {
     if (isReview || area !== 'turno') return;

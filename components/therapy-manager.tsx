@@ -11,7 +11,7 @@ import styles from './clinical-register.module.css';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createTherapyDeleteRecovery, type DeleteRecovery } from '@/lib/therapy-delete-recovery';
-import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
+import type { useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { ApiConflictError, db, Therapy } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
 import { useForm } from 'react-hook-form';
@@ -64,7 +64,7 @@ const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
 
-export default function TherapyManager({ patientId, embedded = false, before, surfaceClassName = '' }: { patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
+export default function TherapyManager({ patientId, patient, register: therapyRegister, embedded = false, before, surfaceClassName = '' }: { patient: Patient | undefined; register: ReturnType<typeof useTherapyRegister>; patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
     const [isAdding, setIsAdding] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -153,23 +153,9 @@ export default function TherapyManager({ patientId, embedded = false, before, su
     useRuntimeTwinPendingForm(isAdding || !!deleteRecovery || !!statusConfirmation);
     useEffect(() => { if (deleteRecovery && !deleteBusy) deleteRef.current?.focus(); }, [deleteRecovery, deleteBusy]);
 
-    const { data: therapies, error: therapiesError, refresh: refreshTherapies } = useLiveQueryState(
-        async () => {
-            const items = await db.therapies.query({ patientId }).toArray();
-            return items
-                .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['therapies'],
-    );
-
-    const patient = useLiveQuery(
-        () => db.patients.get(patientId),
-        [patientId],
-        undefined,
-        ['patients'],
-    );
+    const { data, error: therapiesError, refresh: refreshTherapies } = therapyRegister;
+    const therapies = useMemo(() => data?.records.slice()
+        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()), [data]);
 
     const visibleTherapies = therapies || [];
     useEffect(() => {

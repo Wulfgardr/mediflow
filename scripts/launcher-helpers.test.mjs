@@ -813,7 +813,16 @@ test('choice page serves locally, rejects cross-origin actions and redirects onl
     assert.deepEqual(chosen, [['web', true]]);
     const ready = await waitForInstanceAndOpen(target, cleanIdentity.sourceFingerprint, { open: () => 0 });
     assert.equal(ready.ok, true);
+    const initial = await fetch(new URL('state', page.url));
+    const revision = initial.headers.get('X-Launcher-Revision');
+    assert.equal((await initial.json()).ready, false);
+    assert.ok(revision);
+    const change = fetch(new URL('state?after=' + revision, page.url));
     Object.assign(state, { ready: true, url: target });
+    page.notify();
+    const next = await change;
+    assert.notEqual(next.headers.get('X-Launcher-Revision'), revision);
+    assert.equal((await next.json()).ready, true);
     const redirect = await fetch(new URL('go', page.url), { redirect: 'manual' });
     assert.equal(redirect.status, 303);
     assert.equal(redirect.headers.get('location'), target);
