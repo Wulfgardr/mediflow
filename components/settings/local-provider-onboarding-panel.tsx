@@ -86,7 +86,8 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
         <div className="flex flex-wrap gap-3">
             <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
                 onClick={() => void workflow.current?.activate()}>
-                {phase === 'verifying' ? 'Verifica in corso…' : status?.state === 'degraded' ? 'Verifica e recupera locale' : 'Verifica e attiva locale'}
+                {phase === 'verifying' ? 'Verifica in corso…' : status?.state === 'available_unqualified' ? 'Verifica e carica il modello in memoria'
+                    : status?.state === 'degraded' ? 'Verifica e recupera locale' : 'Verifica e attiva locale'}
             </button>
             <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
                 onClick={() => void workflow.current?.refresh()}>{needsResume ? 'Riprendi dalla lettura dello stato' : 'Aggiorna stato'}</button>
