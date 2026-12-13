@@ -1,5 +1,5 @@
 /* @Codex */
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 /* @Codex */
 import {
   getAppBranch,
@@ -9,15 +9,17 @@ import {
   getAppWorktreeHash,
 } from '@/lib/app-revision';
 /* @Codex */
-import { requireSession } from '@/lib/security/server-auth';
+import { presentedWebSessionProof } from '@/lib/security/web-session-proof';
 
 /* @Codex */
 export const dynamic = 'force-dynamic';
 
 /* @Codex */
-export async function GET() {
+export async function GET(request: Request) {
   /* @Codex */
-  const session = await requireSession();
+  const hasProof = presentedWebSessionProof(request.headers) !== null;
+  const session = hasProof ? await (await import('@/lib/security/server-auth')).requireSession() : null;
+  if (!hasProof) after(async () => { await import('@/lib/security/server-auth'); });
 
   return NextResponse.json(
     {

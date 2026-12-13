@@ -171,7 +171,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         if (inlineSheet) dispatchElements({ type: 'restore', state: { items: draft.items ?? [], dismissed: draft.dismissed ?? [] } });
     });
     const readSavedEntry = async (entryId: string) => {
-        const entries = await db.entries.query({ patientId: id }).toArray({ rejectAuthUnavailable: true });
+        const entries = await db.entries.query({ patientId: id, entryId }).toArray({ rejectAuthUnavailable: true });
         return entries.find(value => value.id === entryId && value.patientId === id && !value.deletedAt);
     };
     const clearAfterCommit = () => localDraft.clear().catch(() => showToast({ tone: 'warning', title: 'Voce registrata', description: 'La copia della bozza non è stata rimossa. Non registrarla di nuovo.' }));

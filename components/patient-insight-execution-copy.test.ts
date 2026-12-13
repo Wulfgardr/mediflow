@@ -28,7 +28,7 @@ for (const remote of [false, true]) for (const context of ['territorio', 'urgenz
     const parsed = contract.parsePatientInsightPreviewWireRoot({ preview });
     assert.equal(parsed?.preview.status, 'available', 'the real wire parser accepts the synthetic production-shaped receipt');
     const tree = mountContract(process.env.MEDIFLOW_COPY_COMPONENT ?? 'components/ai-patient-insight.tsx', 'default', {
-        props: { patient: { id: 'synthetic-patient', version: 1 } },
+        props: { enabled: true, patient: { id: 'synthetic-patient', version: 1 } },
         states: { 0: { patientId: 'synthetic-patient', patientKey: 'synthetic-patient:1', sourceSignature: 'synthetic', value: parsed!.preview } },
         imports: {
             './use-plugin-local-ui-work': {
