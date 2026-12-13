@@ -180,7 +180,7 @@ export class OllamaProviderAdapter implements ProviderAdapter {
     async listModels(): Promise<AIModel[]> {
         const { browser, baseUrl, headers } = this.target();
         try {
-            const response = await fetch(browser ? '/api/ai/models' : `${baseUrl}/api/tags`, { headers, redirect: 'error' });
+            const response = await fetch(browser ? '/api/ai/models' : `${baseUrl}/api/tags`, { headers: { ...headers }, redirect: 'error' });
             if (!response.ok) {
                 await response.body?.cancel();
                 throw new Error('Failed to fetch models');
