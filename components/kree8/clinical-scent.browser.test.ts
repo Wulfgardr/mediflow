@@ -25,8 +25,11 @@ before(async () => {
         import { RepertoriArea } from './components/kree8/areas/repertori-area';
         import Services from './components/service-prescription-manager';
         import Prosthetics from './components/prosthetic-prescription-manager';
+        import { useServiceRegister, useProstheticRegister } from './lib/hooks/use-patient-registers';
+        const ServicePanel = () => <Services patientId="synthetic" register={useServiceRegister('synthetic')} />;
+        const ProstheticPanel = () => <Prosthetics patientId="synthetic" register={useProstheticRegister('synthetic')} />;
         const views = { '/analytics': <Analytics />, '/repertori': <RepertoriArea isReview={false} />,
-            '/prestazioni': <Services patientId="synthetic" />, '/protesica': <Prosthetics patientId="synthetic" /> };
+            '/prestazioni': <ServicePanel />, '/protesica': <ProstheticPanel /> };
         async function render() {
             db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
             await checkAuthHealthRequest();
