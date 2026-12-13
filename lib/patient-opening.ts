@@ -25,7 +25,7 @@ function retire() {
     pending = undefined;
 }
 
-subscribeDbChange(retire);
+subscribeDbChange(retire, ['patients', 'patients_to_ambulatories', 'entries', 'checkups', 'attachments', 'observations', 'therapies']);
 subscribeClientAccountAuthority(retire);
 if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', retire);
