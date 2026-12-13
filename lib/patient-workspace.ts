@@ -144,9 +144,9 @@ export function mapCheckupsForKree8(
   checkups: Kree8CheckupSource[],
   patients: Kree8Patient[],
   filter: AgendaFilter = 'all',
+  midnight = new Date().setHours(0, 0, 0, 0),
 ) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const start = new Date(midnight);
   let todayCount = 0;
   let plannedCount = 0;
   const upcoming: { checkup: Kree8CheckupSource; time: number; filterCategory: AgendaFilterCategory }[] = [];
@@ -160,6 +160,8 @@ export function mapCheckupsForKree8(
     if (today) todayCount++;
     const filterCategory = today ? 'urgent' : 'manual';
     if (filter !== 'all' && filter !== filterCategory) continue;
+    const last = upcoming[5];
+    if (last && time >= last.time) continue;
     const index = upcoming.findIndex(item => item.time > time);
     upcoming.splice(index < 0 ? upcoming.length : index, 0, { checkup, time, filterCategory });
     if (upcoming.length > 6) upcoming.pop();

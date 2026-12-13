@@ -110,13 +110,28 @@ export async function readDaySession(files: Iterable<File>): Promise<DaySessionE
 
 type CandidatePatient = { id: string; firstName: string; lastName: string; taxCode: string; birthDate?: Date | null; isArchived?: boolean; deletedAt?: unknown };
 const words = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
-const phrase = (value: string) => ` ${words(value).join(' ')} `;
 const birthDates = (text: string) => new Set(Array.from(text.matchAll(/\bnat[oa]\s+il\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}))\b/giu),
     ([, isoYear, isoMonth, isoDay, day, month, year]) => isoYear ? `${isoYear}-${isoMonth}-${isoDay}` : `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`));
 
+export function indexDaySessionPatients<T extends CandidatePatient>(patients: T[]) {
+    const eligible = patients.filter(patient => !patient.isArchived && !patient.deletedAt);
+    const names = Map.groupBy(eligible, patient => words(patient.firstName)[0]);
+    const codes = Map.groupBy(eligible, patient => patient.taxCode.trim().toUpperCase().slice(0, 4));
+    return (source: DaySessionEntry) => {
+        const keys = new Set(words(source.text));
+        const fragments = source.documents.flatMap(pdf => pdf.codes);
+        if (source.fragment) fragments.push(source.fragment);
+        const shortlist = new Set([
+            ...Array.from(keys).flatMap(key => names.get(key) ?? []),
+            ...fragments.flatMap(code => codes.get(code.slice(0, 4)) ?? []),
+        ]);
+        return daySessionCandidates(source, [...shortlist]);
+    };
+}
+
 export function daySessionCandidates<T extends CandidatePatient>(source: DaySessionEntry, patients: T[]) {
     if (source.type !== 'pending' || source.decision) return [];
-    const text = phrase(source.text);
+    const text = ` ${words(source.text).join(' ')} `;
     const dates = birthDates(source.text);
     return patients.filter(patient => !patient.isArchived && !patient.deletedAt).flatMap(patient => {
         const first = words(patient.firstName).join(' '), last = words(patient.lastName).join(' ');

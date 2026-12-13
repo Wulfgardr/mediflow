@@ -472,9 +472,13 @@ export function Kree8ClinicalCockpit({
     return { status, hasSnapshot, canRefresh, patientsUnavailable: Boolean(livePatientError) };
   }
   const agendaRead = sectionRead(liveCheckupRows, checkupLoading, checkupError, checkupSnapshot?.retainOnRefresh);
+  const agendaRows = area === 'turno' && agendaRead.hasSnapshot ? liveCheckupRows : undefined;
+  const today = new Date().setHours(0, 0, 0, 0);
+  const agendaProjection = useMemo(() => agendaRows ? mapCheckupsForKree8(agendaRows, mappedPatients, filter, today)
+    : { rows: [] }, [agendaRows, mappedPatients, filter, today]);
   const agendaState: Kree8AgendaClientState = isReview ? { status: 'ready', rows: REVIEW_AGENDA } : {
     ...agendaRead,
-    ...(area === 'turno' && agendaRead.hasSnapshot ? mapCheckupsForKree8(liveCheckupRows!, mappedPatients, filter) : { rows: [] }),
+    ...agendaProjection,
   };
   const diaryRead = sectionRead(liveDiaryRows, diaryLoading, diaryError, diarySnapshot?.retainOnRefresh);
   const diaryHasSnapshot = diaryRead.hasSnapshot;
