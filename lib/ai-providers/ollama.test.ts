@@ -103,7 +103,7 @@ for (const serverVersion of ['0.32.5', '0.40.4', '0.40.5', '0.40.6', '0.40.16', 
     assert.equal(String(calls[5]?.init?.body).includes('fixture sintetica'), true);
     for (const numCtx of [32_768, 42, undefined]) {
         calls.length = 0;
-        await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, { numCtx });
+        await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, numCtx === undefined ? {} : { numCtx });
         const load = JSON.parse(String(calls[3]?.init?.body));
         assert.deepEqual(load, {
             model: localModel.model, keep_alive: '30m',
