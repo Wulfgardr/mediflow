@@ -70,3 +70,22 @@ test('reset during reread prevents selection and retirement reaches the caller',
     await pending; controller.reset(); release(); await assert.rejects(run, { code: 'operation_superseded' });
     assert.equal(f.calls.some(x => x.method === 'POST'), false);
 });
+
+test('confirmed preview overlaps context and epoch reads but never selects before both succeed', async () => {
+    const f = fixture();
+    const gate = Promise.withResolvers<void>();
+    let reread = false;
+    const controller = createSmartImportReviewBrowserController({ fetch: async (url, init) => {
+        if (reread && String(url).includes('/patients/')) await gate.promise;
+        return f.fetcher(url, init);
+    } });
+    const proposal = await controller.readProposal(patientId);
+    reread = true;
+    const run = controller.run({ patientId, proposal, ambulatory: proposal.ambulatories[0], captureInput }, true);
+    assert.ok(f.calls.some(call => call.url.endsWith('/selection') && call.method === 'GET'));
+    assert.equal(f.calls.some(call => call.method === 'POST'), false);
+    f.state.version++;
+    gate.resolve();
+    await assert.rejects(run, { code: 'proposal_stale' });
+    assert.equal(f.calls.some(call => call.method === 'POST'), false);
+});

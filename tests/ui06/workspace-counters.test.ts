@@ -1,14 +1,14 @@
 /* @Codex UI06: synthetic projection records, not DB fixtures or clinical data. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPatientWorkspaceFromRecords, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
+import { buildPatientWorkspace as buildPatientWorkspaceFromRecords, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
 
 type Records = Parameters<typeof buildPatientWorkspaceFromRecords>[0];
 function records(): Records {
     const date = (day: number) => new Date(2026, 0, day, 12);
     // Only fields read by this pure projection are needed; these are NOT valid API payloads.
     return {
-        patient: { id: 'ui06-patient', firstName: 'Persona', lastName: 'Sintetica', diagnoses: [], documentInsights: [] },
+        patient: { raw: { id: 'ui06-patient', firstName: 'Persona', lastName: 'Sintetica', diagnoses: [], documentInsights: [] } },
         entries: Array.from({ length: 9 }, (_, i) => ({ id: `e${i}`, date: date(i + 1), title: `Voce ${i}`, type: 'note', deletedAt: i === 8 ? date(10) : null })),
         therapies: Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, drugName: `Nome sintetico ${i}`, status: i === 7 ? 'suspended' : 'active', createdAt: date(i + 1) })),
         checkups: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, patientId: 'ui06-patient', date: date(i + 1), title: 'Controllo sintetico', status: i === 6 ? 'completed' : i === 7 ? 'cancelled' : 'pending' })),

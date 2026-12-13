@@ -59,7 +59,6 @@ import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
 import { useServiceRegister, useProstheticRegister, useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
-import { buildPatientWorkspaceFromRecords } from '@/lib/patient-workspace';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import { buildPatientReviewQueueSummary } from '@/lib/domain/documents/patient-review-queue-summary';
@@ -197,9 +196,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             const entries = items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
             return { entries, readAt: new Date() };
         },
-        [id],
-        undefined,
-        ['entries'],
+        [id], undefined, ['entries'],
     );
     const entries = diarySnapshot?.entries;
     const [visitReference, setVisitReference] = useState<ReturnType<typeof projectVisitReference>>();
@@ -218,30 +215,18 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
                 .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
         },
-        [id],
-        undefined,
-        ['checkups'],
+        [id], undefined, ['checkups'],
     );
     const followupRead = projectFollowupReadState({ data: checkups, loading: checkupsLoading, error: checkupsError });
     /* The sheet consumes metadata and stored summaries, not original file bytes. */
     const { data: attachmentSnapshot, loading: attachmentsLoading, error: attachmentsError, refresh: refreshAttachments } = useLiveQueryState(
-        async () => ({
-            records: await readPatientSection(id, 'attachments'),
-            readAt: new Date(),
-        }),
-        [id],
-        undefined,
-        ['attachments'],
+        async () => ({ records: await readPatientSection(id, 'attachments'), readAt: new Date() }),
+        [id], undefined, ['attachments'],
     );
     const attachments = attachmentSnapshot?.records;
-    /* WUL-UIUX Fase 7: array completi per buildPatientWorkspaceFromRecords,
-       le stesse letture che il cockpit fa per il Quadro (tutte le terapie e tutte
-       le osservazioni del paziente, senza filtri). */
     const therapyRegister = useTherapyRegister(id);
     const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = therapyRegister;
     const therapies = therapySnapshot?.records;
-    // La sintesi usa la stessa lettura, mantenendo solo le terapie attive
-    // e l'ordine per inizio terapia; il workspace riceve l'insieme completo.
     const activeTherapies = useMemo(
         () => therapies
             ?.filter((therapy) => therapy.status === 'active' && !therapy.deletedAt)
@@ -254,14 +239,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     );
     const { data: observationSnapshot, loading: observationsLoading, error: observationsError, refresh: refreshObservations } = useLiveQueryState(
         async () => ({ records: await readPatientSection(id, 'observations'), readAt: new Date() }),
-        [id],
-        undefined,
-        ['observations'],
+        [id], undefined, ['observations'],
     );
     const observations = observationSnapshot?.records;
-    const comparisonReadAt = new Date(Math.max(currentTimestampMs,
+    const comparisonTime = Math.max(currentTimestampMs,
         diarySnapshot?.readAt.getTime() ?? 0, therapySnapshot?.readAt.getTime() ?? 0,
-        attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0));
+        attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0);
+    const comparisonReadAt = useMemo(() => new Date(comparisonTime), [comparisonTime]);
     const serviceRegister = useServiceRegister(id);
     const { data: servicePrescriptions, items: servicePrescriptionItems } = serviceRegister;
     const prostheticRegister = useProstheticRegister(id);
@@ -277,9 +261,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             return (await Promise.all(ids.map((catalogEntryId) => db.serviceCatalogEntries.get(catalogEntryId))))
                 .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
         },
-        [serviceCatalogItemIds],
-        undefined,
-        ['service_catalog_entries'],
+        [serviceCatalogItemIds], undefined, ['service_catalog_entries'],
     );
     // Un'unica lettura alimenta l'ultima osservazione e la sua variazione.
     const datedObservations = useMemo(
@@ -288,37 +270,26 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime()),
         [observations],
     );
-    const latestObservation = datedObservations === undefined ? undefined : datedObservations[0] ?? null;
+    const latestObservation = datedObservations?.[0];
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
     const protesicaCount = prostheticPrescriptions?.length;
     const territorialPacks = useTerritorialPacks();
-    const sissHandoffCount = useLiveQuery(
-        async () => db.sissHandoffs.query({ patientId: id }).count(),
-        [id],
-        undefined,
-        ['siss_handoff_events'],
-    );
+    const sissHandoffCount = useLiveQuery(() => db.sissHandoffs.query({ patientId: id }).count(), [id], undefined, ['siss_handoff_events']);
     const { data: documentSynthesisKillSwitch, loading: documentSynthesisKillSwitchLoading } = useLiveQueryState(
         () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     /* LUME-104/68: non derivare lo stato fail-closed del pannello mentre
        la preferenza e ancora in caricamento: aprirebbe la sezione per un falso
        "bloccato" e CollapsibleSection, correttamente, non la richiuderebbe. */
     const { data: patientInsightKillSwitch, loading: patientInsightKillSwitchLoading } = useLiveQueryState(
         () => db.settings.get(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     const smartImportKillSwitch = useLiveQuery(
         () => db.settings.get(AI_SMART_IMPORT_KILL_SWITCH_KEY),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     const exemptionCodes = Array.isArray(patient?.exemptions) ? patient.exemptions : [];
     const exemptionDetails = useLiveQuery(
@@ -349,32 +320,26 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 description: detailByCode.get(code)?.description || '',
             }));
         },
-        [exemptionCodes.join('|')],
-        undefined,
-        ['exemptions'],
+        [exemptionCodes.join('|')], undefined, ['exemptions'],
     );
 
-    /* WUL-UIUX Fase 7: stessa pipeline del Quadro (lib/patient-workspace).
-       I numeri della Scheda con un omologo nel cockpit derivano da qui e non
-       possono divergere per costruzione. Finche una query non e pronta il
-       workspace resta undefined: mai zeri finti durante il caricamento. */
-    const workspace = useMemo(
-        () => (patient && entries && therapies && checkups && observations && attachments
-            ? buildPatientWorkspaceFromRecords({ patient, entries, therapies, checkups, observations, attachments })
-            : undefined),
-        [patient, entries, therapies, checkups, observations, attachments],
-    );
-    const patientSummary = patient && visitReference && (entries || entriesError) && (therapies || therapiesError) && (observations || observationsError)
-        && (checkups || checkupsError) && (attachments || attachmentsError) && servicePrescriptions && servicePrescriptionItems
-        && (prostheticPrescriptions || prostheticPrescriptionsError)
-        ? projectPatientSummary({
-            patient, reference: visitReference, readAt: comparisonReadAt,
-            entries: entriesError ? null : entries ?? null, therapies: therapiesError ? null : therapies ?? null,
-            observations: observationsError ? null : observations ?? null, checkups: checkupsError ? null : checkups ?? null,
-            attachments: attachmentsError ? null : attachments ?? null, servicePrescriptions, servicePrescriptionItems,
-            prostheticPrescriptions: prostheticPrescriptionsError ? null : prostheticPrescriptions ?? null,
-        })
-        : undefined;
+    const patientSummary = useMemo(() => {
+        if (!patient || !visitReference || !servicePrescriptions || !servicePrescriptionItems) return;
+        const summaryEntries = entriesError ? null : entries;
+        const summaryTherapies = therapiesError ? null : therapies;
+        const summaryObservations = observationsError ? null : observations;
+        const summaryCheckups = checkupsError ? null : checkups;
+        const summaryAttachments = attachmentsError ? null : attachments;
+        const devices = prostheticPrescriptionsError ? null : prostheticPrescriptions;
+        if (summaryEntries === undefined || summaryTherapies === undefined || summaryObservations === undefined
+            || summaryCheckups === undefined || summaryAttachments === undefined || devices === undefined) return;
+        return projectPatientSummary({
+            patient, reference: visitReference, readAt: comparisonReadAt, entries: summaryEntries,
+            therapies: summaryTherapies, observations: summaryObservations, checkups: summaryCheckups,
+            attachments: summaryAttachments, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions: devices,
+        });
+    }, [patient, visitReference, comparisonReadAt, entries, entriesError, therapies, therapiesError, observations, observationsError,
+        checkups, checkupsError, attachments, attachmentsError, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions, prostheticPrescriptionsError]);
     const openSummarySource = (source: SummarySource) => {
         if (source.kind === 'document') sourceSelection.select({ kind: 'document', id: source.attachmentId });
         else if (source.kind === 'record' && source.table === 'entries') sourceSelection.select({ kind: 'entry', id: source.id });
@@ -541,30 +506,30 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
         ['da-rivedere', 'bloccato', 'serve-testo'].includes(row.state),
     );
-    const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    });
+    const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
         + openLoopProjection.standaloneLoops.length;
     /* WUL-560 L7B / D-WebRail-01: ordine raggruppato esplicito; ogni
        oggetto conserva href, label e meta del caller senza binding inferiti. */
+    const scaleCount = entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined;
+    const sissCount = sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined;
+    const eventCount = entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined;
+    const diaryCount = entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined;
     const workspaceNavItems: Kree8WorkspaceNavItem[] = [
         { href: '#quadro', label: 'Quadro' },
         { href: '#attenzione', label: 'Attenzione', meta: formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi') },
         { href: '#identita', label: 'Anagrafica' },
         { href: '#clinica', label: 'Clinica', meta: formatCountLabel(diagnosisItems.length, 'diagnosi', 'diagnosi') },
         { href: '#amministrazione', label: 'Amministrazione', meta: formatCountLabel(exemptionCodes.length, 'esenzione', 'esenzioni') },
-        { href: '#parametri', label: 'Parametri', meta: workspace ? String(workspace.observationsCount) : undefined },
-        { href: '#terapie', label: 'Terapie', meta: workspace ? String(workspace.activeTherapiesCount) : undefined },
+        { href: '#parametri', label: 'Parametri', meta: observations?.length.toString() },
+        { href: '#terapie', label: 'Terapie', meta: therapies?.filter(therapy => therapy.status === 'active').length.toString() },
         { href: '#prestazioni', label: 'Prestazioni', meta: prestazioniCount !== undefined ? formatCountLabel(prestazioniCount, 'prestazione totale', 'prestazioni totali') : undefined },
         { href: '#protesica', label: 'Protesica', meta: protesicaCount !== undefined ? formatCountLabel(protesicaCount, 'prescrizione', 'prescrizioni') : undefined },
-        { href: '#scale', label: 'Scale', meta: entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined },
+        { href: '#scale', label: 'Scale', meta: scaleCount },
         { href: '#documenti', label: 'Documenti', meta: attachments === undefined || attachmentsError ? undefined : String(attachmentItems.length) },
-        { href: '#siss', label: 'SISS e FSE', meta: sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined },
-        { href: '#timeline', label: 'Timeline', meta: entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined },
-        { href: '#diario', label: 'Diario', meta: entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined },
+        { href: '#siss', label: 'SISS e FSE', meta: sissCount },
+        { href: '#timeline', label: 'Timeline', meta: eventCount },
+        { href: '#diario', label: 'Diario', meta: diaryCount },
         { href: '#follow-up', label: 'Follow-up', meta: followupRead.count },
     ];
     const workspaceNavGroups = filterTerritorialRailGroups(buildPatientModuleRailGroups(workspaceNavItems), territorialPacks);
@@ -669,9 +634,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     };
 
     const handleReportPdf = async () => {
-        const reportTherapies = await db.therapies.query({ patientId: id }).toArray();
-        const reportObservations = await db.observations.query({ patientId: id }).toArray();
-        const reportService = await import('@/lib/report-service');
+        const [reportTherapies, reportObservations, reportService] = await Promise.all([
+            db.therapies.query({ patientId: id }).toArray(), db.observations.query({ patientId: id }).toArray(), import('@/lib/report-service'),
+        ]);
         await reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
     };
 
@@ -845,7 +810,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     diary={<Timeline entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
                         id: 'diario',
                         title: 'Diario clinico',
-                        count: entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined,
+                        count: diaryCount,
                         defaultOpen: true,
                         surfaceClassName: workspaceStyles.clinicalSection,
                         keepMounted: true,
@@ -887,7 +852,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     id="timeline"
                     title="Timeline clinica"
                     icon={History}
-                    count={entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined}
+                    count={eventCount}
                     summary="Diario, controlli e referti in ordine cronologico."
                     surfaceClassName={workspaceStyles.clinicalSection}
                 >
@@ -914,7 +879,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         id="siss"
                         title="SISS e FSE"
                         icon={ClipboardPenLine}
-                        count={sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined}
+                        count={sissCount}
                         summary="Apertura assistita dei portali regionali e diario dei passaggi."
                         surfaceClassName={`${workspaceStyles.clinicalSection} ${sissStyles.section}`}
                     >
@@ -976,7 +941,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         title="Scale di valutazione"
                         icon={Activity}
                         surfaceClassName={workspaceStyles.clinicalSection}
-                        count={entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined}
+                        count={scaleCount}
                     >
                         {/* Read stored results without rescoring historical instruments. */}
                         <div className="mb-8 space-y-4">
