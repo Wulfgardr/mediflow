@@ -557,7 +557,7 @@ export async function main(args = process.argv.slice(2)) {
     terminal ||= createInterface({ input: process.stdin, output: process.stderr });
     return terminal.question(prompt);
   };
-  const update = patch => { Object.assign(state, patch); if (patch.message) log(patch.message); };
+  const update = patch => { Object.assign(state, patch); chooser?.notify(); if (patch.message) log(patch.message); };
   const run = (executable, argv, ipc, env) => {
     child = spawn(executable, argv, { cwd: ROOT, env, detached: process.platform !== 'win32',
       stdio: ipc ? ['inherit', 'inherit', 'pipe', 'ipc'] : ['ignore', 2, 2] });
@@ -879,7 +879,7 @@ export async function main(args = process.argv.slice(2)) {
     const startupTimer = setTimeout(abortStartup, 120000);
     owned.once('exit', abortStartup);
     try {
-      const ready = await waitForRunningInstance(target, current.sourceFingerprint, { timeoutMs: 120000,
+      const ready = await waitForRunningInstance(target, current.sourceFingerprint, { timeoutMs: 120000, intervalMs: 60,
         probe: async (url, expected) => {
           if (closing || !owned.pid || owned.exitCode !== null || owned.signalCode !== null) throw new Error('Il processo MediFlow si è arrestato prima di essere pronto.');
           return probeRunningInstance(url, expected);

@@ -16,11 +16,11 @@ import { workProfileStartArea } from '@/lib/work-profile';
 function HomeCockpit() {
   const { user } = useSecurity();
   const params = useSearchParams();
-  const workProfile = useWorkProfile();
   const areaParam = params.get('area');
   const explicitArea = AREA_ID_VALUES.includes(areaParam as AreaId) ? (areaParam as AreaId) : undefined;
-  const initialArea = explicitArea ?? workProfileStartArea(workProfile.state?.active ?? null);
   const initialPatientId = params.get('paziente') ?? undefined;
+  const workProfile = useWorkProfile(!explicitArea);
+  const initialArea = explicitArea ?? workProfileStartArea(workProfile.state?.active ?? null);
 
   /* explicit clinical links remain usable even if preferences cannot be read. */
   if (!explicitArea && !initialPatientId && (!workProfile.state?.active || workProfile.state.draft || workProfile.error)) {

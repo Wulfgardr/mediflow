@@ -56,6 +56,7 @@ import { db, type Checkup, type ExemptionCode } from '@/lib/db';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
+import { useServiceRegister, useProstheticRegister, useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
 import { buildPatientWorkspaceFromRecords } from '@/lib/patient-workspace';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -235,12 +236,8 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     /* WUL-UIUX Fase 7: array completi per buildPatientWorkspaceFromRecords,
        le stesse letture che il cockpit fa per il Quadro (tutte le terapie e tutte
        le osservazioni del paziente, senza filtri). */
-    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = useLiveQueryState(
-        async () => ({ records: await db.therapies.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
-        [id],
-        undefined,
-        ['therapies'],
-    );
+    const therapyRegister = useTherapyRegister(id);
+    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = therapyRegister;
     const therapies = therapySnapshot?.records;
     // La sintesi usa la stessa lettura, mantenendo solo le terapie attive
     // e l'ordine per inizio terapia; il workspace riceve l'insieme completo.
@@ -254,7 +251,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             }),
         [therapies],
     );
-    const { data: observationSnapshot, loading: observationsLoading, error: observationsError } = useLiveQueryState(
+    const { data: observationSnapshot, loading: observationsLoading, error: observationsError, refresh: refreshObservations } = useLiveQueryState(
         async () => ({ records: await db.observations.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
         [id],
         undefined,
@@ -264,24 +261,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const comparisonReadAt = new Date(Math.max(currentTimestampMs,
         diarySnapshot?.readAt.getTime() ?? 0, therapySnapshot?.readAt.getTime() ?? 0,
         attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0));
-    const servicePrescriptionItems = useLiveQuery(
-        async () => db.servicePrescriptionItems.query({ patientId: id }).toArray(),
-        [id],
-        undefined,
-        ['service_prescription_items'],
-    );
-    const servicePrescriptions = useLiveQuery(
-        async () => db.servicePrescriptions.query({ patientId: id }).toArray(),
-        [id],
-        undefined,
-        ['service_prescriptions'],
-    );
-    const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = useLiveQueryState(
-        async () => db.prostheticPrescriptions.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }),
-        [id],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+    const serviceRegister = useServiceRegister(id);
+    const { data: servicePrescriptions, items: servicePrescriptionItems } = serviceRegister;
+    const prostheticRegister = useProstheticRegister(id);
+    const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = prostheticRegister;
     const serviceCatalogItemIds = (servicePrescriptionItems ?? [])
         .map((item) => item.catalogEntryId)
         .filter((catalogEntryId): catalogEntryId is string => Boolean(catalogEntryId))
@@ -307,12 +290,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const latestObservation = datedObservations === undefined ? undefined : datedObservations[0] ?? null;
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
-    const protesicaCount = useLiveQuery(
-        async () => db.prostheticPrescriptions.query({ patientId: id }).count(),
-        [id],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+    const protesicaCount = prostheticPrescriptions?.length;
     const territorialPacks = useTerritorialPacks();
     const sissHandoffCount = useLiveQuery(
         async () => db.sissHandoffs.query({ patientId: id }).count(),
@@ -917,19 +895,19 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         entriesUnavailable={Boolean(entriesError) && entries === undefined} documentInsights={documentInsights} />
                 </CollapsibleSection>
 
-                    <TherapyManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                    <TherapyManager patientId={id} patient={patient} register={therapyRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={<PluginPrescribingGuide />} />
 
-                    <ServicePrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                    <ServicePrescriptionManager patientId={id} register={serviceRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={territorialPacks.lombardy ? <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
                             observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen> : null} />
 
-                    <ObservationManager patientId={id} embedded prefill={observationPrefill}
+                    <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} embedded prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
 
-                    <ProstheticPrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection} />
+                    <ProstheticPrescriptionManager patientId={id} register={prostheticRegister} embedded surfaceClassName={workspaceStyles.clinicalSection} />
 
                     {territorialPacks.lombardy && <CollapsibleSection
                         id="siss"

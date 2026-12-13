@@ -1,7 +1,7 @@
 /* @Codex UI06: synthetic projection records, not DB fixtures or clinical data. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPatientWorkspaceFromRecords, countTodayCheckups, countPlannedCheckups, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
+import { buildPatientWorkspaceFromRecords, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
 
 type Records = Parameters<typeof buildPatientWorkspaceFromRecords>[0];
 function records(): Records {
@@ -48,7 +48,7 @@ test('empty counters render data zeros, not invented summaries', () => {
 test('agenda counters cover all pending rows, even beyond the six-row presentation', () => {
     const date = new Date(); date.setHours(12, 0, 0, 0);
     const rows: Kree8CheckupSource[] = Array.from({ length: 12 }, (_, i) => ({ id: `ui06-${i}`, patientId: 'ui06-patient', date, title: 'Passaggio sintetico', status: i === 10 ? 'completed' : i === 11 ? 'cancelled' : 'pending' }));
-    assert.equal(countTodayCheckups(rows), 10); assert.equal(countPlannedCheckups(rows), 10);
-    const rendered = mapCheckupsForKree8(rows, []);
+    const { rows: rendered, todayCount, plannedCount } = mapCheckupsForKree8(rows, []);
+    assert.equal(todayCount, 10); assert.equal(plannedCount, 10);
     assert.equal(rendered.length, 6); assert.equal(new Set(rendered.map(row => row.id)).size, 6);
 });

@@ -180,7 +180,7 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
     async () => {
       if (isReview) return REVIEW_CATALOG_STATE;
       const [drugCount, exemptionCount, icdReadiness, icdCatalog, prosthetics] = await Promise.all([
-        fetchCatalogCount('/api/drugs?count=1'),
+        fetchCatalogCount('/api/drugs?count=1&summary=1'),
         fetchCatalogCount('/api/exemptions?count=1'),
         getICDReadiness().catch(() => null),
         getICDCatalogStatus().catch(() => null),
