@@ -4,8 +4,8 @@ export function autocompleteKeyboard<T>(results: readonly T[], open: boolean, ac
     setOpen: (open: boolean) => void, highlight: (index: number) => void, select: (result: T) => void, cancel: () => void) {
     return (event: KeyboardEvent<HTMLInputElement>) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === 'Escape') {
-            if (open) event.preventDefault();
+        if (event.key === 'Escape' || event.key === 'Tab') {
+            if (open && event.key === 'Escape') event.preventDefault();
             cancel();
             setOpen(false);
             highlight(-1);

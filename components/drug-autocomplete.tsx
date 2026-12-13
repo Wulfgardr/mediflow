@@ -99,6 +99,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
         hasUserTyped.current = false;
         commitDrugAutocompleteQueryChange(drugSearch, setQuery, drug.name, () => setIsLoading(false)); // WUL-488
         setIsOpen(false);
+        setResults([]);
         setActiveIndex(-1);
         onSelect(isAicCodeSystem(codeSystem) ? drug : { ...drug, aic: '' });
     };

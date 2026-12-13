@@ -51,3 +51,25 @@ test('therapy hash navigation preserves fast drug typing and keyboard selection'
     await page.evaluate(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
     await expect(page.getByRole('heading', { name: 'Terapie farmacologiche' })).toBeFocused();
 });
+
+test('Escape e Tab annullano la ricerca in corso senza riaprire i risultati', { timeout: 15_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.route('http://127.0.0.1/**', async route => {
+        if (new URL(route.request().url()).pathname === '/api/drugs') return;
+        await route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    });
+    await page.goto('http://127.0.0.1/');
+    await page.addScriptTag({ content: script });
+    const input = page.getByRole('combobox');
+    for (const key of ['Escape', 'Tab']) {
+        const request = page.waitForRequest(req => req.url().includes('/api/drugs?'));
+        await input.fill('Sintetico' + key);
+        const pending = await request;
+        const stopped = page.waitForEvent('requestfailed', req => req === pending);
+        await input.press(key);
+        await stopped;
+        await expect(input).toHaveAttribute('aria-expanded', 'false');
+    }
+    await expect(input).not.toBeFocused();
+});
