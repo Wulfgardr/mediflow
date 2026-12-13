@@ -53,12 +53,13 @@ export function assertBuildInputMetadata({ sourceRoot, dependencyRoot, payloadRo
   const roots = [sourceRoot];
   if (fs.existsSync(dependencyRoot)) roots.push(dependencyRoot);
   if (payloadRoot && fs.existsSync(payloadRoot)) roots.push(path.resolve(payloadRoot));
-  for (const root of roots) physical(root, true);
+  const longestFirst = [...new Set(roots)].sort((a, b) => b.length - a.length);
+  for (const root of longestFirst) physical(root, true);
   const protectedPaths = protectedRoots.filter(Boolean).map(value => path.resolve(value));
   const aliases = [], visited = new Set(), active = new Set(), linkedGroups = new Map();
   function inspect(file, root) {
-    root = roots.filter(value => inside(value, file)).sort((a, b) => b.length - a.length)[0] ?? root;
-    const relative = path.relative(root, file).split(path.sep).join('/');
+    root = longestFirst.find(value => inside(value, file)) ?? root;
+    const relative = path.relative(root, file).replaceAll(path.sep, '/');
     // Chi si vede rifiutare la build deve sapere che cosa togliere: il motivo porta il percorso, mai il contenuto.
     const reject = reason => fail(`${reason}: ${JSON.stringify(path.relative(sourceRoot, file).split(path.sep).join('/') || '.')}`);
     if (protectedPaths.some(value => inside(value, file))) reject('data directory is reachable');
@@ -100,7 +101,7 @@ export function assertBuildInputMetadata({ sourceRoot, dependencyRoot, payloadRo
       group.peers.add(file); linkedGroups.set(key, group);
     }
   }
-  for (const root of roots) inspect(root, root);
+  for (const root of new Set(roots)) inspect(root, root);
   for (const group of linkedGroups.values()) if (group.peers.size !== group.links) fail('dependency hardlink group is not closed');
   return { roots, aliases, dependencyHardlinkGroups: [...linkedGroups.values()].map(group => [...group.peers].sort()) };
 }

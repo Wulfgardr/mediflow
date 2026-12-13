@@ -84,7 +84,9 @@ for (const serverVersion of ['0.32.5', '0.40.4', '0.40.5', '0.40.6', '0.40.16', 
         chatTimeoutMs: 1000,
     });
     /* inspect the serialized request at the fake transport boundary. */
-    const result = await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, { responseFormat: 'document_synthesis_v2' });
+    const result = await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, { responseFormat: 'document_synthesis_v2', numCtx: 16_384 });
+    const preload = JSON.parse(String(calls.find(({ url }) => url.endsWith('/api/generate'))?.init?.body));
+    assert.deepEqual(preload, { model: localModel.model, keep_alive: '30m', options: { num_ctx: 16_384 } });
 
     const payload = JSON.parse(String(calls.find(({ url }) => url.endsWith('/api/chat'))?.init?.body));
     assert.deepEqual(payload.format, DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA);
@@ -99,6 +101,15 @@ for (const serverVersion of ['0.32.5', '0.40.4', '0.40.5', '0.40.6', '0.40.16', 
     assert.equal(calls.slice(0, 5).some(({ init }) => String(init?.body).includes('messages')), false);
     assert.equal(JSON.parse(String(calls[5]?.init?.body)).model, localModel.model);
     assert.equal(String(calls[5]?.init?.body).includes('fixture sintetica'), true);
+    for (const numCtx of [32_768, 42, undefined]) {
+        calls.length = 0;
+        await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, numCtx === undefined ? {} : { numCtx });
+        const load = JSON.parse(String(calls[3]?.init?.body));
+        assert.deepEqual(load, {
+            model: localModel.model, keep_alive: '30m',
+            ...(numCtx === 32_768 ? { options: { num_ctx: numCtx } } : {}),
+        });
+    }
 });
 
 test('non espone il pull modelli nella lane local-only', () => {

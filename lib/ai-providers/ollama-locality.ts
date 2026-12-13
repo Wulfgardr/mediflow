@@ -158,6 +158,7 @@ export async function attestLocalOllamaModel(
     rawBaseUrl: string,
     requestedModel: string,
     signal?: AbortSignal,
+    numCtx?: number,
 ): Promise<OllamaLocalAttestation> {
     assertLocalOllamaModelReference(requestedModel);
     const baseUrl = strictOllamaLoopbackBaseUrl(rawBaseUrl);
@@ -214,6 +215,7 @@ export async function attestLocalOllamaModel(
         body: JSON.stringify({
             model: canonicalModel,
             keep_alive: OLLAMA_LOCAL_KEEP_ALIVE,
+            options: numCtx === 16_384 || numCtx === 32_768 ? { num_ctx: numCtx } : undefined,
         }),
         signal: preloadSignal,
     });
