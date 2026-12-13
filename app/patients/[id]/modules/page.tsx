@@ -827,7 +827,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : null}
                         </div>
                     </div>
-                    <PatientClinicalSupport patient={patient} stale={insightStale} onProposalChange={onInsightProposalChange} />
+                    <PatientClinicalSupport patient={patient} enabled={isAiPatientInsightEnabledValue(patientInsightKillSwitch?.value)} stale={insightStale} onProposalChange={onInsightProposalChange} />
                 </section>
 
                 </FolderTray>

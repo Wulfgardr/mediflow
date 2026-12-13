@@ -59,7 +59,8 @@ export function PatientProposalsSummary({ hasInsightProposal, hasSmartImportProp
     </div>;
 }
 
-export function PatientClinicalSupport({ patient, stale, onProposalChange }: {
+export function PatientClinicalSupport({ patient, enabled, stale, onProposalChange }: {
+    enabled: boolean;
     patient: Patient;
     stale: boolean;
     onProposalChange?: (patientKey: string | null, preview?: SheetInsightProposal | null) => void;
@@ -68,7 +69,7 @@ export function PatientClinicalSupport({ patient, stale, onProposalChange }: {
     return <section className={styles.section} aria-label="Quadro paziente" hidden={folder !== null && folder !== 'attenzione'}>
         <h3>Quadro paziente</h3>
         <Disclosure id="patient-insight" className={disclosure.disclosure} title="Proposte">
-            <AIPatientInsight patient={patient} stale={stale} onProposalChange={onProposalChange} />
+            <AIPatientInsight enabled={enabled} patient={patient} stale={stale} onProposalChange={onProposalChange} />
         </Disclosure>
     </section>;
 }

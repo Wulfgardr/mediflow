@@ -96,8 +96,17 @@ function flag(value: string): boolean {
 }
 function tabularRecords(text: string, official: boolean): string[][] {
     const records: string[][] = [];
+    const plain = /[^"\r\n\t]+/y;
+    const inside = /[^"]+/y;
     let row: string[] = [], cell = '', quoted = false, closed = false;
     for (let index = 0; index < text.length; index++) {
+        const run = quoted ? inside : plain;
+        run.lastIndex = index;
+        if (!closed && run.test(text)) {
+            cell += text.slice(index, run.lastIndex);
+            index = run.lastIndex - 1;
+            continue;
+        }
         const char = text[index];
         if (quoted) {
             if (char === '"') {
