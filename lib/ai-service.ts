@@ -77,14 +77,11 @@ export class AIService {
     static async create(task: AIServiceTask = 'clinical'): Promise<AIService> {
         await ensureTextModelDefaultsUpgraded();
 
-        const providerSetting = await db.settings.get('aiProvider');
-        const genericUrl = await db.settings.get('aiUrl');
-        const legacyUrl = await db.settings.get('ollamaUrl');
+        const [providerSetting, genericUrl, legacyUrl, modelClinical, modelReasoning, modelLegacy] = await Promise.all([
+            db.settings.get('aiProvider'), db.settings.get('aiUrl'), db.settings.get('ollamaUrl'),
+            db.settings.get('aiModel_clinical'), db.settings.get('aiModel_reasoning'), db.settings.get('aiModel'),
+        ]);
         const baseUrl = resolveOllamaBaseUrl(genericUrl?.value, legacyUrl?.value, DEFAULT_OLLAMA_BASE_URL);
-
-        const modelClinical = await db.settings.get('aiModel_clinical');
-        const modelReasoning = await db.settings.get('aiModel_reasoning');
-        const modelLegacy = await db.settings.get('aiModel');
 
         const models: Record<AIServiceTask, string> = {
             clinical: resolveTextModel(modelClinical?.value, modelLegacy?.value),

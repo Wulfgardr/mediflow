@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, parseClinicalEntryDiagnosesPayload,
-    type ClinicalEntryCatalog, type ClinicalEntryCatalogPayload, type ClinicalEntryDiagnosesPayload } from './catalog-payload';
+import { addClinicalEntryDiagnoses, buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, parseClinicalEntryDiagnosesPayload,
+    type ClinicalEntryCatalog } from './catalog-payload';
 
 export type DiagnosesIndexStatus = 'idle' | 'loading' | 'ready' | 'error';
 type ReadyCatalogIndex = { status: 'ready'; catalog: ClinicalEntryCatalog; builtInMs: number; diagnoses: DiagnosesIndexStatus };
@@ -16,10 +16,10 @@ async function read<T>(fetcher: typeof fetch, url: string, parse: (value: unknow
     return parse(await response.json());
 }
 
-function indexed(payload: ClinicalEntryCatalogPayload, icd?: ClinicalEntryDiagnosesPayload): ReadyCatalogIndex {
+function indexed(build: () => ClinicalEntryCatalog, diagnoses: DiagnosesIndexStatus): ReadyCatalogIndex {
     const started = performance.now();
-    const catalog = buildClinicalEntryCatalog(payload, icd);
-    return { status: 'ready', catalog, builtInMs: performance.now() - started, diagnoses: icd ? 'ready' : 'idle' };
+    const catalog = build();
+    return { status: 'ready', catalog, builtInMs: performance.now() - started, diagnoses };
 }
 
 export function createClinicalEntryCatalogStore(fetcher: typeof fetch) {
@@ -43,7 +43,7 @@ export function createClinicalEntryCatalogStore(fetcher: typeof fetch) {
                 const icd = await read(fetcher, CATALOGS + '?part=diagnoses', parseClinicalEntryDiagnosesPayload);
                 await nextTask();
                 diagnoses = 'ready';
-                publish(indexed(ready.catalog.payload, icd));
+                publish(indexed(() => addClinicalEntryDiagnoses(ready.catalog, icd), 'ready'));
             } catch {
                 diagnoses = 'error';
                 publish({ ...ready, diagnoses: 'error' });
@@ -58,7 +58,7 @@ export function createClinicalEntryCatalogStore(fetcher: typeof fetch) {
             try {
                 const payload = await read(fetcher, CATALOGS, parseClinicalEntryCatalogPayload);
                 await nextTask();
-                const ready = indexed(payload);
+                const ready = indexed(() => buildClinicalEntryCatalog(payload), 'idle');
                 publish(ready);
                 if (diagnosesRequested) readDiagnoses(ready);
             } catch {

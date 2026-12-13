@@ -67,7 +67,7 @@ export class ICDClientError extends Error {
 }
 
 export type ICDReferenceDataClient = Readonly<{
-    search(query: string): Promise<ICDSearchResult[]>;
+    search(query: string, signal?: AbortSignal): Promise<ICDSearchResult[]>;
     readiness(): Promise<ICDReadiness>;
     lastReceipt(): ICDSearchReceipt | null;
 }>;
@@ -183,22 +183,23 @@ function httpError(status: number): ICDClientError {
 
 export function createICDReferenceDataClient(fetchImpl: typeof fetch): ICDReferenceDataClient {
     let observedReceipt: ICDSearchReceipt | null = null;
-    const request = async (url: string): Promise<Response> => {
+    const request = async (url: string, signal?: AbortSignal): Promise<Response> => {
         try {
             return await fetchImpl(url, Object.freeze({
-                method: 'GET',
+                method: 'GET', signal: signal ?? null,
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json' },
             }));
         } catch { throw new ICDClientError('transport_unavailable'); }
     };
-    const search = async (queryValue: string): Promise<ICDSearchResult[]> => {
+    const search = async (queryValue: string, signal?: AbortSignal): Promise<ICDSearchResult[]> => {
         observedReceipt = null;
         const query = normalizedQuery(queryValue);
-        const response = await request(`${ICD_PROXY_URL}?q=${encodeURIComponent(query)}`);
+        const response = await request(`${ICD_PROXY_URL}?q=${encodeURIComponent(query)}`, signal);
         if (!response.ok) throw httpError(response.status);
         const parsed = searchResponse(await parsedBody(response));
         if (!parsed) throw new ICDClientError('response_invalid');
+        signal?.throwIfAborted();
         observedReceipt = parsed.receipt;
         return parsed.entries;
     };
@@ -214,8 +215,8 @@ export function createICDReferenceDataClient(fetchImpl: typeof fetch): ICDRefere
 
 const browserClient = createICDReferenceDataClient((input, init) => globalThis.fetch(input, init));
 
-export async function searchICDHybrid(query: string): Promise<ICDSearchResult[]> {
-    return browserClient.search(query);
+export async function searchICDHybrid(query: string, signal?: AbortSignal): Promise<ICDSearchResult[]> {
+    return browserClient.search(query, signal);
 }
 
 export async function getICDReadiness(): Promise<ICDReadiness> {

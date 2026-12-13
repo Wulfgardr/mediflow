@@ -1,5 +1,6 @@
 'use client';
 
+import { autocompleteKeyboard } from './autocomplete-keyboard';
 import { useState, useRef, useEffect, useId } from 'react';
 import type { AifaDrug } from '@/lib/db';
 import {
@@ -48,38 +49,31 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
     useEffect(() => {
         drugSearch.abort(); // WUL-488
         if (!hasUserTyped.current) return () => drugSearch.abort();
+        const trimmed = query.trim();
+        if (trimmed.split(/\s+/, 1)[0].length < 3) {
+            setIsLoading(false);
+            return;
+        }
         const timer = setTimeout(async () => {
-            const tokens = query.trim().split(/\s+/).filter(t => t.length > 0);
-
-            if (tokens.length > 0 && tokens[0].length > 2) {
-                setIsLoading(true);
-                try {
-                    const result = await drugSearch.run(query.trim()); // WUL-488
-                    if (result === null) return;
-                    setResults(result.items);
-                    setCatalogState(result.catalogState);
-                    setCodeSystem(result.codeSystem);
-                    setSearchFailed(false);
-                    setActiveIndex(-1);
-                    setIsOpen(true);
-                    setIsLoading(false);
-                } catch (e) {
-                    console.error("Drug search error", e);
-                    setCatalogState('ready');
-                    setSearchFailed(true);
-                    setResults([]);
-                    setIsOpen(true);
-                    setIsLoading(false);
-                }
-            } else if (tokens.length === 0) {
+            if (!hasUserTyped.current) return;
+            setIsLoading(true);
+            try {
+                const result = await drugSearch.run(trimmed);
+                if (result === null) return;
+                setResults(result.items);
+                setCatalogState(result.catalogState);
+                setCodeSystem(result.codeSystem);
+                setSearchFailed(false);
+            } catch (error) {
+                console.error("Drug search error", error);
+                setCatalogState('ready');
+                setSearchFailed(true);
                 setResults([]);
-                setActiveIndex(-1);
-                setIsOpen(false);
-                setIsLoading(false);
-            } else {
-                setIsLoading(false);
             }
-        }, 300);
+            setActiveIndex(-1);
+            setIsOpen(true);
+            setIsLoading(false);
+        }, 65);
 
         return () => {
             clearTimeout(timer);
@@ -91,44 +85,28 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
     useEffect(() => {
         function handleClickOutside(event: MouseEvent) {
             if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+                hasUserTyped.current = false;
+                drugSearch.abort();
+                setIsLoading(false);
                 setIsOpen(false);
             }
         }
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, [wrapperRef]);
+    }, [drugSearch]);
 
     const handleSelect = (drug: AifaDrug) => {
+        hasUserTyped.current = false;
         commitDrugAutocompleteQueryChange(drugSearch, setQuery, drug.name, () => setIsLoading(false)); // WUL-488
         setIsOpen(false);
         setActiveIndex(-1);
         onSelect(isAicCodeSystem(codeSystem) ? drug : { ...drug, aic: '' });
     };
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            if (!isOpen && results.length > 0) {
-                setIsOpen(true);
-                return;
-            }
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev + 1) % results.length));
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev - 1 + results.length) % results.length));
-        } else if (event.key === 'Enter') {
-            if (isOpen && activeIndex >= 0 && activeIndex < results.length) {
-                event.preventDefault();
-                handleSelect(results[activeIndex]);
-            }
-        } else if (event.key === 'Escape') {
-            if (isOpen) {
-                event.preventDefault();
-                setIsOpen(false);
-                setActiveIndex(-1);
-            }
-        }
-    };
+    const handleKeyDown = autocompleteKeyboard(results, isOpen, activeIndex, setIsOpen, setActiveIndex, handleSelect, () => {
+        hasUserTyped.current = false; drugSearch.abort();
+        setIsLoading(false);
+    });
 
     return (
         // WUL-229: drug autocomplete now uses mf-input + mf-popover (vitreous tier)
@@ -146,6 +124,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                     value={query}
                     onChange={(e) => {
                         hasUserTyped.current = true;
+                        setResults([]); setIsOpen(false); setActiveIndex(-1);
                         commitDrugAutocompleteQueryChange(drugSearch, setQuery, e.target.value); // WUL-488
                     }}
                     onKeyDown={handleKeyDown}
@@ -163,7 +142,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                 {!isLoading && query && (
                     <button
                         type="button"
-                        onClick={() => commitDrugAutocompleteQueryChange(drugSearch, setQuery, '')} // WUL-488
+                        onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); }} // WUL-488
                         className="mf-button-icon absolute right-0 top-1/2 -translate-y-1/2"
                         style={{ color: 'var(--lume-ink-muted)' }}
                         title="Cancella ricerca"

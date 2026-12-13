@@ -20,7 +20,7 @@ import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import { useLiveQueryState } from '@/lib/live-query';
 import { readCockpitRows } from '@/components/kree8/cockpit-read-snapshot';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
-import { db } from '@/lib/db';
+import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { SCALES } from '@/lib/scale-definitions';
 import { scaleDisplayTitle } from '@/lib/scale-history';
 import surface from '@/components/record-surface.module.css';
@@ -79,21 +79,20 @@ export default function ScalesLibraryPage() {
             window.removeEventListener('pageshow', show);
         };
     }, []);
-    const queryKey = `${selectedScale ?? ''}:${normalizedSearchTerm}`;
     const patientRead = useLiveQueryState(async () => ({
-        key: queryKey,
-        snapshot: await readCockpitRows(options => selectedScaleDefinition ? db.patients
-            .filter(patient => !normalizedSearchTerm || `${patient.firstName} ${patient.lastName} ${patient.taxCode}`.toLowerCase().includes(normalizedSearchTerm))
-            .limit(8).toArray(options) : Promise.resolve([]), snapshotVisibility.current),
-    }), [queryKey], undefined, ['patients', 'patients_to_ambulatories']);
+        key: selectedScale,
+        snapshot: await readCockpitRows(({ signal }) => selectedScaleDefinition ? readWorkspacePatientDirectory(signal) : Promise.resolve([]), snapshotVisibility.current),
+    }), [selectedScale], undefined, ['patients', 'patients_to_ambulatories']);
     const { refresh } = patientRead;
     useEffect(() => subscribeClientAccountAuthority(() => {
         invalidateSnapshot(value => value + 1);
         refresh();
     }), [refresh]);
-    const currentRead = patientRead.data?.key === queryKey && patientRead.data.snapshot.isCurrent() ? patientRead.data.snapshot : undefined;
+    const currentRead = patientRead.data?.key === selectedScale && patientRead.data.snapshot.isCurrent() ? patientRead.data.snapshot : undefined;
     const readFailed = !patientRead.loading && Boolean(patientRead.error || !currentRead);
-    const patients = !patientRead.loading && !readFailed ? currentRead?.rows : undefined;
+    const patients = !patientRead.loading && !readFailed ? currentRead?.rows
+        .filter(patient => !normalizedSearchTerm || `${patient.firstName} ${patient.lastName} ${patient.taxCode}`.toLowerCase().includes(normalizedSearchTerm))
+        .slice(0, 8) : undefined;
 
     useEffect(() => {
         if (!selectedScaleDefinition) return;

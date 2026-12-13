@@ -105,8 +105,8 @@ export function buildPatientInsightExtractionPlan(contextPlan: EmissionPlan): Em
     return emissionPlan([prefix, ...contextPlan]);
 }
 
-export function buildSmartImportExtractionPrompt(payload: unknown): string {
-    return renderEmissionPlan(buildSmartImportExtractionPlan(emissionPlan([JSON.stringify(payload, null, 2)])));
+export function buildSmartImportExtractionPrompt(payload: unknown, indent = 2): string {
+    return renderEmissionPlan(buildSmartImportExtractionPlan(emissionPlan([JSON.stringify(payload, null, indent)])));
 }
 
 export function buildSmartImportExtractionPlan(contextPlan: EmissionPlan): EmissionPlan {

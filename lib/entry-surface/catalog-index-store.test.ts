@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { matchClinicalEntry } from '../clinical-entry-matcher';
+import { createClinicalEntryIndex, matchClinicalEntry } from '../clinical-entry-matcher';
 import { parseWhoTabulation } from '../reference-data/icd11-embedded-parser';
 import { createClinicalEntryCatalogStore, type CatalogIndexState } from './catalog-index-store';
+import { addClinicalEntryDiagnoses, buildClinicalEntryCatalog } from './catalog-payload';
 import type { ClinicalEntryCatalogPayload, ClinicalEntryDiagnosesPayload } from './catalog-payload';
 
 const CATALOGS = '/api/clinical-entry/catalogs';
@@ -61,6 +62,9 @@ test('la bozza attivata legge i cataloghi senza ICD-11 e una diagnosi richiesta 
     assert.deepEqual(requests, [CATALOGS, DIAGNOSES]);
     assert.deepEqual(codes(complete, 'BPCO, prosegue ramipril.'), ['CA22', 'C09AA05']);
     assert.equal(complete.catalog.diagnosisSnapshot, icd.diagnosisSnapshot);
+    assert.deepEqual(codes(generic, 'BPCO, prosegue ramipril.'), ['C09AA05']);
+    assert.ok(generic.catalog.index.children.has('ramipril'));
+    assert.equal(complete.catalog.index.children.get('ramipril'), generic.catalog.index.children.get('ramipril'));
     assert.deepEqual(complete.catalog.diagnosis('CA22'), icd.diagnoses[0]);
     store.loadDiagnoses();
     store.load();
@@ -102,4 +106,17 @@ test('cataloghi non leggibili o non riconosciuti si dichiarano e si rileggono', 
     store.load();
     await ready('idle');
     assert.deepEqual(requests, [CATALOGS, CATALOGS, CATALOGS]);
+});
+
+test('l’aggiunta delle diagnosi preserva omonimi, precedenze e termini più lunghi', () => {
+    const drug = catalogs.drugs[0];
+    assert.ok(drug);
+    const payload = { ...catalogs, drugs: ['BPCO', 'BPCO lunga', 'RAMIPRIL'].map(name => ({ ...drug, name })) };
+    const before = buildClinicalEntryCatalog(payload);
+    const after = addClinicalEntryDiagnoses(before, icd);
+    const whole = createClinicalEntryIndex({ ...payload, diagnoses: icd.diagnoses });
+    for (const text of ['BPCO', 'nega BPCO', 'BPCO lunga', 'BPCO, ramipril']) {
+        assert.deepEqual(matchClinicalEntry(text, after.index), matchClinicalEntry(text, whole));
+    }
+    assert.equal(matchClinicalEntry('BPCO', before.index).candidates.some(term => term.category === 'diagnosis'), false);
 });

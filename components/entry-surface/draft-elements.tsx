@@ -30,9 +30,10 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     const catalog = catalogState.status === 'ready' ? catalogState.catalog : undefined;
     const deferredText = useDeferredValue(text);
     const diagnoses = catalogState.status === 'ready' ? catalogState.diagnoses : 'idle';
-    if (catalog && diagnoses === 'idle' && mentionsLexiconDiagnosis(deferredText)) loadClinicalEntryDiagnoses();
-    const chips = useMemo(() => catalog ? projectChips(deferredText, matchClinicalEntry(deferredText, catalog.index), state, existing) : [],
-        [catalog, deferredText, state, existing]);
+    const needsDiagnoses = useMemo(() => catalog && diagnoses === 'idle' && mentionsLexiconDiagnosis(deferredText), [catalog, diagnoses, deferredText]);
+    if (needsDiagnoses) loadClinicalEntryDiagnoses();
+    const matches = useMemo(() => catalog && matchClinicalEntry(deferredText, catalog.index), [catalog, deferredText]);
+    const chips = useMemo(() => matches ? projectChips(deferredText, matches, state, existing) : [], [matches, deferredText, state, existing]);
     return { status: catalogState.status, catalog, chips, diagnoses };
 }
 

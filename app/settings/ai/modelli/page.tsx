@@ -8,7 +8,7 @@ import { Bot, Cpu, RefreshCw, Save } from 'lucide-react';
 import { useAiSettingsController } from '@/lib/hooks/use-ai-settings-controller';
 import { AiSettingsConflict } from '@/components/settings/ai-settings-conflict';
 import AiRolloutGuardNotice from '@/components/settings/ai-rollout-guard-notice';
-import { ModelSelector } from '@/components/settings/ai-model-selector';
+import { ModelSelector, useModelInventory } from '@/components/settings/ai-model-selector';
 import styles from '@/components/settings/guided-local-models.module.css';
 import composition from './models-composition.module.css';
 import { Disclosure } from '@/components/disclosure';
@@ -29,6 +29,7 @@ export default function SettingsAiModelsPage() {
     const { hardwareProfile, aiConfig, setAiConfig, isSavingAi, aiSettingsLoadState, aiTestStatus, aiHealth,
         applyHardwareProfile, saveAiConfig, savedConfigurationRevision, testAiConnection,
         aiSettingsConflict, aiSettingsReadback, rereadAiConfig } = useAiSettingsController();
+    const inventory = useModelInventory(aiConfig.provider, aiSettingsLoadState === 'ready' ? aiConfig.url : '');
 
     return (
         <section className={`${styles.surface} ${composition.page}`} data-testid="settings-ai-models-section">
@@ -77,13 +78,13 @@ export default function SettingsAiModelsPage() {
                     icon={<Bot aria-hidden="true" className="h-5 w-5" />} value={aiConfig.model_clinical}
                     onChange={value => setAiConfig(previous => ({ ...previous, model_clinical: value }))}
                     recommended={[...recommended, { name: 'hf.co/unsloth/medgemma-1.5-4b-it-GGUF', desc: 'MedGemma 4B · alternativa da valutare, non predefinita' }]}
-                    provider={aiConfig.provider} targetUrl={aiConfig.url} />
+                    inventory={inventory} />
                 <ModelSelector selectorId="reasoning" label="Ragionamento testuale"
                     description="Per riassunti narrativi e supporto testuale generale."
                     icon={<Cpu aria-hidden="true" className="h-5 w-5" />} value={aiConfig.model_reasoning}
                     onChange={value => setAiConfig(previous => ({ ...previous, model_reasoning: value }))}
                     recommended={[...recommended, { name: 'deepseek-r1:14b', desc: 'DeepSeek R1 14B · ragionamento testuale' }]}
-                    provider={aiConfig.provider} targetUrl={aiConfig.url} />
+                    inventory={inventory} />
                 <AiRolloutGuardNotice selections={[
                     { roleId: 'clinical', roleLabel: 'Sintesi e organizzazione', model: aiConfig.model_clinical },
                     { roleId: 'reasoning', roleLabel: 'Ragionamento testuale', model: aiConfig.model_reasoning },
