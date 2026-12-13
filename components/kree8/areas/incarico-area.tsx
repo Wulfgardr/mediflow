@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
+import { WorkspaceIntentLink } from '@/components/workspace-intent-link';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import {
@@ -21,7 +22,7 @@ import {
   DiagnosisPill,
   classNames,
   normalizeClinicalSearch,
-  patientMatchesSearch,
+  patientSearchText,
 } from '../cockpit-shared';
 import type { AreaId, InboxScope, Kree8PatientStatus } from '../cockpit-shared';
 import type { InboxList, Kree8Patient } from '@/lib/patient-workspace';
@@ -128,9 +129,10 @@ function IncaricoArea({
       }),
     [patients, scope, list],
   );
+  const searchText = useMemo(() => scopedPatients.map(patientSearchText), [scopedPatients]);
   const visible = useMemo(
-    () => scopedPatients.filter((patient) => patientMatchesSearch(patient, normalizedQuery)),
-    [normalizedQuery, scopedPatients],
+    () => normalizedQuery ? scopedPatients.filter((_, index) => searchText[index]?.includes(normalizedQuery)) : scopedPatients,
+    [normalizedQuery, scopedPatients, searchText],
   );
 
   const selected = visible.find((p) => p.id === selectedPatientId) ?? visible[0] ?? null;
@@ -494,10 +496,10 @@ function IncaricoArea({
               <span>{selected.pathway}</span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
-              <Link prefetch={false} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
+              <WorkspaceIntentLink href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
-              </Link>
+              </WorkspaceIntentLink>
               <div ref={actionsRef} className={patientStyles.caseLensActionOverflow}>
                 <button
                   ref={actionsTriggerRef}

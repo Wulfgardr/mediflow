@@ -11,7 +11,6 @@ import styles from './clinical-register.module.css';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, type ProstheticPrescription, type ProstheticPrescriptionCategory, type ProstheticPrescriptionStatus } from '@/lib/db';
-import { useLiveQueryState } from '@/lib/live-query';
 import { writeFailureMessage } from '@/lib/write-failure-message';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
@@ -23,7 +22,10 @@ import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import type { SemanticSignal } from '@/lib/ui-semantic-signal';
 import { isProstheticTransitionAllowed } from '@/lib/clinical-status-transitions';
 
+import type { useProstheticRegister } from '@/lib/hooks/use-patient-registers';
+
 type Props = {
+    register: ReturnType<typeof useProstheticRegister>;
     patientId: string;
     embedded?: boolean;
     surfaceClassName?: string;
@@ -126,7 +128,7 @@ function parseDocumentRefs(value: string | undefined): string[] {
     }
 }
 
-export default function ProstheticPrescriptionManager({ patientId, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
+export default function ProstheticPrescriptionManager({ patientId, register, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -145,17 +147,9 @@ export default function ProstheticPrescriptionManager({ patientId, embedded = fa
     /* the conditional form's open state is the pending-form signal. */
     useRuntimeTwinPendingForm(isFormOpen);
 
-    const { data: prescriptions, error: prescriptionsError, refresh: refreshPrescriptions } = useLiveQueryState(
-        async () => {
-            const items = await db.prostheticPrescriptions
-                .filter((item: ProstheticPrescription) => item.patientId === patientId)
-                .toArray();
-            return items.sort((left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+    const { data, error: prescriptionsError, refresh: refreshPrescriptions } = register;
+    const prescriptions = useMemo(() => data?.filter(item => item.patientId === patientId)
+        .sort((left, right) => new Date(right.prescribedAt).getTime() - new Date(left.prescribedAt).getTime()), [data, patientId]);
 
     const testedCount = useMemo(
         () => prescriptions?.filter((item) => item.status === 'tested').length ?? 0,

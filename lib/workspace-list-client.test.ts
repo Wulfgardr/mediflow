@@ -16,7 +16,7 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const tags: (string | null)[] = [];
     let authority = '"first-session"';
     let sealed = '';
-    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one', notes: sealed }], { headers: { ETag: 'W/"v1"' } });
+    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one', notes: sealed, createdAt: '2026-01-02T00:00:00.000Z' }], { headers: { ETag: 'W/"v1"' } });
     t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
         if (url === '/api/auth/check') return Response.json({ status: 'ok', archiveGeneration: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
             { headers: { ETag: authority } });
@@ -37,12 +37,15 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const [first] = await read();
     assert.ok(first);
     assert.equal(first.notes, 'Nota sintetica');
+    assert.ok(first.createdAt instanceof Date);
+    first.createdAt.setTime(0);
     assert.equal(decrypts.mock.callCount(), 1);
     first.id = 'changed-by-caller';
     const hit = () => new Response(null, { status: 304, headers: { ETag: 'W/"v1"' } });
     response = hit;
     const [cached] = await read();
     assert.ok(cached);
+    assert.equal(cached.createdAt?.toISOString(), '2026-01-02T00:00:00.000Z');
     assert.deepEqual([cached.id, cached.notes], ['one', 'Nota sintetica']);
     cached.notes = 'changed-by-caller';
     assert.equal((await read())[0]?.notes, 'Nota sintetica');

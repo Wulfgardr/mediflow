@@ -810,7 +810,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private reviveRow(obj: any): T {
         if (!obj) return obj;
         for (const field of rowDateFields) {
-            if (obj[field]) obj[field] = new Date(obj[field]);
+            if (obj[field] && !(obj[field] instanceof Date)) obj[field] = new Date(obj[field]);
         }
         if (this.tableName === 'entries' && typeof obj.attachments === 'string' && obj.attachments.trimStart().startsWith('[')) {
             const ids = parseJsonOrNull(obj.attachments);
@@ -897,9 +897,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const fields = ENCRYPTED_FIELDS[this.tableName];
         if (!fields) return item;
 
-        await Promise.all(fields.map(async field => {
+        const encrypted = fields.filter(field => isEncryptedFieldValue(item[field]));
+        if (encrypted.length) await Promise.all(encrypted.map(async field => {
             const value = item[field];
-            if (!isEncryptedFieldValue(value)) return;
             try {
                 if (value.startsWith('ENC2:')) {
                     if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');

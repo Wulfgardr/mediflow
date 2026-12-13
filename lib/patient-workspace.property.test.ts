@@ -17,7 +17,7 @@ test('property: identical times and titles retain distinct appointment identitie
         fc.constantFrom('Controllo', 'Visita sintetica'),
         (ids, day, title) => {
             const date = new Date(Date.UTC(2026, 0, day, 10)).toISOString();
-            const rows = mapCheckupsForKree8(ids.map((id, index) => ({
+            const { rows } = mapCheckupsForKree8(ids.map((id, index) => ({
                 id, title, date, patientId: `synthetic-${index}`,
             })), []);
             assert.deepEqual(rows.map((row) => row.id), ids.slice(0, 6));

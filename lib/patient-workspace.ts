@@ -121,13 +121,12 @@ export function parseDiagnosisLabels(value: unknown): string[] {
     .slice(0, 3);
 }
 
+const checkupTime = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
+
 export function formatCheckupTime(value: string | Date): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '–';
-  return new Intl.DateTimeFormat('it-IT', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return checkupTime.format(date);
 }
 
 export function isSameCalendarDay(left: Date, right: Date): boolean {
@@ -156,76 +155,51 @@ export function mapCheckupsForKree8(
   checkups: Kree8CheckupSource[],
   patients: Kree8Patient[],
   filter: AgendaFilter = 'all',
-): Kree8AgendaRow[] {
-  const patientById = new Map(patients.map((patient) => [patient.id, patient]));
-
-  /* WUL-UIUX: "Agenda di oggi" deve mostrare oggi e i prossimi passaggi,
-     non i checkup piu vecchi dell'archivio. Escludiamo annullati e conclusi e le
-     date anteriori a inizio giornata; l'ordine ascendente e lo slice arrivano dopo
-     il filtro. Il conteggio "di oggi" si calcola sull'intero set filtrato. */
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-
-  return checkups
-    .filter((checkup) => {
-      if (checkup.status === 'cancelled' || checkup.status === 'completed') return false;
-      const date = new Date(checkup.date);
-      if (Number.isNaN(date.getTime())) return false;
-      if (date.getTime() < startOfToday.getTime()) return false;
-      const category = isSameCalendarDay(date, startOfToday) ? 'urgent' : 'manual';
-      return filter === 'all' || filter === category;
-    })
-    .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime())
-    .slice(0, 6)
-    .map((checkup) => {
-      const patient = patientById.get(checkup.patientId);
-      const pill = classifyCheckupPill(checkup);
-      return {
-        id: checkup.id,
-        time: formatCheckupTime(checkup.date),
-        title: checkup.title || 'Appuntamento clinico',
-        sub: patient
-          ? `${patient.name} · ${patient.code}`
-          : 'Paziente non presente nell’elenco pazienti',
-        ...pill,
-        filterCategory: isSameCalendarDay(new Date(checkup.date), new Date()) ? 'urgent' : 'manual',
-      };
-    });
-}
-
-/* WUL-UIUX: appuntamenti di oggi (non annullati/conclusi) sull'intero set. */
-export function countTodayCheckups(checkups: Kree8CheckupSource[]): number {
-  const now = new Date();
-  return checkups.filter((checkup) => {
-    if (checkup.status === 'cancelled' || checkup.status === 'completed') return false;
+) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  let todayCount = 0;
+  let plannedCount = 0;
+  const upcoming: { checkup: Kree8CheckupSource; time: number; filterCategory: AgendaFilterCategory }[] = [];
+  for (const checkup of checkups) {
+    if (checkup.status === 'cancelled' || checkup.status === 'completed') continue;
     const date = new Date(checkup.date);
-    return !Number.isNaN(date.getTime()) && isSameCalendarDay(date, now);
-  }).length;
+    const time = date.getTime();
+    if (!Number.isFinite(time) || time < start.getTime()) continue;
+    plannedCount++;
+    const today = isSameCalendarDay(date, start);
+    if (today) todayCount++;
+    const filterCategory = today ? 'urgent' : 'manual';
+    if (filter !== 'all' && filter !== filterCategory) continue;
+    const index = upcoming.findIndex(item => item.time > time);
+    upcoming.splice(index < 0 ? upcoming.length : index, 0, { checkup, time, filterCategory });
+    if (upcoming.length > 6) upcoming.pop();
+  }
+  const rows = upcoming.map(({ checkup, filterCategory }): Kree8AgendaRow => {
+    const patient = patients.find(item => item.id === checkup.patientId);
+    return {
+      id: checkup.id,
+      time: formatCheckupTime(checkup.date),
+      title: checkup.title || 'Appuntamento clinico',
+      sub: patient
+        ? `${patient.name} · ${patient.code}`
+        : 'Paziente non presente nell’elenco pazienti',
+      ...classifyCheckupPill(checkup),
+      filterCategory,
+    };
+  });
+  return { rows, todayCount, plannedCount };
 }
 
-/* WUL-UIUX: passaggi pianificati (oggi + futuri, non annullati/conclusi)
-   sull'intero set, stesso filtro di mapCheckupsForKree8 ma senza lo slice(0,6),
-   cosi la testata dichiara il carico reale della giornata e non solo le righe viste. */
-export function countPlannedCheckups(checkups: Kree8CheckupSource[]): number {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  return checkups.filter((checkup) => {
-    if (checkup.status === 'cancelled' || checkup.status === 'completed') return false;
-    const date = new Date(checkup.date);
-    return !Number.isNaN(date.getTime()) && date.getTime() >= startOfToday.getTime();
-  }).length;
-}
+const workspaceDate = new Intl.DateTimeFormat('it-IT', {
+  day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+});
 
 export function formatWorkspaceDate(value: string | Date | null | undefined): string {
   if (!value) return 'n/d';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'n/d';
-  return new Intl.DateTimeFormat('it-IT', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return workspaceDate.format(date);
 }
 
 export function clinicalEntryTypeLabel(type: ClinicalEntry['type'] | undefined): string {

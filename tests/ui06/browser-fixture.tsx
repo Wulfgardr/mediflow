@@ -18,7 +18,8 @@ import type { ScaleResult } from '../../lib/scale-validation';
 import { syntheticScale } from './synthetic-scale';
 import { boundaryState } from './browser-boundaries';
 import PatientDetailPage from '../../app/patients/[id]/modules/page';
-import { notifyDbChange } from '../../lib/live-query';
+import { useProstheticRegister, useServiceRegister, useTherapyRegister } from '../../lib/hooks/use-patient-registers';
+import { notifyDbChange, useLiveQuery } from '../../lib/live-query';
 import ServicePrescriptionManager from '../../components/service-prescription-manager';
 import ProstheticPrescriptionManager from '../../components/prosthetic-prescription-manager';
 import SissHandoffDiary from '../../components/siss-handoff-diary';
@@ -144,14 +145,27 @@ function installPanelFetch(endpoint: string, row: Record<string, unknown>, extra
         throw new Error(`UI06: unexpected fetch ${url.pathname}`);
     };
 }
+function ServicePanel() {
+    return <ServicePrescriptionManager patientId="ui06-patient" register={useServiceRegister('ui06-patient')} />;
+}
+
+function ProstheticPanel() {
+    return <ProstheticPrescriptionManager patientId="ui06-patient" register={useProstheticRegister('ui06-patient')} />;
+}
+
+function TherapyPanel() {
+    const patient = useLiveQuery(() => db.patients.get('ui06-patient'), [], undefined, ['patients']);
+    return <TherapyManager patientId="ui06-patient" register={useTherapyRegister('ui06-patient')} patient={patient} />;
+}
+
 function PanelFixture({ pathname }: { pathname: string }) {
     const target = panelRows[pathname];
     installPanelFetch(target.endpoint, target.row, target.extra);
     /* The therapy manager recovers status commands from the real journal (empty storage) under a synthetic archive generation. */
     if (pathname === '/panel/therapy') observeArchiveGeneration('00000000-0000-4000-8000-000000000006');
-    const panel = pathname === '/panel/service' ? <ServicePrescriptionManager patientId="ui06-patient" />
-        : pathname === '/panel/therapy' ? <TherapyManager patientId="ui06-patient" />
-        : pathname === '/panel/prosthetic' ? <ProstheticPrescriptionManager patientId="ui06-patient" />
+    const panel = pathname === '/panel/service' ? <ServicePanel />
+        : pathname === '/panel/therapy' ? <TherapyPanel />
+        : pathname === '/panel/prosthetic' ? <ProstheticPanel />
         : <SissHandoffDiary patientId="ui06-patient" />;
     return <RuntimeTwinDesignProvider><ConfirmProvider>
         <button onClick={() => notifyDbChange()}>Rileggi il pannello fixture</button>
