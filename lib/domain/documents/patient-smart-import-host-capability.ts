@@ -11,8 +11,9 @@ import { buildProvenanceRecord } from '../../ai-providers/fabric/resolver';
 import type { FabricProvenanceRecord, FabricResolutionReceipt } from '../../ai-providers/fabric/contract';
 import type { PatientSmartImportHostKillSwitchResult } from './patient-smart-import-host-kill-switch';
 import {
-    localSmartImportRequest,
+    buildPatientSmartImportCapabilityPrompt,
     parsePatientSmartImportCapabilityProposal,
+    smartImportResponseTokenLimit,
     type PatientSmartImportCapabilityProposal,
 } from './patient-smart-import-capability-contract';
 export type PatientSmartImportHostDenialCode =
@@ -97,10 +98,10 @@ export function createPatientSmartImportHostCapability(dependencies: Dependencie
             try { generatedAt = timestamp(sources); correlation = reviewRef(sources); }
             catch { return deny('source_invalid'); }
             let provenance: FabricProvenanceRecord;
-            let local: ReturnType<typeof localSmartImportRequest>;
+            let prompt: string;
             try {
                 provenance = buildProvenanceRecord(routedResolution, ['context_minimization', 'envelope_validation']);
-                local = localSmartImportRequest(projection);
+                prompt = buildPatientSmartImportCapabilityPrompt(projection);
             } catch { return deny('fabric_denied'); }
 
             // Come il Quadro paziente: stesso prompt e stessa proiezione gia' consumata dal broker,
@@ -112,7 +113,7 @@ export function createPatientSmartImportHostCapability(dependencies: Dependencie
                     try {
                         // sourceId nello schema e' un enum delle fonti di questo prompt (ADR 0012); il controllo resta sotto.
                         const providerResult = await routedBinding.adapter.chat(
-                            [{ role: 'user', content: local.prompt }], undefined, local.maxTokens,
+                            [{ role: 'user', content: prompt }], undefined, smartImportResponseTokenLimit(prompt),
                             { responseFormat: 'smart_import', sourceIds: projection.sources.map(({ id }) => id) },
                         );
                         if (typeof providerResult.content !== 'string') throw new Error('invalid');
