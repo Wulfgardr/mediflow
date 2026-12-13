@@ -142,7 +142,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                 {!isLoading && query && (
                     <button
                         type="button"
-                        onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); }} // WUL-488
+                        onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); }}
                         className="mf-button-icon absolute right-0 top-1/2 -translate-y-1/2"
                         style={{ color: 'var(--lume-ink-muted)' }}
                         title="Cancella ricerca"
