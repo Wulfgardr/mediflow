@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
-import { WorkspaceIntentLink } from '@/components/workspace-intent-link';
+import { beginPatientOpening } from '@/lib/patient-opening';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import {
@@ -98,7 +98,7 @@ function IncaricoArea({
   const rememberRow = (patientId: string) => {
     if (directoryReturn) directoryReturn.current = { patientId, query, scope, list, restore: true };
   };
-  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); router.push(patient.modulesHref); };
+  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); if (!isReview) beginPatientOpening(patient.id); router.push(patient.modulesHref); };
   const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ left: number; top: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -496,10 +496,10 @@ function IncaricoArea({
               <span>{selected.pathway}</span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
-              <WorkspaceIntentLink href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
+              <Link prefetch={!isReview} onNavigate={() => { if (!isReview) beginPatientOpening(selected.id); }} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
-              </WorkspaceIntentLink>
+              </Link>
               <div ref={actionsRef} className={patientStyles.caseLensActionOverflow}>
                 <button
                   ref={actionsTriggerRef}

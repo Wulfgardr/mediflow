@@ -19,6 +19,7 @@ import type {
   SemanticSignal,
 } from '@/lib/ui-semantic-signal';
 
+import { parseArrayField } from './patient-structured-fields';
 import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
 
 export type InboxList = 'attivi' | 'archivio';
@@ -89,20 +90,8 @@ export type Kree8CheckupSource = {
   status?: string | null;
 };
 
-function parseStructuredList(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== 'string' || !value.trim()) return [];
-
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 export function parseDiagnosisLabels(value: unknown): string[] {
-  return parseStructuredList(value)
+  return (parseArrayField(value) ?? [])
     .map((item) => {
       if (typeof item === 'string') return item;
       if (!item || typeof item !== 'object') return null;
@@ -136,16 +125,16 @@ export function isSameCalendarDay(left: Date, right: Date): boolean {
 }
 
 export function classifyCheckupPill(checkup: Kree8CheckupSource): Pick<Kree8AgendaRow, 'pill' | 'pillLabel'> {
-  const status = checkup.status ?? 'pending';
+  const status = checkup.status;
   const date = new Date(checkup.date);
   const now = new Date();
 
   if (status === 'completed') return { pill: 'success', pillLabel: 'Completato' };
   if (status === 'cancelled') return { pill: 'neutral', pillLabel: 'Annullato' };
-  if (!Number.isNaN(date.getTime()) && date.getTime() < now.getTime() && !isSameCalendarDay(date, now)) {
+  if (date < now && !isSameCalendarDay(date, now)) {
     return { pill: 'warning', pillLabel: 'Scaduto' };
   }
-  if (!Number.isNaN(date.getTime()) && isSameCalendarDay(date, now)) {
+  if (isSameCalendarDay(date, now)) {
     return { pill: 'neutral', pillLabel: 'Oggi' };
   }
   return { pill: 'neutral', pillLabel: 'Pianificato' };
@@ -202,26 +191,13 @@ export function formatWorkspaceDate(value: string | Date | null | undefined): st
   return workspaceDate.format(date);
 }
 
+const entryLabels = new Map([
+  ['visit', 'Visita'], ['phone', 'Telefonata'], ['exam', 'Esame'], ['hospitalization', 'Ricovero'],
+  ['access', 'Accesso'], ['scale', 'Scala'], ['remote', 'Remoto'],
+]);
+
 export function clinicalEntryTypeLabel(type: ClinicalEntry['type'] | undefined): string {
-  switch (type) {
-    case 'visit':
-      return 'Visita';
-    case 'phone':
-      return 'Telefonata';
-    case 'exam':
-      return 'Esame';
-    case 'hospitalization':
-      return 'Ricovero';
-    case 'access':
-      return 'Accesso';
-    case 'scale':
-      return 'Scala';
-    case 'remote':
-      return 'Remoto';
-    case 'note':
-    default:
-      return 'Nota';
-  }
+  return entryLabels.get(type ?? '') ?? 'Nota';
 }
 
 export function summarizeObservation(observation: Observation): string {
@@ -255,33 +231,6 @@ function buildCodingHints(
   return hints.slice(0, 3);
 }
 
-/* La Scheda usa lo stesso riepilogo del Quadro. Si copiano solo osservazioni
-   e allegati: il builder filtra gli altri array prima di ordinarli. */
-export function buildPatientWorkspaceFromRecords({
-  patient,
-  entries,
-  therapies,
-  checkups,
-  observations,
-  attachments,
-}: {
-  patient: Patient;
-  entries: ClinicalEntry[];
-  therapies: Therapy[];
-  checkups: Checkup[];
-  observations: Observation[];
-  attachments: Attachment[];
-}): Kree8PatientWorkspace {
-  return buildPatientWorkspace({
-    patient: { raw: patient },
-    entries,
-    therapies,
-    checkups,
-    observations: [...observations],
-    attachments: [...attachments],
-  });
-}
-
 export function buildPatientWorkspace({
   patient,
   entries,
@@ -306,9 +255,9 @@ export function buildPatientWorkspace({
   const pendingCheckups = checkups
     .filter((checkup) => checkup.status !== 'completed' && checkup.status !== 'cancelled')
     .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-  const latestObservations = observations
+  const latestObservations = [...observations]
     .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime());
-  const recentAttachments = attachments
+  const recentAttachments = [...attachments]
     .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
   const nextCheckup = pendingCheckups[0];
   const latestEntry = activeEntries[0];

@@ -96,14 +96,21 @@ function flag(value: string): boolean {
 }
 function tabularRecords(text: string, official: boolean): string[][] {
     const records: string[][] = [];
+    const plain = /[^"\r\n\t]+/y;
+    const inside = /[^"]+/y;
     let row: string[] = [], cell = '', quoted = false, closed = false;
     for (let index = 0; index < text.length; index++) {
+        const run = quoted ? inside : plain;
+        run.lastIndex = index;
+        if (!closed && run.test(text)) {
+            cell += text.slice(index, run.lastIndex);
+            index = run.lastIndex - 1;
+            continue;
+        }
         const char = text[index];
         if (quoted) {
-            if (char === '"') {
-                if (text[index + 1] === '"') { cell += '"'; index++; }
-                else { quoted = false; closed = true; }
-            } else cell += char;
+            if (text[index + 1] === '"') { cell += '"'; index++; }
+            else { quoted = false; closed = true; }
             continue;
         }
         if (char === '"' && !cell && !closed) { quoted = true; continue; }
@@ -117,10 +124,7 @@ function tabularRecords(text: string, official: boolean): string[][] {
                 if (records.length > WHO_TABULATION_MAX_ROWS + 1) throw new WhoCatalogError('Numero di righe WHO non ammesso', 413);
             }
             if (crlf) index++;
-        } else {
-            if (closed || char === '\r' || char === '"') return fail('Campo WHO quotato o delimitatore non valido');
-            cell += char;
-        }
+        } else return fail('Campo WHO quotato o delimitatore non valido');
     }
     if (quoted || row.length || cell || closed) return fail('File WHO troncato o campo quotato incompleto');
     return records;

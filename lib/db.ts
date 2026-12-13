@@ -214,6 +214,7 @@ export interface SissHandoffEvent {
 const ENCRYPTED_FIELDS: Record<string, string[]> = backupEncryptedFields;
 
 export interface ApiTableQuery {
+    entryId?: string;
     patientId?: string;
     conversationId?: string;
     limit?: number;
@@ -399,6 +400,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const q = this._serverQuery;
         if (q) {
             if (q.patientId) search.set('patientId', q.patientId);
+            if (q.entryId !== undefined) search.set('entryId', q.entryId);
             if (q.conversationId) search.set('conversationId', q.conversationId);
             if (typeof q.limit === 'number') search.set('limit', String(q.limit));
             if (typeof q.offset === 'number') search.set('offset', String(q.offset));

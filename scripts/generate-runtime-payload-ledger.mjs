@@ -1,20 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, hash as digest } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assertNodeRuntime, readNodeContract } from './node-runtime-contract.mjs';
 
 const SCHEMA = 'mediflow.runtime-payload-ledger.v1';
-const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const hash = bytes => digest('sha256', bytes, 'hex');
 export class PayloadLedgerError extends Error {
   constructor(message) { super(`Payload ledger: ${message}`); this.name = 'PayloadLedgerError'; this.code = 'payload_ledger_mismatch'; }
 }
 function fail(message) { throw new PayloadLedgerError(message); }
+const canonicalPath = process.platform === 'win32' ? fs.realpathSync : fs.realpathSync.native;
 function physical(file, directory = false) {
   const absolute = path.resolve(file);
   const stat = fs.lstatSync(absolute);
-  if (fs.realpathSync(absolute) !== absolute || stat.isSymbolicLink()
+  if (canonicalPath(absolute) !== absolute || stat.isSymbolicLink()
     || (directory ? !stat.isDirectory() : !stat.isFile())) fail('nonphysical input');
   return absolute;
 }
@@ -30,15 +31,16 @@ function record(file, relative) {
   return { path: relative, bytes: bytes.length, sha256: hash(bytes),
     mode: (fs.statSync(file).mode & 0o7777).toString(8).padStart(4, '0') };
 }
-function walk(root, prefix = '') {
-  return fs.readdirSync(physical(path.join(root, prefix), true)).sort().flatMap(name => {
-    const relative = prefix ? `${prefix}/${name}` : name;
-    const full = path.join(root, relative);
-    const stat = fs.lstatSync(full);
-    if (stat.isDirectory()) return walk(root, relative);
-    physical(full);
-    return [record(full, relative)];
-  });
+function walk(root, prefix = '', files = []) {
+  const directory = physical(path.join(root, prefix), true);
+  const items = fs.readdirSync(directory, { withFileTypes: true });
+  items.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  for (const item of items) {
+    const relative = prefix ? `${prefix}/${item.name}` : item.name;
+    if (item.isDirectory()) walk(root, relative, files);
+    else files.push(record(path.join(directory, item.name), relative));
+  }
+  return files;
 }
 function licenseFiles(files, prefix = '') {
   return files.filter(file => file.path.startsWith(prefix)

@@ -15,10 +15,6 @@ import { Button } from '@/components/ui/button';
 import styles from './patient-insight.module.css';
 import disclosure from '@/components/patient-disclosure.module.css';
 import {
-    AI_PATIENT_INSIGHT_KILL_SWITCH_KEY,
-    isAiPatientInsightEnabledValue,
-} from '@/lib/ai-patient-insight-kill-switch';
-import {
     PATIENT_INSIGHT_REVIEW_NOTICE,
     buildPatientInsightPreviewRequest,
     parsePatientInsightPreviewWireRoot,
@@ -30,6 +26,7 @@ import { useLiveQuery } from '@/lib/live-query';
 import { currentPatientInsightSourceSignature, patientInsightSourceSignature } from '@/lib/patient-insight-source-signature';
 
 interface AIPatientInsightProps {
+    enabled: boolean;
     patient: Patient;
     stale?: boolean;
     onProposalChange?: (patientKey: string | null, preview: PatientInsightCardPreview | null) => void;
@@ -63,21 +60,16 @@ function InsightList({ title, items, warning }: Readonly<{ title: string; items:
     </li>)}</ul></section>;
 }
 
-export default function AIPatientInsight({ patient, stale = false, onProposalChange }: AIPatientInsightProps) {
+export default function AIPatientInsight({ enabled, patient, stale = false, onProposalChange }: AIPatientInsightProps) {
     const { begin: beginPluginWork, finish: finishPluginWork } = usePluginLocalUiWork('patient_insight', patient.id);
     const patientKey = `${patient.id}:${patient.version ?? 'unknown'}`;
-    const picker = useFunctionModelPicker('patient_insight', patientKey, stale);
+    const picker = useFunctionModelPicker('patient_insight', patientKey, stale, enabled);
     const visitContext = useVisitContext();
     const [storedPreview, setPreview] = useState<StoredPreview | null>(null);
     const [storedError, setStoredError] = useState<Readonly<{ patientKey: string; value: string | null }> | null>(null);
     const [generation, setGeneration] = useState<Readonly<{ patientKey: string; active: boolean }>>({ patientKey, active: false });
     const [progress, setProgress] = useState('');
     const abortControllerRef = useRef<AbortController | null>(null);
-    const killSwitch = useLiveQuery(
-        () => db.settings.get(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY),
-        [], undefined, ['settings'],
-    );
-    const enabled = isAiPatientInsightEnabledValue(killSwitch?.value);
     const shown = picker.active && storedPreview?.patientId === patient.id ? storedPreview : null;
     /* a proposal is current only while a request made now would send the same sources. */
     const liveSignature = useLiveQuery(async () => {
