@@ -1,5 +1,6 @@
 'use client';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
+import { readPatientSection } from '@/lib/patient-opening';
 import { useEntryDraftMarker, useEntryDraftWords } from '@/hooks/use-entry-local-draft';
 import { patientDisplayName, patientAgeLabel } from '@/lib/patient-identity';
 
@@ -189,10 +190,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const confirm = useConfirm();
     const { showToast } = useToast();
 
-    const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
+    const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => readPatientSection(id, 'patient'), [id], undefined, ['patients']);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
         async () => {
-            const items = await db.entries.query({ patientId: id, includeDeleted: true }).toArray({ rejectAuthUnavailable: true });
+            const items = await readPatientSection(id, 'diary');
             const entries = items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
             return { entries, readAt: new Date() };
         },
@@ -212,7 +213,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
        come prossimo follow-up. */
     const { data: checkups, loading: checkupsLoading, error: checkupsError } = useLiveQueryState(
         async () => {
-            const items = await db.checkups.query({ patientId: id }).toArray({ rejectAuthUnavailable: true });
+            const items = await readPatientSection(id, 'checkups');
             return items
                 .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
                 .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
@@ -225,7 +226,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     /* The sheet consumes metadata and stored summaries, not original file bytes. */
     const { data: attachmentSnapshot, loading: attachmentsLoading, error: attachmentsError, refresh: refreshAttachments } = useLiveQueryState(
         async () => ({
-            records: await db.attachments.query({ patientId: id, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal(), rejectAuthUnavailable: true }),
+            records: await readPatientSection(id, 'attachments'),
             readAt: new Date(),
         }),
         [id],
@@ -252,7 +253,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         [therapies],
     );
     const { data: observationSnapshot, loading: observationsLoading, error: observationsError, refresh: refreshObservations } = useLiveQueryState(
-        async () => ({ records: await db.observations.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
+        async () => ({ records: await readPatientSection(id, 'observations'), readAt: new Date() }),
         [id],
         undefined,
         ['observations'],
