@@ -87,17 +87,35 @@ export function createDiagnosisLexiconIndex(): ClinicalEntryIndex {
     return root;
 }
 
-export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEntryIndex {
+function diagnosisIndex(rows: ClinicalCatalogs['diagnoses']) {
     const root = node();
-    const add = (term: IndexedTerm, names: readonly string[]) => addTerm(root, term, names);
-
-    const diagnoses = new Map(catalogs.diagnoses.map(row => [row.code, row]));
+    const diagnoses = new Map(rows.map(row => [row.code, row]));
     for (const [code, entity, label, ...aliases] of ICD11_ITALIAN_LEXICON) {
         const row = diagnoses.get(code);
         if (!row || !isWhoCanonicalMmsUri(row.uri, code)
             || !row.uri.endsWith(`/${ICD11_ITALIAN_LEXICON_RELEASE}/mms/${entity}`)) continue;
-        add({ category: 'diagnosis', code: row.code, codeSystem: 'ICD-11', catalogId: row.uri, label }, [label, ...aliases]);
+        addTerm(root, { category: 'diagnosis', code: row.code, codeSystem: 'ICD-11', catalogId: row.uri, label }, [label, ...aliases]);
     }
+
+    return root;
+}
+
+function overlay(base: ClinicalEntryIndex, additions: TermNode): ClinicalEntryIndex {
+    const children = new Map(base.children);
+    for (const [key, branch] of additions.children) {
+        const previous = children.get(key);
+        children.set(key, previous ? overlay(previous, branch) : branch);
+    }
+    return { children, terms: new Map([...additions.terms, ...base.terms]) };
+}
+
+export function withClinicalDiagnoses(index: ClinicalEntryIndex, rows: ClinicalCatalogs['diagnoses']) {
+    return overlay(index, diagnosisIndex(rows));
+}
+
+export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEntryIndex {
+    const root = diagnosisIndex(catalogs.diagnoses);
+    const add = (term: IndexedTerm, names: readonly string[]) => addTerm(root, term, names);
 
     for (const row of catalogs.drugs) {
         const principle = row.activePrinciple || row.name;
@@ -106,7 +124,7 @@ export function createClinicalEntryIndex(catalogs: ClinicalCatalogs): ClinicalEn
         const code = row.atc || row.aic;
         const codeSystem = row.atc ? 'ATC' : 'AIC';
         const catalogId = JSON.stringify([codeSystem, code, label.toLowerCase()]);
-        const names = [row.name, principle, label];
+        const names = label === principle ? [row.name, principle] : [row.name, principle, label];
         add({ category: 'drug', code, codeSystem, catalogId, label }, names);
     }
 

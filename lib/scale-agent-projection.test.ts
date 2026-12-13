@@ -12,11 +12,11 @@ test('actual Patient Insight builder carries a bounded stored version without re
     const entry = { id: 'synthetic-scale', patientId: 'synthetic-patient', date: new Date(),
         type: 'scale', ...submission };
     let storedEntry: Record<string, unknown> = entry;
-    const filter = (items: unknown[]) => ({ filter: () => ({ toArray: async () => items }) });
+    const scoped = (items: () => unknown[]) => ({ query: () => ({ filter: () => ({ toArray: async () => items() }) }) });
     const db = {
         patients: { get: async () => ({ id: 'synthetic-patient', firstName: 'Synthetic', lastName: 'Scale', diagnoses: [] }) },
-        entries: { filter: () => ({ toArray: async () => [storedEntry] }) },
-        therapies: filter([]), observations: filter([]), checkups: filter([]), attachments: filter([]),
+        entries: scoped(() => [storedEntry]),
+        therapies: scoped(() => []), observations: scoped(() => []), checkups: scoped(() => []), attachments: scoped(() => []),
     };
     const loader = Module as unknown as { _load: (name: string, parent: NodeModule | null, main: boolean) => unknown };
     const original = loader._load;

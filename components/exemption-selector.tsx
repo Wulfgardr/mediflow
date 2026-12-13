@@ -54,9 +54,9 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
 
     useEffect(() => {
         const trimmed = query.trim();
+        setIsOpen(false); setResults([]); setActiveIndex(-1);
         if (trimmed.length < 2) {
-            setResults([]);
-            setActiveIndex(-1);
+            setIsLoading(false);
             return;
         }
 
@@ -65,12 +65,9 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
             setIsLoading(true);
             try {
                 const response = await fetch(`/api/exemptions?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal });
-                if (!response.ok) {
-                    setResults([]);
-                    setActiveIndex(-1);
-                    return;
-                }
+                if (!response.ok) return;
                 const items: ExemptionOption[] = await response.json();
+                controller.signal.throwIfAborted();
                 setResults(items);
                 setActiveIndex(-1);
                 setIsOpen(true);
@@ -79,9 +76,9 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
                     console.error('Failed to search exemptions', error);
                 }
             } finally {
-                setIsLoading(false);
+                if (!controller.signal.aborted) setIsLoading(false);
             }
-        }, 180);
+        }, 65);
 
         return () => {
             controller.abort();

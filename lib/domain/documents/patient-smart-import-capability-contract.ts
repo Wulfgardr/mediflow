@@ -43,28 +43,29 @@ export type PatientSmartImportCapabilityProposal = Readonly<{
     writesPerformed: 0;
 }>;
 
-export function buildPatientSmartImportCapabilityPrompt(projection: SmartImportProjection): string {
-    try {
-        return buildSmartImportExtractionPrompt({
-            currentDiagnoses: projection.currentDiagnoses.map((item) => ({ ...item })),
-            currentActiveTherapies: projection.currentActiveTherapies.map((item) => ({ ...item })),
-            therapyCandidateHints: projection.therapyCandidateHints.map((item) => ({ ...item })),
-            sources: projection.sources.map((item) => ({ ...item })),
-        });
-    } catch {
-        return fail('prompt_input_invalid');
-    }
-}
-
-/** Structural IDs and kind enums remain host labels; all other values are data. */
-export function buildPatientSmartImportCapabilityPlan(projection: SmartImportProjection): EmissionPlan {
-    const payload = {
+function promptPayload(projection: SmartImportProjection) {
+    return {
         currentDiagnoses: projection.currentDiagnoses.map(item => ({ ...item })),
         currentActiveTherapies: projection.currentActiveTherapies.map(item => ({ ...item })),
         therapyCandidateHints: projection.therapyCandidateHints.map(item => ({ ...item })),
         sources: projection.sources.map(item => ({ ...item })),
     };
-    return buildSmartImportExtractionPlan(jsonEmissionPlan(payload, path =>
+}
+
+export function buildPatientSmartImportCapabilityPrompt(projection: SmartImportProjection): string {
+    try { return buildSmartImportExtractionPrompt(promptPayload(projection)); }
+    catch { return fail('prompt_input_invalid'); }
+}
+
+export function localSmartImportRequest(projection: SmartImportProjection) {
+    const payload = promptPayload(projection);
+    return { prompt: buildSmartImportExtractionPrompt(payload, 0),
+        maxTokens: smartImportResponseTokenLimit(buildSmartImportExtractionPrompt(payload)) };
+}
+
+/** Structural IDs and kind enums remain host labels; all other values are data. */
+export function buildPatientSmartImportCapabilityPlan(projection: SmartImportProjection): EmissionPlan {
+    return buildSmartImportExtractionPlan(jsonEmissionPlan(promptPayload(projection), path =>
         path.length === 3 && (path[0] === 'sources' && ['id', 'kind'].includes(String(path[2]))
             || path[0] === 'therapyCandidateHints' && path[2] === 'sourceId')));
 }

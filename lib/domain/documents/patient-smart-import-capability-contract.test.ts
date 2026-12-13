@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SmartImportProjection } from '../../smart-import-projection';
 import {
-    buildPatientSmartImportCapabilityPrompt,
+    buildPatientSmartImportCapabilityPrompt, localSmartImportRequest, smartImportResponseTokenLimit,
     parsePatientSmartImportCapabilityProposal,
     PatientSmartImportCapabilityError,
 } from './patient-smart-import-capability-contract';
@@ -100,4 +100,16 @@ test('uses fixed PHI-safe errors for invalid provider output and host inputs', (
             && error.code === 'prompt_input_invalid'
             && !error.message.includes('raw-projection-marker'),
     );
+});
+
+test('il modello locale riceve gli stessi dati senza rientri e conserva il budget di risposta', () => {
+    const input = { ...projection, sources: projection.sources.map(source => ({ ...source, content: '  Testo  con "spazi"\n'.repeat(300) })) };
+    const full = buildPatientSmartImportCapabilityPrompt(input);
+    const local = localSmartImportRequest(input);
+    const start = full.lastIndexOf('\n{\n');
+    assert.ok(start > 0);
+    assert.equal(local.prompt, full.slice(0, start + 1) + JSON.stringify(JSON.parse(full.slice(start))));
+    assert.ok(local.prompt.length < full.length);
+    assert.equal(local.maxTokens, smartImportResponseTokenLimit(full));
+    assert.ok(local.maxTokens > smartImportResponseTokenLimit(local.prompt));
 });

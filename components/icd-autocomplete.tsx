@@ -1,9 +1,9 @@
 'use client';
 
+import { autocompleteKeyboard } from './autocomplete-keyboard';
 import { useState, useRef, useEffect, useId } from 'react';
 import { icdClientErrorMessage, searchICDHybrid } from '@/lib/icd-service';
 import type { ICDSearchResult } from '@/lib/icd-service';
-import { createLatestRequestGuard } from '@/lib/latest-request-guard';
 import { Search, X, Server } from 'lucide-react';
 import { WHO_EMBEDDED_BINDING, WHO_EMBEDDED_LABEL } from '@/lib/reference-data/icd11-embedded-contract';
 import { WHO_LOCAL_ATTRIBUTION } from '@/lib/reference-data/icd11-who-local-contract';
@@ -31,8 +31,8 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
     const listboxId = useId();
     const optionId = (index: number) => `${listboxId}-opt-${index}`;
     const wrapperRef = useRef<HTMLDivElement>(null);
-    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const latestSearchRef = useRef(createLatestRequestGuard());
+    const pending = useRef<AbortController | null>(null);
+    const cancelSearch = () => pending.current?.abort();
 
     // Initial value population
     useEffect(() => {
@@ -52,6 +52,8 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
     useEffect(() => {
         function handleClickOutside(event: MouseEvent) {
             if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+                pending.current?.abort();
+                setIsLoading(false);
                 setIsOpen(false);
             }
         }
@@ -59,60 +61,37 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [wrapperRef]);
 
-    // WUL-311 - prevent delayed ICD lookups from updating an unmounted autocomplete.
-    useEffect(() => {
-        const latestSearch = latestSearchRef.current;
-        return () => {
-            if (debounceRef.current) {
-                clearTimeout(debounceRef.current);
-            }
-            latestSearch.discard();
-        };
-    }, []);
+    useEffect(() => () => pending.current?.abort(), []);
 
     const [isLoading, setIsLoading] = useState(false);
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         const val = e.target.value;
+        cancelSearch();
         setQuery(val);
-
-        if (debounceRef.current) {
-            clearTimeout(debounceRef.current);
-            debounceRef.current = null;
-        }
-
+        setResults([]);
+        setActiveIndex(-1);
+        setIsOpen(false);
+        setSearchError(null);
+        setIsLoading(val.length > 1);
         if (val.length > 1) {
-            const requestId = latestSearchRef.current.issue();
-            setSearchError(null);
-            setIsLoading(true);
-            debounceRef.current = setTimeout(() => {
-                searchICDHybrid(val)
-                    .then((matches) => {
-                        if (!latestSearchRef.current.isLatest(requestId)) return;
-                        setSearchError(null);
-                        setResults(matches);
-                        setActiveIndex(-1); // WUL-UIUX
-                        setIsOpen(true);
-                    })
-                    .catch((error) => {
-                        if (!latestSearchRef.current.isLatest(requestId)) return;
-                        setSearchError(icdClientErrorMessage(error, 'search'));
-                        setResults([]);
-                        setIsOpen(true);
-                    })
-                    .finally(() => {
-                        if (latestSearchRef.current.isLatest(requestId)) {
-                            setIsLoading(false);
-                        }
-                    });
-            }, 225);
-        } else {
-            latestSearchRef.current.discard();
-            setSearchError(null);
-            setResults([]);
-            setActiveIndex(-1); // WUL-UIUX
-            setIsOpen(false);
-            setIsLoading(false);
+            const controller = new AbortController();
+            pending.current = controller;
+            const { signal } = controller;
+            const search = async () => {
+                try {
+                    const matches = await searchICDHybrid(val, signal);
+                    if (signal.aborted) return;
+                    setResults(matches);
+                } catch (error) {
+                    if (signal.aborted) return;
+                    setSearchError(icdClientErrorMessage(error, 'search'));
+                }
+                setIsOpen(true);
+                setIsLoading(false);
+            };
+            const timer = setTimeout(() => void search(), 65);
+            signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
         }
 
         // Propagate free text
@@ -122,11 +101,7 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
     };
 
     const handleSelect = (item: ICDSearchResult) => {
-        latestSearchRef.current.discard();
-        if (debounceRef.current) {
-            clearTimeout(debounceRef.current);
-            debounceRef.current = null;
-        }
+        cancelSearch();
         setIsLoading(false); // selecting while a search is pending must not leave the spinner stuck
         // Mode 1: Standard onChange
         if (onChange) {
@@ -148,30 +123,10 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
         setIsOpen(false);
     };
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            if (!isOpen && results.length > 0) {
-                setIsOpen(true);
-                return;
-            }
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev + 1) % results.length));
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev - 1 + results.length) % results.length));
-        } else if (event.key === 'Enter') {
-            if (isOpen && activeIndex >= 0 && activeIndex < results.length) {
-                event.preventDefault();
-                handleSelect(results[activeIndex]);
-            }
-        } else if (event.key === 'Escape') {
-            if (isOpen) {
-                event.preventDefault();
-                setIsOpen(false);
-                setActiveIndex(-1);
-            }
-        }
-    };
+    const handleKeyDown = autocompleteKeyboard(results, isOpen, activeIndex, setIsOpen, setActiveIndex, handleSelect, () => {
+        cancelSearch();
+        setIsLoading(false);
+    });
 
     return (
         // WUL-229: ICD autocomplete shares mf-input + mf-popover language with drug picker
@@ -203,11 +158,7 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
                     <button
                         type="button"
                         onClick={() => {
-                            latestSearchRef.current.discard();
-                            if (debounceRef.current) {
-                                clearTimeout(debounceRef.current);
-                                debounceRef.current = null;
-                            }
+                            cancelSearch();
                             setQuery("");
                             setSearchError(null);
                             setResults([]);

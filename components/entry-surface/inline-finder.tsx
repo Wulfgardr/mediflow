@@ -15,10 +15,16 @@ import styles from './entry-surface.module.css';
 export type FinderRequest = { kind: FinderKind; query: string; chip?: string; candidateIds?: string[] };
 
 const normalized = (value: string) => clinicalWords(value).map(token => token.word).join(' ');
-const matches = (query: string, ...fields: (string | undefined)[]) => {
-    const needle = normalized(query);
-    return !needle || fields.some(field => field && normalized(field).includes(needle));
-};
+const labels = new WeakMap<object, string>();
+function matches(row: { code: string; description: string }, needle: string) {
+    if (!needle) return true;
+    let label = labels.get(row);
+    if (!label) {
+        label = normalized(row.code) + '\n' + normalized(row.description);
+        labels.set(row, label);
+    }
+    return label.includes(needle);
+}
 const today = () => {
     const now = new Date();
     return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -75,6 +81,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
     const [reason, setReason] = useState('');
     const [error, setError] = useState('');
     const titleId = useId();
+    const needle = normalized(query);
     const base = { id: uuidv4(), included: true, ...(request.chip ? { chip: request.chip } : {}) };
     const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); onClose(); }
@@ -87,7 +94,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
         const snapshot = catalog.diagnosisSnapshot;
         const choices = snapshot ? ICD11_ITALIAN_LEXICON.flatMap(([code, , label, ...aliases]) => {
             const row = catalog.diagnosis(code);
-            if (!row || !matches(query, code, label, ...aliases)) return [];
+            if (!row || ![code, label, ...aliases].some(field => normalized(field).includes(needle))) return [];
             return [{ key: code, title: label, detail: `ICD-11 ${code} · WHO: ${row.title}`,
                 pick: () => onAccept({ ...base, kind: 'diagnosis', label, code, description: row.title, canonicalUri: row.uri, datasetSnapshotId: snapshot }) }];
         }).slice(0, 12) : [];
@@ -111,7 +118,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
             </div>
         </>;
         else {
-            const choices = catalog.payload.exemptions.filter(row => matches(query, row.code, row.description)).slice(0, 12)
+            const choices = catalog.payload.exemptions.filter(row => matches(row, needle)).slice(0, 12)
                 .map(row => ({ key: row.code, title: row.description, detail: row.code, pick: () => setExemption(row) }));
             body = <>
                 <SearchField label="Cerca per codice o descrizione" value={query} onChange={setQuery} />
@@ -136,7 +143,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
         </>;
         else {
             const allowed = request.candidateIds ? new Set(request.candidateIds) : null;
-            const choices = catalog.payload.prosthetics.filter(row => (allowed ? allowed.has(row.id) : true) && matches(allowed ? '' : query, row.code, row.description))
+            const choices = catalog.payload.prosthetics.filter(row => allowed ? allowed.has(row.id) : matches(row, needle))
                 .slice(0, 20).map(row => ({ key: row.id, title: row.description, detail: `${row.codeSystem} ${row.code}`, pick: () => setDevice(row) }));
             body = <>
                 {allowed ? null : <SearchField label="Cerca nel nomenclatore" value={query} onChange={setQuery} />}

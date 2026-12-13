@@ -3,7 +3,7 @@ import { formatCalendarDate } from '@/lib/calendar-format';
 import { useMemo } from 'react';
 import { presentTinettiResult, scaleHistoryNotice } from '@/lib/scale-history';
 
-import { ClinicalEntry, Attachment, db } from '@/lib/db';
+import type { ClinicalEntry, Attachment } from '@/lib/db';
 import { FileText, Stethoscope, Activity, Trash2, AlertCircle, Undo, Phone, Home, Building2, Paperclip, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -12,7 +12,6 @@ import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryMoment, patientDiarySource, 
 import { ClinicalRichTextContent } from '@/components/clinical-rich-text-content';
 import { Disclosure } from '@/components/disclosure';
 import PrivacyBlur from '@/components/privacy-blur';
-import { useLiveQuery } from '@/lib/live-query';
 import { LumeFilo, LumeFiloNodo } from '@/components/ui/lume-filo';
 import { acquisitionSourceSchema } from '@/lib/dossier-acquisition-receipt';
 import { acquisitionEvidence } from './dossier-acquisition-presentation';
@@ -85,17 +84,8 @@ function sameCivilDay(left: Date | string | null | undefined, right: Date | stri
     return Boolean(left) && new Date(left!).toDateString() === new Date(right).toDateString();
 }
 
-function EntryAttachments({ patientId, attachmentIds, onView }: { patientId: string, attachmentIds: string[], onView: (file: Attachment) => void }) {
-    const attachments = useLiveQuery(
-        async () => {
-            return await db.attachments.filter((a) => a.patientId === patientId && attachmentIds.includes(a.id)).toArray({ signal: db.getSessionReadSignal() });
-        },
-        [patientId, attachmentIds],
-        undefined,
-        ['attachments'],
-    );
-
-    if (!attachments?.length) return null;
+function EntryAttachments({ attachments, onView }: { attachments: Attachment[]; onView: (file: Attachment) => void }) {
+    if (!attachments.length) return null;
 
     return (
         <div className="relative mt-4 pl-5">
@@ -129,6 +119,7 @@ interface TimelineEntryCardProps {
     onActivate?: () => void;
     onDelete?: (entry: TimelineEntryData) => void;
     onRestore?: (entry: TimelineEntryData) => void;
+    files?: ReadonlyMap<string, Attachment>;
     onViewAttachment?: (file: Attachment) => void;
 }
 
@@ -142,7 +133,7 @@ export function TimelineEntryCard({
     onActivate,
     onDelete,
     onRestore,
-    onViewAttachment,
+    files, onViewAttachment,
 }: TimelineEntryCardProps) {
     const { proposal } = useRuntimeTwinDesign();
     const diaryPresentation = proposal && patientDiary;
@@ -165,7 +156,10 @@ export function TimelineEntryCard({
         [dossierLink, entry.patientId, patientDiary]);
     const attachments = entry.attachments;
     const unreadableAttachments = attachments != null && (!Array.isArray(attachments) || attachments.some(id => typeof id !== 'string'));
-    const attachmentIds = unreadableAttachments ? undefined : attachments?.filter(id => id !== acquisition?.attachmentId);
+    const linked = unreadableAttachments || !attachments ? undefined : [...new Set(attachments)].flatMap(id => {
+        const file = files?.get(id);
+        return file && file.patientId === entry.patientId && id !== acquisition?.attachmentId ? [file] : [];
+    });
 
     const prose = <>
         {diaryPresentation && entry.title && !(reading && entry.title.trim().toLocaleLowerCase('it-IT') === typeLabel.toLocaleLowerCase('it-IT')) ? <h4 className={twin.entryTitle}><PrivacyBlur>{entry.title}</PrivacyBlur></h4> : null}
@@ -290,8 +284,8 @@ export function TimelineEntryCard({
                 </div> : null}
 
                 {unreadableAttachments && !isDeleted ? <p className={twin.metadataNotice} role="status">Elenco degli allegati non leggibile.</p> : null}
-                {attachmentIds && attachmentIds.length > 0 && !isDeleted && onViewAttachment && (
-                    <EntryAttachments patientId={entry.patientId} attachmentIds={attachmentIds} onView={onViewAttachment} />
+                {linked && !isDeleted && onViewAttachment && (
+                    <EntryAttachments attachments={linked} onView={onViewAttachment} />
                 )}
 
                 {scaleNotice && (
