@@ -84,7 +84,9 @@ for (const serverVersion of ['0.32.5', '0.40.4', '0.40.5', '0.40.6', '0.40.16', 
         chatTimeoutMs: 1000,
     });
     /* inspect the serialized request at the fake transport boundary. */
-    const result = await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, { responseFormat: 'document_synthesis_v2' });
+    const result = await adapter.chat([{ role: 'user', content: 'fixture sintetica' }], undefined, 1400, { responseFormat: 'document_synthesis_v2', numCtx: 16_384 });
+    const preload = JSON.parse(String(calls.find(({ url }) => url.endsWith('/api/generate'))?.init?.body));
+    assert.deepEqual(preload.options, { num_ctx: 16_384 });
 
     const payload = JSON.parse(String(calls.find(({ url }) => url.endsWith('/api/chat'))?.init?.body));
     assert.deepEqual(payload.format, DOCUMENT_SYNTHESIS_V2_JSON_SCHEMA);

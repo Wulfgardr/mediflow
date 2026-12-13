@@ -117,36 +117,25 @@ export class OllamaProviderAdapter implements ProviderAdapter {
         return this.model;
     }
 
-    private isBrowserRuntime(): boolean {
-        return typeof window !== 'undefined';
+    private target() {
+        if (typeof window === 'undefined') return { browser: false, baseUrl: strictOllamaLoopbackBaseUrl(this.baseUrl), headers: undefined };
+        return { browser: true, baseUrl: this.baseUrl, headers: { 'x-target-url': this.baseUrl } };
     }
 
     async chat(messages: ChatMessage[], signal?: AbortSignal, maxTokens?: number, options?: AIChatOptions): Promise<{ content: string; stats: AIStats }> {
         const start = Date.now();
-        const browserRuntime = this.isBrowserRuntime();
-        const providerBaseUrl = browserRuntime
-            ? this.baseUrl
-            : strictOllamaLoopbackBaseUrl(this.baseUrl);
-        const endpoint = browserRuntime
-            ? '/api/proxy/ollama/chat'
-            : `${providerBaseUrl}/api/chat`;
-        const headers: Record<string, string> = {
-            'Content-Type': 'application/json',
-        };
-        if (browserRuntime) {
-            headers['x-target-url'] = this.baseUrl;
-        }
-
+        const { browser, baseUrl, headers } = this.target();
+        const endpoint = browser ? '/api/proxy/ollama/chat' : `${baseUrl}/api/chat`;
         const timeoutSignal = AbortSignal.timeout(this.chatTimeoutMs);
         const effectiveSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
         try {
-            const attestation = browserRuntime
+            const attestation = browser
                 ? null
-                : await attestLocalOllamaModel(providerBaseUrl, this.model, effectiveSignal);
+                : await attestLocalOllamaModel(baseUrl, this.model, effectiveSignal, options?.numCtx);
             const response = await fetch(endpoint, {
                 method: 'POST',
-                headers,
+                headers: { 'Content-Type': 'application/json', ...headers },
                 body: JSON.stringify(buildOllamaChatPayload(
                     attestation?.canonicalModel ?? this.model,
                     messages,
@@ -189,24 +178,16 @@ export class OllamaProviderAdapter implements ProviderAdapter {
     }
 
     async listModels(): Promise<AIModel[]> {
-        const browserRuntime = this.isBrowserRuntime();
-        const targetUrl = browserRuntime
-            ? this.baseUrl
-            : strictOllamaLoopbackBaseUrl(this.baseUrl);
+        const { browser, baseUrl, headers } = this.target();
         try {
-            const response = await fetch(
-                browserRuntime ? '/api/ai/models' : `${targetUrl}/api/tags`,
-                browserRuntime
-                    ? { headers: { 'x-target-url': targetUrl }, redirect: 'error' }
-                    : { redirect: 'error' },
-            );
+            const response = await fetch(browser ? '/api/ai/models' : `${baseUrl}/api/tags`, { headers, redirect: 'error' });
             if (!response.ok) {
                 await response.body?.cancel();
                 throw new Error('Failed to fetch models');
             }
             const data = await response.json();
             const models = Array.isArray(data.models) ? data.models : [];
-            return browserRuntime
+            return browser
                 ? models
                 : models.filter(isLocalOllamaModelDescriptor);
         } catch (error) {

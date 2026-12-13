@@ -25,7 +25,7 @@ export async function POST(req: Request) {
         const body = await req.json();
         const targetUrl = req.headers.get('x-target-url') || process.env.OLLAMA_URL || 'http://localhost:11434';
         const baseUrl = strictOllamaLoopbackBaseUrl(targetUrl);
-        const attestation = await attestLocalOllamaModel(baseUrl, body?.model, req.signal);
+        const attestation = await attestLocalOllamaModel(baseUrl, body?.model, req.signal, body?.options?.num_ctx);
 
         const res = await fetch(`${baseUrl}/api/chat`, {
             method: 'POST',
