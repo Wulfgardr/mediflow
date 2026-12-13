@@ -35,7 +35,7 @@ export default function SettingsAiModelsPage() {
         <section className={`${styles.surface} ${composition.page}`} data-testid="settings-ai-models-section">
             <div className={composition.intro}>
                 <h2 className={composition.title}>Modelli e hardware</h2>
-                <p>Collega Ollama, scegli i modelli installati e salva. Le funzioni cliniche richiedono un’abilitazione separata e revisione delle proposte.</p>
+                <p>Le funzioni cliniche richiedono un’abilitazione separata e la revisione delle proposte. <a className="underline" href="#local-provider-admission">Vai al caricamento del modello locale</a></p>
             </div>
 
             {aiSettingsLoadState !== 'ready' && <ViewState

@@ -159,7 +159,7 @@ test('mounted guide: cancel, explicit read-only resume, new confirmation, confli
         await expect(page.getByText('Stato delle funzioni riletto.', { exact: false })).toBeVisible();
         assert.deepEqual(posts[1], { intent: 'verify_and_activate', expectedRevision: 'c'.repeat(64) });
         await expect(page.getByText('Ricevuta del collegamento · versione 99')).toHaveCount(0);
-        mode = 'conflict'; await activate.click();
+        mode = 'conflict'; await page.getByRole('button', { name: 'Verifica e carica il modello in memoria' }).click();
         await expect(page.getByRole('status')).toContainText('sono cambiati');
         await expect(activate).toBeDisabled();
         await expect(page.getByText('Stato delle funzioni riletto.', { exact: false })).toHaveCount(0);
