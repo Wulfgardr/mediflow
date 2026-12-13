@@ -35,7 +35,7 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const calls: string[] = [];
     const detail = t.mock.method(db.patients, 'get', async (id: string) => {
         calls.push(id);
-        return { id } as Awaited<ReturnType<typeof db.patients.get>>;
+        return { id };
     });
     response = () => Response.json([]);
     beginPatientOpening('one');
