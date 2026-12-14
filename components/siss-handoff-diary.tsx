@@ -88,7 +88,7 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
 
     const { data: handoffs, error: handoffsError, refresh: refreshHandoffs } = useLiveQueryState(
         async () => {
-            const items = await db.sissHandoffs
+            const items = await db.sissHandoffs.query({ patientId })
                 .filter((item: SissHandoffEvent) => item.patientId === patientId)
                 .toArray();
             return items.sort((left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime());

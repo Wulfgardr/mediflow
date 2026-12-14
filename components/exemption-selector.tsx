@@ -1,5 +1,6 @@
 'use client';
 
+import { autocompleteKeyboard } from './autocomplete-keyboard';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { useLiveQuery } from '@/lib/live-query';
@@ -16,6 +17,7 @@ interface ExemptionSelectorProps {
 }
 
 export default function ExemptionSelector({ value, onChange }: ExemptionSelectorProps) {
+    const pending = useRef<AbortController | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
 
     const [query, setQuery] = useState('');
@@ -45,6 +47,8 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
         const onClickOutside = (event: MouseEvent) => {
             if (!rootRef.current) return;
             if (event.target instanceof Node && rootRef.current.contains(event.target)) return;
+            pending.current?.abort();
+            setIsLoading(false);
             setIsOpen(false);
         };
 
@@ -54,23 +58,22 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
 
     useEffect(() => {
         const trimmed = query.trim();
+        setIsOpen(false); setResults([]); setActiveIndex(-1);
         if (trimmed.length < 2) {
-            setResults([]);
-            setActiveIndex(-1);
+            setIsLoading(false);
             return;
         }
 
         const controller = new AbortController();
+        pending.current = controller;
         const timeout = window.setTimeout(async () => {
+            if (controller.signal.aborted) return;
             setIsLoading(true);
             try {
                 const response = await fetch(`/api/exemptions?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal });
-                if (!response.ok) {
-                    setResults([]);
-                    setActiveIndex(-1);
-                    return;
-                }
+                if (!response.ok) return;
                 const items: ExemptionOption[] = await response.json();
+                controller.signal.throwIfAborted();
                 setResults(items);
                 setActiveIndex(-1);
                 setIsOpen(true);
@@ -79,9 +82,9 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
                     console.error('Failed to search exemptions', error);
                 }
             } finally {
-                setIsLoading(false);
+                if (!controller.signal.aborted) setIsLoading(false);
             }
-        }, 180);
+        }, 65);
 
         return () => {
             controller.abort();
@@ -102,30 +105,8 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
         onChange(value.filter((item) => item !== code));
     };
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            if (!isOpen && results.length > 0) {
-                setIsOpen(true);
-                return;
-            }
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev + 1) % results.length));
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActiveIndex((prev) => (results.length === 0 ? -1 : (prev - 1 + results.length) % results.length));
-        } else if (event.key === 'Enter') {
-            if (isOpen && activeIndex >= 0 && activeIndex < results.length) {
-                event.preventDefault();
-                addCode(results[activeIndex].code);
-            }
-        } else if (event.key === 'Escape') {
-            if (isOpen) {
-                event.preventDefault();
-                setIsOpen(false);
-                setActiveIndex(-1);
-            }
-        }
-    };
+    const handleKeyDown = autocompleteKeyboard(results, isOpen, activeIndex, setIsOpen, setActiveIndex,
+        item => addCode(item.code), () => { pending.current?.abort(); setIsLoading(false); });
 
     return (
         <div ref={rootRef} className="space-y-3">

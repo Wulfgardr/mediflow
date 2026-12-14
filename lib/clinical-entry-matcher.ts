@@ -37,7 +37,7 @@ const negatedCue = /\b(?:no|non|nega|negat[oa]|esclus[oa]|senza|assenza di)\b/u;
 const contextBoundary = /[.,;:!?\n]|\b(?:ma|per[oò]|tuttavia)(?![\p{L}\p{M}\p{N}])/u;
 
 function mentionContext(text: string, words: Words, start: number, span: TextSpan): Mention['context'] {
-    if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(0, span.start))) return 'suspected';
+    if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(words[start - 1]?.start ?? 0, span.start))) return 'suspected';
     let nextStart = span.start;
     const context: string[] = [];
     for (let i = start - 1; i >= Math.max(0, start - 3); i--) {
@@ -65,9 +65,7 @@ function collector() {
         const key = JSON.stringify([term.category, term.catalogId]);
         const found = candidates.get(key);
         if (!found) candidates.set(key, { ...term, source: 'local-catalog', span: mention.span, mentions: [mention] });
-        else if (!found.mentions.some(({ span }) => span.start === mention.span.start && span.end === mention.span.end)) {
-            found.mentions.push(mention);
-        }
+        else found.mentions.push(mention);
     }
     return { record, result: (): ClinicalMatches => ({ candidates: [...candidates.values()], unavailableScales: [...missing.values()] }) };
 }
@@ -92,6 +90,7 @@ export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): Cli
 let diagnosisLexicon: ClinicalEntryIndex | undefined;
 
 export function mentionsLexiconDiagnosis(text: string): boolean {
-    diagnosisLexicon ??= createDiagnosisLexiconIndex();
-    return matchClinicalEntry(text, diagnosisLexicon).candidates.length > 0;
+    const index = diagnosisLexicon ??= createDiagnosisLexiconIndex();
+    const words = clinicalWords(text);
+    return words.some((_, start) => matchAt(text, words, start, index));
 }

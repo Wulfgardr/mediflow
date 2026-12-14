@@ -1,4 +1,4 @@
-import { createClinicalEntryIndex, type ClinicalEntryIndex } from '../clinical-entry-matcher';
+import { createClinicalEntryIndex, withClinicalDiagnoses, type ClinicalEntryIndex } from '../clinical-entry-index';
 
 export type ClinicalEntryDiagnosesPayload = {
     diagnoses: { code: string; uri: string; title: string }[];
@@ -67,4 +67,10 @@ export function buildClinicalEntryCatalog(payload: ClinicalEntryCatalogPayload, 
         exemption: code => exemptions.get(code),
         prosthetic: id => prosthetics.get(id),
     };
+}
+
+export function addClinicalEntryDiagnoses(catalog: ClinicalEntryCatalog, icd: ClinicalEntryDiagnosesPayload): ClinicalEntryCatalog {
+    const diagnoses = new Map(icd.diagnoses.map(row => [row.code, row]));
+    return { ...catalog, index: withClinicalDiagnoses(catalog.index, icd.diagnoses),
+        diagnosisSnapshot: icd.diagnosisSnapshot, diagnosis: code => diagnoses.get(code) };
 }

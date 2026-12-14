@@ -14,13 +14,14 @@ export function parseInstalledOllamaModels(value: unknown): string[] {
     if (!value || typeof value !== 'object' || !('models' in value) || !Array.isArray(value.models)) {
         throw new Error('Elenco modelli non valido.');
     }
-    const names: string[] = [];
+    const names = new Map<string, string>();
     for (const model of value.models) {
         if (!model || typeof model !== 'object' || typeof model.name !== 'string'
             || !model.name.trim() || model.name !== model.name.trim() || /[\s\u0000-\u001f\u007f]/u.test(model.name)) {
             throw new Error('Elenco modelli non valido.');
         }
-        if (!isInstalledOllamaModel(names, model.name)) names.push(model.name);
+        const key = canonicalInstalledModel(model.name);
+        names.set(key, names.get(key) ?? model.name);
     }
-    return names;
+    return [...names.values()];
 }
