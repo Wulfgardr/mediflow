@@ -56,11 +56,12 @@ export function agentRequest(origin: string, endpoint: '/api/agent/v1/desktop-ch
         if (payload) request.end(payload); else request.end();
     });
 }
-export function statePath(directory: string, kind: 'pairing' | 'visit', id: string): string {
+type StateKind = 'pairing' | 'visit' | 'renewal';
+export function statePath(directory: string, kind: StateKind, id: string): string {
     if (!isAgentId(id)) throw invalid();
     return path.join(agentPrivateDirectory(directory), `${kind}-${id}.json`);
 }
-export function readState(directory: string, kind: 'pairing' | 'visit', id: string): unknown {
+export function readState(directory: string, kind: StateKind, id: string): unknown {
     const file = statePath(directory, kind, id);
     let fd: number | undefined;
     try {
@@ -71,26 +72,13 @@ export function readState(directory: string, kind: 'pairing' | 'visit', id: stri
     } catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
     finally { if (fd !== undefined) fs.closeSync(fd); }
 }
-export function createState(directory: string, kind: 'pairing' | 'visit', id: string, value: unknown): void {
+export function createState(directory: string, kind: StateKind, id: string, value: unknown): void {
     const file = statePath(directory, kind, id), temporary = file + '.' + randomUUID() + '.tmp';
     let owned = false;
     try {
         const fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); owned = true;
         try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.linkSync(temporary, file); fs.unlinkSync(temporary); owned = false;
-    } catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
-    finally { if (owned) fs.unlinkSync(temporary); }
-}
-export function replaceState(directory: string, kind: 'pairing' | 'visit', id: string, value: unknown): void {
-    const file = statePath(directory, kind, id), temporary = file + '.' + randomUUID() + '.tmp';
-    let owned = false;
-    try {
-        const existing = fs.lstatSync(file);
-        if (existing.isSymbolicLink() || !existing.isFile() || existing.nlink !== 1
-            || (process.platform !== 'win32' && (existing.uid !== process.getuid?.() || (existing.mode & 0o7777) !== 0o600))) throw invalid();
-        const fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); owned = true;
-        try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-        fs.renameSync(temporary, file); owned = false;
     } catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
     finally { if (owned) fs.unlinkSync(temporary); }
 }

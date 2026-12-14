@@ -1,9 +1,10 @@
+import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { readAgentCredential, type AgentCredential } from './credentials';
 import { sealAgentItemNode } from './cassette-crypto';
-import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, record, replaceState, statePath, withCurrentAgentCredential } from './agent-link';
+import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, statePath, withCurrentAgentCredential } from './agent-link';
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
 import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope } from '../../../lib/agent-cassette-crypto';
 import { parsePreparedExtraction, DOSSIER_PREPARED_MAX_BYTES } from '../../../lib/domain/documents/dossier-prepared';
@@ -12,13 +13,20 @@ import { isValidItalianTaxCode } from '../../../lib/patient-identity';
 
 export { AgentClientError, agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing, retrieveAgentMandate } from './agent-link';
 
-const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-
-export type AgentVisitPlan = { version: 1; inputFingerprint: string; contentFingerprint?: string; replaces?: string; agentRef: string; mandateRef: string; visitId: string; anchor: AgentEnvelope; items: AgentCassetteItem[] };
+const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const agentId = z.string().refine(isAgentId);
+const digest = z.string().regex(/^[a-f0-9]{64}$/u);
+const visitIdentity = z.strictObject({ visitId: agentId, agentRef: agentId, mandateRef: agentId, replaces: agentId.optional() })
+    .refine(plan => plan.replaces !== plan.visitId);
+const planSchema = visitIdentity.safeExtend({
+    version: z.literal(1), inputFingerprint: digest, contentFingerprint: digest.optional(),
+    anchor: z.custom<AgentEnvelope>(validAgentEnvelope), items: z.custom<AgentCassetteItem[]>(Array.isArray),
+});
+export type AgentVisitPlan = z.infer<typeof planSchema>;
 function readSource(file: string, max: number): Buffer {
     let fd: number | undefined;
     try {
-        const original = fs.lstatSync(file), physical = fs.realpathSync(file);
+        const original = fs.lstatSync(file);
         if (original.isSymbolicLink()) throw invalid();
         fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
         const stat = fs.fstatSync(fd);
@@ -31,8 +39,7 @@ function readSource(file: string, max: number): Buffer {
 }
 export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRef: string, extractionFile: string, fiscalCode: string, transcriptionFile?: string, visitId: string = randomUUID(), replaces?: string): AgentVisitPlan {
     if (!extractionFile.toLowerCase().endsWith('.json') || transcriptionFile && !transcriptionFile.toLowerCase().endsWith('.txt')) throw invalid();
-    if (!isAgentId(visitId) || !isAgentId(agentRef) || !isAgentId(mandateRef) || !isValidItalianTaxCode(fiscalCode) || fiscalCode !== fiscalCode.toUpperCase()) throw invalid();
-    if (replaces !== undefined && (!isAgentId(replaces) || replaces === visitId)) throw invalid();
+    if (!visitIdentity.safeParse({ agentRef, mandateRef, visitId, replaces }).success || !isValidItalianTaxCode(fiscalCode) || fiscalCode !== fiscalCode.toUpperCase()) throw invalid();
     const extractionBytes = readSource(extractionFile, DOSSIER_PREPARED_MAX_BYTES);
     const parsed = parsePreparedExtraction(new TextDecoder('utf-8', { fatal: true }).decode(extractionBytes), 'document-only');
     if (!parsed.ok || parsed.warnings.length || !parsed.value.sources.length) throw invalid();
@@ -76,75 +83,78 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
     anchorBytes.fill(0);
     return { version: 1, inputFingerprint: fingerprint.digest('hex'), contentFingerprint: content.digest('hex'), ...(replaces ? { replaces } : {}), agentRef, mandateRef, visitId, anchor, items };
 }
-function credential(directory: string, agentRef: string): AgentCredential {
-    const value = readAgentCredential(directory, agentRef);
-    if (!value) throw new AgentClientError('AGENT_ACCESS_DENIED', 401);
-    return value;
+const planDigest = (plan: AgentVisitPlan) => sha(JSON.stringify([
+    plan.visitId, plan.agentRef, plan.mandateRef, plan.replaces, plan.inputFingerprint, plan.contentFingerprint, plan.anchor, plan.items,
+]));
+const storedPlan = planSchema.safeExtend({ checksum: digest.optional() });
+const blocked = (visitId: string) => new AgentClientError('AGENT_STATE_INVALID', 409, visitId);
+function savedPlan(directory: string, visitId: string, kind: 'visit' | 'renewal', candidate?: AgentVisitPlan) {
+    if (candidate) {
+        try { createState(directory, kind, visitId, { ...candidate, checksum: planDigest(candidate) }); return candidate; }
+        catch (error) { if (!fs.existsSync(statePath(directory, kind, visitId))) throw error; }
+    }
+    try {
+        const plan = storedPlan.parse(readState(directory, kind, visitId));
+        if (plan.visitId !== visitId || plan.checksum !== undefined && plan.checksum !== planDigest(plan)) throw blocked(visitId);
+        if (!cassetteItems({ itemsCiphertext: JSON.stringify(plan.items) }).length) throw blocked(visitId);
+        return plan;
+    } catch { throw blocked(visitId); }
 }
-function visitPlan(value: unknown): value is AgentVisitPlan {
-    if (!record(value)) return false;
-    const keys = Object.keys(value).filter(key => key !== 'contentFingerprint' && key !== 'replaces').sort().join(',');
-    if (keys !== 'agentRef,anchor,inputFingerprint,items,mandateRef,version,visitId') return false;
-    if (value.replaces !== undefined && (!isAgentId(value.replaces) || value.replaces === value.visitId)) return false;
-    if (value.version !== 1
-        || typeof value.inputFingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(value.inputFingerprint)
-        || (value.contentFingerprint !== undefined && (typeof value.contentFingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(value.contentFingerprint)))
-        || ![value.agentRef, value.mandateRef, value.visitId].every(isAgentId) || !validAgentEnvelope(value.anchor) || !Array.isArray(value.items)) return false;
-    try { cassetteItems({ itemsCiphertext: JSON.stringify(value.items) }); return true; } catch { return false; }
-}
-async function depositAgentVisit(access: AgentCredential, plan: AgentVisitPlan, signal?: AbortSignal) {
-    if (!visitPlan(plan) || access.agentRef !== plan.agentRef) throw new AgentClientError('AGENT_STATE_INVALID');
-    if (access.mandateRef !== plan.mandateRef) throw new AgentClientError('AGENT_STATE_INVALID');
-    const call = async (body: unknown) => {
-        const value = await agentRequest(access.origin, '/api/agent/v1/visits', 'Bearer ' + access.token, body, signal);
-        const receipt = value.receipt;
-        if (!record(receipt) || receipt.visitId !== plan.visitId || receipt.mandateRef !== access.mandateRef || receipt.agentRef !== access.agentRef
-            || !Number.isSafeInteger(receipt.revision) || !['open', 'closed'].includes(String(receipt.status)) || !Number.isSafeInteger(receipt.itemCount)
-            || !['openai', 'anthropic', 'local'].includes(String(receipt.modelProvider)) || typeof receipt.allowsClinicalEgress !== 'boolean') throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
-        return { visitId: plan.visitId, mandateRef: access.mandateRef, agentRef: access.agentRef, revision: Number(receipt.revision), status: String(receipt.status), itemCount: Number(receipt.itemCount), modelProvider: receipt.modelProvider, allowsClinicalEgress: receipt.allowsClinicalEgress };
+
+async function depositAgentVisit(directory: string, access: AgentCredential, visitId: string, signal?: AbortSignal, candidate?: AgentVisitPlan) {
+    const original = savedPlan(directory, visitId, 'visit', candidate);
+    const renewal = original.mandateRef !== access.mandateRef;
+    const matches = (other: AgentVisitPlan) => other.agentRef === original.agentRef && other.replaces === original.replaces
+        && other.contentFingerprint === original.contentFingerprint;
+    if (original.agentRef !== access.agentRef || renewal && (!original.contentFingerprint || candidate && !matches(candidate))) throw blocked(visitId);
+    const plan = renewal ? savedPlan(directory, visitId, 'renewal', candidate) : original;
+    if (!matches(plan) || plan.mandateRef !== access.mandateRef
+        || candidate && (plan.inputFingerprint !== candidate.inputFingerprint || plan.replaces !== candidate.replaces)) throw blocked(visitId);
+    const count = plan.items.length;
+    const expected = z.object({
+        visitId: z.literal(visitId), mandateRef: z.literal(access.mandateRef), agentRef: z.literal(access.agentRef),
+        revision: z.int(), itemCount: z.int().max(count), status: z.enum(['open', 'closed']),
+        modelProvider: z.enum(['openai', 'anthropic', 'local']), allowsClinicalEgress: z.boolean(),
+    }).refine(r => r.status === 'closed' ? r.itemCount === count && r.revision === count + 2 : r.revision === r.itemCount + 1);
+    const unavailable = () => new AgentClientError('AGENT_HTTP_UNAVAILABLE', undefined, visitId);
+    const call = async (body: { operation: string; item?: AgentCassetteItem; anchor?: AgentEnvelope; replaces?: string | undefined }, minimum: number, previous?: z.infer<typeof expected>) => {
+        const payload = { visitId, expectedRevision: previous?.revision, ...body };
+        const value = await agentRequest(access.origin, '/api/agent/v1/visits', 'Bearer ' + access.token, payload, signal);
+        const result = expected.safeParse(value.receipt);
+        if (!result.success || result.data.itemCount < minimum) throw unavailable();
+        if (previous && (result.data.revision < previous.revision || result.data.modelProvider !== previous.modelProvider
+            || result.data.allowsClinicalEgress !== previous.allowsClinicalEgress)) throw unavailable();
+        return result.data;
     };
-    let receipt = await call({ operation: 'visita.apri', visitId: plan.visitId, anchor: plan.anchor, ...(plan.replaces ? { replaces: plan.replaces } : {}) });
-    if (receipt.status === 'closed') return receipt;
-    for (const item of plan.items) receipt = await call({ operation: AGENT_ITEM_OPERATION[item.kind], visitId: plan.visitId, expectedRevision: receipt.revision, item });
-    return call({ operation: 'visita.chiudi', visitId: plan.visitId, expectedRevision: receipt.revision });
+    try {
+        let receipt = await call({ operation: 'visita.apri', anchor: plan.anchor, replaces: plan.replaces }, 0);
+        for (const [index, item] of plan.items.entries()) {
+            receipt = await call({ operation: AGENT_ITEM_OPERATION[item.kind], item }, index + 1, receipt);
+        }
+        if (receipt.status === 'open') receipt = await call({ operation: 'visita.chiudi' }, count, receipt);
+        if (receipt.status !== 'closed') throw unavailable();
+        return receipt;
+    } catch (error) {
+        if (!(error instanceof AgentClientError)) throw unavailable();
+        if (renewal && error.status === 404) throw blocked(visitId);
+        const conflict = plan.replaces && (error.status === 404 || error.status === 409);
+        throw new AgentClientError(conflict ? 'AGENT_REPLACEMENT_CONFLICT' : error.code, error.status, visitId);
+    }
 }
 export async function prepareAndDepositAgentVisit(directory: string, agentRef: string, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
     const { access, publicKey, operations } = await loadAgentVisitContext(directory, agentRef, signal);
-    let plan = prepareAgentVisit(publicKey, agentRef, access.mandateRef, extraction, fiscalCode, transcription, visitId, replaces);
+    const plan = prepareAgentVisit(publicKey, agentRef, access.mandateRef, extraction, fiscalCode, transcription, visitId, replaces);
     if (!['visita.apri', 'visita.chiudi', ...plan.items.map(item => AGENT_ITEM_OPERATION[item.kind])].every(operation => operations.includes(operation))) throw new AgentClientError('AGENT_ACCESS_DENIED', 403);
-    try { createState(directory, 'visit', plan.visitId, plan); }
-    catch (error) {
-        const existing = readState(directory, 'visit', plan.visitId);
-        if (!visitPlan(existing)) throw error;
-        if (existing.mandateRef === plan.mandateRef && existing.inputFingerprint === plan.inputFingerprint) {
-            plan = existing;
-        } else if (existing.agentRef === plan.agentRef && existing.mandateRef !== plan.mandateRef
-            && existing.contentFingerprint !== undefined && existing.contentFingerprint === plan.contentFingerprint) {
-            replaceState(directory, 'visit', plan.visitId, plan);
-        } else {
-            throw error;
-        }
-    }
-    return depositAgentVisit(access, plan, signal).catch(error => {
-        if (error instanceof AgentClientError) {
-            const conflict = replaces && (error.status === 404 || error.status === 409);
-            throw new AgentClientError(conflict ? 'AGENT_REPLACEMENT_CONFLICT' : error.code, error.status, plan.visitId);
-        }
-        throw new AgentClientError('AGENT_HTTP_UNAVAILABLE', undefined, plan.visitId);
-    });
+    return depositAgentVisit(directory, access, plan.visitId, signal, plan);
 }
 export async function resumeAgentVisit(directory: string, agentRef: string, visitId: string, signal?: AbortSignal) {
-    const plan = readState(directory, 'visit', visitId);
-    if (!visitPlan(plan) || plan.agentRef !== agentRef) throw new AgentClientError('AGENT_STATE_INVALID');
-    return depositAgentVisit(credential(directory, agentRef), plan, signal);
+    const access = readAgentCredential(directory, agentRef);
+    if (!access) throw new AgentClientError('AGENT_ACCESS_DENIED', 401, visitId);
+    return depositAgentVisit(directory, access, visitId, signal);
 }
 
 export function resumeAgentReference(directory: string, visitId: string): string | undefined {
-    const file = statePath(directory, 'visit', visitId);
-    if (!fs.existsSync(file)) return undefined;
-    const plan = readState(directory, 'visit', visitId);
-    if (!visitPlan(plan)) throw new AgentClientError('AGENT_STATE_INVALID');
-    return plan.agentRef;
+    return fs.existsSync(statePath(directory, 'visit', visitId)) ? savedPlan(directory, visitId, 'visit').agentRef : undefined;
 }
 
 export async function requestAgentVisitConfirmation(directory: string, agentRef: string,
