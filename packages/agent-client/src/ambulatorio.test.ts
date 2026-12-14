@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { readDepositoJson, removeLocalKitCredentials, validateKitCredentialsDirectory, writeLocalKitCredentials } from '../../../lib/security/agent-local-kit-files.ts';
 
 test('the Codex marketplace ships the Ambulatorio skill and its local MCP server', () => {
     const marketplace = JSON.parse(fs.readFileSync('.agents/plugins/marketplace.json', 'utf8'));
@@ -76,5 +77,48 @@ test('the visit worker returns only the last four characters of a proposed tax c
         }
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('the configured plugin folder links from MediFlow and keeps the link and its origin when configured again', {
+    skip: process.platform === 'win32',
+}, () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-kit-test-'));
+    try {
+        const kit = path.join(home, 'kit');
+        const downloads = path.join(home, 'intake');
+        fs.mkdirSync(downloads, { mode: 0o700 });
+        const configure = (origin: string) => spawnSync(process.execPath, ['plugins/mediflow-ambulatorio/start.mjs', 'configura', origin, downloads],
+            { env: { ...process.env, HOME: home, MEDIFLOW_AMBULATORIO_HOME: kit }, encoding: 'utf8' });
+        const first = configure('http://127.0.0.1:65530');
+        assert.equal(first.status, 0, first.stderr);
+        const physical = fs.realpathSync(kit);
+        assert.ok(first.stdout.trimEnd().endsWith(physical));
+        const manifest = path.join(kit, 'deposito.json');
+        assert.equal(fs.statSync(manifest).mode & 0o777, 0o600);
+        const deposito = readDepositoJson(kit);
+        assert.deepEqual(deposito, { agente: null, origine: 'http://127.0.0.1:65530', credenziali: path.join(physical, 'credenziali') });
+        assert.equal(validateKitCredentialsDirectory(kit, deposito), path.join(physical, 'credenziali'));
+
+        const agentRef = randomUUID();
+        writeLocalKitCredentials(kit, { agentRef } as never, { agentRef } as never, 'a'.repeat(64));
+        const linked = () => [fs.readFileSync(manifest, 'utf8'), fs.readFileSync(path.join(kit, 'config.json'), 'utf8'), fs.readdirSync(path.join(kit, 'credenziali')).sort()];
+        const again = configure('http://127.0.0.1:65530');
+        assert.equal(again.status, 0, again.stderr);
+        assert.equal(readDepositoJson(kit).agente, agentRef);
+        const before = linked();
+        const linkedDeposito = fs.readFileSync(manifest, 'utf8');
+        assert.equal(configure('http://127.0.0.1:65531').status, 1);
+        assert.deepEqual(linked(), before);
+        fs.writeFileSync(manifest, '{');
+        assert.equal(configure('http://127.0.0.1:65530').status, 1);
+        assert.equal(fs.readFileSync(manifest, 'utf8'), '{');
+        fs.writeFileSync(manifest, linkedDeposito);
+
+        removeLocalKitCredentials(kit, agentRef);
+        assert.equal(configure('http://127.0.0.1:65531').status, 0);
+        assert.deepEqual(readDepositoJson(kit), { agente: null, origine: 'http://127.0.0.1:65531', credenziali: path.join(physical, 'credenziali') });
+    } finally {
+        fs.rmSync(home, { recursive: true, force: true });
     }
 });

@@ -22,13 +22,27 @@ const settingsSchema = z.object({
     physicianCodes: z.array(z.string().refine(isValidItalianTaxCode)),
 }).strict();
 
+const depositoSchema = z.object({ agente: z.string().uuid().nullable().default(null), origine: z.string().optional() });
+
+export function writePrivateFile(root: string, file: string, text: string) {
+    const temporary = path.join(root, randomUUID() + '.tmp');
+    fs.writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 });
+    try { fs.renameSync(temporary, file); }
+    finally { fs.rmSync(temporary, { force: true }); }
+}
+
+const readDeposito = (file: string) => depositoSchema.parse(fs.lstatSync(file, { throwIfNoEntry: false })
+    ? JSON.parse(fs.readFileSync(file, { encoding: 'utf8', flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW })) : {});
+
 export function configureAmbulatorio(home: string, file: string, value: unknown) {
     const settings = settingsSchema.parse(value);
     const root = ambulatorioHome(home);
-    const temporary = path.join(root, randomUUID() + '.tmp');
-    fs.writeFileSync(temporary, JSON.stringify(settings), { flag: 'wx', mode: 0o600 });
-    try { fs.renameSync(temporary, file); }
-    finally { fs.rmSync(temporary, { force: true }); }
+    const deposito = path.join(root, 'deposito.json');
+    const { agente, origine } = readDeposito(deposito);
+    if (agente && origine !== settings.origin) throw Error();
+    writePrivateFile(root, file, JSON.stringify(settings));
+    writePrivateFile(root, deposito, JSON.stringify({ agente, origine: settings.origin, credenziali: agentPrivateDirectory(path.join(root, 'credenziali')) }));
+    return root;
 }
 
 function ambulatorioHome(home: string) {

@@ -124,8 +124,12 @@ def roles(text, configured):
     return patients, {match[0] for match in occurrences} - patients
 
 
-def collect(folder, manifest, scans, claimed, config):
+def collect(folder, manifest, config):
+    claimed = claimed_by_other_visits(folder.parent, folder, manifest['date'])
+    scans = Path(config['downloads'])
     candidates = manifest['pdf']
+    if manifest['from'] > manifest['closed']:
+        manifest['from'] = dt.datetime.fromisoformat(manifest['date']).timestamp()
     for source in sorted(scans.iterdir()):
         if source.suffix.lower() != '.pdf' or source.is_symlink():
             continue
@@ -158,12 +162,13 @@ def collect(folder, manifest, scans, claimed, config):
     doctors = set(config['physicianCodes']).union(*(set(item['doctors']) for item in candidates.values()))
     cf = manifest['cf']
     if cf in doctors:
-        manifest.update(cf=None, cf_origine=None)
+        manifest.update(cf=None, cf_origine=None, dossier=None)
         cf = None
         manifest['avvisi'] = sorted(set(manifest['avvisi']) | {'Il CF indicato compare come CF del medico. Verifica il CF del paziente.'})
-    possible = set().union(*(set(item['patients']) for item in candidates.values())) - doctors
+    possible = set().union(*(set(item['patients']) for digest, item in candidates.items() if digest not in claimed)) - doctors
     manifest['cf_proposto'] = next(iter(possible)) if cf is None and len(possible) == 1 else None
     manifest['pdf_accettati'] = [digest for digest, item in candidates.items() if cf and item['patients'] == [cf] and digest not in claimed]
+    manifest['pdf_esclusi'] = sum(1 for digest in candidates if digest not in claimed and digest not in manifest['pdf_accettati'])
     save(folder / 'manifest.json', manifest)
 
 
@@ -190,7 +195,7 @@ def view(folder, manifest):
         documents.append({'file': file, 'testo': text[:25000], 'testo_troncato': len(text) > 25000})
     result.update(visitId=folder.name, stato='CF da confermare' if cf is None else 'CF stabilito',
                   ultime_4=cf[-4:] if cf else None,
-                  pdf_esclusi=len(manifest['pdf']) - len(accepted) if cf else 0,
+                  pdf_esclusi=manifest.get('pdf_esclusi', len(manifest['pdf']) - len(accepted)) if cf else 0,
                   pdf_accettati=documents)
     return presented(result)
 
@@ -237,10 +242,24 @@ def append_correction(folder, manifest, correction):
     return {'visitId': folder.name, 'stato': 'correzione_salvata', 'revisione': len(previous)}
 
 
-def build(folder, manifest, config, args):
-    cf = manifest['cf']
-    if not cf:
+def check_visit_documents(folder, manifest, config):
+    manifest.setdefault('pdf_letti', list(manifest['pdf_accettati']))
+    shown = set(manifest['pdf_letti'])
+    manifest['until'] = dt.datetime.now().astimezone().timestamp()
+    collect(folder, manifest, config)
+    if not manifest['cf']:
         raise VisitError('CF_DA_CONFERMARE')
+    if set(manifest['pdf_accettati']) != shown:
+        manifest['dossier'] = None
+        save(folder / 'manifest.json', manifest)
+        raise VisitError('PDF_NUOVI_DA_LEGGERE')
+
+
+def build(folder, manifest, config, args):
+    if not manifest['cf']:
+        raise VisitError('CF_DA_CONFERMARE')
+    check_visit_documents(folder, manifest, config)
+    cf = manifest['cf']
     sheet = args['scheda']
     match = re.search(r'^## Nota clinica\s*\n(.*?)(?=^## |\Z)', sheet, re.M | re.S)
     note = match.group(1).strip() if match else ''
@@ -300,6 +319,8 @@ def build(folder, manifest, config, args):
 def prepare_deposit(folder, manifest, config):
     if not manifest['cf'] or not manifest['dossier']:
         raise VisitError('DOSSIER_NON_VERIFICATO')
+    if not manifest['frozen']:
+        check_visit_documents(folder, manifest, config)
     stage = regular(folder / ('dossier-' + manifest['dossier']), directory=True)
     file = regular(stage / 'estrazione-preparata.json')
     if hashlib.sha256(file.read_bytes()).hexdigest() != manifest['dossier']:
@@ -315,12 +336,24 @@ def prepare_deposit(folder, manifest, config):
     if regular(snapshot).read_bytes() != transcript.encode('utf-8'):
         raise VisitError('TRASCRIZIONE_MODIFICATA')
     verify(stage, manifest['cf'], extraction, config, transcript)
-    manifest['frozen'] = True
-    save(folder / 'manifest.json', manifest)
+    if not manifest['frozen']:
+        manifest['frozen'] = True
+        save(folder / 'manifest.json', manifest)
     proposals = [{'tipo': PROPOSALS[fact['kind']], 'fonte': source['fileName']}
                  for source in extraction['sources'] for fact in source['facts'] if fact['kind'] in PROPOSALS]
     return dict(extraction=str(file), fiscalCode=manifest['cf'],
                 transcription=str(snapshot), proposals=proposals)
+
+
+def claimed_by_other_visits(root, folder, date):
+    claimed = set()
+    for path in root.glob('*/manifest.json'):
+        regular(path.parent, directory=True)
+        if path.parent != folder:
+            row = read(path)
+            if row['date'] == date:
+                claimed.update(row['pdf_accettati'])
+    return claimed
 
 
 def run(root, config, action, args):
@@ -359,9 +392,9 @@ def run(root, config, action, args):
                 warnings.append('CF dettato non valido. Verifica l’identità del paziente.')
             if len(codes) > 1:
                 warnings.append('Più CF nel dettato. Conferma il CF del paziente.')
-            default = max((row['closed'] for row in rows), default=now.replace(hour=7, minute=0, second=0, microsecond=0).timestamp())
+            default = max((row['closed'] for row in rows), default=now.replace(hour=7 if now.hour >= 7 else 0, minute=0, second=0, microsecond=0).timestamp())
             manifest = {'id': folder.name, 'date': today, 'from': default if start is None else start, 'closed': timestamp, 'until': timestamp,
-                        'cf': cf, 'cf_origine': 'dettato valido' if cf else None, 'cf_proposto': None, 'pdf': {}, 'pdf_accettati': [],
+                        'cf': cf, 'cf_origine': 'dettato valido' if cf else None, 'cf_proposto': None, 'pdf': {}, 'pdf_accettati': [], 'pdf_letti': [],
                         'frozen': False, 'dossier': None, 'dettatoSha256': identity,
                         'avvisi': warnings}
             with (folder / 'trascrizione.txt').open('x') as output:
@@ -386,17 +419,12 @@ def run(root, config, action, args):
                 raise VisitError('CF_CONFERMATO_NON_VALIDO_O_DISCORDANTE')
             manifest.update(cf=cf, cf_origine='confermato dal medico')
         manifest.update(until=timestamp, dossier=None)
-    claimed = set()
-    for path in root.glob('*/manifest.json'):
-        regular(path.parent, directory=True)
-        if path.parent != folder:
-            row = read(path)
-            if row['date'] == manifest['date']:
-                claimed.update(row['pdf_accettati'])
-    collect(folder, manifest, Path(config['downloads']), claimed, config)
+    collect(folder, manifest, config)
+    result = view(folder, manifest)
     manifest['raccolta_completa'] = True
+    manifest['pdf_letti'] = list(manifest['pdf_accettati'])
     save(folder / 'manifest.json', manifest)
-    return view(folder, manifest)
+    return result
 
 
 os.umask(0o077)

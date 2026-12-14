@@ -79,7 +79,7 @@ export default function AgentSettingsPage() {
     const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
     const [localKit, setLocalKit] = useState<AgentLocalKitStatus | null>(null);
     const [localKitContextCount, setLocalKitContextCount] = useState<number | null>(null);
-    const [kitPathDraft, setKitPathDraft] = useState('');
+    const [kitPathDraft, setKitPathDraft] = useState<string | null>(null);
     const [localKitConfirming, setLocalKitConfirming] = useState(false);
     const localKitPinEntry = useConfirmationPin('numeric');
     const { pin: localKitPin, setPin: setLocalKitPin } = localKitPinEntry;
@@ -116,7 +116,6 @@ export default function AgentSettingsPage() {
         setRegistrations(await clients.json());
         const nextKit = await kitResponse.json() as AgentLocalKitStatus;
         setLocalKit(nextKit);
-        setKitPathDraft(nextKit.kitPath);
         if (contextResponse.ok) {
             const contextPayload = await contextResponse.json() as { count?: unknown };
             setLocalKitContextCount(typeof contextPayload?.count === 'number' ? contextPayload.count : null);
@@ -172,6 +171,7 @@ export default function AgentSettingsPage() {
         : localKitActive && localKit.expiresAt
             ? `Collegato · attivo ${formatMandateExpiry(localKit.expiresAt, readAt)}`
             : 'Collegato · mandato da rinnovare';
+    const kitPathValue = kitPathDraft ?? localKit?.kitPath ?? '';
     const hideKitOutcome = contextUnavailable && outcome?.text === CONTEXT_UNAVAILABLE_MESSAGE;
     return <section aria-labelledby="agenti-title" className="grid min-w-0 gap-[10px]">
         <header className="flex flex-wrap items-center justify-between gap-2 px-1.5">
@@ -195,11 +195,7 @@ export default function AgentSettingsPage() {
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                         <h3 id="codex-ambulatorio-title" className="[font:var(--type-record-island)]">Codex · Ambulatorio</h3>
-                        {localKit !== null && !localKitCleanupPending ? (
-                            <span className={localKitActive ? surface.pillSuccess : localKitConnected ? surface.pillWarning : surface.pillNeutral}>
-                                {localKitActive ? 'Attivo' : localKitConnected ? 'Da rinnovare' : 'Non collegato'}
-                            </span>
-                        ) : null}
+                        {localKitConnected ? localKitActive ? <span className={surface.pillSuccess}>Attivo</span> : <span className={surface.pillWarning}>Da rinnovare</span> : null}
                     </div>
                     <p>{localKitStatusText}</p>
                     {localKitConnected ? (
@@ -273,7 +269,7 @@ export default function AgentSettingsPage() {
                                 ...keys,
                             },
                         };
-                        if (kitPathDraft.trim()) payload.kitPath = kitPathDraft.trim();
+                        if (kitPathValue.trim()) payload.kitPath = kitPathValue.trim();
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'POST',
                             headers: { ...localKitPinEntry.headers, 'Content-Type': 'application/json' },
@@ -340,14 +336,16 @@ export default function AgentSettingsPage() {
                 <summary className="cursor-pointer font-semibold">Cartella del kit</summary>
                 <form className="mt-3 space-y-3" onSubmit={event => {
                     event.preventDefault();
+                    const sent = kitPathValue;
                     void run('kit:path', async () => {
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ kitPath: kitPathDraft.trim() }),
+                            body: JSON.stringify({ kitPath: sent.trim() }),
                         });
                         if (!response.ok) throw new Error(await readFailureMessage(response));
                         await refresh();
+                        setKitPathDraft(current => current === sent ? null : current);
                         return 'Percorso salvato.';
                     });
                 }}>
@@ -356,13 +354,13 @@ export default function AgentSettingsPage() {
                         <input
                             className={SETTINGS_INPUT_CLASS}
                             type="text"
-                            value={kitPathDraft}
+                            value={kitPathValue}
                             placeholder={localKit?.kitPath ?? '/Users/<utente>/Antigravity/mf-ambulatorio-kit'}
                             onChange={event => setKitPathDraft(event.target.value)}
                         />
                     </label>
                     {localKitConnected ? <p>Scollega Codex per cambiare cartella.</p> : null}
-                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathDraft.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
+                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathValue.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
                 </form>
             </details>
         </section>

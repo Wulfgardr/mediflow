@@ -16,7 +16,7 @@ import { agentBytes, openAgentItem } from '../../../lib/agent-cassette-crypto';
 import { decryptData } from '../../../lib/security/security';
 import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { createAgentMandateStore } from '../../../lib/agent-mandate-store';
-import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
+import { AgentCassetteDenied, readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
 import { reviewAgentFact } from '../../../lib/agent-visit-facts';
 
 const cf = 'CF_TEST_00000001', sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
@@ -35,7 +35,8 @@ async function fixture(model: 'local' | 'openai' = 'local') {
     const transcription = path.join(files, 'trascrizione.txt'); fs.writeFileSync(transcription, 'Trascrizione sintetica della visita ' + sentinel);
     const file = path.join(files, 'estrazione-preparata.json'); fs.writeFileSync(file, JSON.stringify(extraction));
     const bodies: string[] = [], events: string[] = [];
-    let afterNote: (() => void) | undefined;
+    let closingOverride: Record<string, unknown> = {};
+    let afterNote: (() => void | Promise<void>) | undefined;
     let drop = false, denied = false, operations = f.principal.operations, pulls = 0;
     const longToken = 'mfr_' + 'X'.repeat(43), confirmationRef = randomUUID();
     const server = http.createServer(async (request, response) => {
@@ -88,17 +89,18 @@ async function fixture(model: 'local' | 'openai' = 'local') {
             const receipt = f.run(() => body.operation === 'visita.apri' ? f.store.open(f.principal, body.visitId, body.anchor, body.replaces)
                 : body.operation === 'visita.chiudi' ? f.store.close(f.principal, body.visitId, body.expectedRevision)
                     : f.store.add(f.principal, body.visitId, body.expectedRevision, body.item));
-            if (body.operation === 'visita.nota') afterNote?.();
+            if (body.operation === 'visita.nota') await afterNote?.();
             if (drop && body.operation === 'visita.nota') { drop = false; response.destroy(); return; }
-            response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ receipt }));
-        } catch { response.writeHead(409, { 'Content-Type': 'application/json' }).end('{}'); }
+            const sent = body.operation === 'visita.chiudi' ? { ...receipt, ...closingOverride } : receipt;
+            response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ receipt: sent }));
+        } catch (error) { response.writeHead(error instanceof AgentCassetteDenied ? error.status : 409, { 'Content-Type': 'application/json' }).end('{}'); }
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
     saveAgentCredential(credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin });
-    return { ...f, longToken, pulls: () => pulls,
+    return { ...f, longToken, onClose: (change: Record<string, unknown>) => { closingOverride = change; }, pulls: () => pulls,
         installRegistration: () => saveAgentRegistration(credentials, { agentRef: f.principal.agentRef, origin, token: longToken }),
-        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void) => { afterNote = action; }, drop: () => { drop = true; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: () => { operations = ['visita.apri', 'visita.nota', 'visita.chiudi']; },
+        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void | Promise<void>) => { afterNote = action; }, drop: () => { drop = true; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: () => { operations = ['visita.apri', 'visita.nota', 'visita.chiudi']; },
         async cleanup() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); f.database.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 async function cli(args: string[], data: string, environment: Partial<NodeJS.ProcessEnv> = {}, input?: string) {
@@ -112,6 +114,25 @@ async function cli(args: string[], data: string, environment: Partial<NodeJS.Pro
     const code = await new Promise<number | null>(resolve => child.once('close', resolve)); clearTimeout(timeout);
     return { code, stdout, stderr };
 }
+test('a malformed close response never confirms a partial deposit and the same plan can be resumed', async () => {
+    const f = await fixture();
+    try {
+        for (const change of [{ status: 'open' }, { status: ['closed'] }, { revision: 7 }, { mandateRef: randomUUID() }, { visitId: randomUUID() }, { modelProvider: ['local'] },
+            { modelProvider: 'openai' }, { allowsClinicalEgress: true }, { itemCount: 1 }, { agentRef: randomUUID() }]) {
+            const id = randomUUID();
+            f.onClose(change);
+            await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id),
+                (error: unknown) => error instanceof AgentClientError && error.code === 'AGENT_HTTP_UNAVAILABLE' && error.visitId === id);
+            f.onClose({});
+            const receipt = await resumeAgentVisit(f.credentials, f.principal.agentRef, id);
+            assert.equal(receipt.visitId, id);
+            assert.equal(receipt.status, 'closed');
+            assert.equal(receipt.itemCount, 6);
+            assert.equal(f.rows().filter(entry => entry.id === id).length, 1);
+        }
+    } finally { await f.cleanup(); }
+});
+
 test('the real CLI reuses the kit extraction and deposits separate encrypted PDF, note and structured proposals without a cookie', async () => {
     const f = await fixture();
     try {
@@ -212,7 +233,7 @@ test('lost response after a committed element resumes the immutable encrypted pl
         assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId), receipt);
         assert.equal(f.database.prepare('SELECT count(*) FROM audit_events').pluck().get(), count);
         assert.deepEqual(fs.readFileSync(path.join(f.credentials, 'visit-' + visitId + '.json')), snapshot);
-        assert.equal(f.events.filter(value => value === 'visita.nota').length, 2);
+        assert.equal(f.events.filter(value => value === 'visita.nota').length, 3);
     } finally { await f.cleanup(); }
 });
 for (const mutation of ['hash', 'foreign-patient', 'unsupported-fact', 'symlink', 'scope'] as const) test(`${mutation} is refused before the first deposit POST`, async () => {
@@ -251,6 +272,63 @@ test('preparation keeps each source hash and rejects a note converted from a str
     } finally { await f.cleanup(); }
 });
 
+test('overlapping deposits verify the same encrypted items and close only once', async () => {
+    const f = await fixture(), id = randomUUID();
+    try {
+        const deposit = () => prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+        f.deny();
+        await assert.rejects(deposit(), /AGENT_ACCESS_DENIED/);
+        f.allow();
+        renew(f);
+        let completed: Awaited<ReturnType<typeof deposit>> | undefined;
+        f.afterNote(async () => {
+            f.afterNote(() => undefined);
+            completed = await deposit();
+        });
+        assert.deepEqual(await deposit(), completed);
+        assert.equal(f.rows().length, 1);
+        assert.equal(f.events.filter(op => op === 'visita.chiudi').length, 1);
+    } finally { await f.cleanup(); }
+});
+
+test('a shortened plan cannot close a partially deposited visit', async () => {
+    const f = await fixture(), id = randomUUID();
+    try {
+        f.drop();
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id), /AGENT_HTTP_UNAVAILABLE/);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const plan = JSON.parse(original.toString());
+        plan.items.length = 2;
+        fs.writeFileSync(file, JSON.stringify(plan));
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), /AGENT_STATE_INVALID/);
+        assert.ok(!f.events.includes('visita.chiudi'));
+        fs.writeFileSync(file, original);
+        assert.equal((await resumeAgentVisit(f.credentials, f.principal.agentRef, id)).itemCount, 6);
+    } finally { await f.cleanup(); }
+});
+
+test('a closed receipt requires the requested visit and every saved item, including its ciphertext', async () => {
+    const f = await fixture(), id = randomUUID(), other = randomUUID();
+    try {
+        const receipt = await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const archived = f.rows();
+        fs.writeFileSync(path.join(f.credentials, 'visit-' + other + '.json'), original, { mode: 0o600 });
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, other), /AGENT_STATE_INVALID/);
+        const plan = JSON.parse(original.toString());
+        delete plan.checksum;
+        const [pdf, note, therapy] = plan.items;
+        for (const items of [plan.items.slice(1), [{ ...pdf, id: randomUUID() }, ...plan.items.slice(1)],
+            [pdf, { ...note, envelope: therapy.envelope, byteLength: therapy.byteLength }, ...plan.items.slice(2)]]) {
+            fs.writeFileSync(file, JSON.stringify({ ...plan, items }));
+            await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), AgentClientError);
+            assert.deepEqual(f.rows(), archived);
+        }
+        fs.writeFileSync(file, original);
+        assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, id), receipt);
+    } finally { await f.cleanup(); }
+});
+
 test('repeating the same explicit visit command reuses the original envelopes and rejects changed prepared input', async () => {
     const f = await fixture(), visitId = randomUUID();
     try {
@@ -266,6 +344,40 @@ test('repeating the same explicit visit command reuses the original envelopes an
     } finally { await f.cleanup(); }
 });
 
+function renew(f: Awaited<ReturnType<typeof fixture>>) {
+    const nextMandate = createAgentMandateStore(f.database, () => f.mandate.createdAt).create({
+        id: randomUUID(),
+        durationMs: MANDATE_MAX_DURATION_MS,
+        operations: [...AGENT_OPERATIONS],
+        provider: 'local',
+        allowsClinicalEgress: false,
+        publicKey: f.mandate.publicKey,
+        wrappedPrivateKey: f.mandate.wrappedPrivateKey,
+    }, f.mandate.actorRef, f.mandate.archiveGeneration);
+    f.principal.mandateRef = nextMandate.id;
+    f.mandate.id = nextMandate.id;
+    saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: nextMandate.id, token: f.token, expiresAt: nextMandate.expiresAt, origin: f.origin });
+    return nextMandate;
+}
+
+test('a renewal after the first committed items preserves the original plan and reports the blocked visit', async () => {
+    const f = await fixture(), id = randomUUID();
+    const deposit = () => prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+    try {
+        f.drop();
+        await assert.rejects(deposit(), /AGENT_HTTP_UNAVAILABLE/);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const archived = f.rows();
+        renew(f);
+        const blocked = { code: 'AGENT_STATE_INVALID', status: 409, visitId: id };
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), blocked);
+        await assert.rejects(deposit(), blocked);
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), blocked);
+        assert.deepEqual(fs.readFileSync(file), original);
+        assert.deepEqual(f.rows(), archived);
+    } finally { await f.cleanup(); }
+});
+
 test('retrying the same visit after mandate renewal re-seals identical inputs for the new mandate while still rejecting changed inputs', async () => {
     const f = await fixture(), visitId = randomUUID();
     try {
@@ -273,21 +385,16 @@ test('retrying the same visit after mandate renewal re-seals identical inputs fo
         await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), error => {
             return error instanceof AgentClientError && error.code === 'AGENT_ACCESS_DENIED';
         });
-        assert.ok(fs.existsSync(path.join(f.credentials, 'visit-' + visitId + '.json')));
-        const nextMandate = createAgentMandateStore(f.database, () => f.mandate.createdAt).create({
-            id: randomUUID(),
-            durationMs: MANDATE_MAX_DURATION_MS,
-            operations: [...AGENT_OPERATIONS],
-            provider: 'local',
-            allowsClinicalEgress: false,
-            publicKey: f.mandate.publicKey,
-            wrappedPrivateKey: f.mandate.wrappedPrivateKey,
-        }, f.mandate.actorRef, f.mandate.archiveGeneration);
-        f.principal.mandateRef = nextMandate.id;
-        f.mandate.id = nextMandate.id;
-        saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: nextMandate.id, token: f.token, expiresAt: nextMandate.expiresAt, origin: f.origin });
+        const original = path.join(f.credentials, 'visit-' + visitId + '.json');
+        const bytes = fs.readFileSync(original);
+        const nextMandate = renew(f);
         f.allow();
-        const deposited = await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId);
+        f.drop();
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), /AGENT_HTTP_UNAVAILABLE/);
+        assert.deepEqual(fs.readFileSync(original), bytes);
+        const deposited = await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId);
+        assert.deepEqual(await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), deposited);
+        assert.equal(f.rows().length, 1);
         assert.equal(deposited.status, 'closed');
         assert.equal(deposited.mandateRef, nextMandate.id);
         f.extraction.preparedAt = '2026-11-18T10:00:00Z';
