@@ -61,10 +61,11 @@ test('the visit worker returns only the last four characters of a proposed tax c
             const folder = path.join(root, visit.id);
             fs.mkdirSync(folder, { mode: 0o700 });
             fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ ...visit, date, from: 0, closed: 0, until: 0,
-                pdf: {}, pdf_accettati: [], frozen: false, dossier: null, raccolta_completa: true, avvisi: [],
+                pdf: visit.cf_proposto ? { ['a'.repeat(64)]: { patients: [proposed], doctors: [] } } : {},
+                pdf_accettati: [], frozen: false, dossier: null, raccolta_completa: true, avvisi: [],
                 dettatoSha256: createHash('sha256').update(text).digest('hex') }), { mode: 0o600 });
             const result = spawnSync('python3', ['-I', '-B', 'plugins/mediflow-ambulatorio/visit.py'], {
-                input: JSON.stringify({ root, config: {}, action: 'acquire', args: { dettato: text, visitId: visit.id } }), encoding: 'utf8',
+                input: JSON.stringify({ root, config: { physicianCodes: [] }, action: 'acquire', args: { dettato: text, visitId: visit.id } }), encoding: 'utf8',
             });
             assert.equal(result.status, 0, result.stderr);
             const response = JSON.parse(result.stdout);
@@ -101,11 +102,16 @@ test('the configured plugin folder links from MediFlow and keeps the link and it
         assert.equal(validateKitCredentialsDirectory(kit, deposito), path.join(physical, 'credenziali'));
 
         const agentRef = randomUUID();
-        writeLocalKitCredentials(kit, { agentRef } as never, { agentRef } as never, 'a'.repeat(64));
+        const origin = 'http://127.0.0.1:65530';
+        writeLocalKitCredentials(kit,
+            { agentRef, origin, token: 'mfa_' + 't'.repeat(43), mandateRef: randomUUID(), expiresAt: Date.now() + 60_000 },
+            { agentRef, origin, token: 'mfr_' + 'r'.repeat(43) }, 'a'.repeat(64));
+        const linkedFile = fs.statSync(manifest).ino;
         const linked = () => [fs.readFileSync(manifest, 'utf8'), fs.readFileSync(path.join(kit, 'config.json'), 'utf8'), fs.readdirSync(path.join(kit, 'credenziali')).sort()];
         const again = configure('http://127.0.0.1:65530');
         assert.equal(again.status, 0, again.stderr);
         assert.equal(readDepositoJson(kit).agente, agentRef);
+        assert.equal(fs.statSync(manifest).ino, linkedFile);
         const before = linked();
         const linkedDeposito = fs.readFileSync(manifest, 'utf8');
         assert.equal(configure('http://127.0.0.1:65531').status, 1);
@@ -114,6 +120,18 @@ test('the configured plugin folder links from MediFlow and keeps the link and it
         assert.equal(configure('http://127.0.0.1:65530').status, 1);
         assert.equal(fs.readFileSync(manifest, 'utf8'), '{');
         fs.writeFileSync(manifest, linkedDeposito);
+        fs.chmodSync(manifest, 0o644);
+        assert.equal(configure(origin).status, 1);
+        fs.chmodSync(manifest, 0o600);
+        const alias = path.join(kit, 'alias.json');
+        fs.linkSync(manifest, alias);
+        assert.equal(configure(origin).status, 1);
+        fs.unlinkSync(manifest);
+        fs.symlinkSync(alias, manifest);
+        assert.equal(configure(origin).status, 1);
+        fs.unlinkSync(manifest);
+        fs.renameSync(alias, manifest);
+        assert.deepEqual(linked(), before);
 
         removeLocalKitCredentials(kit, agentRef);
         assert.equal(configure('http://127.0.0.1:65531').status, 0);

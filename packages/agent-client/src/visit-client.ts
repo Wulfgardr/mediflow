@@ -2,7 +2,7 @@ import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { readAgentCredential, type AgentCredential } from './credentials';
+import { readAgentCredential } from './credentials';
 import { sealAgentItemNode } from './cassette-crypto';
 import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, statePath, withCurrentAgentCredential } from './agent-link';
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
@@ -27,8 +27,8 @@ function readSource(file: string, max: number): Buffer {
     let fd: number | undefined;
     try {
         const original = fs.lstatSync(file);
-        if (original.isSymbolicLink()) throw invalid();
-        fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+        if (!original.isFile()) throw invalid();
+        fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
         const stat = fs.fstatSync(fd);
         if (stat.dev !== original.dev || stat.ino !== original.ino || !stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > max) throw invalid();
         const bytes = fs.readFileSync(fd);
@@ -88,6 +88,10 @@ const planDigest = (plan: AgentVisitPlan) => sha(JSON.stringify([
 ]));
 const storedPlan = planSchema.safeExtend({ checksum: digest.optional() });
 const blocked = (visitId: string) => new AgentClientError('AGENT_STATE_INVALID', 409, visitId);
+export class AgentVisitOpenedUnderPreviousMandate extends AgentClientError {
+    constructor(visitId: string) { super('AGENT_STATE_INVALID', 409, visitId); }
+}
+type AgentVisitContext = Awaited<ReturnType<typeof loadAgentVisitContext>>;
 function savedPlan(directory: string, visitId: string, kind: 'visit' | 'renewal', candidate?: AgentVisitPlan) {
     if (candidate) {
         try { createState(directory, kind, visitId, { ...candidate, checksum: planDigest(candidate) }); return candidate; }
@@ -101,14 +105,20 @@ function savedPlan(directory: string, visitId: string, kind: 'visit' | 'renewal'
     } catch { throw blocked(visitId); }
 }
 
-async function depositAgentVisit(directory: string, access: AgentCredential, visitId: string, signal?: AbortSignal, candidate?: AgentVisitPlan) {
-    const original = savedPlan(directory, visitId, 'visit', candidate);
+async function depositAgentVisit(directory: string, agent: string | AgentVisitContext, visitId: string, signal?: AbortSignal, candidate?: AgentVisitPlan) {
+    const access = typeof agent === 'string' ? readAgentCredential(directory, agent) : agent.access;
+    if (!access) throw new AgentClientError('AGENT_ACCESS_DENIED', 401, visitId);
+    const context = typeof agent === 'string' ? undefined : agent;
+    const input = candidate ?? savedPlan(directory, visitId, 'visit');
+    const permits = (plan: AgentVisitPlan) => !context || ['visita.apri', 'visita.chiudi', ...plan.items.map(item => AGENT_ITEM_OPERATION[item.kind])].every(operation => context.operations.includes(operation));
+    if (!permits(input)) throw new AgentClientError('AGENT_ACCESS_DENIED', 403, visitId);
+    const original = candidate ? savedPlan(directory, visitId, 'visit', candidate) : input;
     const renewal = original.mandateRef !== access.mandateRef;
     const matches = (other: AgentVisitPlan) => other.agentRef === original.agentRef && other.replaces === original.replaces
         && other.contentFingerprint === original.contentFingerprint;
     if (original.agentRef !== access.agentRef || renewal && (!original.contentFingerprint || candidate && !matches(candidate))) throw blocked(visitId);
     const plan = renewal ? savedPlan(directory, visitId, 'renewal', candidate) : original;
-    if (!matches(plan) || plan.mandateRef !== access.mandateRef
+    if (!matches(plan) || plan.mandateRef !== access.mandateRef || !permits(plan)
         || candidate && (plan.inputFingerprint !== candidate.inputFingerprint || plan.replaces !== candidate.replaces)) throw blocked(visitId);
     const count = plan.items.length;
     const expected = z.object({
@@ -122,8 +132,9 @@ async function depositAgentVisit(directory: string, access: AgentCredential, vis
         const value = await agentRequest(access.origin, '/api/agent/v1/visits', 'Bearer ' + access.token, payload, signal);
         const result = expected.safeParse(value.receipt);
         if (!result.success || result.data.itemCount < minimum) throw unavailable();
-        if (previous && (result.data.revision < previous.revision || result.data.modelProvider !== previous.modelProvider
-            || result.data.allowsClinicalEgress !== previous.allowsClinicalEgress)) throw unavailable();
+        const policy = previous ?? context;
+        if (previous && result.data.revision < previous.revision) throw unavailable();
+        if (policy && (result.data.modelProvider !== policy.modelProvider || result.data.allowsClinicalEgress !== policy.allowsClinicalEgress)) throw unavailable();
         return result.data;
     };
     try {
@@ -136,21 +147,21 @@ async function depositAgentVisit(directory: string, access: AgentCredential, vis
         return receipt;
     } catch (error) {
         if (!(error instanceof AgentClientError)) throw unavailable();
-        if (renewal && error.status === 404) throw blocked(visitId);
+        if (renewal && !plan.replaces && error.status === 404) throw new AgentVisitOpenedUnderPreviousMandate(visitId);
         const conflict = plan.replaces && (error.status === 404 || error.status === 409);
         throw new AgentClientError(conflict ? 'AGENT_REPLACEMENT_CONFLICT' : error.code, error.status, visitId);
     }
 }
-export async function prepareAndDepositAgentVisit(directory: string, agentRef: string, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
-    const { access, publicKey, operations } = await loadAgentVisitContext(directory, agentRef, signal);
-    const plan = prepareAgentVisit(publicKey, agentRef, access.mandateRef, extraction, fiscalCode, transcription, visitId, replaces);
-    if (!['visita.apri', 'visita.chiudi', ...plan.items.map(item => AGENT_ITEM_OPERATION[item.kind])].every(operation => operations.includes(operation))) throw new AgentClientError('AGENT_ACCESS_DENIED', 403);
-    return depositAgentVisit(directory, access, plan.visitId, signal, plan);
+export async function depositPreparedAgentVisit(directory: string, context: AgentVisitContext, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
+    const { access, publicKey } = context;
+    const plan = prepareAgentVisit(publicKey, access.agentRef, access.mandateRef, extraction, fiscalCode, transcription, visitId, replaces);
+    return depositAgentVisit(directory, context, plan.visitId, signal, plan);
 }
-export async function resumeAgentVisit(directory: string, agentRef: string, visitId: string, signal?: AbortSignal) {
-    const access = readAgentCredential(directory, agentRef);
-    if (!access) throw new AgentClientError('AGENT_ACCESS_DENIED', 401, visitId);
-    return depositAgentVisit(directory, access, visitId, signal);
+export async function prepareAndDepositAgentVisit(directory: string, agentRef: string, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
+    return depositPreparedAgentVisit(directory, await loadAgentVisitContext(directory, agentRef, signal), extraction, fiscalCode, transcription, visitId, signal, replaces);
+}
+export function resumeAgentVisit(directory: string, agent: string | AgentVisitContext, visitId: string, signal?: AbortSignal) {
+    return depositAgentVisit(directory, agent, visitId, signal);
 }
 
 export function resumeAgentReference(directory: string, visitId: string): string | undefined {
