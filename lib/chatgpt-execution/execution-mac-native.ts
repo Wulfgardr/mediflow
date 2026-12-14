@@ -9,7 +9,7 @@ import { macDigest, readPinnedMacFile } from './execution-mac-config';
 import { MacOwnerSequence, parseMacOwnerFrame } from './execution-mac-state';
 
 // Updated only with the complete reviewed native source, never from caller JSON.
-export const MAC_NATIVE_SOURCE = Object.freeze({ bytes: 24934, sha256: 'f0b4c112f48963ba4dfa96c28eec0bb8ea4b4485fb07328f0e31bc84cbf17249' });
+export const MAC_NATIVE_SOURCE = Object.freeze({ bytes: 25442, sha256: '93783d2164bd1840274bf077cf34a6dd9c8c49b16a769d31019b2f686b3c9d32' });
 export class MacNativeBuildError extends ExecutionError {
     constructor(readonly drainUnconfirmed: boolean) { super('unqualified_boundary'); }
 }
@@ -63,19 +63,18 @@ export function launchMacCustodian(root: string, nonce: string, mode: 'probe' | 
     if (!(inheritedChannel instanceof Duplex)) { child.stdin.destroy(); throw new ExecutionError('unqualified_boundary'); }
     const channel: Duplex = inheritedChannel;
     const sequence = new MacOwnerSequence();
-    let buffer = '', closing = false, startedSettled = false;
-    let resolveStart!: () => void, rejectStart!: (error: ExecutionError) => void, resolveFinish!: () => void;
-    const started = new Promise<void>((resolve, reject) => { resolveStart = resolve; rejectStart = reject; });
+    let buffer = '', closing = false;
+    const { promise: started, resolve: resolveStart, reject: rejectStart } = Promise.withResolvers<void>();
     // Errors before an awaiting caller reaches this promise must not go unhandled.
     void started.catch(() => undefined);
-    const finished = new Promise<void>(resolve => { resolveFinish = resolve; });
+    const { promise: finished, resolve: resolveFinish } = Promise.withResolvers<void>();
     function command(value: 'P\n' | 'C\n') {
         if (!channel.destroyed && channel.writable) channel.write(value, error => { if (error && !closing) failure(); });
     }
     function close() { if (closing) return; closing = true; clearInterval(heartbeat); command('C\n'); }
     function failure(protocolInvalid = false) {
         sequence.invalidate(protocolInvalid);
-        if (!startedSettled) { startedSettled = true; rejectStart(new ExecutionError('unqualified_boundary')); }
+        rejectStart(new ExecutionError('unqualified_boundary'));
         close(); try { onFailure(); } catch { /* Failure observers cannot restore custody. */ }
     }
     channel.on('data', (chunk: Buffer) => {
@@ -86,8 +85,9 @@ export function launchMacCustodian(root: string, nonce: string, mode: 'probe' | 
             while ((end = buffer.indexOf('\n')) >= 0) {
                 const frame = parseMacOwnerFrame(buffer.slice(0, end), nonce); buffer = buffer.slice(end + 1);
                 sequence.accept(frame, performance.now());
+                if (frame.kind === 'STOP') channel.end();
                 if (frame.kind === 'ERROR' || frame.kind === 'STOP' && frame.detail >= 2) failure();
-                if (!startedSettled && sequence.started) { startedSettled = true; resolveStart(); }
+                if (frame.kind === 'START' && sequence.started) resolveStart();
             }
             if (Buffer.byteLength(buffer) > 160) fail();
         } catch { failure(true); }
@@ -108,7 +108,6 @@ export function launchMacCustodian(root: string, nonce: string, mode: 'probe' | 
     child.once('close', (code, signal) => {
         clearInterval(heartbeat); sequence.exited(code, signal);
         if (sequence.failed) failure();
-        if (!startedSettled) { startedSettled = true; rejectStart(new ExecutionError('unqualified_boundary')); }
         resolveFinish();
     });
     child.stderr.resume(); // No retention/logging of potential auth prose.
