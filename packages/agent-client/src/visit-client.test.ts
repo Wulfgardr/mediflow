@@ -311,6 +311,9 @@ test('retrying the same visit after mandate renewal re-seals identical inputs fo
         });
         const original = path.join(f.credentials, 'visit-' + visitId + '.json');
         const bytes = fs.readFileSync(original);
+        renew(f);
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), /AGENT_ACCESS_DENIED/);
+        assert.equal(f.rows().length, 0);
         const nextMandate = renew(f);
         f.allow();
         f.drop();
@@ -754,6 +757,39 @@ test('Ambulatorio deposita dopo il rinnovo la stessa visita mai aperta col manda
         assert.equal(f.contexts() - contexts, 1);
         assert.deepEqual(await f.send('mediflow_riprendi_visita', { visitId }), receipt);
         assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), receipt);
+        assert.deepEqual(fs.readFileSync(plan), original);
+        assert.equal(f.rows().length, 1);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio conserva ogni piano dopo due rinnovi e chiude solo la visita mai aperta', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId, plan } = await verifiedAmbulatorioVisit(f);
+        const deposit = () => f.send('mediflow_deposita_visita', { visitId });
+        const resume = () => f.send('mediflow_riprendi_visita', { visitId });
+        const renewals = () => fs.readdirSync(f.credentials).filter(name => name.startsWith('renewal-'));
+        f.deny();
+        assert.equal((await deposit()).error, 'AGENT_ACCESS_DENIED');
+        const original = fs.readFileSync(plan);
+        const second = renew(f, 'openai');
+        assert.equal((await deposit()).error, 'AGENT_ACCESS_DENIED');
+        assert.equal(renewals().length, 1);
+        const file = path.join(f.credentials, renewals()[0] ?? '');
+        const intermediate = fs.readFileSync(file);
+        assert.equal(JSON.parse(intermediate.toString()).mandateRef, second.id);
+        assert.equal(f.rows().length, 0);
+        const third = renew(f, 'openai');
+        f.allow();
+        assert.deepEqual(await resume(), { error: 'AGENT_STATE_INVALID', status: 409, visitId });
+        const receipt = await deposit();
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.equal(receipt.mandateRef, third.id);
+        assert.equal(receipt.visitId, visitId);
+        assert.deepEqual(await resume(), receipt);
+        assert.deepEqual(await deposit(), receipt);
+        assert.equal(renewals().length, 2);
+        assert.deepEqual(fs.readFileSync(file), intermediate);
         assert.deepEqual(fs.readFileSync(plan), original);
         assert.equal(f.rows().length, 1);
     } finally { await f.dispose(); }

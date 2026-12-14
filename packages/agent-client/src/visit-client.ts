@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { readAgentCredential } from './credentials';
 import { sealAgentItemNode } from './cassette-crypto';
-import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, statePath, withCurrentAgentCredential } from './agent-link';
+import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, statePath, withCurrentAgentCredential, type VisitPlanKey } from './agent-link';
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
 import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope } from '../../../lib/agent-cassette-crypto';
 import { parsePreparedExtraction, DOSSIER_PREPARED_MAX_BYTES } from '../../../lib/domain/documents/dossier-prepared';
@@ -92,7 +92,7 @@ export class AgentVisitOpenedUnderPreviousMandate extends AgentClientError {
     constructor(visitId: string) { super('AGENT_STATE_INVALID', 409, visitId); }
 }
 type AgentVisitContext = Awaited<ReturnType<typeof loadAgentVisitContext>>;
-function savedPlan(directory: string, visitId: string, kind: 'visit' | 'renewal', candidate?: AgentVisitPlan) {
+function savedPlan(directory: string, visitId: string, kind: VisitPlanKey, candidate?: AgentVisitPlan) {
     if (candidate) {
         try { createState(directory, kind, visitId, { ...candidate, checksum: planDigest(candidate) }); return candidate; }
         catch (error) { if (!fs.existsSync(statePath(directory, kind, visitId))) throw error; }
@@ -117,7 +117,7 @@ async function depositAgentVisit(directory: string, agent: string | AgentVisitCo
     const matches = (other: AgentVisitPlan) => other.agentRef === original.agentRef && other.replaces === original.replaces
         && other.contentFingerprint === original.contentFingerprint;
     if (original.agentRef !== access.agentRef || renewal && (!original.contentFingerprint || candidate && !matches(candidate))) throw blocked(visitId);
-    const plan = renewal ? savedPlan(directory, visitId, 'renewal', candidate) : original;
+    const plan = renewal ? savedPlan(directory, visitId, { renewal: access.mandateRef }, candidate) : original;
     if (!matches(plan) || plan.mandateRef !== access.mandateRef || !permits(plan)
         || candidate && (plan.inputFingerprint !== candidate.inputFingerprint || plan.replaces !== candidate.replaces)) throw blocked(visitId);
     const count = plan.items.length;
