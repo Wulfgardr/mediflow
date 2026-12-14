@@ -51,10 +51,11 @@ export function agentRequest(origin: string, endpoint: '/api/agent/v1/desktop-ch
         if (payload) request.end(payload); else request.end();
     });
 }
-type StateKind = 'pairing' | 'visit' | 'renewal';
+export type VisitPlanKey = 'visit' | { renewal: string };
+type StateKind = 'pairing' | VisitPlanKey;
 export function statePath(directory: string, kind: StateKind, id: string): string {
-    if (!isAgentId(id)) throw invalid();
-    return path.join(agentPrivateDirectory(directory), `${kind}-${id}.json`);
+    if (!isAgentId(id) || typeof kind !== 'string' && !isAgentId(kind.renewal)) throw invalid();
+    return path.join(agentPrivateDirectory(directory), typeof kind === 'string' ? `${kind}-${id}.json` : `renewal-${id}-${kind.renewal}.json`);
 }
 export function readState(directory: string, kind: StateKind, id: string): unknown {
     const file = statePath(directory, kind, id);
