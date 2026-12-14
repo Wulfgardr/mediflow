@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { openAgentVisit } from '../../../lib/agent-cassette-client';
+import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
+import { db } from '../../../lib/db';
+import { syntheticTaxCode } from '../../../lib/patient-identity.test-support.ts';
 import { ambulatorioFixture, cf, syntheticPdf } from './ambulatorio.test-support.ts';
 
 const syntheticSheet = (plan: string) =>
@@ -395,4 +399,58 @@ test('Ambulatorio blocca il CF che compare anche come prescrittore nello stesso 
     } finally {
         await f.dispose();
     }
+});
+
+test('Ambulatorio deposita tre visite in arrivo e conserva solo i due PDF della seconda persona, anche dopo un riavvio', {
+    skip: process.platform === 'win32',
+}, async () => {
+    const f = await ambulatorioFixture();
+    const expected = new Map<string, { patient: string; documents: string[] }>();
+    const first = syntheticTaxCode('prima'), second = syntheticTaxCode('seconda'), third = syntheticTaxCode('terza');
+    const attach = async (name: string, owner: string) => {
+        await syntheticPdf(f.files, name, ['Documento sintetico ' + name, 'Codice fiscale paziente: ' + owner]);
+        return createHash('sha256').update(fs.readFileSync(path.join(f.files, name))).digest('hex');
+    };
+    db.setKey(f.masterKey);
+    try {
+        for (const patient of [first, second, third]) {
+            const visitId = readVisitId(await f.send('mediflow_acquisisci_visita', { dettato: 'Visita sintetica. CF paziente ' + patient + '. Controllo.' }));
+            const prepare = () => f.send('mediflow_prepara_dossier', { visitId, scheda: syntheticSheet('Controllo.'), fatti: [] });
+            const documents = [];
+            if (patient === second) {
+                documents.push(await attach('promemoria.pdf', second), await attach('referto.pdf', second));
+                assert.deepEqual(await prepare(), { error: 'PDF_NUOVI_DA_LEGGERE' });
+                await f.restart();
+                assert.deepEqual(await prepare(), { error: 'PDF_NUOVI_DA_LEGGERE' });
+            }
+            if (patient === third) await attach('familiare.pdf', syntheticTaxCode('familiare'));
+            const shown = await f.send('mediflow_aggiorna_visita', { visitId });
+            assert.equal(shown.pdf_accettati.length, documents.length);
+            assert.equal(shown.pdf_esclusi, patient === third ? 1 : 0);
+            assert.equal((await prepare()).stato, 'verificato');
+            const receipt = await f.send('mediflow_deposita_visita', { visitId });
+            assert.equal(receipt.status, 'closed');
+            assert.equal(receipt.visitId, visitId);
+            assert.deepEqual(await f.send('mediflow_riprendi_visita', { visitId }), receipt);
+            expected.set(visitId, { patient, documents: documents.sort() });
+        }
+        const incoming = readAgentCassetteIndex(f.database, f.actorRef, null).visits;
+        assert.deepEqual(incoming.map(visit => visit.id).sort(), [...expected.keys()].sort());
+        assert.equal(f.rows().length, 3);
+        for (const cassette of f.rows()) {
+            const { anchor, items } = await openAgentVisit(cassette);
+            const visit = expected.get(cassette.id);
+            assert.ok(visit);
+            assert.equal(anchor.fiscalCode, visit.patient);
+            const pdfs = items.filter(item => item.kind === 'pdf');
+            assert.equal(pdfs.filter(item => item.value.name === 'nota-visita.pdf').length, 1);
+            const files = pdfs.filter(item => item.value.name !== 'nota-visita.pdf').map(({ value }) => {
+                assert.ok(typeof value.base64 === 'string');
+                return createHash('sha256').update(Buffer.from(value.base64, 'base64')).digest('hex');
+            });
+            assert.deepEqual(files.sort(), visit.documents);
+            expected.delete(cassette.id);
+        }
+        assert.equal(expected.size, 0);
+    } finally { db.setKey(null); await f.dispose(); }
 });
