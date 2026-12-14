@@ -1,28 +1,12 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import http from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { configureAmbulatorio } from './ambulatorio.ts';
-import { agentCassetteFixture } from '../../../lib/test-fixtures/agent-cassette';
-import { saveAgentCredential } from './credentials';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { ambulatorioFixture, cf, syntheticPdf } from './ambulatorio.test-support.ts';
 
-const cf = 'CF_TEST_00000001';
 const syntheticSheet = (plan: string) =>
     '## Nota clinica\nS: Motivo della visita sintetico.\nO: Rilievi non riportati.\nA: Valutazione non esplicitata.\nP: ' + plan;
-
-async function syntheticPdf(directory: string, name: string, lines: string[]) {
-    const document = await PDFDocument.create();
-    const font = await document.embedFont(StandardFonts.Helvetica);
-    const page = document.addPage();
-    lines.forEach((text, index) => page.drawText(text, { x: 50, y: 780 - 22 * index, font, size: 11 }));
-    fs.writeFileSync(path.join(directory, name), await document.save());
-}
 
 function preSevenTimeZone() {
     let offset = new Date().getUTCHours() - 3;
@@ -31,114 +15,15 @@ function preSevenTimeZone() {
     return offset >= 0 ? `SYN+${offset}` : `SYN${offset}`;
 }
 
-async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv> = {}) {
-    const f = await agentCassetteFixture(undefined, 'openai');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-visit-documents-'));
-    const files = path.join(root, 'input');
-    const home = path.join(root, 'ambulatorio');
-    fs.mkdirSync(files);
-    let drop = false;
-    const server = http.createServer(async (request, response) => {
-        if (request.headers.authorization !== 'Bearer ' + f.token) {
-            response.writeHead(401, { 'Content-Type': 'application/json' }).end('{}');
-            return;
-        }
-        if (request.url === '/api/agent/v1/context') {
-            response.writeHead(200, { 'Content-Type': 'application/json' }).end(
-                JSON.stringify({ ...f.principal, actorRef: undefined, wrappedPrivateKey: undefined }),
-            );
-            return;
-        }
-        const chunks: Buffer[] = [];
-        for await (const chunk of request) chunks.push(chunk);
-        const body = JSON.parse(Buffer.concat(chunks).toString());
-        try {
-            const receipt = f.run(() => body.operation === 'visita.apri'
-                ? f.store.open(f.principal, body.visitId, body.anchor, body.replaces)
-                : body.operation === 'visita.chiudi'
-                    ? f.store.close(f.principal, body.visitId, body.expectedRevision)
-                    : f.store.add(f.principal, body.visitId, body.expectedRevision, body.item));
-            if (drop && body.operation === 'visita.nota') {
-                drop = false;
-                response.destroy();
-                return;
-            }
-            response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ receipt }));
-        } catch {
-            response.writeHead(409, { 'Content-Type': 'application/json' }).end('{}');
-        }
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
-    configureAmbulatorio(home, path.join(home, 'config.json'), {
-        repository: process.cwd(), origin, downloads: files, physicianCodes: [],
-    });
-    const credentials = path.join(home, 'credenziali');
-    saveAgentCredential(credentials, {
-        agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin,
-    });
-    const start = path.resolve('plugins/mediflow-ambulatorio/start.mjs');
-    const launch = () => {
-        const child = spawn(process.execPath, [start], {
-            env: { ...process.env, ...environment, MEDIFLOW_AMBULATORIO_HOME: home },
-        });
-        const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
-        const replies = createInterface(child.stdout)[Symbol.asyncIterator]();
-        let sequence = 0;
-        const send = async (name: string, args: Record<string, unknown>) => {
-            const id = ++sequence;
-            child.stdin.write(JSON.stringify({
-                jsonrpc: '2.0', id, method: 'tools/call',
-                params: {
-                    name, arguments: args,
-                    _meta: {
-                        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-                        'io.modelcontextprotocol/clientCapabilities': {},
-                        'io.modelcontextprotocol/clientInfo': { name: 'synthetic-visit-documents-test', version: '1' },
-                    },
-                },
-            }) + '\n');
-            const reply = await replies.next();
-            if (reply.done) throw new Error(`Ambulatorio closed before replying to ${name}`);
-            const response = JSON.parse(reply.value);
-            assert.equal(response.id, id);
-            assert.ok(response.result, reply.value);
-            return response.result.isError
-                ? JSON.parse(response.result.content[0].text)
-                : response.result.structuredContent;
-        };
-        const stop = async () => {
-            child.stdin.end();
-            if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-            await closed;
-        };
-        return { send, stop };
-    };
-    let session = launch();
-    const deadline = setTimeout(() => { void session.stop(); }, 60000);
-    return {
-        ...f, root, files, home, credentials,
-        drop: () => { drop = true; },
-        send: (name: string, args: Record<string, unknown>) => session.send(name, args),
-        async restart() {
-            await session.stop();
-            session = launch();
-        },
-        async dispose() {
-            clearTimeout(deadline);
-            await session.stop();
-            server.closeAllConnections();
-            await new Promise<void>(resolve => server.close(() => resolve()));
-            f.database.close();
-            fs.rmSync(root, { recursive: true, force: true });
-        },
-    };
+function readVisitId(result: { visitId?: unknown }) {
+    assert.ok(typeof result.visitId === 'string');
+    return result.visitId;
 }
 
 const openVisit = async (f: Awaited<ReturnType<typeof ambulatorioFixture>>, dettato: string) => {
     const result = await f.send('mediflow_acquisisci_visita', { dettato: `Visita sintetica. CF paziente ${cf}. ${dettato}` });
     assert.equal(result.stato, 'CF stabilito');
-    return result.visitId as string;
+    return readVisitId(result);
 };
 
 test('Ambulatorio non propone il CF di un PDF già assegnato alla visita precedente e non lo conta come escluso', {
@@ -205,7 +90,7 @@ test('Ambulatorio blocca la preparazione su referto arrivato dopo il dettato anc
     try {
         const dettato = `Visita sintetica. CF paziente ${cf}. Porta un referto che sto scaricando.`;
         const acquired = await f.send('mediflow_acquisisci_visita', { dettato });
-        const visitId = acquired.visitId as string;
+        const visitId = readVisitId(acquired);
         await syntheticPdf(f.files, 'referto-durante.pdf', [
             'Codice fiscale paziente: ' + cf, 'Referto sintetico scaricato durante la visita',
         ]);
@@ -355,6 +240,158 @@ test('Ambulatorio preserva manifest esistenti senza pdf_letti o pdf_esclusi', {
         assert.equal((await prepare()).stato, 'verificato');
         const receipt = await f.send('mediflow_deposita_visita', { visitId });
         assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+    } finally {
+        await f.dispose();
+    }
+});
+
+test('Ambulatorio aggiorna suffisso e conteggio alla ripresa di una visita se un altro acquisisce il PDF, senza marcare nuovi PDF né rimuovere file', {
+    skip: process.platform === 'win32',
+}, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const cfB = 'CF_TEST_00000011';
+        const cfC = 'CF_TEST_00000040';
+        const overlapStart = new Date(Date.now() - 60_000).toISOString();
+        await syntheticPdf(f.files, 'referto-conteso-b.pdf', [
+            'Codice fiscale paziente: ' + cfB, 'Referto sintetico del paziente B',
+        ]);
+        const dettatoA = 'Visita sintetica A senza codice fiscale.';
+        const acquiredA = await f.send('mediflow_acquisisci_visita', { dettato: dettatoA });
+        const visitA = readVisitId(acquiredA);
+        assert.equal(acquiredA.stato, 'CF da confermare');
+        assert.equal(acquiredA.cf_proposto_suffisso, cfB.slice(-4));
+        assert.deepEqual(acquiredA.pdf_accettati, []);
+        const manifestPathA = path.join(f.home, 'visite', visitA, 'manifest.json');
+        const beforeClaimA = JSON.parse(fs.readFileSync(manifestPathA, 'utf8'));
+        const [digestB] = Object.keys(beforeClaimA.pdf);
+        assert.ok(digestB);
+        assert.equal(beforeClaimA.pdf_esclusi, 1);
+        assert.ok(fs.existsSync(path.join(f.home, 'visite', visitA, digestB + '.pdf')));
+
+        const acquiredB = await f.send('mediflow_acquisisci_visita', {
+            dettato: `Visita sintetica B. CF paziente ${cfB}.`,
+            inizio: overlapStart,
+        });
+        assert.equal(acquiredB.stato, 'CF stabilito');
+        assert.equal(acquiredB.pdf_accettati.length, 1);
+
+        const resumedA = await f.send('mediflow_acquisisci_visita', { dettato: dettatoA });
+        assert.equal(resumedA.visitId, visitA);
+        assert.equal(resumedA.stato, 'CF da confermare');
+        assert.equal(resumedA.cf_proposto_suffisso, null);
+        assert.equal(resumedA.pdf_esclusi, 0);
+        const afterClaimA = JSON.parse(fs.readFileSync(manifestPathA, 'utf8'));
+        assert.equal(afterClaimA.cf_proposto, null);
+        assert.equal(afterClaimA.pdf_esclusi, 0);
+        assert.ok(fs.existsSync(path.join(f.home, 'visite', visitA, digestB + '.pdf')));
+
+        await syntheticPdf(f.files, 'referto-conteso-c.pdf', [
+            'Codice fiscale paziente: ' + cfC, 'Referto sintetico del paziente C',
+        ]);
+        const confirmedA = await f.send('mediflow_aggiorna_visita', { visitId: visitA, conferma: cf });
+        assert.deepEqual(confirmedA.pdf_accettati, []);
+        assert.equal(confirmedA.pdf_esclusi, 1);
+        const withExcludedC = JSON.parse(fs.readFileSync(manifestPathA, 'utf8'));
+        const digestC = Object.keys(withExcludedC.pdf).find(digest => digest !== digestB);
+        assert.ok(digestC);
+
+        const acquiredC = await f.send('mediflow_acquisisci_visita', {
+            dettato: `Visita sintetica C. CF paziente ${cfC}.`,
+            inizio: overlapStart,
+        });
+        assert.equal(acquiredC.pdf_accettati.length, 1);
+
+        const resumedCountA = await f.send('mediflow_acquisisci_visita', { dettato: dettatoA });
+        assert.equal(resumedCountA.visitId, visitA);
+        assert.equal(resumedCountA.pdf_esclusi, 0);
+        assert.ok(fs.existsSync(path.join(f.home, 'visite', visitA, digestC + '.pdf')));
+
+        const prepareA = () => f.send('mediflow_prepara_dossier', {
+            visitId: visitA, scheda: syntheticSheet('Controllo A.'), fatti: [],
+        });
+        assert.equal((await prepareA()).stato, 'verificato');
+
+        await syntheticPdf(f.files, 'referto-tardivo-a.pdf', [
+            'Codice fiscale paziente: ' + cf, 'Referto tardivo per visita A',
+        ]);
+        const resumedLateA = await f.send('mediflow_acquisisci_visita', { dettato: dettatoA });
+        assert.equal(resumedLateA.visitId, visitA);
+        assert.deepEqual(resumedLateA.pdf_accettati, []);
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId: visitA }), { error: 'PDF_NUOVI_DA_LEGGERE' });
+        assert.deepEqual(await prepareA(), { error: 'PDF_NUOVI_DA_LEGGERE' });
+
+        const rereadA = await f.send('mediflow_aggiorna_visita', { visitId: visitA });
+        assert.equal(rereadA.pdf_accettati.length, 1);
+        assert.equal((await prepareA()).stato, 'verificato');
+        f.drop();
+        assert.equal((await f.send('mediflow_deposita_visita', { visitId: visitA })).error, 'AGENT_HTTP_UNAVAILABLE');
+        const frozenSnapshot = fs.readFileSync(manifestPathA, 'utf8');
+        const resumedFrozenA = await f.send('mediflow_acquisisci_visita', { dettato: dettatoA });
+        assert.equal(resumedFrozenA.visitId, visitA);
+        assert.equal(resumedFrozenA.pdf_accettati.length, 1);
+        assert.equal(fs.readFileSync(manifestPathA, 'utf8'), frozenSnapshot);
+    } finally {
+        await f.dispose();
+    }
+});
+
+test('Ambulatorio non scrive il manifest se la lettura in view fallisce', {
+    skip: process.platform === 'win32',
+}, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        await syntheticPdf(f.files, 'referto-integro.pdf', [
+            'Codice fiscale paziente: ' + cf, 'Referto sintetico valido',
+        ]);
+        const dettato = `Visita sintetica con verifica view. CF paziente ${cf}.`;
+        const acquired = await f.send('mediflow_acquisisci_visita', { dettato });
+        const visitId = readVisitId(acquired);
+        assert.equal(acquired.pdf_accettati.length, 1);
+        assert.equal((await f.send('mediflow_prepara_dossier', {
+            visitId, scheda: syntheticSheet('Controllo view.'), fatti: [],
+        })).stato, 'verificato');
+        const manifestPath = path.join(f.home, 'visite', visitId, 'manifest.json');
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        const [digest] = manifest.pdf_accettati;
+        assert.equal(typeof digest, 'string');
+        fs.writeFileSync(path.join(f.home, 'visite', visitId, digest + '.pdf'), 'corrupted', { mode: 0o600 });
+        await syntheticPdf(f.files, 'referto-extra.pdf', [
+            'Codice fiscale paziente: CF_TEST_00000011', 'Referto estraneo durante errore view',
+        ]);
+        const beforeError = fs.readFileSync(manifestPath, 'utf8');
+        assert.deepEqual(await f.send('mediflow_aggiorna_visita', { visitId }), { error: 'PDF_IDENTITA_O_HASH' });
+        assert.equal(fs.readFileSync(manifestPath, 'utf8'), beforeError);
+        assert.deepEqual(await f.send('mediflow_acquisisci_visita', { dettato }), { error: 'PDF_IDENTITA_O_HASH' });
+        assert.equal(fs.readFileSync(manifestPath, 'utf8'), beforeError);
+    } finally {
+        await f.dispose();
+    }
+});
+
+test('Ambulatorio blocca il CF che compare anche come prescrittore nello stesso documento', {
+    skip: process.platform === 'win32',
+}, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        await syntheticPdf(f.files, 'conflitto-prescrittore.pdf', [
+            'Codice fiscale paziente: ' + cf,
+            'Codice fiscale del medico: ' + cf,
+        ]);
+        const acquired = await f.send('mediflow_acquisisci_visita', {
+            dettato: `Visita sintetica con conflitto prescrittore. CF paziente ${cf}.`,
+        });
+        assert.equal(acquired.stato, 'CF da confermare');
+        assert.equal(acquired.ultime_4, null);
+        assert.equal(acquired.cf_proposto_suffisso, null);
+        assert.deepEqual(acquired.pdf_accettati, []);
+        assert.ok(acquired.avvisi.includes('Il CF indicato compare come CF del medico. Verifica il CF del paziente.'));
+        assert.deepEqual(await f.send('mediflow_prepara_dossier', {
+            visitId: acquired.visitId, scheda: syntheticSheet('Controllo prescrittore.'), fatti: [],
+        }), { error: 'CF_DA_CONFERMARE' });
+        assert.deepEqual(await f.send('mediflow_aggiorna_visita', {
+            visitId: acquired.visitId, conferma: cf,
+        }), { error: 'CF_CONFERMATO_NON_VALIDO_O_DISCORDANTE' });
     } finally {
         await f.dispose();
     }

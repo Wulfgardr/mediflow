@@ -1,8 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
-import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, saveAgentCredential, saveAgentRegistration, type AgentCredential } from './credentials';
+import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, readPrivateRecord, saveAgentCredential, saveAgentRegistration, validOrigin, writePrivateFile, type AgentCredential } from './credentials';
 import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
 import { isAgentId } from '../../../lib/agent-cassette-crypto';
 
@@ -12,11 +10,8 @@ export class AgentClientError extends Error {
 export const invalid = () => new AgentClientError('AGENT_INPUT_INVALID');
 export const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export function agentOrigin(value: string): string {
-    try {
-        const url = new URL(value);
-        if (url.origin !== value || url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname)) throw invalid();
-        return url.origin;
-    } catch { throw invalid(); }
+    if (!validOrigin(value)) throw invalid();
+    return value;
 }
 export function agentRequest(origin: string, endpoint: '/api/agent/v1/desktop-chat' | '/api/agent/v1/confirmation' | `/api/agent/v1/confirmation?reference=${string}` | '/api/agent/v1/context' | '/api/agent/v1/mandate' | '/api/agent/v1/visits' | '/api/agent/v1/pairings' | `/api/agent/v1/pairings?requestId=${string}`, authorization?: string, body?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (signal?.aborted) throw new AgentClientError('AGENT_CANCELLED');
@@ -63,24 +58,16 @@ export function statePath(directory: string, kind: StateKind, id: string): strin
 }
 export function readState(directory: string, kind: StateKind, id: string): unknown {
     const file = statePath(directory, kind, id);
-    let fd: number | undefined;
     try {
-        fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-        const stat = fs.fstatSync(fd);
-        if (!stat.isFile() || stat.nlink !== 1 || stat.size > 52 * 1024 * 1024 || process.platform !== 'win32' && (stat.uid !== process.getuid?.() || (stat.mode & 0o7777) !== 0o600)) throw invalid();
-        return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(fd)));
+        const value = readPrivateRecord(file, 52 * 1024 * 1024);
+        if (value === null) throw invalid();
+        return value;
     } catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
-    finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 export function createState(directory: string, kind: StateKind, id: string, value: unknown): void {
-    const file = statePath(directory, kind, id), temporary = file + '.' + randomUUID() + '.tmp';
-    let owned = false;
-    try {
-        const fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); owned = true;
-        try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-        fs.linkSync(temporary, file); fs.unlinkSync(temporary); owned = false;
-    } catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
-    finally { if (owned) fs.unlinkSync(temporary); }
+    const file = statePath(directory, kind, id);
+    try { writePrivateFile(directory, path.basename(file), JSON.stringify(value), 'create'); }
+    catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
 }
 export async function requestAgentPairing(directory: string, origin: string, name: string, operations: AgentOperation[] = [...AGENT_OPERATIONS], signal?: AbortSignal) {
     agentPrivateDirectory(directory); agentOrigin(origin);

@@ -19,7 +19,7 @@ try {
     if (settingUp) {
         const [origin, downloads = path.join(os.homedir(), 'Downloads'), ...physicianCodes] = process.argv.slice(3);
         const kit = configureAmbulatorio(home, configPath, { repository, origin, downloads, physicianCodes });
-        writePrivateFile(kit, path.join(kit, 'launcher.mjs'), 'await import(' + JSON.stringify(import.meta.url) + ');\n');
+        writePrivateFile(kit, 'launcher.mjs', 'await import(' + JSON.stringify(import.meta.url) + ');\n');
         process.stdout.write('MediFlow Ambulatorio configurato. In MediFlow, Impostazioni → Agenti → Cartella del kit, indica: ' + kit + '\n');
     } else {
         serveAmbulatorio(home, readConfig(), plugin);
