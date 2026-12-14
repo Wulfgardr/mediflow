@@ -3,12 +3,8 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { configureAmbulatorio } from './ambulatorio.ts';
-import { agentCassetteFixture } from '../../../lib/test-fixtures/agent-cassette';
 import { readAgentRegistration, saveAgentCredential, saveAgentRegistration } from './credentials';
 import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError } from './visit-client';
 import { parseAgentCommand, agentCommandFailure } from './commands';
@@ -17,90 +13,9 @@ import { decryptData } from '../../../lib/security/security';
 import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { createAgentMandateStore } from '../../../lib/agent-mandate-store';
 import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
+import { ambulatorioFixture, cf, fixture, sentinel, syntheticPdf } from './ambulatorio.test-support.ts';
 import { reviewAgentFact } from '../../../lib/agent-visit-facts';
 
-const cf = 'RSSMRA80A01H501U', sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
-async function fixture(model: 'local' | 'openai' = 'local') {
-    const f = await agentCassetteFixture(undefined, model), root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-command-'));
-    const files = path.join(root, 'input'), credentials = path.join(root, 'private'); fs.mkdirSync(files); fs.mkdirSync(credentials, { mode: 0o700 });
-    const pdf = Buffer.from('%PDF-1.4\nCodice fiscale paziente: ' + cf + '\n' + sentinel);
-    fs.writeFileSync(path.join(files, 'nota-visita.pdf'), pdf);
-    const extraction = { schema: 'mediflow.dossier_prepared_extraction.v1', preparedAt: '2026-11-17T08:00:00Z', preparedBy: 'Synthetic fixture', sources: [{
-        sha256: createHash('sha256').update(pdf).digest('hex'), fileName: 'nota-visita.pdf', patient: { taxCode: cf }, documentDate: '2026-11-17', documentType: 'visita_specialistica',
-        facts: [{ kind: 'document_entry', values: { text: sentinel, date: '2026-11-17' }, quote: 'Passo sintetico della nota' },
-            { kind: 'therapy', values: { drugName: 'Principio inventato', dosage: '5 mg sintetici', status: 'active' }, quote: 'Principio inventato 5 mg sintetici' },
-            { kind: 'diagnosis', values: { description: 'Condizione inventata' }, quote: 'Condizione inventata per prova' },
-            { kind: 'service_prescription', values: { serviceName: 'Prestazione inventata' }, quote: 'Prestazione inventata per prova' },
-            { kind: 'exemption', values: { code: 'ZZ01' }, quote: 'Codice sintetico ZZ01' }], coverage: { complete: false, unreadablePages: [], pages: 1, note: 'Solo fixture' } }] };
-    const transcription = path.join(files, 'trascrizione.txt'); fs.writeFileSync(transcription, 'Trascrizione sintetica della visita ' + sentinel);
-    const file = path.join(files, 'estrazione-preparata.json'); fs.writeFileSync(file, JSON.stringify(extraction));
-    const bodies: string[] = [], events: string[] = [];
-    let afterNote: (() => void) | undefined;
-    let drop = false, denied = false, operations = f.principal.operations, pulls = 0;
-    const longToken = 'mfr_' + 'X'.repeat(43), confirmationRef = randomUUID();
-    const server = http.createServer(async (request, response) => {
-        if (request.url?.startsWith('/api/agent/v1/pairings')) {
-            try {
-                if (request.method === 'POST') {
-                    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(chunk);
-                    const body = JSON.parse(Buffer.concat(chunks).toString());
-                    const result = f.pairings.request(body.name, body.operations);
-                    response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ receipt: result.request, pairingCredential: { claim: result.claim } }));
-                } else {
-                    const id = new URL(request.url, 'http://127.0.0.1').searchParams.get('requestId')!;
-                    const claim = request.headers.authorization?.slice('Pairing '.length) ?? '';
-                    const result = f.pairings.poll(id, claim);
-                    response.writeHead(result.receipt.status === 'pending' ? 202 : 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
-                }
-            } catch { response.writeHead(401, { 'Content-Type': 'application/json' }).end('{}'); }
-            return;
-        }
-        if (request.url === '/api/agent/v1/mandate' && request.headers.authorization === 'Bearer ' + longToken) {
-            pulls++;
-            const issuedAt = Date.now();
-            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-                receipt: { agentRef: f.principal.agentRef, mandateRef: f.mandate.id, issuedAt, expiresAt: issuedAt + MANDATE_MAX_DURATION_MS },
-                credential: { token: f.token },
-            }));
-            return;
-        }
-        if (request.headers.authorization !== 'Bearer ' + f.token) { response.writeHead(401, { 'Content-Type': 'application/json' }).end(JSON.stringify({ secret: f.token })); return; }
-        if (request.url === '/api/agent/v1/confirmation' && request.method === 'POST') {
-            const chunks: Buffer[] = [];
-            for await (const chunk of request) chunks.push(chunk);
-            const body = JSON.parse(Buffer.concat(chunks).toString());
-            const row = f.rows().find(item => item.id === body.visitId);
-            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-                reference: confirmationRef, status: row?.status === 'closed' ? 'waiting' : 'not_applied', ignored: sentinel,
-            }));
-            return;
-        }
-        if (request.url === '/api/agent/v1/confirmation?reference=' + confirmationRef && request.method === 'GET') {
-            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ reference: confirmationRef, status: 'waiting' }));
-            return;
-        }
-        if (request.url === '/api/agent/v1/context') { response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...f.principal, operations, actorRef: undefined, wrappedPrivateKey: undefined })); return; }
-        const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(chunk);
-        const raw = Buffer.concat(chunks).toString(); bodies.push(raw);
-        const body = JSON.parse(raw); events.push(body.operation);
-        if (denied) { response.writeHead(403, { 'Content-Type': 'application/json' }).end(JSON.stringify({ secret: f.token, text: sentinel })); return; }
-        try {
-            const receipt = f.run(() => body.operation === 'visita.apri' ? f.store.open(f.principal, body.visitId, body.anchor, body.replaces)
-                : body.operation === 'visita.chiudi' ? f.store.close(f.principal, body.visitId, body.expectedRevision)
-                    : f.store.add(f.principal, body.visitId, body.expectedRevision, body.item));
-            if (body.operation === 'visita.nota') afterNote?.();
-            if (drop && body.operation === 'visita.nota') { drop = false; response.destroy(); return; }
-            response.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ receipt }));
-        } catch { response.writeHead(409, { 'Content-Type': 'application/json' }).end('{}'); }
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
-    saveAgentCredential(credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin });
-    return { ...f, longToken, pulls: () => pulls,
-        installRegistration: () => saveAgentRegistration(credentials, { agentRef: f.principal.agentRef, origin, token: longToken }),
-        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void) => { afterNote = action; }, drop: () => { drop = true; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: () => { operations = ['visita.apri', 'visita.nota', 'visita.chiudi']; },
-        async cleanup() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); f.database.close(); fs.rmSync(root, { recursive: true, force: true }); } };
-}
 async function cli(args: string[], data: string, environment: Partial<NodeJS.ProcessEnv> = {}, input?: string) {
     const child = spawn(process.execPath, ['scripts/run-strip-types.mjs', 'packages/agent-client/src/cli.ts', ...args], {
         env: { ...process.env, ...environment, MEDIFLOW_DATA_DIR: path.join(data, 'unused-clinical') }, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
@@ -112,6 +27,25 @@ async function cli(args: string[], data: string, environment: Partial<NodeJS.Pro
     const code = await new Promise<number | null>(resolve => child.once('close', resolve)); clearTimeout(timeout);
     return { code, stdout, stderr };
 }
+test('a malformed close response never confirms a partial deposit and the same plan can be resumed', async () => {
+    const f = await fixture();
+    try {
+        for (const change of [{ status: 'open' }, { status: ['closed'] }, { revision: 7 }, { mandateRef: randomUUID() }, { visitId: randomUUID() }, { modelProvider: ['local'] },
+            { modelProvider: 'openai' }, { allowsClinicalEgress: true }, { itemCount: 1 }, { agentRef: randomUUID() }]) {
+            const id = randomUUID();
+            f.onClose(change);
+            await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id),
+                (error: unknown) => error instanceof AgentClientError && error.code === 'AGENT_HTTP_UNAVAILABLE' && error.visitId === id);
+            f.onClose({});
+            const receipt = await resumeAgentVisit(f.credentials, f.principal.agentRef, id);
+            assert.equal(receipt.visitId, id);
+            assert.equal(receipt.status, 'closed');
+            assert.equal(receipt.itemCount, 6);
+            assert.equal(f.rows().filter(entry => entry.id === id).length, 1);
+        }
+    } finally { await f.cleanup(); }
+});
+
 test('the real CLI reuses the kit extraction and deposits separate encrypted PDF, note and structured proposals without a cookie', async () => {
     const f = await fixture();
     try {
@@ -198,21 +132,31 @@ test('CLI replacement preserves the pending original until the corrected deposit
         assert.deepEqual(incoming(), [correctedId]);
     } finally { await f.cleanup(); }
 });
-test('lost response after a committed element resumes the immutable encrypted plan without duplicate elements or audit', async () => {
-    const f = await fixture();
+const stages = ['visita.apri', 'visita.allega', 'visita.nota', 'visita.proponi.terapia', 'visita.proponi.diagnosi',
+    'visita.proponi.prestazione', 'visita.proponi.esenzione', 'visita.trascrizione', 'visita.chiudi'];
+for (const [index, stage] of stages.entries()) test(`lost response after ${stage} resumes the immutable plan without duplicate elements or audit`, async () => {
+    const f = await fixture(), visitId = randomUUID();
     try {
-        f.drop(); let visitId: string | undefined;
-        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf), error => {
-            assert.ok(error instanceof AgentClientError); visitId = error.visitId; return error.code === 'AGENT_HTTP_UNAVAILABLE';
-        });
-        assert.ok(visitId); const snapshot = fs.readFileSync(path.join(f.credentials, 'visit-' + visitId + '.json'));
+        f.drop(stage);
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, f.transcription, visitId), error =>
+            error instanceof AgentClientError && error.visitId === visitId && error.code === 'AGENT_HTTP_UNAVAILABLE');
+        assert.deepEqual(f.events, stages.slice(0, index + 1));
+        const file = path.join(f.credentials, 'visit-' + visitId + '.json'), snapshot = fs.readFileSync(file);
         fs.writeFileSync(path.join(f.files, 'nota-visita.pdf'), 'changed after the first attempt');
-        const receipt = await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId); assert.equal(receipt.status, 'closed'); assert.equal(receipt.itemCount, 6);
-        const count = f.database.prepare('SELECT count(*) FROM audit_events').pluck().get();
+        const receipt = await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId);
+        assert.equal(receipt.visitId, visitId);
+        assert.equal(receipt.status, 'closed');
+        assert.equal(receipt.itemCount, 7);
+        assert.equal(receipt.revision, 9);
         assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId), receipt);
-        assert.equal(f.database.prepare('SELECT count(*) FROM audit_events').pluck().get(), count);
-        assert.deepEqual(fs.readFileSync(path.join(f.credentials, 'visit-' + visitId + '.json')), snapshot);
-        assert.equal(f.events.filter(value => value === 'visita.nota').length, 2);
+        assert.equal(f.rows().length, 1);
+        assert.deepEqual(fs.readFileSync(file), snapshot);
+        assert.equal(f.events.filter(value => value === 'visita.nota').length, stage === 'visita.apri' || stage === 'visita.allega' ? 2 : 3);
+        assert.equal(f.events.filter(value => value === 'visita.chiudi').length, 1);
+        const audits = f.database.prepare('SELECT count(*) FROM audit_events WHERE subject_ref = ? AND event_type = ?').pluck();
+        assert.equal(audits.get(visitId, 'agent.cassette.opened'), 1);
+        assert.equal(audits.get(visitId, 'agent.item.deposited'), 7);
+        assert.equal(audits.get(visitId, 'agent.cassette.closed'), 1);
     } finally { await f.cleanup(); }
 });
 for (const mutation of ['hash', 'foreign-patient', 'unsupported-fact', 'symlink', 'scope'] as const) test(`${mutation} is refused before the first deposit POST`, async () => {
@@ -251,6 +195,63 @@ test('preparation keeps each source hash and rejects a note converted from a str
     } finally { await f.cleanup(); }
 });
 
+test('overlapping deposits verify the same encrypted items and close only once', async () => {
+    const f = await fixture(), id = randomUUID();
+    try {
+        const deposit = () => prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+        f.deny();
+        await assert.rejects(deposit(), /AGENT_ACCESS_DENIED/);
+        f.allow();
+        renew(f);
+        let completed: Awaited<ReturnType<typeof deposit>> | undefined;
+        f.afterNote(async () => {
+            f.afterNote(() => undefined);
+            completed = await deposit();
+        });
+        assert.deepEqual(await deposit(), completed);
+        assert.equal(f.rows().length, 1);
+        assert.equal(f.events.filter(op => op === 'visita.chiudi').length, 1);
+    } finally { await f.cleanup(); }
+});
+
+test('a shortened plan cannot close a partially deposited visit', async () => {
+    const f = await fixture(), id = randomUUID();
+    try {
+        f.drop();
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id), /AGENT_HTTP_UNAVAILABLE/);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const plan = JSON.parse(original.toString());
+        plan.items.length = 2;
+        fs.writeFileSync(file, JSON.stringify(plan));
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), /AGENT_STATE_INVALID/);
+        assert.ok(!f.events.includes('visita.chiudi'));
+        fs.writeFileSync(file, original);
+        assert.equal((await resumeAgentVisit(f.credentials, f.principal.agentRef, id)).itemCount, 6);
+    } finally { await f.cleanup(); }
+});
+
+test('a closed receipt requires the requested visit and every saved item, including its ciphertext', async () => {
+    const f = await fixture(), id = randomUUID(), other = randomUUID();
+    try {
+        const receipt = await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const archived = f.rows();
+        fs.writeFileSync(path.join(f.credentials, 'visit-' + other + '.json'), original, { mode: 0o600 });
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, other), /AGENT_STATE_INVALID/);
+        const plan = JSON.parse(original.toString());
+        delete plan.checksum;
+        const [pdf, note, therapy] = plan.items;
+        for (const items of [plan.items.slice(1), [{ ...pdf, id: randomUUID() }, ...plan.items.slice(1)],
+            [pdf, { ...note, envelope: therapy.envelope, byteLength: therapy.byteLength }, ...plan.items.slice(2)]]) {
+            fs.writeFileSync(file, JSON.stringify({ ...plan, items }));
+            await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), AgentClientError);
+            assert.deepEqual(f.rows(), archived);
+        }
+        fs.writeFileSync(file, original);
+        assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, id), receipt);
+    } finally { await f.cleanup(); }
+});
+
 test('repeating the same explicit visit command reuses the original envelopes and rejects changed prepared input', async () => {
     const f = await fixture(), visitId = randomUUID();
     try {
@@ -266,6 +267,41 @@ test('repeating the same explicit visit command reuses the original envelopes an
     } finally { await f.cleanup(); }
 });
 
+function renew(f: Awaited<ReturnType<typeof fixture>>, provider: 'local' | 'openai' = 'local') {
+    const allowsClinicalEgress = provider === 'openai';
+    const nextMandate = createAgentMandateStore(f.database, () => f.mandate.createdAt).create({
+        id: randomUUID(),
+        durationMs: MANDATE_MAX_DURATION_MS,
+        operations: [...AGENT_OPERATIONS],
+        provider,
+        allowsClinicalEgress,
+        publicKey: f.mandate.publicKey,
+        wrappedPrivateKey: f.mandate.wrappedPrivateKey,
+    }, f.mandate.actorRef, f.mandate.archiveGeneration);
+    Object.assign(f.principal, { mandateRef: nextMandate.id, modelProvider: provider, allowsClinicalEgress });
+    f.mandate.id = nextMandate.id;
+    saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: nextMandate.id, token: f.token, expiresAt: nextMandate.expiresAt, origin: f.origin });
+    return nextMandate;
+}
+
+test('a renewal after the first committed items preserves the original plan and reports the blocked visit', async () => {
+    const f = await fixture(), id = randomUUID();
+    const deposit = () => prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id);
+    try {
+        f.drop();
+        await assert.rejects(deposit(), /AGENT_HTTP_UNAVAILABLE/);
+        const file = path.join(f.credentials, 'visit-' + id + '.json'), original = fs.readFileSync(file);
+        const archived = f.rows();
+        renew(f);
+        const blocked = { code: 'AGENT_STATE_INVALID', status: 409, visitId: id };
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), blocked);
+        await assert.rejects(deposit(), blocked);
+        await assert.rejects(resumeAgentVisit(f.credentials, f.principal.agentRef, id), blocked);
+        assert.deepEqual(fs.readFileSync(file), original);
+        assert.deepEqual(f.rows(), archived);
+    } finally { await f.cleanup(); }
+});
+
 test('retrying the same visit after mandate renewal re-seals identical inputs for the new mandate while still rejecting changed inputs', async () => {
     const f = await fixture(), visitId = randomUUID();
     try {
@@ -273,21 +309,19 @@ test('retrying the same visit after mandate renewal re-seals identical inputs fo
         await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), error => {
             return error instanceof AgentClientError && error.code === 'AGENT_ACCESS_DENIED';
         });
-        assert.ok(fs.existsSync(path.join(f.credentials, 'visit-' + visitId + '.json')));
-        const nextMandate = createAgentMandateStore(f.database, () => f.mandate.createdAt).create({
-            id: randomUUID(),
-            durationMs: MANDATE_MAX_DURATION_MS,
-            operations: [...AGENT_OPERATIONS],
-            provider: 'local',
-            allowsClinicalEgress: false,
-            publicKey: f.mandate.publicKey,
-            wrappedPrivateKey: f.mandate.wrappedPrivateKey,
-        }, f.mandate.actorRef, f.mandate.archiveGeneration);
-        f.principal.mandateRef = nextMandate.id;
-        f.mandate.id = nextMandate.id;
-        saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: nextMandate.id, token: f.token, expiresAt: nextMandate.expiresAt, origin: f.origin });
+        const original = path.join(f.credentials, 'visit-' + visitId + '.json');
+        const bytes = fs.readFileSync(original);
+        renew(f);
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), /AGENT_ACCESS_DENIED/);
+        assert.equal(f.rows().length, 0);
+        const nextMandate = renew(f);
         f.allow();
-        const deposited = await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId);
+        f.drop();
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), /AGENT_HTTP_UNAVAILABLE/);
+        assert.deepEqual(fs.readFileSync(original), bytes);
+        const deposited = await resumeAgentVisit(f.credentials, f.principal.agentRef, visitId);
+        assert.deepEqual(await prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, visitId), deposited);
+        assert.equal(f.rows().length, 1);
         assert.equal(deposited.status, 'closed');
         assert.equal(deposited.mandateRef, nextMandate.id);
         f.extraction.preparedAt = '2026-11-18T10:00:00Z';
@@ -505,58 +539,13 @@ for (const mode of ['expired', 'refused'] as const) test(`the CLI automatically 
     } finally { await f.cleanup(); }
 });
 
-async function ambulatorioFixture() {
-    const f = await fixture('openai');
-    const home = path.join(f.root, 'ambulatorio');
-    configureAmbulatorio(home, path.join(home, 'config.json'), {
-        repository: process.cwd(), origin: f.origin, downloads: f.files, physicianCodes: [],
-    });
-    const credentials = path.join(home, 'credenziali');
-    saveAgentCredential(credentials, JSON.parse(fs.readFileSync(path.join(f.credentials, f.principal.agentRef + '.json'), 'utf8')));
-    const start = path.resolve('plugins/mediflow-ambulatorio/start.mjs');
-    const child = spawn(process.execPath, [start], { env: { ...process.env, MEDIFLOW_AMBULATORIO_HOME: home } });
-    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
-    const { createInterface } = await import('node:readline');
-    const lines = createInterface(child.stdout);
-    const replies = lines[Symbol.asyncIterator]();
-    let sequence = 0;
-    const send = async (name: string, args: Record<string, unknown>) => {
-        const id = ++sequence;
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args, _meta: {
-            'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {},
-            'io.modelcontextprotocol/clientInfo': { name: 'synthetic-ambulatorio-test', version: '1' },
-        } } }) + '\n');
-        const reply = await replies.next();
-        if (reply.done) throw new Error(`Ambulatorio closed before replying to ${name}`);
-        const { value } = reply;
-        const response = JSON.parse(value);
-        assert.equal(response.id, id);
-        assert.ok(response.result, value);
-        const { result } = response;
-        return result.isError ? JSON.parse(result.content[0].text) : result.structuredContent;
-    };
-    const deadline = setTimeout(() => child.kill('SIGTERM'), 60000);
-    return { ...f, home, credentials, send, async dispose() {
-        clearTimeout(deadline);
-        child.stdin.end();
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-        await closed;
-        await f.cleanup();
-    } };
-}
-
 test('Ambulatorio admits only a verified visit and retries the same encrypted deposit', {
     skip: process.platform === 'win32',
 }, async () => {
     const f = await ambulatorioFixture();
     const { home, send } = f;
     const physician = 'RSSMRA80A01F205X', foreign = 'RSSMRA85T10A562S';
-    const pdf = async (name: string, lines: string[]) => {
-        const document = await PDFDocument.create(), font = await document.embedFont(StandardFonts.Helvetica);
-        const page = document.addPage();
-        lines.forEach((text, i) => page.drawText(text, { x: 50, y: 780 - 22 * i, font, size: 11 }));
-        fs.writeFileSync(path.join(f.files, name), await document.save());
-    };
+    const pdf = (name: string, lines: string[]) => syntheticPdf(f.files, name, lines);
     const quote = 'Assume Paracetamolo 500 mg al bisogno.';
     await pdf('sintetico.pdf', ['Codice fiscale paziente: ' + cf, 'CODICE FISCALE DEL MEDICO: ' + physician, 'Documento sintetico consentito']);
     const dettato = 'Visita sintetica di Ada Sintetica senza codice fiscale. ' + quote;
@@ -741,5 +730,129 @@ test('Ambulatorio registra una correzione dettata sulla stessa visita e deposita
         assert.doesNotMatch(fs.readFileSync(path.join(root, 'trascrizione.txt'), 'utf8'), /Ibuprofene/);
         assert.equal(fs.readdirSync(root).filter(file => file.startsWith('dossier-')).length, 2);
         assert.deepEqual(await f.send('mediflow_correggi_visita', { visitId, correzione: 'Correggi ancora.' }), { error: 'DEPOSITO_GIA_AVVIATO' });
+    } finally { await f.dispose(); }
+});
+
+const verifiedAmbulatorioVisit = async (f: Awaited<ReturnType<typeof ambulatorioFixture>>) => {
+    const visitId = await openAmbulatorio(f, 'Controllo senza nuove prescrizioni.');
+    const dossier = await f.send('mediflow_prepara_dossier', { visitId, scheda: syntheticSheet('Controllo.'), fatti: [] });
+    assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+    return { visitId, plan: path.join(f.credentials, 'visit-' + visitId + '.json') };
+};
+
+test('Ambulatorio deposita dopo il rinnovo la stessa visita mai aperta col mandato precedente', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId, plan } = await verifiedAmbulatorioVisit(f);
+        f.deny();
+        assert.equal((await f.send('mediflow_deposita_visita', { visitId })).error, 'AGENT_ACCESS_DENIED');
+        const original = fs.readFileSync(plan);
+        const next = renew(f, 'openai');
+        f.allow();
+        assert.deepEqual(await f.send('mediflow_riprendi_visita', { visitId }), { error: 'AGENT_STATE_INVALID', status: 409, visitId });
+        const contexts = f.contexts();
+        const receipt = await f.send('mediflow_deposita_visita', { visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.equal(receipt.mandateRef, next.id);
+        assert.equal(f.contexts() - contexts, 1);
+        assert.deepEqual(await f.send('mediflow_riprendi_visita', { visitId }), receipt);
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), receipt);
+        assert.deepEqual(fs.readFileSync(plan), original);
+        assert.equal(f.rows().length, 1);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio conserva ogni piano dopo due rinnovi e chiude solo la visita mai aperta', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId, plan } = await verifiedAmbulatorioVisit(f);
+        const deposit = () => f.send('mediflow_deposita_visita', { visitId });
+        const resume = () => f.send('mediflow_riprendi_visita', { visitId });
+        const renewals = () => fs.readdirSync(f.credentials).filter(name => name.startsWith('renewal-'));
+        f.deny();
+        assert.equal((await deposit()).error, 'AGENT_ACCESS_DENIED');
+        const original = fs.readFileSync(plan);
+        const second = renew(f, 'openai');
+        assert.equal((await deposit()).error, 'AGENT_ACCESS_DENIED');
+        assert.equal(renewals().length, 1);
+        const file = path.join(f.credentials, renewals()[0] ?? '');
+        const intermediate = fs.readFileSync(file);
+        assert.equal(JSON.parse(intermediate.toString()).mandateRef, second.id);
+        assert.equal(f.rows().length, 0);
+        const third = renew(f, 'openai');
+        f.allow();
+        assert.deepEqual(await resume(), { error: 'AGENT_STATE_INVALID', status: 409, visitId });
+        const receipt = await deposit();
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.equal(receipt.mandateRef, third.id);
+        assert.equal(receipt.visitId, visitId);
+        assert.deepEqual(await resume(), receipt);
+        assert.deepEqual(await deposit(), receipt);
+        assert.equal(renewals().length, 2);
+        assert.deepEqual(fs.readFileSync(file), intermediate);
+        assert.deepEqual(fs.readFileSync(plan), original);
+        assert.equal(f.rows().length, 1);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio conserva il piano di una visita già aperta col mandato precedente e indica la visita', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId, plan } = await verifiedAmbulatorioVisit(f);
+        f.drop();
+        assert.equal((await f.send('mediflow_deposita_visita', { visitId })).error, 'AGENT_HTTP_UNAVAILABLE');
+        const original = fs.readFileSync(plan), archived = f.rows();
+        assert.equal(archived[0]?.status, 'open');
+        renew(f, 'openai');
+        const outcome = { error: 'VISITA_APERTA_COL_MANDATO_PRECEDENTE', visitId };
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), outcome);
+        assert.deepEqual(await f.send('mediflow_riprendi_visita', { visitId }), outcome);
+        assert.deepEqual(fs.readFileSync(plan), original);
+        assert.deepEqual(f.rows(), archived);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio spedisce le buste con il contesto controllato anche se il mandato cambia prima del deposito', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId } = await verifiedAmbulatorioVisit(f);
+        saveAgentRegistration(f.credentials, { agentRef: f.principal.agentRef, origin: f.origin, token: f.longToken });
+        const contexts = f.contexts();
+        f.afterContext(() => { renew(f, 'local'); f.rotate('mfa_' + 'Z'.repeat(43)); });
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), { error: 'AGENT_ACCESS_DENIED', status: 401, visitId });
+        assert.equal(f.contexts() - contexts, 1);
+        assert.equal(f.rows().length, 0);
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), { error: 'MANDATO_CODEX_NON_AUTORIZZATO' });
+        assert.equal(f.rows().length, 0);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio non invia gli elementi se la ricevuta di apertura indica un fornitore o un permesso diverso', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId } = await verifiedAmbulatorioVisit(f);
+        for (const mismatch of [{ modelProvider: 'local' }, { allowsClinicalEgress: false }]) {
+            f.onOpen(mismatch);
+            const result = await f.send('mediflow_deposita_visita', { visitId });
+            assert.deepEqual(result, { error: 'AGENT_HTTP_UNAVAILABLE', visitId });
+            assert.equal(f.rows()[0]?.status, 'open');
+            assert.ok(f.events.every(operation => operation === 'visita.apri'));
+        }
+        f.onOpen({});
+        assert.equal((await f.send('mediflow_riprendi_visita', { visitId })).status, 'closed');
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio verifica i permessi di tutte le buste prima di riprendere la visita', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const { visitId } = await verifiedAmbulatorioVisit(f);
+        f.drop('visita.apri');
+        assert.equal((await f.send('mediflow_deposita_visita', { visitId })).error, 'AGENT_HTTP_UNAVAILABLE');
+        f.scope();
+        const result = await f.send('mediflow_riprendi_visita', { visitId });
+        assert.equal(result.error, 'AGENT_ACCESS_DENIED');
+        assert.deepEqual(f.events, ['visita.apri']);
+        assert.deepEqual(JSON.parse(f.rows()[0]?.itemsCiphertext ?? 'null'), []);
     } finally { await f.dispose(); }
 });

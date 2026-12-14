@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { readAgentRegistration } from '../packages/agent-client/src/credentials';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import Database from 'better-sqlite3';
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { expect, test as isolatedTest } from './fixtures/isolated-runtime';
 import { createPrivateKit, defaultKitIn, seedExpiredContext, withControlKitHome } from './fixtures/agent-kit-control';
 import { documentRequests } from './fixtures/trusted-web-request';
 import { bootstrapUnlockedSession } from './utils';
+import type { Page } from '@playwright/test';
 
 const test = isolatedTest.extend<object, { controlKit: void }>({
     controlKit: [async ({}, use) => withControlKitHome(use), { scope: 'worker', auto: true }],
@@ -124,6 +126,75 @@ test('il medico rinnova, scollega e riprende la pulizia del kit nelle impostazio
     } finally {
         database.close();
     }
+});
+
+async function holdKitRequest(page: Page, url: string, method: string) {
+    let release!: () => void, reached!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const held = new Promise<void>(resolve => { reached = resolve; });
+    let pending = true;
+    await page.route(url, async route => {
+        if (!pending || route.request().method() !== method) return route.fallback();
+        pending = false;
+        reached();
+        await gate;
+        await route.continue();
+    });
+    return { held, release };
+}
+
+test('la cartella indicata dal plugin si collega senza codici e le risposte lente non sostituiscono il percorso digitato', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(120_000);
+    const home = path.resolve(isolatedRuntime.dataDirectory, '../home');
+    const downloads = path.join(home, 'Downloads');
+    mkdirSync(downloads, { recursive: true, mode: 0o700 });
+    const configured = spawnSync(process.execPath, [path.resolve(__dirname, '../plugins/mediflow-ambulatorio/start.mjs'), 'configura', isolatedRuntime.url, downloads], {
+        env: { ...process.env, HOME: home, MEDIFLOW_AMBULATORIO_HOME: path.join(home, '.mediflow-ambulatorio') }, encoding: 'utf8',
+    });
+    expect(configured.status, configured.stderr).toBe(0);
+    const kit = configured.stdout.trim().split(': ').pop()!;
+    const url = isolatedRuntime.url + kitEndpoint;
+    await createSyntheticAgentMandate(page);
+    await page.getByText('Cartella del kit', { exact: true }).click();
+    const field = page.getByLabel('Percorso cartella del kit', { exact: true });
+    const save = page.getByRole('button', { name: 'Salva percorso', exact: true });
+
+    const reading = await holdKitRequest(page, url, 'GET');
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+    try {
+        await reading.held;
+        await field.fill(kit);
+    } finally { reading.release(); }
+    await expect(page.getByText('Stato aggiornato.', { exact: true })).toBeVisible();
+    await expect(field).toHaveValue(kit);
+
+    const saving = await holdKitRequest(page, url, 'PUT');
+    const sent = page.waitForRequest(request => request.url() === url && request.method() === 'PUT');
+    await save.click();
+    try {
+        expect((await sent).postDataJSON()).toEqual({ kitPath: kit });
+        await saving.held;
+        await field.fill(kit + '-altra');
+    } finally { saving.release(); }
+    await expect(page.getByText('Percorso salvato.', { exact: true })).toBeVisible();
+    await expect(field).toHaveValue(kit + '-altra');
+
+    await field.fill('  ' + kit + '  ');
+    const normalized = page.waitForResponse(response => response.url() === url && response.request().method() === 'PUT');
+    await save.click();
+    expect((await normalized).status()).toBe(200);
+    await expect(field).toHaveValue(kit);
+    await page.getByRole('button', { name: 'Collega', exact: true }).click();
+    await page.getByLabel('PIN per collegare Codex', { exact: true }).fill(agentVisitPin);
+    const connecting = page.waitForResponse(response => response.url() === url && response.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Consenti', exact: true }).click();
+    expect((await connecting).status()).toBe(201);
+    await expect(page.getByText(/^Collegato · attivo/u)).toBeVisible();
+    const manifest = path.join(kit, 'deposito.json');
+    expect(statSync(manifest).mode & 0o777).toBe(0o600);
+    const deposito = JSON.parse(readFileSync(manifest, 'utf8'));
+    expect(deposito).toMatchObject({ origine: isolatedRuntime.url, credenziali: path.join(kit, 'credenziali'), agente: expect.stringMatching(/^[a-f0-9-]{36}$/u) });
+    expect(readdirSync(deposito.credenziali).sort()).toEqual([deposito.agente + '.json', deposito.agente + '.registration.json']);
 });
 
 const seededAccount = test.extend({ existingPin: agentVisitPin });
