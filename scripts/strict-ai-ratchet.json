@@ -6054,7 +6054,7 @@
     "exact-optional-property-types": 1
   },
   "packages/agent-client/src/agent-link.ts": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 3,
     "type-assertion": 1
   },
   "packages/agent-client/src/cassette-crypto.ts": {
@@ -6076,10 +6076,8 @@
     "exact-optional-property-types": 2
   },
   "packages/agent-client/src/visit-client.test.ts": {
-    "catch-discards-error": 2,
-    "no-misused-promises": 1,
     "no-unchecked-indexed-access": 32,
-    "type-assertion": 15
+    "type-assertion": 14
   },
   "packages/agent-client/src/visit-client.ts": {
     "catch-discards-error": 2,

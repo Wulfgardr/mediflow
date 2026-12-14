@@ -7,12 +7,12 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { isValidItalianTaxCode } from '../../../lib/patient-identity';
-import { agentPrivateDirectory, readAgentCredential, readAgentRegistration } from './credentials.ts';
+import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, readPrivateRecord, writePrivateFile } from './credentials.ts';
 import { agentCommandFailure } from './commands.ts';
 import { registerAgentMandateTool } from './mcp.ts';
 import {
-    AgentClientError, agentOrigin, completeAgentPairing, loadAgentVisitContext,
-    prepareAndDepositAgentVisit, requestAgentPairing, requestAgentVisitConfirmation, resumeAgentReference, resumeAgentVisit, retrieveAgentMandate,
+    AgentVisitOpenedUnderPreviousMandate, agentOrigin, completeAgentPairing, depositPreparedAgentVisit, loadAgentVisitContext,
+    requestAgentPairing, requestAgentVisitConfirmation, resumeAgentReference, resumeAgentVisit, retrieveAgentMandate,
 } from './visit-client.ts';
 
 const settingsSchema = z.object({
@@ -22,13 +22,19 @@ const settingsSchema = z.object({
     physicianCodes: z.array(z.string().refine(isValidItalianTaxCode)),
 }).strict();
 
+const depositoSchema = z.object({ agente: z.string().uuid().nullable(), origine: z.string().transform(agentOrigin), credenziali: z.string() });
+
+export { writePrivateFile };
 export function configureAmbulatorio(home: string, file: string, value: unknown) {
     const settings = settingsSchema.parse(value);
     const root = ambulatorioHome(home);
-    const temporary = path.join(root, randomUUID() + '.tmp');
-    fs.writeFileSync(temporary, JSON.stringify(settings), { flag: 'wx', mode: 0o600 });
-    try { fs.renameSync(temporary, file); }
-    finally { fs.rmSync(temporary, { force: true }); }
+    const credenziali = path.join(root, 'credenziali');
+    const saved = depositoSchema.nullable().parse(readPrivateRecord(path.join(root, 'deposito.json')));
+    if (file !== path.join(home, 'config.json') || saved && (saved.credenziali !== credenziali || saved.agente && saved.origine !== settings.origin)) throw Error();
+    agentPrivateDirectory(credenziali);
+    if (saved?.origine !== settings.origin) writePrivateFile(root, 'deposito.json', JSON.stringify({ agente: null, origine: settings.origin, credenziali }));
+    writePrivateFile(root, 'config.json', JSON.stringify(settings));
+    return root;
 }
 
 function ambulatorioHome(home: string) {
@@ -85,14 +91,16 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
         if (context.modelProvider !== 'openai' || context.allowsClinicalEgress !== true) {
             throw new AmbulatorioError('MANDATO_CODEX_NON_AUTORIZZATO');
         }
-        return candidate.ref;
+        return context;
     };
     const run = async (action: () => Promise<Record<string, unknown>>) => {
         try {
             const result = await action();
             return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
         } catch (error) {
-            const result = error instanceof AmbulatorioError ? { error: error.message } : agentCommandFailure(error);
+            const result = error instanceof AmbulatorioError ? { error: error.message }
+                : error instanceof AgentVisitOpenedUnderPreviousMandate ? { error: 'VISITA_APERTA_COL_MANDATO_PRECEDENTE', visitId: error.visitId }
+                    : agentCommandFailure(error);
             return { isError: true as const, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
         }
     };
@@ -145,12 +153,11 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
     const deposit = (visitId: string, signal: AbortSignal, resumeOnly: boolean) => run(async () => {
         const agentRef = resumeAgentReference(credentials, visitId);
         if (resumeOnly && !agentRef) throw new AmbulatorioError('DEPOSITO_NON_AVVIATO');
-        const ref = await active(signal, agentRef);
+        const context = await active(signal, agentRef);
         const payload = await worker('deposit', { visitId }, signal);
         const prepared = z.object({ extraction: z.string(), fiscalCode: z.string(), transcription: z.string(), proposals: nextProposals.shape.elementi }).parse(payload);
-        const receipt = agentRef ? await resumeAgentVisit(credentials, agentRef, visitId, signal)
-            : await prepareAndDepositAgentVisit(credentials, ref, prepared.extraction, prepared.fiscalCode, prepared.transcription, visitId, signal);
-        if (receipt.status !== 'closed') throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
+        const receipt = resumeOnly ? await resumeAgentVisit(credentials, context, visitId, signal)
+            : await depositPreparedAgentVisit(credentials, context, prepared.extraction, prepared.fiscalCode, prepared.transcription, visitId, signal);
         return depositResult.parse({ ...receipt, proposteInArrivo: { stato: 'da_verificare_in_mediflow', elementi: prepared.proposals } });
     });
 

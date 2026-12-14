@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,16 +15,12 @@ try {
     if (!path.isAbsolute(repository)) throw Error();
     const fromRepository = relative => pathToFileURL(path.join(repository, relative)).href;
     await import(fromRepository('scripts/register-strip-types-loader.mjs'));
-    const { configureAmbulatorio, serveAmbulatorio } = await import(fromRepository('packages/agent-client/src/ambulatorio.ts'));
+    const { configureAmbulatorio, serveAmbulatorio, writePrivateFile } = await import(fromRepository('packages/agent-client/src/ambulatorio.ts'));
     if (settingUp) {
         const [origin, downloads = path.join(os.homedir(), 'Downloads'), ...physicianCodes] = process.argv.slice(3);
-        configureAmbulatorio(home, configPath, { repository, origin, downloads, physicianCodes });
-        const launchPath = path.join(home, 'launcher.mjs');
-        const temporary = path.join(home, 'launcher-' + randomUUID() + '.tmp');
-        fs.writeFileSync(temporary, 'await import(' + JSON.stringify(import.meta.url) + ');\n', { flag: 'wx', mode: 0o600 });
-        try { fs.renameSync(temporary, launchPath); }
-        finally { fs.rmSync(temporary, { force: true }); }
-        process.stdout.write('MediFlow Ambulatorio configurato.\n');
+        const kit = configureAmbulatorio(home, configPath, { repository, origin, downloads, physicianCodes });
+        writePrivateFile(kit, 'launcher.mjs', 'await import(' + JSON.stringify(import.meta.url) + ');\n');
+        process.stdout.write('MediFlow Ambulatorio configurato. In MediFlow, Impostazioni → Agenti → Cartella del kit, indica: ' + kit + '\n');
     } else {
         serveAmbulatorio(home, readConfig(), plugin);
     }
