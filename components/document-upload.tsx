@@ -71,6 +71,8 @@ export function DocumentOriginal({ patientId, attachment, onClose, onRefreshList
             try {
                 const { expected } = captureAttachmentWritePrecondition(attachment);
                 if (attachment.patientId !== patientId) throw new Error('Attachment unavailable');
+                await Promise.resolve();
+                signal.throwIfAborted();
                 const file = await db.attachments.get(attachment.id, { signal });
                 if (signal.aborted) return;
                 if (!file) { fail('Originale non disponibile. Rileggi l’elenco prima di riprovare.', true); return; }

@@ -575,7 +575,7 @@ export async function buildPatientInsightContext(
     options: PatientInsightContextBuildOptions = {},
 ): Promise<PatientInsightContextSnapshot> {
     const patient = await db.patients.get(patientId);
-    if (!patient) {
+    if (!patientId || patient?.id !== patientId) {
         return {
             prompt: '',
             sourceRefs: [],
@@ -592,29 +592,20 @@ export async function buildPatientInsightContext(
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
-    const allEntries = await db.entries.filter((entry) => entry.patientId === patient.id).toArray();
-    const activeEntries = allEntries
-        .filter((entry) => !entry.deletedAt && entry.content?.trim())
+    const scope = { patientId: patient.id };
+    const read = { rejectAuthUnavailable: true };
+    const [allEntries, therapies, observations, checkups, attachments] = await Promise.all([
+        db.entries.query(scope).filter(entry => entry.patientId === patient.id).toArray(read),
+        db.therapies.query(scope).filter(therapy => therapy.patientId === patient.id && therapy.status === 'active').toArray(read),
+        db.observations.query(scope).filter(observation => observation.patientId === patient.id).toArray(read),
+        db.checkups.query(scope).filter(checkup => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled').toArray(read),
+        db.attachments.query({ ...scope, metadataOnly: !options.recoverAttachmentText }).filter(attachment => attachment.patientId === patient.id).toArray(read),
+    ]);
+    const activeEntries = allEntries.filter(entry => !entry.deletedAt && entry.content?.trim())
         .sort((left, right) => compareDatesDesc(left.date, right.date));
-
-    const therapies = await db.therapies
-        .filter((therapy) => therapy.patientId === patient.id && therapy.status === 'active')
-        .toArray();
     therapies.sort((left, right) => compareDatesDesc(left.startDate, right.startDate));
-
-    const observations = await db.observations
-        .filter((observation) => observation.patientId === patient.id)
-        .toArray();
     observations.sort((left, right) => compareDatesDesc(left.observedAt, right.observedAt));
-
-    const checkups = await db.checkups
-        .filter((checkup) => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled')
-        .toArray();
     checkups.sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-
-    const attachments = await db.attachments
-        .filter((attachment) => attachment.patientId === patient.id)
-        .toArray();
     attachments.sort((left, right) => compareDatesDesc(left.createdAt, right.createdAt));
     const evidenceQueue = buildEvidenceQueue({
         patientId: patient.id,

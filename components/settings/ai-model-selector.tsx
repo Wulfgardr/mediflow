@@ -21,18 +21,16 @@ export interface ModelSelectorProps {
     value: string;
     onChange: (val: string) => void;
     recommended: { name: string; desc: string }[];
-    provider: string;
-    targetUrl: string;
+    inventory: ReturnType<typeof useModelInventory>;
 }
 
-export function ModelSelector({ selectorId, label, description, icon, value, onChange, recommended, provider, targetUrl }: ModelSelectorProps) {
+export function useModelInventory(provider: string, targetUrl: string) {
     const [inventory, setInventory] = useState<{ url: string; provider: string; models: string[]; error: string | null; loading: boolean } | null>(null);
     const [refresh, setRefresh] = useState(0);
     const currentInventory = inventory?.url === targetUrl && inventory?.provider === provider ? inventory : null;
     const installedModels = currentInventory?.models ?? [];
     const loading = Boolean(targetUrl) && (!currentInventory || currentInventory.loading);
     const error = currentInventory?.error;
-    const [showCustom, setShowCustom] = useState(false);
 
     const checkInstalled = useCallback(() => { setRefresh(previous => previous + 1); }, []);
     useEffect(() => {
@@ -60,6 +58,12 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
         return () => { current = false; clearTimeout(timer); controller.abort(); };
     }, [provider, targetUrl, refresh]);
 
+    return { installedModels, loading, error, checkInstalled, targetUrl };
+}
+
+export function ModelSelector({ selectorId, label, description, icon, value, onChange, recommended, inventory }: ModelSelectorProps) {
+    const { installedModels, loading, error, checkInstalled, targetUrl } = inventory;
+    const [showCustom, setShowCustom] = useState(false);
     const isInstalled = (name: string) => isInstalledOllamaModel(installedModels, name);
     const installedSelection = installedModels.find(model => isInstalledOllamaModel([model], value));
 
@@ -103,7 +107,7 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
                         : error ? error : installedModels.length === 0 ? 'Nessun modello installato in Ollama.'
                             : `${formatCountLabel(installedModels.length, 'modello presente', 'modelli presenti')} in Ollama.`}
                 </p>
-                {value && !loading && !error && currentInventory && !installedSelection && (
+                {value && !loading && !error && targetUrl && !installedSelection && (
                     <p className={styles.hint}>La selezione attuale «{value}» non è presente nell’elenco. Scegli un modello installato o consulta i consigli.</p>
                 )}
                 <p className={styles.hint}>La presenza in elenco non abilita le funzioni cliniche. I consigli non sono una verifica sul tuo computer.</p>

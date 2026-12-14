@@ -306,7 +306,11 @@ test('Scales library: search pending, error, empty, long identity and stale-term
                     await layoutFrames(zoom, target, 'search-error', mock.frames);
                     if (!baseline) {
                         const search = section.getByRole('textbox', { name: 'Cerca paziente per nome o codice fiscale', exact: true });
-                        await mock.observeRead('/api/patients', 'error', () => search.fill('Dimostrativa'));
+                        const reads = mock.calls.length;
+                        await search.fill('Dimostrativa');
+                        await expect(section.getByRole('alert')).toBeVisible();
+                        await expect(start).toHaveCount(0);
+                        expect(mock.calls).toHaveLength(reads);
                         mock.state.list = 'ready';
                         await mock.observeRead('/api/patients', 'ready', () => section.getByRole('button', { name: 'Riprova', exact: true }).click());
                         await expect(start).toHaveCount(1);
@@ -341,13 +345,26 @@ test('Scales library: search pending, error, empty, long identity and stale-term
                     mock.observations.push({ inputLayout });
                     expect(inputLayout.textStart).toBeGreaterThan(inputLayout.iconRight);
                 }
-                mock.state.list = 'pending';
-                await mock.observeRead('/api/patients', 'pending', () => section.getByRole('textbox',
-                    { name: 'Cerca paziente per nome o codice fiscale', exact: true }).fill('NessunaCorrispondenza'));
-                await expect(start).toHaveCount(baseline ? 1 : 0);
-                mock.observations.push({ oldResultSelectableDuringNewTerm: await start.count() });
-                await capture(page, baseline ? name : section.getByRole('status'), 'search-new-term-pending-320', mock.frames);
-                await mock.releaseAndFinish('/api/patients');
+                const search = section.getByRole('textbox', { name: 'Cerca paziente per nome o codice fiscale', exact: true });
+                if (baseline) {
+                    mock.state.list = 'pending';
+                    await mock.observeRead('/api/patients', 'pending', () => search.fill('NessunaCorrispondenza'));
+                    await expect(start).toHaveCount(1);
+                    mock.observations.push({ oldResultSelectableDuringNewTerm: await start.count() });
+                    await capture(page, name, 'search-new-term-pending-320', mock.frames);
+                    await mock.releaseAndFinish('/api/patients');
+                } else {
+                    const reads = mock.calls.length;
+                    await search.fill('NessunaCorrispondenza');
+                    await expect(start).toHaveCount(0);
+                    await expect(section.getByRole('status')).toContainText('Nessuna scheda');
+                    mock.observations.push({ oldResultSelectableDuringNewTerm: await start.count() });
+                    await search.fill(patient.taxCode);
+                    await expect(start).toHaveCount(1);
+                    await search.fill('NessunaCorrispondenza');
+                    await expect(start).toHaveCount(0);
+                    expect(mock.calls).toHaveLength(reads);
+                }
                 await expect(section.getByText('Nessuna scheda corrisponde alla ricerca.', { exact: true })).toBeVisible();
                 await capture(page, section.getByRole('status'), 'search-new-term-complete-320', mock.frames);
             }

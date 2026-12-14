@@ -9,7 +9,7 @@ import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import { Disclosure } from '@/components/disclosure';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { RangeInput } from '@/components/range-input';
-import { db } from '@/lib/db';
+import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { buildAnalyticsStats, isAnalyticsPatient, normalizeAgeRange } from '@/lib/patient-analytics';
 import { useLiveQueryState } from '@/lib/live-query';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
@@ -91,7 +91,7 @@ export default function AnalyticsPage() {
         };
     }, []);
     const patientRead = useLiveQueryState(
-        () => readCockpitRows(options => db.patients.filter(isAnalyticsPatient).toArray(options), snapshotVisibility.current),
+        () => readCockpitRows(async ({ signal }) => (await readWorkspacePatientDirectory(signal)).filter(isAnalyticsPatient), snapshotVisibility.current),
         [], undefined, ['patients', 'patients_to_ambulatories'],
     );
     const { refresh: refreshPatients } = patientRead;

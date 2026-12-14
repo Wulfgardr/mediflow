@@ -396,6 +396,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     /* WUL-UIUX: il Diario non deve mostrare le compilazioni scala (hanno
        la loro sezione). Manteniamo le voci cancellate per il toggle audit interno
        di Timeline; filtriamo solo il tipo scala, cosi il conteggio del chip torna. */
+    const timelineDocuments = { patientId: id, files: attachmentsError || attachmentsLoading ? undefined : attachments, refresh: refreshAttachments };
     const timelineEntries = entries?.filter((entry) => entry.type !== 'scale');
     // Proiezione read-only dei follow-up suggeriti dai documenti (nessun auto-write).
     const followupSuggestions = projectFollowupSuggestions(documentInsights);
@@ -807,7 +808,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
                     problems={{ data: diagnosisItems, loading: patientLoading, error: patientError }}
                     therapies={{ data: activeTherapies, loading: therapiesLoading, error: therapiesError }}
-                    diary={<Timeline entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
+                    diary={<Timeline documents={timelineDocuments} entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
                         id: 'diario',
                         title: 'Diario clinico',
                         count: diaryCount,
@@ -947,7 +948,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         <div className="mb-8 space-y-4">
                             {entries ? (
                                 <Timeline
-                                    entries={scaleHistoryEntries}
+                                    documents={timelineDocuments} entries={scaleHistoryEntries}
                                     label="Storico delle scale del paziente"
                                     heading="Valutazioni registrate"
                                     emptyMessage="Nessuna valutazione registrata."

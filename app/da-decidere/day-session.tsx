@@ -1,14 +1,14 @@
 'use client';
 
 import { patientDisplayName } from '@/lib/patient-identity';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import PrivacyBlur from '@/components/privacy-blur';
 import surface from '@/components/record-surface.module.css';
 import { db, type Patient } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
-import { daySessionCandidates, readDaySession, type DaySessionDecision, type DaySessionEntry } from '@/lib/day-session';
+import { daySessionCandidates, indexDaySessionPatients, readDaySession, type DaySessionDecision, type DaySessionEntry } from '@/lib/day-session';
 import { daySessionStorageKey, openDaySession, recordDaySessionDecision, replaceDaySession, updateDaySession, type DaySessionScope } from '@/lib/day-session-storage';
 import css from './day-session.module.css';
 
@@ -24,7 +24,7 @@ const date = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeZone: '
 const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
 const dayLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
 const patientName = (patient: Patient) => patientDisplayName(patient, 'given-first');
-const readPatients = () => db.patients.toArray({ signal: db.getSessionReadSignal(), rejectAuthUnavailable: true });
+const readPatients = () => db.patients.query({ metadataOnly: true }).toArray({ signal: db.getSessionReadSignal(), rejectAuthUnavailable: true });
 
 function Time({ at }: { at: number | null }) {
     if (at === null) return <span>Ora assente</span>;
@@ -40,11 +40,12 @@ function DaySessionTray({ entries, patients, busy, decide }: {
     entries: DaySessionEntry[]; patients: Patient[] | undefined; busy: boolean;
     decide: (entry: DaySessionEntry, decision: DaySessionDecision) => void;
 }) {
+    const findCandidates = useMemo(() => indexDaySessionPatients(patients ?? []), [patients]);
     return <section className={surface.tray} aria-labelledby="day-session-tray">
         <h2 id="day-session-tray">Da collegare</h2>
         {entries.length === 0 ? <p>Nessun tratto da collegare.</p> : <ol className={css.list}>
             {entries.map(entry => {
-                const candidates = patients ? daySessionCandidates(entry, patients) : [];
+                const candidates = findCandidates(entry);
                 const priority = candidates.length > 1 && candidates[0].score > candidates[1].score;
                 return <li key={entry.id}>
                     <article className={surface.island} aria-label={entry.source}>
@@ -75,12 +76,13 @@ function DayTimeline({ entries, patients }: { entries: DaySessionEntry[]; patien
         { key: entry.id, at: entry.at, entry, document: null },
         ...entry.documents.map((document, index) => ({ key: `${entry.id}/pdf/${index}`, at: document.at, entry, document })),
     ]).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || a.key.localeCompare(b.key));
+    const byId = useMemo(() => new Map(patients.filter(patient => !patient.isArchived && !patient.deletedAt).map(patient => [patient.id, patient])), [patients]);
     return <section className={surface.tray} aria-labelledby="day-session-timeline">
         <h2 id="day-session-timeline">Cronologia</h2>
         <ol className={css.list}>
             {timeline.map(({ key, at, entry, document }) => {
                 const linked = entry.decision?.kind === 'linked' ? entry.decision.patientId : null;
-                const patient = linked ? patients.find(patient => patient.id === linked && !patient.isArchived && !patient.deletedAt) : undefined;
+                const patient = linked ? byId.get(linked) : undefined;
                 return <li className={`${surface.island} ${css.event}`} key={key}>
                     <Time at={at} />
                     <div><strong>{document ? document.receipt ? 'Promemoria ricetta' : 'PDF' : entry.type === 'third' ? 'Tratto di terzi' : entry.type === 'pending' ? 'Dettato' : 'Visita'}</strong>
@@ -103,7 +105,7 @@ export function DaySession({ scope }: { scope: DaySessionScope }) {
     const read = useCallback(() => window.localStorage.getItem(key), [key]);
     const encrypted = useSyncExternalStore(subscribe, read, serverSnapshot);
     const result = useLiveQueryState(async () => ({ encrypted, entries: await openDaySession(scope, encrypted, db) }), [encrypted, key], undefined, []);
-    const patients = useLiveQueryState(readPatients, [], undefined, ['patients']);
+    const patients = useLiveQueryState(readPatients, [], undefined, ['patients', 'patients_to_ambulatories']);
     const [selectedDay, setSelectedDay] = useState('');
     const [busy, setBusy] = useState(false);
     const folderInput = useRef<HTMLInputElement>(null);
