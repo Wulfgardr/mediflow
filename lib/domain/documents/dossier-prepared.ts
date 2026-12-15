@@ -19,6 +19,7 @@
  *   d'identità, che resta sui codici letti da MediFlow.
  */
 
+import { parseClinicalDate } from '../../clinical-date';
 import { patientDisplayName } from '../../patient-identity';
 import { clinicalFactContext, clinicalSentence, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
@@ -95,14 +96,9 @@ export const PREPARED_CHECK_LABELS = {
 export type PreparedCheck = keyof typeof PREPARED_CHECK_LABELS;
 
 const SHA256 = /^[a-f0-9]{64}$/u;
-const ISO = /^\d{4}-\d{2}-\d{2}$/u;
 const str = (value: unknown, max = 20000): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
-function validIso(value: string): boolean {
-    if (!ISO.test(value)) return false;
-    const date = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
+const validIso = (value: string) => value.length === 10 && parseClinicalDate(value) !== null;
 
 // ---------------------------------------------------------------------------
 // Lettura del file
@@ -177,9 +173,9 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
  */
 export function preparedPatientKey(patient: PreparedPatient | null, text: string | null): string | null {
     if (!patient || !text) return null;
-    const written = preparedTokens(text).map((token) => token.text);
+    const written = words(text);
     const inText = (value: string | undefined) => {
-        const wanted = preparedTokens(value ?? '').map((token) => token.text);
+        const wanted = words(value);
         return wanted.length > 0 && contiguous(written, wanted) >= 0;
     };
     if (patient.taxCode && isValidItalianTaxCodeChecksum(patient.taxCode)) {
