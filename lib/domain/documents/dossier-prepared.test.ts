@@ -791,22 +791,35 @@ test('distinct unmatched quotes have no shared source occurrence', () => {
     assert.deepEqual(facts.map(fact => fact.evidence), [null, null]);
 });
 
-test('therapy identity follows the drug across a wider citation', () => {
+test('therapy identity follows the source line across a wider citation', () => {
     const text = 'Terapia attuale: Ramipril 5 mg 1 cp al mattino dal 01/09/2026';
     const narrow = ramipril(text.slice(17, 46));
     assert.equal(preparedOn(text, [narrow, ramipril(text)]).length, 1);
 });
 
-test('a dose-only citation uses the adjacent drug occurrence', () => {
+test('a dose-only citation shares the same source line', () => {
     const text = 'Terapia attuale: Ramipril 5 mg 1 cp al mattino dal 01/09/2026';
     assert.equal(preparedOn(text, [ramipril(text), ramipril('5 mg 1 cp al mattino dal 01/09/2026')]).length, 1);
 });
 
-test('when the drug is absent the citation start keeps separate passages distinct', () => {
+test('separate lines remain distinct even without a drug in the text', () => {
     const a = ramipril('Dose di 5 mg al mattino');
     const b = ramipril('Dose di 5 mg alla sera');
     const text = [a.quote, b.quote].join('\n');
     const facts = preparedOn(text, [a, b, a]);
     assert.equal(facts.length, 2);
-    assert.ok(facts.every(fact => fact.evidence && fact.factId.startsWith(`p-f-therapy-${fact.evidence.unit}-${fact.evidence.start}-`)));
+    assert.ok(facts.every((fact, line) => fact.evidence && fact.factId.startsWith(`p-f-therapy-${fact.evidence.unit}-${line}-`)));
+});
+
+test('two therapies on one line retain distinct identities', () => {
+    const text = 'Ramipril 5 mg, Bisoprololo 2 mg';
+    const facts = preparedOn(text, [ramipril(text, { dosage: '5 mg' }), ramipril(text, { drugName: 'Bisoprololo', dosage: '2 mg' })]);
+    assert.deepEqual(facts.map(fact => fact.values.drugName), ['Ramipril', 'Bisoprololo']);
+});
+
+test('therapy identity normalizes the active principle and dose on the same line', () => {
+    const text = 'Triatec 5 mg 1 cp al mattino dal 01/09/2026';
+    const brand = ramipril(text, { drugName: 'Triatec', activePrinciple: ' RÁMIPRIL ', dosage: '5 mg' });
+    const generic = ramipril(text.slice(8), { dosage: '5 mg' });
+    assert.equal(preparedOn(text, [brand, generic]).length, 1);
 });
