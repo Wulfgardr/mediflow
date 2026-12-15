@@ -470,8 +470,8 @@ export function Kree8ClinicalCockpit({
   const agendaRead = sectionRead(liveCheckupRows, checkupLoading, checkupError, checkupSnapshot?.retainOnRefresh);
   const agendaRows = area === 'turno' && agendaRead.hasSnapshot ? liveCheckupRows : undefined;
   const today = new Date().setHours(0, 0, 0, 0);
-  const agendaProjection = useMemo(() => agendaRows ? mapCheckupsForKree8(agendaRows, mappedPatients, filter, today)
-    : { rows: [] }, [agendaRows, mappedPatients, filter, today]);
+  const agendaProjection = useMemo(() => agendaRows ? mapCheckupsForKree8(agendaRows, mappedPatients, today)
+    : { rows: [] }, [agendaRows, mappedPatients, today]);
   const agendaState: Kree8AgendaClientState = isReview ? { status: 'ready', rows: REVIEW_AGENDA } : {
     ...agendaRead,
     ...agendaProjection,
@@ -534,7 +534,7 @@ export function Kree8ClinicalCockpit({
       className={styles.commandTrigger}
       onClick={openCommandCenter}
       aria-label="Apri comandi e aiuto tastiera"
-      title="Comandi e aiuto (⌘/Ctrl + K)"
+      data-tooltip="Comandi e scorciatoie da tastiera" data-tooltip-shortcut="?"
       data-mobile-commands={commandsInWorkspace ? 'workspace' : undefined}
     >
       <CircleHelp size={16} aria-hidden="true" />

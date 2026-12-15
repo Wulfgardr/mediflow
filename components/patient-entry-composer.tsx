@@ -3,6 +3,7 @@
 import { patientDisplayName } from '@/lib/patient-identity';
 import { restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
+import { formatVisitDraftAsClinicalHtml, seedDraft } from '@/components/entry-surface/seed';
 import { useCallback, useImperativeHandle, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -48,25 +49,6 @@ const VISIT_DRAFT_PLACEHOLDER = [
 ].join('\n');
 
 /* WUL-420 */
-function escapeClinicalDraftText(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-/* WUL-420 */
-function formatVisitDraftAsClinicalHtml(value: string): string {
-    return value
-        .trim()
-        .split(/\n{2,}/)
-        .map((block) => `<p>${escapeClinicalDraftText(block.trim()).replace(/\n/g, '<br>')}</p>`)
-        .join('');
-}
-
-/* WUL-420 */
 function formatEntryDate(value: Date | string | number | null | undefined): string {
     if (!value) return 'data non disponibile';
     const date = value instanceof Date ? value : new Date(value);
@@ -89,7 +71,7 @@ const ENTRY_TITLES: Record<'visit' | 'remote' | 'note', string> = {
 };
 type CommitFailure = 'conflict' | 'rejected' | 'uncertain';
 
-export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded, sheetSource, sheetEntries }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void; sheetSource?: SheetSourceSelection; sheetEntries?: ClinicalEntry[] }) {
+export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded, onReady, sheetSource, sheetEntries }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void; onReady?: () => void; sheetSource?: SheetSourceSelection; sheetEntries?: ClinicalEntry[] }) {
     const params = useParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -99,10 +81,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const defaultDate = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
 
     const [type, setType] = useState<'visit' | 'remote' | 'note'>('visit');
-    const [content, setContent] = useState(() => seed.trim() ? formatVisitDraftAsClinicalHtml(seed) : '');
+    const [seeded, setSeeded] = useState(seed);
+    const [content, setContent] = useState(() => seedDraft(seed).content);
     const [setting, setSetting] = useState<'ambulatory' | 'home'>('ambulatory');
     const [entryDate, setEntryDate] = useState(defaultDate);
-    const [editState, setEditState] = useState<EntryLocalDraft['editState']>(seed.trim() ? 'dirty' : 'pristine');
+    const [editState, setEditState] = useState<EntryLocalDraft['editState']>(() => seedDraft(seed).editState);
     const [dateSource, setDateSource] = useState<EntryLocalDraft['dateSource']>('default');
     const [files, setFiles] = useState<File[]>([]);
     // Files the server already stored in an earlier attempt of this entry: a retry reuses their ids.
@@ -132,8 +115,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const focusEditorOnOpen = useCallback((form: HTMLFormElement | null) => {
         if (!form || focusedOnOpen.current) return;
         focusedOnOpen.current = true;
-        requestAnimationFrame(() => { if (!form.querySelector('[data-review-heading]')) editorFocus.current?.resume(); });
-    }, []);
+        if (!form.contains(document.activeElement)) editorFocus.current?.resume();
+        onReady?.();
+    }, [onReady]);
     const reviewHeading = useRef<HTMLHeadingElement>(null);
     const focusReviewHeading = useCallback((heading: HTMLHeadingElement | null) => {
         reviewHeading.current = heading;
@@ -167,6 +151,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         if (draft.sheetStep === 'review' && !isClinicalRichTextBlank(draft.content)) setReviewing(true);
         dispatchElements({ type: 'restore', state: { items: draft.items ?? [], dismissed: draft.dismissed ?? [] } });
     });
+    if (localDraft.state === 'loading' && seed !== seeded) {
+        setSeeded(seed);
+        setContent(seedDraft(seed).content);
+        setEditState(seedDraft(seed).editState);
+    }
     const readSavedEntry = async (entryId: string) => {
         const entries = await db.entries.query({ patientId: id, entryId }).toArray({ rejectAuthUnavailable: true });
         return entries.find(value => value.id === entryId && value.patientId === id && !value.deletedAt);
@@ -868,6 +857,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             <form ref={focusEditorOnOpen} onFocusCapture={() => loadClinicalEntryCatalog()}
                 onSubmit={handleSubmit} className={composerStyles.form} aria-label="Nuova voce clinica" onKeyDown={event => {
                 if (reviewing && event.key === 'Escape') { event.stopPropagation(); resumeEditor(); }
+                if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+                if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || isSubmitting) return;
+                if (reviewing && !event.currentTarget.querySelector('[data-review-heading]')) return;
+                event.preventDefault();
+                event.currentTarget.requestSubmit();
             }}>
                 <ol className={composerStyles.steps} aria-label="Passi della voce">
                     <li aria-current={!reviewing ? 'step' : undefined}>1 · Scrivi</li>
@@ -907,12 +901,15 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button type="button" className="mf-button-text" disabled={isSubmitting}
                         onClick={() => void discardDraft()}>Svuota la bozza</button> : null}
                     {reviewing ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                        data-tooltip="Torna a modificare il testo della visita" data-tooltip-shortcut="Esc"
                         onClick={resumeEditor}>Torna alla bozza</button> : null}
                     <button
                         type="submit"
                         disabled={isSubmitting}
                         data-lume-primary="true"
-                        className={cn("ui-btn-primary px-8 py-3 disabled:cursor-not-allowed disabled:opacity-50", composerStyles.saveButton)}
+                        data-tooltip={reviewing ? 'Registra definitivamente in cartella' : 'Controlla il riepilogo prima di registrare'}
+                        data-tooltip-shortcut="⌘↵"
+                        className={cn("mf-button-primary px-8 py-3 disabled:cursor-not-allowed disabled:opacity-50", composerStyles.saveButton)}
                     >
                         {isSubmitting ? (
                             <>
@@ -921,7 +918,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </>
                         ) : (
                             <>
-                                <Save className="h-5 w-5" />
+                                {reviewing ? <Save className="h-5 w-5" /> : null}
                                 <span>{reviewing ? chosenItems.length ? `Conferma e registra ${chosenItems.length + 1} elementi` : 'Conferma e registra' : 'Rivedi'}</span>
                             </>
                         )}
@@ -954,7 +951,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </div>
     );
 
-    if (localDraft.state === 'loading') return <p role="status">Recupero della bozza…</p>;
+    if (localDraft.state === 'loading') return onReady ? null : <p role="status">Recupero della bozza…</p>;
 
     if (savedId) return <section aria-label="Esito della registrazione" className={composerStyles.receipt}>
             <ol className={composerStyles.steps} aria-label="Passi della voce">

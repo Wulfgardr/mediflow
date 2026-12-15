@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
+import { effectiveBirthDatePrecision } from '@/lib/patient-identity';
 import { beginPatientOpening } from '@/lib/patient-opening';
 import { useRouter } from 'next/navigation';
 import {
@@ -48,9 +51,9 @@ const STATUS_PILL: Record<SemanticSignal, string> = {
 
 function WorklistTodo({ todos, patientId }: { todos: WorklistTodos; patientId: string }) {
   const item = todos.status === 'ready' ? todos.byPatient.get(patientId) : undefined;
-  return <span className={`${patientStyles.patientTodo} ${todos.status === 'ready' && !item ? patientStyles.todoEmpty : ''}`} data-worklist-todo={todos.status} title={item ? `${item.next.title || 'Controllo pianificato'} · ${formatWorkspaceDate(item.next.date)}${item.count > 1 ? ` · Altri ${item.count - 1} controlli` : ''}` : undefined}>
+  return <span className={`${patientStyles.patientTodo} ${todos.status === 'ready' && !item ? patientStyles.todoEmpty : ''}`} data-worklist-todo={todos.status}>
     {todos.status !== 'ready' ? todos.status === 'loading' ? 'Lettura controlli…' : 'Controlli non disponibili'
-      : item ? <><span>{item.next.title || 'Controllo pianificato'}</span><span className={patientStyles.todoDetail}>{formatWorkspaceDate(item.next.date)}</span>{item.count > 1 ? <span className={patientStyles.todoDetail}><span aria-label={item.count === 2 ? 'Un altro controllo' : `Altri ${item.count - 1} controlli`}>+{item.count - 1}</span></span> : null}</>
+      : item ? <><PrivacyBlur>{item.next.title || 'Controllo pianificato'}</PrivacyBlur><span className={patientStyles.todoDetail}>{formatWorkspaceDate(item.next.date)}</span>{item.count > 1 ? <span className={patientStyles.todoDetail}><span aria-label={item.count === 2 ? 'Un altro controllo' : `Altri ${item.count - 1} controlli`}>+{item.count - 1}</span></span> : null}</>
         : 'Nessun controllo aperto'}
   </span>;
 }
@@ -86,6 +89,8 @@ function IncaricoArea({
   commandTrigger?: ReactNode;
 }) {
   const router = useRouter();
+  const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
+  const createRef = useRef<HTMLAnchorElement>(null);
   const directoryReturn = useDirectoryReturn();
   const [scope, setScope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
@@ -107,22 +112,25 @@ function IncaricoArea({
     searchInputRef.current?.select();
   }, [searchFocusSignal]);
 
-  const scopedPatients = useMemo(
-    () =>
-      patients.filter((p) => {
-        if (list === 'attivi' && p.list !== 'attivi') return false;
-        if (list === 'archivio' && p.list !== 'archivio') return false;
-        if (scope === 'tutti') return true;
-        if (scope === 'ambulatorio') return p.scope === 'ambulatorio';
-        return p.scope === 'network';
-      }),
-    [patients, scope, list],
-  );
-  const searchText = useMemo(() => scopedPatients.map(patientSearchText), [scopedPatients]);
-  const visible = useMemo(
-    () => normalizedQuery ? scopedPatients.filter((_, index) => searchText[index]?.includes(normalizedQuery)) : scopedPatients,
-    [normalizedQuery, scopedPatients, searchText],
-  );
+  const searchIndex = useMemo(() => patients.filter(p => scope === 'tutti' || p.scope === scope).map(p => ({
+    p, text: patientSearchText(p), name: normalizeClinicalSearch(p.name),
+    codes: [p.code, p.raw.taxCode ?? ''].map(normalizeClinicalSearch),
+  })), [patients, scope]);
+  const { visible, otherCount, names } = useMemo(() => {
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    const matches = (value: string) => tokens.every(token => value.includes(token));
+    const buckets: Kree8Patient[][] = [[], [], []];
+    const names = new Map<string, number>();
+    let otherCount = 0;
+    for (const { p, text, name, codes } of searchIndex) {
+      if (!matches(text)) continue;
+      if (p.list !== list) { otherCount++; continue; }
+      names.set(p.name, (names.get(p.name) ?? 0) + 1);
+      buckets[normalizedQuery && codes.includes(normalizedQuery) ? 0 : matches(name) ? 1 : 2].push(p);
+    }
+    return { visible: buckets.flat(), otherCount, names };
+  }, [searchIndex, normalizedQuery, list]);
+  const other = list === 'attivi' ? 'archivio' : 'attivi';
 
   const selected = visible.find((p) => p.id === selectedPatientId) ?? visible[0] ?? null;
 
@@ -205,6 +213,16 @@ function IncaricoArea({
     if (index >= 0) focusRowAtIndex(index);
   }, [directoryReturn, patientStatus, visible, focusRowAtIndex]);
 
+  const searchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'Enter' && visible.length === 1 && !isReview) openRecord(visible[0]);
+    else if (event.key === 'Enter' && !visible.length) createRef.current?.focus();
+    else focusRowAtIndex(event.key === 'ArrowUp' ? visible.length - 1 : 0);
+  };
+
   const currentRowIndex = useCallback((target: EventTarget | null) => {
     const focusedRow = target instanceof HTMLElement
       ? target.closest<HTMLElement>('[data-patient-index]')
@@ -284,8 +302,8 @@ function IncaricoArea({
       <div className={patientStyles.directoryToolbar} data-patient-directory-tools>
         <label className={classNames('mf-composite-field', patientStyles.patientSearchField)}>
           <Search size={16} aria-hidden="true" />
-          <input id="ricerca-pazienti" ref={attachSearchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, codice o diagnosi" aria-label="Cerca nella lista pazienti" />
-          <button type="button" className={classNames('mf-button-icon h-[44px]! min-h-[44px]! min-w-[44px]!', !query && 'invisible')} aria-label="Cancella la ricerca" title="Cancella la ricerca" aria-hidden={!query || undefined} tabIndex={query ? 0 : -1} onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}><X size={16} aria-hidden="true" /></button>
+          <input id="ricerca-pazienti" ref={attachSearchInput} onKeyDown={searchKey} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, codice o diagnosi" aria-label="Cerca nella lista pazienti" />
+          <button type="button" className={classNames('mf-button-icon h-[44px]! min-h-[44px]! min-w-[44px]!', !query && 'invisible')} aria-label="Cancella la ricerca" data-tooltip="Cancella la ricerca" aria-hidden={!query || undefined} tabIndex={query ? 0 : -1} onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}><X size={16} aria-hidden="true" /></button>
         </label>
         <div className={classNames(surface.segmented, patientStyles.inboxScope)} role="group" aria-label="Stato elenco">
           <button type="button" aria-pressed={list === 'attivi'} onClick={() => setList('attivi')}>Attivi</button>
@@ -298,7 +316,7 @@ function IncaricoArea({
           <header className={patientStyles.worklistPanelHeader}>
             {patientStatus === 'ready' ? <span className={patientStyles.resultCount}>{visible.length} {visible.length === 1 ? 'risultato' : 'risultati'}</span> : null}
             <span className={patientStyles.listTools}>
-              <span className={patientStyles.keyboardHint}>↑ ↓ per scorrere · Invio per aprire</span>
+              <span className={patientStyles.keyboardHint}>↑ ↓ scorri · Invio apri · / cerca</span>
               {commandTrigger}
             </span>
           </header>
@@ -327,11 +345,15 @@ function IncaricoArea({
                 ) : null}
               </div>
             ) : visible.length === 0 ? (
-              <p className={patientStyles.listState} role="status">
-                {normalizedQuery
-                  ? `Nessun risultato per “${query.trim()}”. Modifica la ricerca o cambia ambito.`
-                  : 'Nessun paziente nell’ambito selezionato.'}
-              </p>
+              <div className={patientStyles.listState}>
+                {normalizedQuery ? <>
+                  <p role="status">Nessun paziente per “<PrivacyBlur>{query.trim()}</PrivacyBlur>”.</p>
+                  {otherCount > 0 && <button type="button" className="mf-button-secondary" onClick={() => setList(other)}>Mostra {otherCount} in {other === 'archivio' ? 'Archivio' : 'Attivi'}</button>}
+                  <button type="button" className="mf-button-text" onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}>Cancella la ricerca</button>
+                  <Link ref={createRef} className="mf-button-primary" href="/patients/new?da=ricerca">Crea scheda</Link>
+                  <Link className="mf-button-text" href="/patients/new?da=ricerca&senzaId=1">Senza identificativo</Link>
+                </> : <p role="status">Nessun paziente nell’elenco selezionato.</p>}
+              </div>
             ) : (
               <div
                 ref={patientListParentRef}
@@ -350,6 +372,8 @@ function IncaricoArea({
                 >
                   {patientRowVirtualizer.getVirtualItems().map((virtualRow) => {
                     const p = visible[virtualRow.index];
+                    const birth = effectiveBirthDatePrecision(p.raw) === 'exact' && p.raw.birthDate
+                      ? new Date(p.raw.birthDate).toLocaleDateString('it-IT') : p.raw.birthYear;
                     const isSelected = p.id === selected?.id;
                     const recordedDiagnoses = parseDiagnosisLabels(p.raw.diagnoses);
                     const diagnosisParts = recordedDiagnoses[0]?.split(' · ') ?? [];
@@ -375,8 +399,11 @@ function IncaricoArea({
                             patientStyles.patientRow,
                             isSelected && patientStyles.patientRowSelected,
                           )}
-                          onClick={() => { onSelectPatient(p.id); if (window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
-                          onDoubleClick={() => { if (!isReview) openRecord(p); }}
+                          onClick={event => {
+                            onSelectPatient(p.id);
+                            if (!isReview && event.detail < 2 && ((event.target instanceof Element && event.target.closest('[data-open-record]')) || window.matchMedia('(max-width: 850px)').matches)) openRecord(p);
+                          }}
+                          onDoubleClick={event => { if (!isReview && !(event.target instanceof Element && event.target.closest('[data-open-record]')) && !window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
                           role="option"
                           aria-selected={isSelected}
                           tabIndex={isSelected ? 0 : -1}
@@ -384,9 +411,13 @@ function IncaricoArea({
                           data-patient-id={p.id}
                           data-testid="lume-patient-row"
                         >
-                          <span className={patientStyles.recordIdentity} title={p.name}><strong>{p.name}</strong><span className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</span></span>
-                          <span className={patientStyles.recordAge}>{p.ageLabel}</span>
-                          <span aria-hidden="true" className={patientStyles.recordDiagnosis} title={diagnosisDescription}>{diagnosisDescription || 'Diagnosi non registrata'}</span>
+                          <span className={patientStyles.recordIdentity}>
+                            <strong data-open-record={isReview ? undefined : 'true'}><PrivacyBlur>{p.name}</PrivacyBlur></strong>
+                            {names.get(p.name)! > 1 && birth && <PrivacyBlur className={patientStyles.birth}>{birth}</PrivacyBlur>}
+                            <PrivacyBlur className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</PrivacyBlur>
+                          </span>
+                          <PrivacyBlur className={patientStyles.recordAge}>{p.ageLabel}</PrivacyBlur>
+                          <span aria-hidden="true" className={patientStyles.recordDiagnosis}>{diagnosisDescription ? <PrivacyBlur>{diagnosisDescription}</PrivacyBlur> : <span className={patientStyles.todoEmpty}>Diagnosi non registrata</span>}</span>
                           <span className={patientStyles.patientWhen} data-testid="lume-patient-when">{p.lastTouch}</span>
                           <WorklistTodo todos={todos} patientId={p.id} />
                         </button>
@@ -404,16 +435,16 @@ function IncaricoArea({
             className={classNames(surface.tray, patientStyles.caseLens)}
             key={selected.id}
             data-record-tray="anteprima"
-            aria-label={`Lente paziente: ${selected.name}`}
+            aria-label={isPrivacyMode ? 'Anteprima paziente' : `Anteprima paziente: ${selected.name}`}
             data-testid="lume-patient-lens"
           >
-            <h2 className={classNames(surface.zoneTitle, patientStyles.caseLensName)}>{selected.name}</h2>
+            <h2 className={classNames(surface.zoneTitle, patientStyles.caseLensName)}><PrivacyBlur>{selected.name}</PrivacyBlur></h2>
             <p className={patientStyles.caseLensAtoms} data-testid="lume-patient-atoms">
-              <span>{selected.ageLabel}</span>
+              <span><PrivacyBlur>{selected.ageLabel}</PrivacyBlur></span>
               <span aria-hidden="true">·</span>
               <span>aggiornato {selected.lastTouch}</span>
               <span aria-hidden="true">·</span>
-              <span>{selected.pathway}</span>
+              <span><PrivacyBlur>{selected.pathway}</PrivacyBlur></span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
               <Link prefetch={!isReview} onNavigate={() => { if (!isReview) beginPatientOpening(selected.id); }} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
@@ -422,7 +453,7 @@ function IncaricoArea({
               </Link>
               <PatientSheetMenu key={selected.id} label="Azioni paziente" className={patientStyles.caseLensActionOverflow}
                 trigger={props => <button {...props} className={patientStyles.caseLensOverflowTrigger}
-                  aria-label="Altre azioni paziente" data-lume-action="overflow">
+                  aria-label="Altre azioni paziente" data-tooltip="Altre azioni paziente" data-lume-action="overflow">
                   <Ellipsis size={18} aria-hidden="true" />
                 </button>}>
                 {overflowActions.map(({ href, icon, label, run }) => href ? (
@@ -444,17 +475,17 @@ function IncaricoArea({
               </div>
               <ul
                 className={patientStyles.caseLensDiagnoses}
-                aria-label={`Diagnosi codificate di ${selected.name}`}
+                aria-label={isPrivacyMode ? 'Diagnosi codificate' : `Diagnosi codificate di ${selected.name}`}
                 data-lume-diagnosis-list="true"
               >
                 {selected.diagnoses.map((d) => (
                   <li key={d} className={patientStyles.patientDiagnosisPill}>
-                    <DiagnosisPill diagnosis={d} />
+                    <PrivacyBlur><DiagnosisPill diagnosis={d} /></PrivacyBlur>
                   </li>
                 ))}
               </ul>
-              {selected.summary ? <p className={patientStyles.caseLensSummary}>{selected.summary}</p> : null}
-              <p className={classNames('lume-code', patientStyles.caseLensCode)} data-testid="lume-patient-code">{selected.code}</p>
+              {selected.summary ? <p className={patientStyles.caseLensSummary}><PrivacyBlur>{selected.summary}</PrivacyBlur></p> : null}
+              <p className={classNames('lume-code', patientStyles.caseLensCode)} data-testid="lume-patient-code"><PrivacyBlur>{selected.code}</PrivacyBlur></p>
             </section>
             <section className={surface.island} aria-labelledby="lente-da-fare">
               <div className={surface.islandHeader}>
