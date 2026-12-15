@@ -1427,10 +1427,10 @@ test('legacy attachment rechecked on retry, review and application before any wr
     assert.deepEqual(counts(), before);
 });
 
-for (const startDate of ['2026-10-20', '2026-09-01']) {
-    test(`a prepared start date absent from the therapy cannot reach the chart (${startDate})`, async () => {
+for (const [startDate, change] of [['2026-10-20', ''], ['2026-09-01', ''], ['2026-09-01', 'Ridotta dose di ']] as const) {
+    test(`a prepared start date without evidence cannot reach the chart (${change}${startDate})`, async () => {
         const quote = 'Ramipril 5 mg 1 cp al mattino';
-        const text = letterText(CF_A, quote);
+        const text = letterText(CF_A, change ? `${change}${quote} dal 01/09/2026` : quote);
         const { ports, records, files } = setup([['lettera.pdf', text]]);
         const prepared = preparedFor([{ text, cf: CF_A, facts: [{
             kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', startDate },
@@ -1440,6 +1440,10 @@ for (const startDate of ['2026-10-20', '2026-09-01']) {
         const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
         assert.ok(stored);
         assert.equal(stored.status, 'stored');
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const [again] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.ok(again);
+        assert.equal(again.status, 'reused');
         await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
         const [doc] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
         assert.ok(doc);
