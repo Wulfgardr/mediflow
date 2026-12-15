@@ -899,9 +899,9 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const dateLabel = proposal.split('-').reverse().join('/');
                     const context = proposal && canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
                     const hasDate = context.includes(proposal) || context.replace(/[.-]/gu, '/').includes(dateLabel);
-                    const changeField = (name: string, value: string) => updateFact(fact.factId, item => ({
-                        ...(name === 'startDate' ? decideByPhysician(item, item.decision) : item), values: { ...item.values, [name]: value },
-                    }));
+                    const changeField = (name: string, value: string) => updateFact(fact.factId, item => name === 'startDate'
+                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, confirmedStartDate: value } }
+                        : { ...item, values: { ...item.values, [name]: value } });
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>

@@ -1,6 +1,7 @@
+import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
-    dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
+    currentPresence, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
     patientNameWords, resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
@@ -849,11 +850,12 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
-        if (fact.decision !== 'pending' && !automatic) return fact;
+        const unconfirmed = fact.kind === 'therapy' && fact.values.startDate !== fact.values.confirmedStartDate;
+        if (fact.decision !== 'pending' && !automatic && !unconfirmed) return fact;
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
-        if (fact.kind === 'therapy' && fact.values.startDate) fact = { ...fact, values: { ...fact.values, proposedStartDate: fact.values.startDate, startDate: '' } };
+        if (unconfirmed && fact.values.startDate) fact = { ...fact, values: { ...fact.values, proposedStartDate: fact.values.proposedStartDate || fact.values.startDate, startDate: '' } };
         const checked = recheckPreparedWrittenFields(fact, text, units);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
     });
@@ -989,6 +991,7 @@ export async function saveDossierReview(
             || before?.cdaEvidence && (before.origin !== fact.origin || JSON.stringify(before.evidence) !== JSON.stringify(fact.evidence))) {
             throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
         }
+        if (fact.kind === 'therapy' && fact.values.startDate !== before?.values.startDate) fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate };
         if (!before || JSON.stringify(before) === JSON.stringify(fact)) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
         const applied = latestAppliedOutcome(current.record, fact.factId);
@@ -1109,8 +1112,8 @@ function entryType(kind: DossierFact['kind']): 'exam' | 'note' | 'visit' {
 function entryDossierMetadata(metadata: unknown): { factRef?: unknown; cdaEvidence?: unknown } | undefined {
     let value = metadata;
     if (typeof value === 'string') { try { value = JSON.parse(value); } catch { return undefined; } }
-    const dossier = value && typeof value === 'object' ? (value as { dossier?: unknown }).dossier : undefined;
-    return dossier && typeof dossier === 'object' ? dossier : undefined;
+    const dossier = isRecord(value) ? value.dossier : undefined;
+    return isRecord(dossier) ? dossier : undefined;
 }
 
 export function entryFactRef(metadata: unknown): string | undefined {
@@ -1121,36 +1124,26 @@ export function entryFactRef(metadata: unknown): string | undefined {
 function sameEntryProvenance(expected: unknown, stored: unknown): boolean {
     const left = entryDossierMetadata(expected);
     const right = entryDossierMetadata(stored);
-    if (!left || !right || typeof left.factRef !== 'string' || left.factRef !== right.factRef) return false;
+    if (typeof left?.factRef !== 'string' || left.factRef !== right?.factRef) return false;
     if (left.cdaEvidence === undefined) return true;
     const sent = cdaFactEvidenceSchema.safeParse(left.cdaEvidence);
     const read = cdaFactEvidenceSchema.safeParse(right.cdaEvidence);
     return sent.success && read.success && JSON.stringify(sent.data) === JSON.stringify(read.data);
 }
 
-type FieldRule = 'text' | 'value' | 'unit' | 'day' | 'exact' | 'dosage' | 'factRef' | 'list';
+const listValue = (value: unknown) => JSON.stringify(Array.isArray(value) ? value : []);
+const fieldMatches = {
+    text: sameClinicalText, value: sameClinicalValue, unit: sameUnit, day: sameDay, dosage: sameDosage,
+    factRef: sameEntryProvenance, exact: sameOptional, list: (a: unknown, b: unknown) => listValue(a) === listValue(b),
+};
 
 /**
  * Confronta il record riletto con il payload inviato su TUTTI i campi clinici. Un campo
  * opzionale non inviato deve tornare vuoto; un record cancellato non è un esito valido.
  */
-function payloadMatcher(rules: Record<string, FieldRule>, expected: Record<string, unknown>): (stored: Record<string, unknown>) => boolean {
-    return (stored) => {
-        if (stored.deletedAt) return false;
-        return Object.entries(rules).every(([field, rule]) => {
-            const want = expected[field]; const got = stored[field];
-            switch (rule) {
-                case 'text': return sameClinicalText(want as string, got as string);
-                case 'value': return sameClinicalValue(want as string, got as string);
-                case 'unit': return sameUnit(want as string, got as string);
-                case 'day': return sameDay(want, got);
-                case 'dosage': return sameDosage(want as string, got as string);
-                case 'factRef': return sameEntryProvenance(want, got);
-                case 'list': return JSON.stringify(Array.isArray(got) ? got : []) === JSON.stringify(Array.isArray(want) ? want : []);
-                default: return sameOptional(want, got);
-            }
-        });
-    };
+function payloadMatcher(rules: Record<string, keyof typeof fieldMatches>, expected: Record<string, unknown>): (stored: Record<string, unknown>) => boolean {
+    return stored => !stored.deletedAt && Object.entries(rules).every(([field, rule]) =>
+        fieldMatches[rule](expected[field] as string, stored[field] as string));
 }
 
 interface RecordSpec { table: DossierRecordTable; record: Record<string, unknown>; matches: (stored: Record<string, unknown>) => boolean }
@@ -1286,7 +1279,7 @@ async function applyPatientCode(
 }
 
 function eligible(record: DossierRecord, fact: DossierFact, exemptionCodes: ReadonlySet<string>, verifiedOnly = false): boolean {
-    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy)) return false;
+    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || fact.values.startDate !== fact.values.confirmedStartDate)) return false;
     if (verifiedOnly && fact.values.proposedCode) return false;
     if (fact.decision !== 'accepted' || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
     const last = latestAppliedOutcome(record, fact.factId);
@@ -1425,7 +1418,13 @@ export async function applyDossierDocument(
         } else {
             const text = verifiedText(doc.record);
             const spec = recordFor(fact, patientId, attachmentId, ports.now(), text)!;
-            write = fact.values.textSource === 'document' && !text
+            let presence;
+            if (fact.kind === 'therapy' && fact.values.status === 'active') {
+                const current = await ports.currentRecords(patientId, signal);
+                guard();
+                presence = currentPresence(fact, factId, { ...current, therapies: current.therapies.filter(row => row.status === 'active' && row.id !== activeClaim.recordId) });
+            }
+            write = presence ? { outcome: presence.status, detail: presence.detail } : fact.values.textSource === 'document' && !text
                 ? { outcome: 'failed', detail: 'Testo del documento non verificabile: voce non scritta.' }
                 : await writeIdempotent(ports, spec, activeClaim.recordId!, patientId, signal, guard, authorize);
             if (write !== 'unauthorized' && write.outcome === 'applied' && fact.kind === 'service_prescription') {

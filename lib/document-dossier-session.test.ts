@@ -95,7 +95,7 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
             const of = (table: string) => [...records.entries()].filter(([key, value]) => key.startsWith(`${table}:`) && value.patientId === patientId).map(([, value]) => value);
             return {
                 diagnoses: (patient.diagnoses ?? []).map((item) => ({ ...item, date: item.date.slice(0, 10) })), exemptions: patient.exemptions ?? [],
-                therapies: of('therapies').map((item) => ({ id: item.id as string, drugName: item.drugName as string, dosage: item.dosage as string, status: item.status as string, startDate: String(item.startDate).slice(0, 10) })),
+                therapies: of('therapies').map((item) => ({ id: item.id as string, drugName: String(item.drugName), activePrinciple: String(item.activePrinciple ?? ''), dosage: item.dosage as string, status: item.status as string, startDate: String(item.startDate).slice(0, 10) })),
                 observations: of('observations').map((item) => ({ id: item.id as string, code: item.code as string, display: item.display as string, value: String(item.value), observedAt: String(item.observedAt).slice(0, 10) })),
                 entries: of('entries').map((item) => ({ id: item.id as string, dossierFactRef: (item.metadata as { dossier: { factRef: string } }).dossier.factRef })),
                 servicePrescriptions: [], prostheticPrescriptions: [],
@@ -1503,3 +1503,51 @@ test('an older automatic decision cannot apply its start date or replace an exis
     await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
     assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')), [['therapies:prior', existing]]);
 });
+
+for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', 'pending'] as const) {
+    test(`therapy start review: ${scenario}`, async () => {
+        const text = letterText(CF_A);
+        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A }]);
+        const inventory = async () => (await buildDossierInventory(ports, files, { ...live, prepared }))[0]!;
+        const group = await inventory();
+        const target = group.sources[0]!.facts.find(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril')!;
+        if (scenario === 'legacy') {
+            target.decision = 'accepted';
+            target.values.startDate = '2026-09-01';
+            delete target.values.proposedStartDate;
+        }
+        const acquire = (source: typeof group) => acquireDossierGroup(ports, { group: source, patientId: 'pa', confirmed: true, ...live });
+        await acquire(group);
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        const args = async () => {
+            const { attachment } = await read();
+            return { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        };
+        const startDate = scenario === 'future' ? '2099-09-01' : scenario === 'active' ? '2026-09-01' : '2026-08-15';
+        if (scenario !== 'legacy') await saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
+            facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician({ ...item, values: { ...item.values, startDate } },
+                scenario === 'pending' ? 'pending' : 'accepted') : item) }) });
+        if (scenario === 'pending') {
+            const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
+            assert.deepEqual([values.startDate, values.proposedStartDate], [startDate, '2026-09-01']);
+        }
+        const prior = { id: 'prior', patientId: 'pa', drugName: scenario === 'active' ? 'Farmaco sintetico' : 'Ramipril', activePrinciple: ' RÁMIPRIL ', dosage: morningDose, status: 'active', startDate: '2026-08-15' };
+        const existing = scenario === 'active' || scenario === 'identical';
+        if (existing) records.set('therapies:prior', { ...prior });
+        const result = await applyDossierDocument(ports, await args());
+        const therapies = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value);
+        if (scenario === 'reimport') {
+            assert.equal(therapies.length, 1);
+            delete prepared.sources[0]!.facts[1]!.values.startDate;
+            await acquire(await inventory());
+            const facts = (await read()).record.facts.filter(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril');
+            assert.deepEqual(facts.map(item => item.decision), ['accepted']);
+        } else {
+            assert.deepEqual(therapies, existing ? [prior] : []);
+            if (scenario === 'identical') assert.equal(result.outcomes[0]?.outcome, 'already_present');
+            if (scenario === 'active') assert.equal(result.outcomes[0]?.outcome, 'conflict');
+            if (scenario === 'legacy') assert.equal((await read()).record.facts.find(item => item.factId === target.factId)?.values.startDate, '');
+        }
+    });
+}
