@@ -214,12 +214,26 @@ test('dates: the app date wins, future dates are dropped, an old or undated acti
         prepared([{ kind: 'therapy', values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active' }, quote }], extra, appDate)[0].values;
     // Caso F.
     const future = therapy({ documentDate: '2027-06-01' }, '2019-03-01');
-    assert.equal(future.startDate, '2019-03-01');
+    assert.equal(future.startDate, '');
     assert.equal(future.status, 'completed');
     assert.equal(therapy({ documentDate: '2027-06-01' }, null).status, 'completed', 'data futura ignorata, terapia non recente');
     assert.equal(therapy({ documentDate: '2027-06-01' }, null).startDate, '');
     assert.equal(therapy({ documentDate: '2022-03-01' }, null).status, 'completed');
     assert.equal(therapy({ documentDate: '2026-10-20' }, null).status, 'active');
+});
+
+test('the document dates the observation, not the start of treatment', () => {
+    const quote = 'Terapia: Ramipril 5 mg 1 cp al mattino';
+    const proposal = (startDate?: string) => prepared([{ kind: 'therapy', quote,
+        values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', ...(startDate ? { startDate } : {}) },
+    }], {}, '2026-10-20')[0];
+    for (const item of [proposal(), proposal('2027-01-01')]) {
+        assert.ok(item);
+        assert.equal(item.values.startDate, '');
+        assert.equal(item.values.status, 'active');
+        assert.equal(preparedFactEligible(item, new Set()), false);
+    }
+    assert.equal(proposal('2026-09-01')?.values.startDate, '2026-09-01');
 });
 
 test('fact ids depend only on what was proposed, and repeated proposals collapse', () => {
@@ -572,10 +586,10 @@ const ramipril = (quote: string, extra: Record<string, string> = {}): PreparedFa
     ({ kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', ...extra } });
 
 test('a negation cut off the quote still negates the fact', () => {
-    const [cut] = preparedOn('Data referto: 20/10/2026\nIl paziente non assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.')]);
+    const [cut] = preparedOn('Data referto: 20/10/2026\nIl paziente non assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.', { startDate: '2026-09-01' })]);
     assert.equal(cut.negated, true, 'il «non» prima della citazione, nella stessa frase, nega il fatto');
     assert.equal(preparedFactEligible(cut, new Set()), false);
-    const [plain] = preparedOn('Data referto: 20/10/2026\nIl paziente assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.')]);
+    const [plain] = preparedOn('Data referto: 20/10/2026\nIl paziente assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.', { startDate: '2026-09-01' })]);
     assert.equal(plain.negated, false);
     assert.equal(preparedFactEligible(plain, new Set()), true);
     const [other] = preparedOn('Data referto: 20/10/2026\nNon riferisce allergie. Assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.')]);

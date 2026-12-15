@@ -12,7 +12,7 @@ const now = new Date('2026-11-01T12:00:00Z');
 const fileName = 'visita-sintetica.txt';
 const exemptionCodes = new Set(['013']);
 const candidates: Array<{ heading: string; proposal: PreparedFactInput & { quote: string } }> = [
-    { heading: 'Terapia', proposal: { kind: 'therapy', quote: 'Ramipril 5 mg al mattino', values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active' } } },
+    { heading: 'Terapia', proposal: { kind: 'therapy', quote: 'Ramipril 5 mg al mattino', values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active', startDate: '2026-09-01' } } },
     { heading: 'Diagnosi', proposal: { kind: 'diagnosis', quote: 'ICD-10 I10 ipertensione arteriosa', values: { code: 'I10', description: 'ipertensione arteriosa' } } },
     { heading: 'Esami', proposal: { kind: 'observation', quote: 'Creatinina 0,9 mg/dL 0,7-1,2',
         values: { display: 'Creatinina', value: '0,9', unit: 'mg/dL', refLow: '0,7', refHigh: '1,2' } } },
