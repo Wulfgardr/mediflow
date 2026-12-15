@@ -20,6 +20,44 @@ final class PatientFieldCryptoTests: XCTestCase {
         )
     }
 
+    func testStoredPlaceholdersLockDiaryTherapyAndProfile() throws {
+        for marker in ["[LOCKED DATA]", "Contenuto cifrato non leggibile con la chiave di questa sessione."] {
+            let value = " \t\(marker)\n"
+            let text = "  Nota: \(marker)  "
+            let entry = ClinicalFieldCrypto.decryptEntry(.init(
+                id: "e1", patientId: "p1", type: "note", title: value, date: .distantPast,
+                content: text, setting: nil, metadata: nil, attachments: nil,
+                deletedAt: nil, deletionReason: nil, version: 1, createdAt: nil, updatedAt: nil
+            ), masterKey: nil)
+            XCTAssertEqual(entry.title, "")
+            XCTAssertEqual(entry.lockedFields, [.title])
+            XCTAssertEqual(entry.content, text)
+            let therapy = ClinicalFieldCrypto.decryptTherapy(.init(
+                id: "t1", patientId: "p1", drugName: "A", aic: nil, atc: nil, activePrinciple: nil,
+                dosage: "1", motivation: value, diagnosisCode: nil, diagnosisName: nil,
+                status: "active", startDate: .distantPast, endDate: nil, version: 1,
+                createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil
+            ), masterKey: key)
+            XCTAssertNil(therapy.motivation)
+            XCTAssertEqual(therapy.lockedFields, [.motivation])
+            let raw = detail(address: text, diagnoses: value, notes: value)
+            let profile = PatientFieldCrypto.decryptDetail(raw, masterKey: key)
+            XCTAssertNil(profile.notes)
+            XCTAssertNil(profile.diagnoses)
+            XCTAssertEqual(profile.address, text)
+            XCTAssertTrue(PatientFieldCrypto.resolveStructuredField(value, masterKey: key).isLocked)
+            let original = PatientFieldCrypto.resolveStringField(value, masterKey: key)
+            XCTAssertTrue(original.isLocked)
+            guard case .omit = PatientFieldCrypto.encryptedPatchValue(nil, original: original, masterKey: key) else {
+                XCTFail("Locked notes must be omitted")
+                continue
+            }
+            let sealed = try XCTUnwrap(CryptoService.encryptField(try XCTUnwrap(CryptoService.jsonEncode(value)), masterKey: key))
+            XCTAssertTrue(PatientFieldCrypto.isLocked(sealed, masterKey: key))
+            XCTAssertNil(PatientFieldCrypto.decryptStringField(sealed, masterKey: key))
+        }
+    }
+
     func testAllergiesDecodeFromOptionalPatientDTOAndDecryptAsStructuredData() throws {
         let json = #"[{"substance":"Amoxicillina","reaction":"Orticaria","severity":"moderate"}]"#
         let encrypted = try XCTUnwrap(CryptoService.encryptField(json, masterKey: key))

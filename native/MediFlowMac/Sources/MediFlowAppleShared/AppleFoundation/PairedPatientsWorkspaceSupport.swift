@@ -4,9 +4,7 @@ enum PairedPatientsWorkspaceSupport {
     static func diaryRegistration(recordedBy: String?, createdAt: Date?, timeZone: TimeZone = .current) -> String {
         var text = "Registrata"
         if let author = cleanedPatientWorkspaceValue(recordedBy),
-           !CryptoService.isCiphertext(author),
-           author != "[LOCKED DATA]",
-           author != "Contenuto cifrato non leggibile con la chiave di questa sessione." {
+           !PatientFieldCrypto.isLocked(author, masterKey: nil) {
             text += " da \(author)"
         }
         if let createdAt {
