@@ -18,6 +18,7 @@ Comandi
   spegni                     toglie le credenziali dal Portachiavi
   avvia                      avvia MediFlow senza launcher né browser, se non risponde già
   accedi                     prova l'accesso e rinnova i mandati degli agenti collegati
+  anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD). --crea inserisce se assente
   dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
         [--senza-creare]     non crea schede nuove
@@ -38,12 +39,14 @@ function avviso(messaggio: string) { process.stderr.write(`${messaggio}\n`); }
 
 async function main(argv: string[]): Promise<number> {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
-        url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
+        crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
         cartella: { type: 'string' }, estrazione: { type: 'string' }, ricevuta: { type: 'string' },
         'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
     } });
     const comando = positionals[0];
     if (!comando || values.aiuto) { process.stdout.write(USO); return comando ? 0 : 2; }
+    if (values.crea && comando !== 'anagrafica') return 2;
+    const ingresso = comando === 'anagrafica' ? await (await import('./anagrafica')).leggiAnagrafica(Boolean(values['credenziali-stdin'])) : null;
     const origin = values.url ?? `http://127.0.0.1:${process.env.PORT || '3000'}`;
     const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
     const fermo = fermoPerRifiuto(CARTELLA_STATO);
@@ -69,7 +72,7 @@ async function main(argv: string[]): Promise<number> {
         avviso(`Operatore fermo: ${fermo.motivo()}. Ripeti «configura» con le credenziali giuste.`);
         return 3;
     }
-    const credenziali: Credenziali = configurazione || values['credenziali-stdin'] ? await leggiCredenzialiDaStdin() : await leggiCredenzialiDalPortachiavi();
+    const credenziali: Credenziali = ingresso?.credenziali ?? (configurazione || values['credenziali-stdin'] ? await leggiCredenzialiDaStdin() : await leggiCredenzialiDalPortachiavi());
     installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
     const { accedi, chiudiSessione, AccessoRifiutato } = await import('./sessione');
 
@@ -91,6 +94,12 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
+        if (ingresso) {
+            const { anagrafica } = await import('./anagrafica');
+            const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea)).catch(() => 'da verificare');
+            stampa({ scheda });
+            return scheda === 'incerta' || scheda === 'da verificare' ? 4 : 0;
+        }
         if (comando === 'dossier') {
             if (!values.cartella) { avviso('Serve --cartella.'); return 2; }
             const { importaDossier } = await import('./dossier');

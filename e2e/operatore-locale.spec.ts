@@ -13,8 +13,8 @@ import { isValidItalianTaxCode } from '../lib/patient-identity.ts';
 const PIN = '271828';
 const OPERATORE = path.resolve(__dirname, '..', 'scripts', 'mediflow-operatore.mjs');
 
-function syntheticPerson() {
-    const letters = Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+function syntheticPerson(initials?: string) {
+    const letters = initials ?? Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
     const day = 1 + Math.floor(Math.random() * 28);
     const prefix = `${letters}80A${String(day).padStart(2, '0')}X${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
     const check = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(letter => isValidItalianTaxCode(prefix + letter));
@@ -188,4 +188,32 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('anagrafica-singola: verifica, crea una volta, rilegge e blocca identità discordanti', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const run = async (crea: boolean, dati = paziente) => {
+            const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', ...(crea ? ['--crea'] : [])],
+                { segreto: onboardingPassphrase(PIN), pin: PIN, paziente: dati });
+            for (const value of Object.values(dati)) expect(result.stdout + result.stderr).not.toContain(value);
+            return result;
+        };
+        const before = await rows(page, 'patients');
+        const preview = await run(false);
+        expect(preview.code, preview.stderr).toBe(0);
+        expect(JSON.parse(preview.stdout).scheda).toBe('assente');
+        expect((await run(true, { ...paziente, nascita: '1981-02-02' })).code).not.toBe(0);
+        expect(await rows(page, 'patients')).toHaveLength(before.length);
+        const saved = await run(true);
+        expect(saved.code, saved.stderr + saved.stdout).toBe(0);
+        expect(JSON.parse(saved.stdout).scheda).toBe('creata');
+        expect(JSON.parse((await run(true)).stdout).scheda).toBe('esistente');
+        expect((await run(true, { ...paziente, nome: 'Primia' })).code).not.toBe(0);
+        expect(await rows(page, 'patients')).toHaveLength(before.length + 1);
+    } finally { rmSync(stato, { recursive: true, force: true }); }
 });
