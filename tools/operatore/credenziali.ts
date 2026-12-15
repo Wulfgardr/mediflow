@@ -9,7 +9,7 @@ export const SERVIZIO_PORTACHIAVI = process.env.MEDIFLOW_OPERATORE_PORTACHIAVI |
 const VOCI = { segreto: 'accesso', pin: 'pin' } as const;
 const eseguiFile = promisify(execFile);
 
-function validaCredenziali(valore: unknown): Credenziali {
+export function validaCredenziali(valore: unknown): Credenziali {
     const input = valore && typeof valore === 'object' ? valore as Record<string, unknown> : {};
     const segreto = typeof input.segreto === 'string' ? input.segreto : '';
     const pin = typeof input.pin === 'string' ? input.pin : '';

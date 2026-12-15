@@ -42,3 +42,9 @@ node scripts/mediflow-operatore.mjs spegni
 - Nessuna modifica del server: il confine delle rotte Web, il roster delle scritture cliniche e l'audit restano quelli di oggi. Un cambio di quelle rotte vale anche per l'operatore, perché usa lo stesso codice client.
 - Prova: `e2e/operatore-locale.spec.ts` su un runtime isolato con dati sintetici crea due schede da un lotto con un solo PIN preso dalle credenziali, riconosce gli originali, applica il verificato, non duplica alla seconda esecuzione, marca l'audit e si ferma dopo un accesso rifiutato. `tools/operatore/operatore.test.ts` prova loopback, cookie e intestazioni, il rifiuto dei gesti riservati senza alcuna richiesta al server e l'avvio che non tocca un MediFlow già attivo.
 - Restano fuori da questa prima consegna il backup cifrato dall'operatore e la lettura di una singola scheda: si aggiungono come comandi sullo stesso client quando servono.
+
+## Una sola anagrafica
+
+Con l’operatore configurato, `mediflow-operatore anagrafica` riceve dallo standard input un oggetto JSON con i campi `nome`, `cognome`, `cf` e `nascita` (AAAA-MM-GG). Verifica la corrispondenza nella sessione locale. Solo `anagrafica --crea` inserisce una scheda assente con il percorso della compilazione manuale. Non modifica schede esistenti e non importa dati clinici. Con `--credenziali-stdin` l'oggetto va nel campo `paziente` accanto a `segreto` e `pin`.
+
+Usare dati già verificati sulla fonte. Il controllo del codice fiscale, delle lettere di nome e cognome e della data non dimostra l’identità né distingue il secolo. Se il nome ufficiale ha una codifica particolare, verificare nel Web. Il comando restituisce solo l’esito. Per «da verificare» controllare la scheda nel Web. Per «incerta» ripetere prima la verifica senza `--crea`. Il comando restituisce «creata» solo dopo aver riletto la stessa scheda.
