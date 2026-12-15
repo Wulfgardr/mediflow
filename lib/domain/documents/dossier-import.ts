@@ -1072,8 +1072,8 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     for (const field of DATE_FIELDS) {
         const value = (fact.values[field] ?? '').trim();
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
+        if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
-    if (fact.kind === 'therapy' && new Date(fact.values.startDate).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
         blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
     }
