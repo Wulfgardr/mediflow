@@ -68,7 +68,7 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'S: Controllo sintetico.\nO: Dati sintetici.\nA: Stabile.\nP: Vitamina D e visita pneumologica.';
-    const therapy = 'Dal 17/11/2026 in terapia Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
+    const therapy = 'Dibase 25.000 UI una fiala ogni 15 giorni inizio 17/11/2026. Colecalciferolo, AIC 036588019, ATC A11CC05.';
     const service = 'Prescritta visita pneumologica di controllo.';
     const exemption = 'Confermata esenzione codice E30.';
     const source = syntheticSources(directory);
@@ -165,9 +165,9 @@ test('a therapy from a prescription without a stated status asks the physician, 
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const source = syntheticSources(directory);
-    const drug = 'Dal 23/11/2026 in terapia FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'FARMACO SINTETICO 150MG 1 cp al giorno inizio 23/11/2026';
     const recipe = await source(['Paziente CF ' + fiscalCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
-        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
+        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO', dosage: '150MG 1 cp al giorno', startDate: '2026-11-23' }, quote: drug },
     ]);
     const note = 'S: Ricetta sintetica.\nO: Dati sintetici.\nA: Stabile.\nP: Terapia dalla ricetta.';
     const visitNote = await source(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-23', ...note.split('\n')], '2026-11-23', [
@@ -184,9 +184,9 @@ test('a therapy from a prescription without a stated status asks the physician, 
     await expect(proposal.getByText('Il documento non indica lo stato della terapia.', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(proposal.getByText(/status|Campo obbligatorio|non valido/u)).toHaveCount(0);
     await expect(proposal.getByText('Manca lo stato', { exact: true })).toBeVisible();
-    await expect(proposal.getByText('FARMACO SINTETICO 150MG', { exact: true }).first()).toBeVisible();
+    await expect(proposal.getByText('FARMACO SINTETICO', { exact: true }).first()).toBeVisible();
     await expect(proposal.getByText('23/11/2026', { exact: true })).toBeVisible();
-    await expect(proposal.getByText('Non indicata nel documento', { exact: true })).toHaveCount(1);
+    await expect(proposal.getByText('150MG 1 cp al giorno', { exact: true })).toHaveCount(1);
     await expect(proposal.getByRole('button', { name: 'Apri Documento del 23/11/2026', exact: true })).toBeVisible();
     await expect(visit.getByRole('group', { name: 'Decidi Documento del 23/11/2026', exact: true })).toBeVisible();
     await expect(proposal.getByText(/[0-9a-f]{64}/u)).toHaveCount(0);
@@ -208,7 +208,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
         await expect(visit.getByRole('region', { name: 'Voci decise' }).getByText('In scheda', { exact: true })).toHaveCount(1);
         const written = therapies();
         expect(written.map(({ patientId, drug, status, dosage }) => ({ patientId, drug, status, dosage })))
-            .toEqual([{ patientId: patient.id, drug: 'FARMACO SINTETICO 150MG', status: 'active', dosage: 'non indicata nel documento' }]);
+            .toEqual([{ patientId: patient.id, drug: 'FARMACO SINTETICO', status: 'active', dosage: '150MG 1 cp al giorno' }]);
         expect(database.prepare("SELECT 1 FROM audit_events WHERE event_type = 'therapy.created' AND subject_ref = ?").all(written[0]!.id)).toHaveLength(1);
         const applied = database.prepare("SELECT redacted_metadata AS metadata FROM audit_events WHERE event_type = 'agent.item.applied' AND request_id = ?")
             .all(visitId) as Array<{ metadata: string }>;
@@ -486,9 +486,9 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     mkdirSync(directory, { mode: 0o700 });
     const taxCode = 'CF_TEST_00000011';
     const source = syntheticSources(directory, { taxCode, firstName: 'Qax', lastName: 'Sintetica' });
-    const drug = 'Dal 23/11/2026 in terapia FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'FARMACO SINTETICO 150MG 1 cp al giorno inizio 23/11/2026';
     const recipe = await source(['Paziente CF ' + taxCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
-        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
+        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO', dosage: '150MG 1 cp al giorno', startDate: '2026-11-23' }, quote: drug },
     ]);
     const extraction = path.join(directory, 'estrazione-preparata.json');
     writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
