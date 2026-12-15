@@ -701,7 +701,7 @@ async function acquireOne(
             if (seen.some((item) => item.artifactUnreadable)) return { key: source.key, status: 'failed', reason: 'artifact_conflict' };
             const existing = recordsBySha(seen).get(source.sha256);
             if (existing) return await verifyReadback(ports, existing, bytes, source.key, 'reused', signal, guard,
-                preparedMergeFor(existing, source), source.cda?.status === 'structured' ? source.cda : undefined, separated?.receipt);
+                source, source.cda?.status === 'structured' ? source.cda : undefined, separated?.receipt);
             // Un allegato già in app senza record dossier: stessa dimensione, poi confronto dei byte.
             for (const candidate of seen.filter((item) => item.size === bytes.byteLength && readDossierRecord(item.parseEvidenceArtifactSnapshot).status === 'absent')) {
                 const stored = await ports.readAttachmentBytes(candidate.id, patientId, signal);
@@ -761,17 +761,6 @@ async function acquireOne(
     } finally { bytes.fill(0); }
 }
 
-/**
- * Proposte preparate da aggiungere a un dossier già acquisito: solo se il testo conservato è lo
- * stesso su cui le citazioni sono state verificate, altrimenti gli offset non varrebbero.
- */
-function preparedMergeFor(existing: DossierAttachmentMeta, source: DossierDraftSource): DossierFact[] {
-    const read = readDossierRecord(existing.parseEvidenceArtifactSnapshot);
-    if (read.status !== 'present' || read.record.extraction.state !== 'extracted' || source.extraction.state !== 'extracted') return [];
-    if (read.record.extraction.text.sha256 !== source.extraction.text.sha256) return [];
-    return source.facts.filter((fact) => fact.origin === 'prepared' || fact.cdaEvidence !== undefined);
-}
-
 function withInlineText(record: DossierRecord, text: string | null): DossierRecord {
     if (record.extraction.state !== 'extracted' || text === null) return record;
     return { ...record, extraction: { ...record.extraction, text: { ...record.extraction.text, location: 'inline', inline: text } } };
@@ -783,7 +772,7 @@ function withInlineText(record: DossierRecord, text: string | null): DossierReco
  */
 async function verifyReadback(
     ports: DossierPorts, attachment: DossierAttachmentMeta, bytes: Uint8Array, key: string, status: 'stored' | 'reused',
-    signal: AbortSignal, guard: Guard, mergeFacts: readonly DossierFact[] = [],
+    signal: AbortSignal, guard: Guard, source?: DossierDraftSource,
     cda?: Extract<DossierCda, { status: 'structured' }>, separation?: DossierSeparationReceipt,
 ): Promise<DossierAcquireOutcome> {
     const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
@@ -794,10 +783,14 @@ async function verifyReadback(
     stored?.fill(0);
     const now = ports.now().toISOString();
     // Un dossier già acquisito riceve le nuove proposte preparate da decidere; quelle note restano come sono.
-    const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy' && fact.evidence
-        ? stableFactId(read.record.source.sha256, fact, fact.evidence) : fact.factId;
-    const known = new Set(read.record.facts.flatMap(fact => [fact.factId, proposalKey(fact)]));
-    let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))).map(incomingFact) : [];
+    const { extraction, facts } = read.record;
+    let added: DossierFact[] = [];
+    if (same && extraction.state === 'extracted' && source?.extraction.state === 'extracted' && extraction.text.sha256 === source.extraction.text.sha256) {
+        const known = new Set(facts.map(fact => fact.factId));
+        for (const fact of facts) if (fact.origin === 'prepared' && fact.kind === 'therapy' && fact.evidence)
+            known.add(stableFactId(source.sha256, fact, fact.evidence, source.text, extraction.units));
+        added = source.facts.filter(fact => (fact.origin === 'prepared' || fact.cdaEvidence !== undefined) && !known.has(fact.factId)).map(incomingFact);
+    }
     if (added.length) {
         // Un'aggiunta che porterebbe l'artefatto oltre il limite non si fa: il dossier resta com'era.
         const probe = writeDossierRecordIntoSnapshot(attachment.parseEvidenceArtifactSnapshot, { ...read.record, facts: [...read.record.facts, ...added] },

@@ -1515,7 +1515,7 @@ test('an older automatic decision cannot apply its start date or replace an exis
 for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'preconfirmed', 'reimport', 'pending'] as const) {
     test(`therapy start review: ${scenario}`, async () => {
         const text = letterText(CF_A);
-        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const { ports, files, records, attachments } = setup([['lettera.pdf', text]]);
         const prepared = preparedFor([{ text, cf: CF_A }]);
         const inventory = async () => (await buildDossierInventory(ports, files, { ...live, prepared }))[0]!;
         const group = await inventory();
@@ -1543,6 +1543,9 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
         if (scenario === 'future') await assert.rejects(save(), /inizio/);
         else if (scenario !== 'legacy' && scenario !== 'preconfirmed') await save();
         if (scenario === 'pending') {
+            const snapshot = JSON.parse([...attachments.values()][0]!.meta.parseEvidenceArtifactSnapshot!);
+            const stored = snapshot.dossier.facts.find((item: DossierFact) => item.factId === target.factId).values;
+            assert.deepEqual([stored.startDate, stored.confirmedStartDate, stored.startDateSource], ['', undefined, undefined]);
             const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
             await assert.rejects(saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
                 facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician(item, 'accepted') : item) }) }), /inizio/);
@@ -1556,7 +1559,7 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
         if (scenario === 'reimport') {
             assert.equal(therapies.length, 1);
             delete prepared.sources[0]!.facts[1]!.values.startDate;
-            prepared.sources[0]!.facts[1]!.quote = 'Ramipril 5 mg 1 cp al mattino inizio 01/09/2026';
+            prepared.sources[0]!.facts[1]!.quote = 'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026';
             await acquire(await inventory());
             const facts = (await read()).record.facts.filter(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril');
             assert.deepEqual(facts.map(item => item.decision), ['accepted']);

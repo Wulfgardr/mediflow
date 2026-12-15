@@ -522,19 +522,23 @@ function notFuture(value: string | null | undefined, now: Date): string | null {
     return value && validIso(value) && daysBetween(value, now) >= 0 ? value : null;
 }
 
-/** Data del documento: quella letta da MediFlow, altrimenti quella dell'estrazione se non futura. */
-export function preparedDocumentDate(source: PreparedSource, appDate: string | null, now: Date): string | null {
-    return appDate ?? notFuture(source.documentDate, now);
-}
-
-/** Identità stabile del fatto: fonte, tipo, valori e citazione così come proposti, non i valori derivati. */
-export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null): string {
-    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, evidence?.start ?? 0, {
+export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null, text: string | null, units: readonly DossierUnit[]): string {
+    if (item.kind !== 'therapy') return `p-${dossierFactId(item.kind, 0, 0, { ...item.values, quote: item.quote ?? '', source: sha })}`;
+    const unit = units.find(candidate => candidate.index === evidence?.unit);
+    const name = words(item.values.drugName);
+    let offset = evidence?.start ?? 0;
+    if (text && unit && evidence && name.length) {
+        const tokens = preparedTokens(unitText(text, unit));
+        const first = tokens.findIndex(token => token.start >= evidence.start);
+        const matches = (i: number) => name.every((word, k) => tokens[i + k]?.text === word);
+        const inside = tokens.find((token, i) => i >= first && token.start < evidence.end && matches(i));
+        const adjacent = [first - name.length, tokens.findIndex(token => token.start >= evidence.end)].find(matches);
+        offset = inside?.start ?? tokens[adjacent ?? -1]?.start ?? offset;
+    }
+    return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, offset, {
         source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }), drug: identityName(item.values.drugName),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
-    const raw: Record<string, string> = { ...item.values, quote: item.quote ?? '', source: sha };
-    return `p-${dossierFactId(item.kind, 0, 0, raw)}`;
 }
 
 /**
@@ -544,7 +548,7 @@ export function stableFactId(sha: string, item: PreparedFactInput, evidence: Dos
  */
 export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsResult {
     const { source, text, units, now } = input;
-    const documentDate = preparedDocumentDate(source, input.documentDate, now);
+    const documentDate = input.documentDate ?? notFuture(source.documentDate, now);
     const date = documentDate ?? '';
     const notes: string[] = [];
     if (!input.documentDate && source.documentDate && !documentDate) notes.push('La data del documento proposta dall’estrazione è futura o non valida: ignorata.');
@@ -683,7 +687,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         if (factNotes.length) values.preparedNotes = factNotes.join(' ');
         if (!(RECHECKED_KINDS.has(item.kind) && check === 'value_missing')
             && codedParser.some((fact) => fact.kind === item.kind && sameIdentity(fact, values))) continue;
-        const factId = stableFactId(source.sha256, item, evidence);
+        const factId = stableFactId(source.sha256, item, evidence, text, units);
         if (ids.has(factId)) continue;
         ids.add(factId);
         facts.push({ factId, kind: item.kind, origin: 'prepared', evidence, negated, values, decision: 'pending' });
