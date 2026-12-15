@@ -693,3 +693,33 @@ test('WUL-928: only a literally documented code can be the alternative to a prop
         assert.equal(preparedFactEligible(fact, new Set()), false);
     }
 });
+
+for (const change of ['Ridotta dose di', 'Aumentata dose di', 'Variazione della dose di', 'Sospeso']) {
+    test(`a change date is not a therapy start (${change})`, () => {
+        const quote = 'Ramipril 5 mg 1 cp al mattino';
+        const text = `${change} ${quote} dal 01/09/2026`;
+        for (const passage of [text, quote]) {
+            const [fact] = preparedOn(text, [ramipril(passage, { startDate: '2026-09-01' })]);
+            assert.ok(fact);
+            assert.equal(fact.values.startDate, '');
+            assert.equal(preparedFactEligible(fact, new Set()), false);
+        }
+    });
+}
+
+test('an explicit start label accepts a colon', () => {
+    const quote = 'Ramipril 5 mg 1 cp al mattino inizio: 01/09/2026';
+    const [fact] = preparedOn(quote, [ramipril(quote, { startDate: '2026-09-01' })]);
+    assert.ok(fact);
+    assert.equal(fact.values.startDate, '2026-09-01');
+    assert.equal(fact.values.preparedCheck, 'verified');
+});
+
+test('an unmatched quote cannot retain the proposed therapy start', () => {
+    const [fact] = preparedOn('Controllo periodico senza prescrizioni.', [
+        ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
+    ]);
+    assert.ok(fact);
+    assert.equal(fact.values.preparedCheck, 'not_found');
+    assert.equal(fact.values.startDate, '');
+});

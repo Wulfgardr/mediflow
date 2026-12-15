@@ -202,28 +202,13 @@ export function preparedPatientLabel(patient: PreparedPatient | null): string {
 
 type Token = ReturnType<typeof clinicalTokens>[number];
 
-export function preparedTokens(text: string): Token[] {
-    return clinicalTokens(text);
-}
+export function preparedTokens(text: string): Token[] { return clinicalTokens(text); }
 
 function withinOneEdit(a: string, b: string): boolean {
-    if (a === b) return true;
-    if (Math.abs(a.length - b.length) > 1) return false;
-    let i = 0; let j = 0; let edits = 0;
-    while (i < a.length && j < b.length) {
-        if (a[i] === b[j]) { i += 1; j += 1; continue; }
-        edits += 1;
-        if (edits > 1) return false;
-        if (a.length > b.length) i += 1; else if (b.length > a.length) j += 1; else { i += 1; j += 1; }
-    }
-    return edits + (a.length - i) + (b.length - j) <= 1;
-}
-
-/** Esatta, oppure (lettura approssimata) una lettera di differenza in una parola di almeno cinque lettere senza cifre. */
-function sameWord(doc: string, wanted: string, approximate: boolean): boolean {
-    if (doc === wanted) return true;
-    if (!approximate || /[0-9]/u.test(doc) || /[0-9]/u.test(wanted) || wanted.length < 5 || doc.length < 5) return false;
-    return withinOneEdit(doc, wanted);
+    if (Math.min(a.length, b.length) < 5 || /[0-9]/u.test(a + b) || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i += 1;
+    return a.slice(i + Number(a.length >= b.length)) === b.slice(i + Number(b.length >= a.length));
 }
 
 export interface PreparedAnchor { evidence: DossierEvidence; match: 'exact' | 'approximate'; words: string[] }
@@ -239,7 +224,7 @@ export function quoteLongEnough(quote: string): boolean {
  */
 export function anchorPreparedQuote(text: string, units: readonly DossierUnit[], quote: string): PreparedAnchor | null {
     if (!quoteLongEnough(quote)) return null;
-    const wanted = preparedTokens(quote).map((token) => token.text);
+    const wanted = words(quote);
     const allowed = Math.max(1, Math.floor(wanted.length / 6));
     let best: { unit: DossierUnit; from: number; tokens: Token[]; differences: number } | null = null;
     for (const unit of units) {
@@ -249,7 +234,7 @@ export function anchorPreparedQuote(text: string, units: readonly DossierUnit[],
             for (let k = 0; k < wanted.length && ok; k += 1) {
                 const doc = tokens[start + k].text;
                 if (doc === wanted[k]) continue;
-                if (sameWord(doc, wanted[k], true)) differences += 1; else ok = false;
+                if (withinOneEdit(doc, wanted[k])) differences += 1; else ok = false;
             }
             if (!ok || differences > allowed) continue;
             if (!best || differences < best.differences) best = { unit, from: start, tokens, differences };
@@ -257,18 +242,14 @@ export function anchorPreparedQuote(text: string, units: readonly DossierUnit[],
         }
         if (best?.differences === 0) break;
     }
-    if (best?.differences === 0) {
-        const body = unitText(text, best.unit);
-        const first = best.tokens[best.from]; const last = best.tokens[best.from + wanted.length - 1];
-        return { match: 'exact', words: best.tokens.slice(best.from, best.from + wanted.length).map((token) => token.text),
-            evidence: { unit: best.unit.index, start: first.start, end: last.end, excerpt: body.slice(first.start, last.end).replace(/\s+/gu, ' ').trim() } };
+    if (best?.differences !== 0) {
+        const tabular = anchorTabularQuote(text, units, quote);
+        if (tabular) return { match: tabular.match, words: tabular.words, evidence: tabular.evidence };
     }
-    const tabular = anchorTabularQuote(text, units, quote);
-    if (tabular) return { match: tabular.match, words: tabular.words, evidence: tabular.evidence };
     if (!best) return null;
     const body = unitText(text, best.unit);
     const first = best.tokens[best.from]; const last = best.tokens[best.from + wanted.length - 1];
-    return { match: 'approximate', words: best.tokens.slice(best.from, best.from + wanted.length).map((token) => token.text),
+    return { match: best.differences ? 'approximate' : 'exact', words: best.tokens.slice(best.from, best.from + wanted.length).map((token) => token.text),
         evidence: { unit: best.unit.index, start: first.start, end: last.end, excerpt: body.slice(first.start, last.end).replace(/\s+/gu, ' ').trim() } };
 }
 
@@ -277,6 +258,7 @@ const isNumber = (word: string) => /^[0-9]/u.test(word);
 /** Cifre non ASCII (frazioni, apici, numeri romani Unicode): nel testo di MediFlow non diventano numeri. */
 const FOREIGN_DIGITS = /[^\P{N}0-9]/u;
 const DOSAGE_NOT_STATED = 'non indicata nel documento';
+const VERIFIED_CHECKS = new Set<string | undefined>(['verified', 'approximate']);
 const RECHECKED_KINDS = new Set<DossierFactKind>(['therapy', 'observation', 'service_prescription']);
 const VALUE_PREFIX = /^[ \t|:*]*(?:(?:pari a|di)[ \t]+)?((?:[<>]=?|[≤≥=])?[ \t]*[+−-]?[ \t]*)$/iu;
 const BOUND = String.raw`-?\d+(?:[.,]\d+)?`;
@@ -293,20 +275,16 @@ function therapyStartWritten(values: Readonly<Record<string, string>>, body: str
     const drug = words(values.drugName);
     const afterDrug = contiguous(tokens.map(token => token.text), drug);
     if (!drug.length || afterDrug < 0) return false;
-    const first = tokens[afterDrug - drug.length];
-    if (!first) return false;
-    const drugStart = start + first.start;
+    const drugStart = start + tokens[afterDrug - drug.length].start;
+    const before = body.slice(0, drugStart).split(/[;!?\n]/u).pop()!.trim();
     const date = values.startDate.split('-').reverse().join('/');
-    const prefix = /\bdal[ \t]+(\d{2}\/\d{2}\/\d{4})[ \t]+(?:in terapia|prescrivo)[ \t]+$/iu.exec(body.slice(Math.max(0, drugStart - 48), drugStart));
-    if (prefix?.[1] === date) return true;
+    if (/^(?:terapia:\s*)?dal\s+(\d{2}\/\d{2}\/\d{4})\s+(?:in terapia|prescrivo)$/iu.exec(before)?.[1] === date) return true;
     const dose = words(values.dosage);
     if (!dose.length || !dose.every((word, index) => tokens[afterDrug + index]?.text === word)) return false;
-    const last = tokens[afterDrug + dose.length - 1];
-    if (!last) return false;
-    const doseEnd = start + last.end;
+    const doseEnd = start + tokens[afterDrug + dose.length - 1].end;
     if (/[;!?\n]/u.test(body.slice(drugStart, doseEnd))) return false;
-    const suffix = /^[ \t]+(?:dal|inizio)[ \t]+(\d{2}\/\d{2}\/\d{4})\b/iu.exec(body.slice(doseEnd, doseEnd + 32));
-    return suffix?.[1] === date;
+    const suffix = /^[ \t]+(dal[ \t]+|inizio(?:[ \t]*:[ \t]*|[ \t]+))(\d{2}\/\d{2}\/\d{4})\b/iu.exec(body.slice(doseEnd, doseEnd + 32));
+    return suffix?.[2] === date && (/^\s+inizio/iu.test(suffix[0]) || /^(?:(?:in )?terapia:?|(?:il paziente )?(?:non )?assume)?$/iu.test(before));
 }
 
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
@@ -390,7 +368,7 @@ function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<strin
 export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[]): DossierFact {
     const { values, evidence, kind, origin } = fact;
     if (origin !== 'prepared' || !RECHECKED_KINDS.has(kind)
-        || (values.preparedCheck !== 'verified' && values.preparedCheck !== 'approximate')) return fact;
+        || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
@@ -477,7 +455,7 @@ function verifyFields(kind: DossierFactKind, values: Readonly<Record<string, str
             if (!display.length || end < 0) return fail('value_missing');
             const value = words(values.value);
             const valueEnd = value.some(isNumber) ? firstNumbersAfter(passage, end, value.filter(isNumber)) : contiguous(passage.slice(0, end + 4), value, end);
-            if (valueEnd < 0 || (value.some(isNumber) && passage.slice(end, valueEnd).filter(isNumber).length !== value.filter(isNumber).length)) return fail('value_missing');
+            if (valueEnd < 0) return fail('value_missing');
             const unit = words(values.unit);
             if (unit.length && contiguous(passage.slice(0, valueEnd + unit.length + 2), unit, valueEnd) < 0) return fail('value_missing');
             break;
@@ -500,14 +478,11 @@ function verifyFields(kind: DossierFactKind, values: Readonly<Record<string, str
             if (contiguous(passage, words(values.code)) < 0) return fail('value_missing');
             break;
         case 'service_prescription':
-            // Nomi di prestazioni e ausili: si controllano le parole; quantità e frequenze non sono valori verificati.
-            if (!allNameWords(passage, words(values.serviceName))) return fail('value_missing');
-            if (values.requestReference && contiguous(passage, words(values.requestReference)) < 0) return fail('value_missing');
+        case 'prosthetic': {
+            const [name, code] = kind === 'prosthetic' ? ['description', 'isoCode'] : ['serviceName', 'requestReference'];
+            if (!allNameWords(passage, words(values[name])) || contiguous(passage, words(values[code])) < 0) return fail('value_missing');
             break;
-        case 'prosthetic':
-            if (!allNameWords(passage, words(values.description))) return fail('value_missing');
-            if (values.isoCode && contiguous(passage, words(values.isoCode)) < 0) return fail('value_missing');
-            break;
+        }
         default:
             break;
     }
@@ -690,12 +665,13 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 if (fields.check === 'ok' && !writtenFieldsMatch(item.kind, values, body, start, end)) check = 'value_missing';
             }
         }
-        if (item.kind === 'therapy' && values.activePrinciple && check !== 'verified' && check !== 'approximate') {
+        if (item.kind === 'therapy' && !evidence) values.startDate = '';
+        if (item.kind === 'therapy' && values.activePrinciple && !VERIFIED_CHECKS.has(check)) {
             factNotes.push(`Principio attivo proposto: ${values.activePrinciple}.`);
             delete values.activePrinciple;
         }
         if (item.kind === 'diagnosis' && (item.hasDiagnosisCodeProposal || values.proposedCode)) {
-            const verified = check === 'verified' || check === 'approximate';
+            const verified = VERIFIED_CHECKS.has(check);
             const writtenCodes: readonly string[] = evidence?.excerpt.toUpperCase().match(/[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu) ?? [];
             if (!verified || !values.code || !writtenCodes.includes(values.code.toUpperCase()) || !['ICD-9', 'ICD-10', 'ICD-11'].includes(values.system)) {
                 if (verified && values.code) check = 'value_missing';
@@ -759,12 +735,11 @@ function sameSubject(left: DossierFact, right: DossierFact): boolean {
 
 function sameIdentity(fact: DossierFact, values: Record<string, string>): boolean {
     const v = fact.values;
-    const words = (value: string | undefined) => preparedTokens(value ?? '').map((token) => token.text).join(' ');
     switch (fact.kind) {
         case 'diagnosis': return Boolean(v.code && values.code) && v.code.toUpperCase() === values.code.toUpperCase();
         case 'exemption': return v.code?.toUpperCase() === values.code?.toUpperCase();
         case 'observation': return v.code === values.code && v.observedAt === values.observedAt
-            && words(v.value) === words(values.value) && sameClinicalValue(v.value, values.value);
+            && words(v.value).join(' ') === words(values.value).join(' ') && sameClinicalValue(v.value, values.value);
         default: return false;
     }
 }
@@ -818,7 +793,7 @@ export function preparedFactEligible(fact: DossierFact, exemptionCodes: Readonly
     if (fact.values.proposedCode || fact.negated || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
-        return Boolean(fact.evidence) && (fact.values.preparedCheck === 'verified' || fact.values.preparedCheck === 'approximate');
+        return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck);
     }
     return PARSER_ELIGIBLE.has(fact.origin) && PARSER_ELIGIBLE_KINDS.has(fact.kind) && Boolean(fact.evidence);
 }
