@@ -1,3 +1,4 @@
+import { startPassage, type DossierStart } from './domain/documents/dossier-explicit-date';
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
@@ -89,7 +90,7 @@ export interface DossierPorts {
     };
     icd11Title?(code: string, signal: AbortSignal): Promise<string | null>;
     renderSeparation?(bytes: Uint8Array, pages: readonly (readonly number[])[], signal: AbortSignal): Promise<Uint8Array[] | null>;
-    extract(bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction | { status: 'busy' }>;
+    extract(bytes: Uint8Array, signal: AbortSignal, starts?: DossierStart[]): Promise<DossierHostExtraction | { status: 'busy' }>;
     sha256(bytes: Uint8Array): Promise<string>;
     physicianTaxCode?(signal: AbortSignal): Promise<string | null>;
     listPatients(signal: AbortSignal): Promise<DossierPatient[]>;
@@ -181,9 +182,9 @@ function groupKeyOf(relativePath: string): string {
     return parts.length > 2 ? parts[1] : '.';
 }
 
-async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction> {
+async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uint8Array, signal: AbortSignal, starts?: DossierStart[]): Promise<DossierHostExtraction> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-        const outcome = await ports.extract(bytes, signal);
+        const outcome = await ports.extract(bytes, signal, starts);
         if (outcome.status !== 'busy') return outcome;
     }
     return { status: 'failed', detail: 'admission_unavailable' };
@@ -795,7 +796,7 @@ async function verifyReadback(
     const now = ports.now().toISOString();
     // Un dossier già acquisito riceve le nuove proposte preparate da decidere; quelle note restano come sono.
     const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy'
-        ? JSON.stringify(['therapy', identityName(fact.values.drugName), normalizeDosage(fact.values.dosage)]) : fact.factId;
+        ? JSON.stringify([read.record.source.sha256, fact.evidence, identityName(fact.values.drugName), normalizeDosage(fact.values.dosage)]) : fact.factId;
     const known = new Set(read.record.facts.flatMap(fact => [fact.factId, proposalKey(fact)]));
     let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))) : [];
     if (added.length) {
@@ -927,13 +928,22 @@ function admissionAllows(admission: DossierAdmission, record: DossierRecord): bo
 }
 
 async function storedDossierAdmission(ports: DossierPorts, document: NonNullable<Awaited<ReturnType<typeof rereadDocument>>>,
-    signal: AbortSignal, guard: Guard, validateDestination = false): Promise<DossierAdmission> {
+    signal: AbortSignal, guard: Guard, validateDestination = false, facts = document.record.facts): Promise<DossierAdmission> {
     const { attachment, record } = document;
     const bytes = await boundary(guard, () => ports.readAttachmentBytes(attachment.id, attachment.patientId, signal));
     if (!bytes) return { status: 'blocked', code: 'source_changed' };
     try {
         if (await ports.sha256(bytes) !== record.source.sha256) return { status: 'blocked', code: 'source_changed' };
-        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal));
+        const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
+        const starts = facts.filter(fact => fact.values.startDateSource === 'proposed').map((fact): DossierStart => {
+            const original = record.facts.find(item => item.factId === fact.factId);
+            const evidence = original?.evidence;
+            const unit = units.find(item => item.index === evidence?.unit);
+            if (!unit || !evidence || fact.values.startDate !== original?.values.proposedStartDate) throw new Error('Data proposta senza riscontro nel passaggio.');
+            return [unit.start + evidence.start, unit.start + evidence.end, fact.values.startDate];
+        });
+        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal, starts));
+        if (starts.some(claim => host.status !== 'extracted' || !startPassage(host.markdown, claim))) throw new Error('Data proposta senza riscontro nel passaggio.');
         const physicianCode = await boundary(guard, () => ports.physicianTaxCode?.(signal) ?? Promise.resolve(null));
         const admission = evaluateDossierAdmission(host, record.source.sha256, record.source.fileName, physicianCode);
         if (!admissionAllows(admission, record) || (!validateDestination && !record.separation)) return admission;
@@ -976,17 +986,13 @@ export async function saveDossierReview(
     const current = await rereadDocument(ports, input.patientId, input.attachmentId, input.signal);
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
-    const admission = await storedDossierAdmission(ports, current, input.signal, guard);
-    if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     const next = input.change(current.record);
+    const admission = await storedDossierAdmission(ports, current, input.signal, guard, false, next.facts);
+    if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
-    if (JSON.stringify(next.applied) !== JSON.stringify(current.record.applied)
-        || JSON.stringify(next.pendingWrites ?? []) !== JSON.stringify(current.record.pendingWrites ?? [])
-        || next.importId !== current.record.importId || next.source.sha256 !== current.record.source.sha256
-        || JSON.stringify(next.cda) !== JSON.stringify(current.record.cda)
-        || JSON.stringify(next.separation) !== JSON.stringify(current.record.separation)
-        || JSON.stringify(next.identity) !== JSON.stringify(current.record.identity)
-        || JSON.stringify(next.preservation) !== JSON.stringify(current.record.preservation)) throw new Error('La revisione non può modificare provenienza o registro.');
+    const protectedFields = ({ applied, pendingWrites = [], importId, source, cda, separation, identity, preservation }: DossierRecord) =>
+        JSON.stringify([applied, pendingWrites, importId, source.sha256, cda, separation, identity, preservation]);
+    if (protectedFields(next) !== protectedFields(current.record)) throw new Error('La revisione non può modificare provenienza o registro.');
     for (const fact of next.facts) {
         const before = current.record.facts.find((item) => item.factId === fact.factId);
         if (JSON.stringify(before?.cdaEvidence) !== JSON.stringify(fact.cdaEvidence)

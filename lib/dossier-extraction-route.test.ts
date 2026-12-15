@@ -885,3 +885,13 @@ test('real PDF extraction and confirmed partition keep only each subject’s pag
         }
     } finally { globalThis.fetch = originalFetch; }
 });
+
+test('local extraction rejects a proposed start absent from the cited passage', async () => {
+    const document = Buffer.from('{\\rtf1\\ansi Ramipril 5 mg dal 01/09/2026.}');
+    const before = rowCounts();
+    for (const [date, expected] of [['2026-10-03', 400], ['2026-09-01', 200]] as const) {
+        const response = await invoke(local(document, { 'X-Dossier-Starts': JSON.stringify([[0, 13, date]]) }));
+        assert.equal(response.status, expected);
+    }
+    assert.deepEqual(rowCounts(), before);
+});
