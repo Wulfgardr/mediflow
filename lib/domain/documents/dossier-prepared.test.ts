@@ -790,3 +790,23 @@ test('distinct unmatched quotes have no shared source occurrence', () => {
     ]);
     assert.deepEqual(facts.map(fact => fact.evidence), [null, null]);
 });
+
+test('therapy identity follows the drug across a wider citation', () => {
+    const text = 'Terapia attuale: Ramipril 5 mg 1 cp al mattino dal 01/09/2026';
+    const narrow = ramipril(text.slice(17, 46));
+    assert.equal(preparedOn(text, [narrow, ramipril(text)]).length, 1);
+});
+
+test('a dose-only citation uses the adjacent drug occurrence', () => {
+    const text = 'Terapia attuale: Ramipril 5 mg 1 cp al mattino dal 01/09/2026';
+    assert.equal(preparedOn(text, [ramipril(text), ramipril('5 mg 1 cp al mattino dal 01/09/2026')]).length, 1);
+});
+
+test('when the drug is absent the citation start keeps separate passages distinct', () => {
+    const a = ramipril('Dose di 5 mg al mattino');
+    const b = ramipril('Dose di 5 mg alla sera');
+    const text = [a.quote, b.quote].join('\n');
+    const facts = preparedOn(text, [a, b, a]);
+    assert.equal(facts.length, 2);
+    assert.ok(facts.every(fact => fact.evidence && fact.factId.startsWith(`p-f-therapy-${fact.evidence.unit}-${fact.evidence.start}-`)));
+});
