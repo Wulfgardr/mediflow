@@ -3212,14 +3212,14 @@
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
     "no-unchecked-indexed-access": 282,
-    "type-assertion": 28
+    "type-assertion": 27
   },
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
     "no-unchecked-indexed-access": 25,
-    "switch-default-over-union": 2,
-    "type-assertion": 9
+    "switch-default-over-union": 1,
+    "type-assertion": 2
   },
   "lib/document-synthesis-gpui-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
