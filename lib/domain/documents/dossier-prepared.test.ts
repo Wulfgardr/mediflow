@@ -783,3 +783,10 @@ test('therapy identity ignores quote length and proposed date at the same occurr
     assert.equal(preparedOn(text, [short, full]).length, 1);
     assert.equal(preparedOn(text, [short])[0]!.factId, preparedOn(text, [full])[0]!.factId);
 });
+
+test('distinct unmatched quotes have no shared source occurrence', () => {
+    const facts = preparedOn('Testo sintetico senza riscontro', [
+        ramipril('Ramipril 5 mg al mattino'), ramipril('Ramipril 5 mg alla sera'),
+    ]);
+    assert.deepEqual(facts.map(fact => fact.evidence), [null, null]);
+});

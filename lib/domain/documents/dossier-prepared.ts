@@ -529,8 +529,8 @@ export function preparedDocumentDate(source: PreparedSource, appDate: string | n
 
 /** Identità stabile del fatto: fonte, tipo, valori e citazione così come proposti, non i valori derivati. */
 export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null): string {
-    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, evidence?.unit ?? -1, evidence?.start ?? -1, {
-        source: sha, drug: identityName(item.values.drugName),
+    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, evidence?.start ?? 0, {
+        source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }), drug: identityName(item.values.drugName),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
     const raw: Record<string, string> = { ...item.values, quote: item.quote ?? '', source: sha };
