@@ -1557,7 +1557,7 @@ for (const documented of [true, false]) {
         const quote = 'Ramipril 5 mg al mattino';
         const passages = documented ? [quote + ' dal 01/09/2026', quote + ' dal 03/10/2026'] : [quote];
         const text = letterText(CF_A, passages.join('\n'));
-        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const { ports, files, records, attachments } = setup([['lettera.pdf', text]]);
         const inventory = async (count: number) => (await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A,
             facts: passages.slice(0, count).map((source, i) => ({ kind: 'therapy', quote: source,
                 values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate: i ? '2026-10-03' : '2026-09-01' } })) }]) }))[0]!;
@@ -1572,6 +1572,13 @@ for (const documented of [true, false]) {
         if (!documented) {
             await assert.rejects(save, /riscontro/);
             assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
+            const meta = attachments.get(attachment.id)!.meta;
+            const snapshot = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+            const stored = snapshot.dossier.facts.find(therapy);
+            stored.decision = 'accepted';
+            Object.assign(stored.values, { startDateSource: 'proposed', startDate: '2026-09-01', confirmedStartDate: '2026-09-01' });
+            meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+            await assert.rejects(applyDossierDocument(ports, args), /riscontro/);
             assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
             return;
         }
