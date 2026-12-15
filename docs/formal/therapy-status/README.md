@@ -1368,4 +1368,4 @@ Il registro delle impronte tiene una sola impronta per campo e record e si svuot
 
 ## Data di inizio nella creazione Web (WUL-896)
 
-Il POST Web rifiuta con HTTP 400 le richieste con intestazioni `X-Dossier-*` o data di inizio successiva a oggi prima di generare l’ID e chiamare `createTherapyOperation`. Il test in `lib/therapy-required-audit.test.ts` confronta l’archivio sintetico prima e dopo il rifiuto. Il controllo precede la transazione e lascia invariati i comandi di stato, la creazione da dispositivo abbinato e le regole di reinvio e audit.
+La POST Web ordinaria accetta una data di inizio futura. Il Dossier la rifiuta al momento della conferma. La POST Web rifiuta con HTTP 400 le richieste con intestazioni `X-Dossier-*` prima di generare l’ID e chiamare `createTherapyOperation`. Il test in `lib/therapy-required-audit.test.ts` confronta l’archivio sintetico prima e dopo il rifiuto. Il controllo precede la transazione e lascia invariati i comandi di stato, la creazione da dispositivo abbinato e le regole per i reinvii e per l’audit.
