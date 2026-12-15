@@ -198,7 +198,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
         if (mode === 'puntatore') await start.click();
         else await reach(page, start.or(editor));
         await expect(editor).toBeFocused();
-        await write(page, editor, 'Visita sintetica. Pressione 135/80 mmHg.', mode);
+        await page.keyboard.type('Visita sintetica. Pressione 135/80 mmHg.');
         await expectRecentSources(page);
         const primary = page.getByRole('form', { name: 'Nuova voce clinica' }).locator('button[data-lume-primary="true"]:visible');
         await expect(primary).toHaveAccessibleName('Rivedi');
