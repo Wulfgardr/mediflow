@@ -1,30 +1,34 @@
+import { z } from 'zod';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import path from 'node:path';
 
-export type Credenziali = Readonly<{ segreto: string; pin: string }>;
+export type Credenziali = Readonly<z.output<typeof credenziali>>;
 
 export const SERVIZIO_PORTACHIAVI = process.env.MEDIFLOW_OPERATORE_PORTACHIAVI || 'it.mediflow.operatore';
 const VOCI = { segreto: 'accesso', pin: 'pin' } as const;
 const eseguiFile = promisify(execFile);
 
+const credenziali = z.object({ segreto: z.string().min(1).max(256), pin: z.string().regex(/^\d{4,12}$/u) });
 export function validaCredenziali(valore: unknown): Credenziali {
-    const input = valore && typeof valore === 'object' ? valore as Record<string, unknown> : {};
-    const segreto = typeof input.segreto === 'string' ? input.segreto : '';
-    const pin = typeof input.pin === 'string' ? input.pin : '';
-    if (!segreto || segreto.length > 256 || !/^\d{4,12}$/u.test(pin)) {
-        throw new Error('Credenziali dell’operatore incomplete: servono il segreto di accesso (passphrase o PIN) e il PIN di conferma.');
-    }
-    return { segreto, pin };
+    const dati = credenziali.safeParse(valore);
+    if (!dati.success) throw new Error('Credenziali dell’operatore incomplete: servono il segreto di accesso (passphrase o PIN) e il PIN di conferma.');
+    return dati.data;
 }
 
-export async function leggiCredenzialiDaStdin(stdin: NodeJS.ReadableStream = process.stdin): Promise<Credenziali> {
+export async function leggiIngresso() {
     const parti: Buffer[] = [];
-    for await (const parte of stdin) parti.push(Buffer.isBuffer(parte) ? parte : Buffer.from(String(parte)));
-    const testo = Buffer.concat(parti).toString('utf8');
-    parti.forEach(parte => parte.fill(0));
-    return validaCredenziali(JSON.parse(testo));
+    let totale = 0;
+    try {
+        for await (const parte of process.stdin) {
+            parti.push(parte);
+            totale += parte.length;
+            if (totale > 16384) throw new Error('Limite superato');
+        }
+        return JSON.parse(Buffer.concat(parti).toString('utf8')) as unknown;
+    } catch (cause) { throw new Error('Ingresso JSON non valido o oltre 16 KiB.', { cause }); }
+    finally { parti.forEach(parte => parte.fill(0)); }
 }
 
 async function leggiVoce(account: string): Promise<string> {

@@ -1,0 +1,20 @@
+Uso: mediflow-operatore <comando> [opzioni]
+
+Comandi
+  stato                      server, revisione, operatore acceso o spento
+  configura                  legge {"segreto":"…","pin":"…"} dallo standard input, prova l'accesso e lo salva nel Portachiavi
+  spegni                     toglie le credenziali dal Portachiavi
+  avvia                      avvia MediFlow senza launcher né browser, se non risponde già
+  accedi                     prova l'accesso e rinnova i mandati degli agenti collegati
+  anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD, fonti). --crea inserisce se assente
+        fonti              elenco con portale (FSE o SGDT), riferimento, data, consultazione e lettura (estratto, scheda o testo integrale)
+  dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
+        [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
+        [--senza-creare]     non crea schede nuove
+        [--senza-applicare]  legge e riporta, senza salvare né applicare
+        [--ricevuta FILE]    esito per scheda (ultime 4 cifre del CF), permessi 0600
+
+Opzioni comuni
+  --url URL                  MediFlow sul loopback (predefinito http://127.0.0.1:$PORT o :3000)
+  --credenziali-stdin        credenziali dallo standard input invece che dal Portachiavi
+  --avvia                    avvia MediFlow prima del comando, se serve

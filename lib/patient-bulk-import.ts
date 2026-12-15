@@ -53,13 +53,8 @@ export function normalizePatientCsvTaxCode(value: string): string | null {
 }
 
 export function isPatientCsvDate(value: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
-    const year = Number(value.slice(0, 4));
-    const month = Number(value.slice(5, 7));
-    const day = Number(value.slice(8, 10));
-    if (year === 0 || month < 1 || month > 12 || day < 1) return false;
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    const date = new Date(value + 'T00:00:00Z');
+    return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(value) && date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === value;
 }
 
 /* All messages are fixed vocabulary; no input values appear in exceptions/logs. */

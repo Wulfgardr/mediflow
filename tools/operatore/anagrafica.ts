@@ -6,44 +6,44 @@ const nome = z.string().trim().min(1).max(120).regex(/^\p{L}[\p{L}\p{M} .'’ʼ\
 function tripla(valore: string, proprio: boolean) {
     const lettere = valore.normalize('NFD').toUpperCase().replace(/[^A-Z]/gu, '');
     const consonanti = lettere.replace(/[AEIOU]/gu, '');
-    if (proprio && consonanti.length >= 4) return consonanti[0] + consonanti.slice(2, 4);
+    if (proprio && consonanti.length >= 4) return consonanti.charAt(0) + consonanti.slice(2, 4);
     return (consonanti + lettere.replace(/[^AEIOU]/gu, '') + 'XXX').slice(0, 3);
 }
 
-const schema = z.object({
-    nome, cognome: nome, cf: z.string().trim().toUpperCase().refine(isValidItalianTaxCode),
-    nascita: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-}).strict().refine(p => birthDateMatchesTaxCode(p.cf, p.nascita)
+const data = z.iso.date().refine(v => v <= new Date().toISOString().slice(0, 10));
+const fonte = z.strictObject({
+    portale: z.enum(['FSE', 'SGDT']), riferimento: z.string().trim().min(1).max(180).regex(/^[^\r\n]+$/u),
+    data, consultazione: data, lettura: z.enum(['estratto', 'scheda', 'testo integrale']),
+}).refine(f => f.data <= f.consultazione);
+
+const schema = z.strictObject({
+    nome, cognome: nome, cf: z.string().trim().refine(isValidItalianTaxCode).toUpperCase(),
+    nascita: data, fonti: z.array(fonte).min(1).max(8),
+}).refine(p => birthDateMatchesTaxCode(p.cf, p.nascita)
     && p.cf.startsWith(tripla(p.cognome, false) + tripla(p.nome, true)));
 
-export async function leggiAnagrafica(conCredenziali: boolean) {
-    try {
-        let testo = '';
-        process.stdin.setEncoding('utf8');
-        for await (const parte of process.stdin) {
-            testo += parte;
-            if (testo.length > 4096) throw new Error();
-        }
-        const dati = JSON.parse(testo);
-        const paziente = schema.parse(conCredenziali ? dati.paziente : dati);
-        return { paziente, credenziali: conCredenziali ? (await import('./credenziali')).validaCredenziali(dati) : null };
-    } catch { throw new Error('Controlla nome, cognome, codice fiscale e data di nascita nel JSON di ingresso.'); }
+export function leggiAnagrafica(input: unknown, conCredenziali: boolean) {
+    const risultato = schema.safeParse(conCredenziali ? z.object({ paziente: z.unknown() }).safeParse(input).data?.paziente : input);
+    if (!risultato.success) throw new Error('Controlla anagrafica e fonti nel JSON di ingresso.');
+    return risultato.data;
 }
 
 export async function anagrafica(p: z.output<typeof schema>, crea: boolean) {
     const { db } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
-    const leggi = async () => {
+    const note = ['Fonti dell’anagrafica · documenti non allegati in questo inserimento', ...p.fonti.map(f =>
+        `${f.portale} · ${f.riferimento} del ${f.data} (${f.lettura}, consultazione del ${f.consultazione})`)].join('\n');
+    const leggi = async (verifica = false) => {
         const elenco = await db.patients.toArray({ signal, rejectAuthUnavailable: true });
         signal.throwIfAborted();
         const stessaPersona = (r: Patient) => r.firstName.toUpperCase() === p.nome.toUpperCase()
             && r.lastName.toUpperCase() === p.cognome.toUpperCase() && r.birthDate?.toISOString().slice(0, 10) === p.nascita;
         const candidati = elenco.filter(r => r.taxCode?.trim().toUpperCase() === p.cf || stessaPersona(r));
-        if (!candidati.length) return null;
-        const r = candidati[0];
+        const [r] = candidati;
+        if (!r) return null;
         if (candidati.length !== 1 || r.isArchived || r.deletedAt || r.taxCode !== p.cf
             || (r.identifierType ?? 'cf') !== 'cf' || !stessaPersona(r)) return false;
-        return r.id;
+        return verifica && r.notes !== note ? false : r.id;
     };
     const trovato = await leggi();
     if (trovato === false) return 'da verificare';
@@ -51,10 +51,7 @@ export async function anagrafica(p: z.output<typeof schema>, crea: boolean) {
     if (!crea) return 'assente';
     const id = crypto.randomUUID();
     const ora = new Date();
-    try {
-        await db.patients.add({ id, firstName: p.nome, lastName: p.cognome, taxCode: p.cf, identifierType: 'cf',
-            birthDate: new Date(p.nascita), birthDatePrecision: 'exact', address: '', phone: '', createdAt: ora, updatedAt: ora });
-        if (await leggi() === id) return 'creata';
-    } catch { return 'incerta'; }
-    return 'incerta';
+    return db.patients.add({ id, notes: note, firstName: p.nome, lastName: p.cognome, taxCode: p.cf, identifierType: 'cf',
+            birthDate: new Date(p.nascita), birthDatePrecision: 'exact', address: '', phone: '', createdAt: ora, updatedAt: ora })
+        .then(() => leggi(true)).then(letto => letto === id ? 'creata' : 'incerta', () => 'incerta');
 }

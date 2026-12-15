@@ -196,11 +196,13 @@ test('anagrafica-singola: verifica, crea una volta, rilegge e blocca identità d
     const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
     try {
         const person = syntheticPerson('NVNPRM');
-        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso,
+            fonti: [{ portale: 'FSE', riferimento: 'Visita sintetica', data: '2025-02-01', consultazione: '2025-02-02', lettura: 'estratto' },
+                { portale: 'SGDT', riferimento: 'Progetto sintetico', data: '2025-01-01', consultazione: '2025-02-02', lettura: 'scheda' }] };
         const run = async (crea: boolean, dati = paziente) => {
             const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', ...(crea ? ['--crea'] : [])],
                 { segreto: onboardingPassphrase(PIN), pin: PIN, paziente: dati });
-            for (const value of Object.values(dati)) expect(result.stdout + result.stderr).not.toContain(value);
+            for (const value of Object.values(dati).filter(v => typeof v === 'string')) expect(result.stdout + result.stderr).not.toContain(value);
             return result;
         };
         const before = await rows(page, 'patients');
@@ -208,12 +210,22 @@ test('anagrafica-singola: verifica, crea una volta, rilegge e blocca identità d
         expect(preview.code, preview.stderr).toBe(0);
         expect(JSON.parse(preview.stdout).scheda).toBe('assente');
         expect((await run(true, { ...paziente, nascita: '1981-02-02' })).code).not.toBe(0);
+        expect((await run(true, { ...paziente, fonti: [] })).code).not.toBe(0);
         expect(await rows(page, 'patients')).toHaveLength(before.length);
         const saved = await run(true);
         expect(saved.code, saved.stderr + saved.stdout).toBe(0);
         expect(JSON.parse(saved.stdout).scheda).toBe('creata');
         expect(JSON.parse((await run(true)).stdout).scheda).toBe('esistente');
         expect((await run(true, { ...paziente, nome: 'Primia' })).code).not.toBe(0);
-        expect(await rows(page, 'patients')).toHaveLength(before.length + 1);
+        const after = await rows(page, 'patients');
+        expect(after).toHaveLength(before.length + 1);
+        const patient = after.find(row => row.taxCode === person.code);
+        expect(patient?.notes).not.toContain('Visita sintetica');
+        await openUnlockedDocument(page, `/patients/${patient?.id}/edit`, PIN);
+        await expect(page.locator('#patient-notes')).toHaveValue([
+            'Fonti dell’anagrafica · documenti non allegati in questo inserimento',
+            'FSE · Visita sintetica del 2025-02-01 (estratto, consultazione del 2025-02-02)',
+            'SGDT · Progetto sintetico del 2025-01-01 (scheda, consultazione del 2025-02-02)',
+        ].join('\n'));
     } finally { rmSync(stato, { recursive: true, force: true }); }
 });

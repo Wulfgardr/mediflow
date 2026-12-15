@@ -7,13 +7,6 @@ import { unwrapMasterKeyVersioned } from '@/lib/security/security';
 import { confirmAgentUnlock } from '@/lib/security/agent-unlock-confirm';
 import type { Credenziali } from './credenziali';
 
-export type SessioneOperatore = Readonly<{
-    utente: Readonly<{ id: string; role: string }>;
-    archivio: string;
-    agentiRinnovati: boolean | null;
-    pin: string;
-}>;
-
 export class AccessoRifiutato extends Error {
     constructor(readonly codice: string, readonly stato: number) { super(`Accesso rifiutato (${codice || stato}).`); }
 }
@@ -32,15 +25,7 @@ async function chiaveResidente(transitoria: CryptoKey): Promise<CryptoKey> {
     finally { bytes.fill(0); }
 }
 
-export async function statoServer(): Promise<{ raggiungibile: boolean; configurato: boolean; credenziale: string | null }> {
-    try {
-        const { response, payload } = await checkAuthHealthRequest({ fresh: true });
-        const unlock = readUnlockParameters(payload?.unlock);
-        return { raggiungibile: response.ok, configurato: payload?.isSetup === true, credenziale: unlock?.credential ?? null };
-    } catch { return { raggiungibile: false, configurato: false, credenziale: null }; }
-}
-
-export async function accedi(credenziali: Credenziali): Promise<SessioneOperatore> {
+export async function accedi(credenziali: Credenziali) {
     installArchiveGenerationTransport();
     let controllo;
     try { controllo = await checkAuthHealthRequest({ fresh: true }); }
