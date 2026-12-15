@@ -774,3 +774,12 @@ test('therapy identity ignores different proposed dates on the same passage', ()
     assert.equal(facts.length, 1);
     assert.equal(facts[0]?.factId, preparedOn(quote, proposals.reverse())[0]?.factId);
 });
+
+test('therapy identity ignores quote length and proposed date at the same occurrence', () => {
+    const quote = 'Ramipril 5 mg 1 cp al mattino';
+    const text = quote + ' dal 01/09/2026';
+    const short = ramipril(quote, { startDate: '2026-08-15' });
+    const full = ramipril(text, { startDate: '2026-09-01' });
+    assert.equal(preparedOn(text, [short, full]).length, 1);
+    assert.equal(preparedOn(text, [short])[0]!.factId, preparedOn(text, [full])[0]!.factId);
+});

@@ -1512,7 +1512,7 @@ test('an older automatic decision cannot apply its start date or replace an exis
     assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')), [['therapies:prior', existing]]);
 });
 
-for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'reimport', 'pending'] as const) {
+for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'preconfirmed', 'reimport', 'pending'] as const) {
     test(`therapy start review: ${scenario}`, async () => {
         const text = letterText(CF_A);
         const { ports, files, records } = setup([['lettera.pdf', text]]);
@@ -1520,6 +1520,10 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
         const inventory = async () => (await buildDossierInventory(ports, files, { ...live, prepared }))[0]!;
         const group = await inventory();
         const target = group.sources[0]!.facts.find(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril')!;
+        if (scenario === 'preconfirmed') {
+            target.decision = 'accepted';
+            Object.assign(target.values, { startDate: '2026-09-01', confirmedStartDate: '2026-09-01', startDateSource: 'manual' });
+        }
         if (scenario === 'legacy') {
             target.decision = 'accepted';
             target.values.startDate = '2026-09-01';
@@ -1537,7 +1541,7 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
             facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician({ ...item, values: { ...item.values, startDate, confirmedStartDate: startDate, startDateSource: 'manual' } },
                 scenario === 'pending' ? 'pending' : 'accepted') : item) }) }));
         if (scenario === 'future') await assert.rejects(save(), /inizio/);
-        else if (scenario !== 'legacy') await save();
+        else if (scenario !== 'legacy' && scenario !== 'preconfirmed') await save();
         if (scenario === 'pending') {
             const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
             await assert.rejects(saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
@@ -1552,11 +1556,16 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
         if (scenario === 'reimport') {
             assert.equal(therapies.length, 1);
             delete prepared.sources[0]!.facts[1]!.values.startDate;
+            prepared.sources[0]!.facts[1]!.quote = 'Ramipril 5 mg 1 cp al mattino inizio 01/09/2026';
             await acquire(await inventory());
             const facts = (await read()).record.facts.filter(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril');
             assert.deepEqual(facts.map(item => item.decision), ['accepted']);
         } else {
             assert.deepEqual(therapies, existing ? [prior] : []);
+            if (scenario === 'preconfirmed') {
+                const fact = (await read()).record.facts.find(item => item.factId === target.factId)!;
+                assert.deepEqual([fact.decision, fact.values.startDateSource, fact.values.confirmedStartDate, fact.values.startDate], ['pending', undefined, undefined, '']);
+            }
             if (scenario === 'identical') assert.equal(result.outcomes[0]?.outcome, 'already_present');
             if (scenario === 'active' || scenario === 'suspended') assert.equal(result.outcomes[0]?.outcome, 'conflict');
             if (scenario === 'legacy') assert.equal((await read()).record.facts.find(item => item.factId === target.factId)?.values.startDate, '');
@@ -1589,7 +1598,7 @@ for (const documented of [true, false]) {
             const stored = snapshot.dossier.facts.find(therapy);
             stored.decision = 'accepted';
             Object.assign(stored.values, { startDateSource: 'proposed', startDate: '2026-09-01', confirmedStartDate: '2026-09-01' });
-            for (const source of ['proposed', undefined]) {
+            for (const source of ['proposed', undefined, 'manual']) {
                 stored.values.startDateSource = source;
                 meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
                 assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');

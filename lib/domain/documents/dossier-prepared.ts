@@ -528,9 +528,9 @@ export function preparedDocumentDate(source: PreparedSource, appDate: string | n
 }
 
 /** Identità stabile del fatto: fonte, tipo, valori e citazione così come proposti, non i valori derivati. */
-function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null): string {
-    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, 0, 0, {
-        source: sha, passage: JSON.stringify(evidence ?? item.quote ?? ''), drug: identityName(item.values.drugName),
+export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null): string {
+    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, evidence?.unit ?? -1, evidence?.start ?? -1, {
+        source: sha, drug: identityName(item.values.drugName),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
     const raw: Record<string, string> = { ...item.values, quote: item.quote ?? '', source: sha };
@@ -564,6 +564,8 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         for (const field of Object.keys(values)) if (DATE_FIELDS.has(field) && !notFuture(values[field], now)) delete values[field];
         switch (item.kind) {
             case 'therapy': {
+                delete values.confirmedStartDate;
+                delete values.startDateSource;
                 if (values.startDate) values.proposedStartDate = values.startDate;
                 values.startDate = '';
                 // Un farmaco citato senza dose resta un farmaco: la posologia lo dichiara, non la inventa.
