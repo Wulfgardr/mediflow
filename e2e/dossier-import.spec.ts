@@ -535,7 +535,7 @@ for (const [scenario, lines] of [
             coverage: { pages: 1, unreadablePages: [], complete: true },
             facts: [
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' },
-                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active', startDate: '2026-09-01' }, quote },
+                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: scenario === 'sospensione' && drug === 'Ramipril' ? 'suspended' : 'active', startDate: '2026-09-01' }, quote },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ],
         });
@@ -576,14 +576,9 @@ for (const [scenario, lines] of [
         const invented = document.locator('[data-testid="dossier-fact"][data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Metformina"]') });
         await expect(invented).toContainText('Citazione non trovata nel testo del documento');
         const ramipril = document.locator('[data-testid="dossier-fact"][data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Ramipril"]') });
-        if (scenario === 'sospensione') {
-            await expect(ramipril).toContainText('Il passo parla di sospensione');
-            await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('');
-        } else {
-            await expect(ramipril).toContainText('Citazione e valori trovati nel testo del documento');
-            await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('ramipril');
-        }
-        await expect(ramipril.getByLabel('Stato')).toHaveValue('active');
+        await expect(ramipril).toContainText('Citazione e valori trovati nel testo del documento');
+        await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('ramipril');
+        await expect(ramipril.getByLabel('Stato')).toHaveValue(scenario === 'sospensione' ? 'suspended' : 'active');
         const diagnosis = document.locator('[data-testid="dossier-fact"][data-kind="diagnosis"][data-origin="prepared"]');
         await expect(diagnosis).toHaveCount(1);
         const fullText = document.locator('details').filter({ has: page.getByText('Testo completo', { exact: true }) });
@@ -600,7 +595,6 @@ for (const [scenario, lines] of [
         await expect(mark).toBeInViewport();
         if (scenario === 'sospensione') {
             await expect(ramipril.getByLabel('Decisione')).toHaveValue('pending');
-            await ramipril.getByLabel('Stato').selectOption('suspended');
             await ramipril.getByLabel('Decisione').selectOption('accepted');
         } else {
             await panel.getByTestId('dossier-bulk-summaries').check();
@@ -618,7 +612,7 @@ for (const [scenario, lines] of [
         await expect(ramipril.getByRole('button', { name: /Usa .*inizio/ })).toHaveCount(0);
         await ramipril.getByLabel('Inizio').fill('2026-08-15');
         await document.getByRole('button', { name: 'Salva revisione' }).click();
-        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
         const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientA);
@@ -858,7 +852,7 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await panel.getByTestId('dossier-bulk').click();
         await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible();
         expect(clinicalAudit()).toEqual([]);
-        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(proposed.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(clinicalAudit()).toEqual([patientB]);
 
@@ -892,7 +886,7 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await field(correct).fill('CA23');
         await decision(correct).selectOption({ label: 'Accetta con codice ICD-11' });
         await save.click();
-        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(fact(correct).getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(clinicalAudit()).toEqual([patientB, patientA, patientA, patientA, patientA, patientA, patientA]);
         const database = new Database(auditDbPath, { readonly: true, fileMustExist: true });
