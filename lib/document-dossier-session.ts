@@ -1524,6 +1524,20 @@ export async function acceptVerifiedAndApply(
     const acceptedElsewhere = new Set(view.documents.flatMap((document) => document.record.facts
         .filter((fact) => fact.decision === 'accepted' || fact.decision === 'already_present').map((fact) => dossierFactRef(document.attachment.id, fact.factId))));
     const setAsideElsewhere = new Set<string>();
+    const save = async (document: DossierDocumentView, change: (record: DossierRecord) => DossierRecord) => {
+        try {
+            await saveDossierReview(ports, { patientId, attachmentId: document.attachment.id, expected: document.attachment.currentness!, signal, isCurrent, change });
+            guard();
+            return true;
+        } catch (error) {
+            if (![DossierStaleError, DossierWriteInFlight, DossierAdmissionBlocked].some(type => error instanceof type)) throw error;
+            result.skipped += 1;
+            return false;
+        }
+    };
+    const reviewed = (record: DossierRecord, decision: Pick<ReturnType<typeof preparedBulkDecisions>, 'facts' | 'acknowledgeResidual'>, note: string): DossierRecord =>
+        ({ ...record, facts: decision.facts, residualReview: decision.acknowledgeResidual && record.residualReview.state !== 'acknowledged'
+            ? { state: 'acknowledged', at: ports.now().toISOString(), note } : record.residualReview });
     for (const document of selectedDocuments(view)) {
         if (document.coverage.gaps.includes('identity_conflict') || !document.preservationCurrent || !document.attachment.currentness) { result.skipped += 1; continue; }
         const decide = (record: DossierRecord) => preparedBulkDecisions({ ...context,
@@ -1532,24 +1546,15 @@ export async function acceptVerifiedAndApply(
         const preview = decide(document.record);
         const acknowledge = preview.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';
         result.documents += 1;
-        if (!preview.counts.accepted && !preview.counts.alreadyPresent && !preview.counts.superseded && !preview.counts.setAside && !acknowledge) {
+        if (!acknowledge && ![preview.counts.accepted, preview.counts.alreadyPresent, preview.counts.superseded, preview.counts.setAside].some(Boolean)) {
             result.leftPending += preview.counts.leftPending;
             continue;
         }
         let decided = preview;
-        try {
-            await saveDossierReview(ports, { patientId, attachmentId: document.attachment.id, expected: document.attachment.currentness, signal, isCurrent,
-                change: (fresh) => {
-                    decided = decide(fresh);
-                    return { ...fresh, facts: decided.facts, residualReview: decided.acknowledgeResidual && fresh.residualReview.state !== 'acknowledged'
-                        ? { state: 'acknowledged', at: ports.now().toISOString(), note: 'Sintesi accettata; pagine dichiarate lette coerenti con il testo conservato.' }
-                        : fresh.residualReview };
-                } });
-        } catch (error) {
-            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight || error instanceof DossierAdmissionBlocked) { result.skipped += 1; continue; }
-            throw error;
-        }
-        guard();
+        if (!await save(document, fresh => {
+            decided = decide(fresh);
+            return reviewed(fresh, decided, 'Sintesi accettata; pagine dichiarate lette coerenti con il testo conservato.');
+        })) continue;
         for (const ref of decided.accepted) acceptedElsewhere.add(ref);
         for (const ref of decided.setAside) setAsideElsewhere.add(ref);
         result.accepted += decided.counts.accepted; result.alreadyPresent += decided.counts.alreadyPresent;
@@ -1580,19 +1585,8 @@ export async function acceptVerifiedAndApply(
         const final = supersededAfterWrite(document.record, document.attachment.id);
         const acknowledge = final.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';
         if (!final.superseded && !acknowledge) continue;
-        try {
-            await saveDossierReview(ports, { patientId, attachmentId: document.attachment.id, expected: document.attachment.currentness, signal, isCurrent,
-                change: (record) => {
-                    const decided = supersededAfterWrite(record, document.attachment.id);
-                    return { ...record, facts: decided.facts, residualReview: decided.acknowledgeResidual && record.residualReview.state !== 'acknowledged'
-                        ? { state: 'acknowledged', at: ports.now().toISOString(), note: 'Sintesi scritta e riletta; pagine dichiarate lette coerenti con il testo conservato.' }
-                        : record.residualReview };
-                } });
-        } catch (error) {
-            if (error instanceof DossierStaleError || error instanceof DossierWriteInFlight || error instanceof DossierAdmissionBlocked) { result.skipped += 1; continue; }
-            throw error;
-        }
-        guard();
+        if (!await save(document, record => reviewed(record, supersededAfterWrite(record, document.attachment.id),
+            'Sintesi scritta e riletta; pagine dichiarate lette coerenti con il testo conservato.'))) continue;
         result.superseded += final.superseded;
         result.leftPending = Math.max(0, result.leftPending - final.superseded);
         if (acknowledge) result.residualAcknowledged += 1;

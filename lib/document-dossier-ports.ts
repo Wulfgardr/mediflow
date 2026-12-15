@@ -27,7 +27,10 @@ const day = (value: unknown) => {
     return date && Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 };
 
-const tableFor = (name: DossierRecordTable) => db[name];
+const tableFor = (name: DossierRecordTable) => ({
+    therapies: db.therapies, observations: db.observations, entries: db.entries, service_prescriptions: db.servicePrescriptions,
+    service_prescription_items: db.servicePrescriptionItems, prosthetic_prescriptions: db.prostheticPrescriptions,
+})[name];
 
 function patientView(patient: Patient): DossierPatient {
     const diagnoses = readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses);
