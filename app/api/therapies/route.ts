@@ -70,6 +70,7 @@ export async function POST(request: Request) {
     if (archiveDenial) return archiveDenial;
 
     try {
+        if (request.headers.has('X-Dossier-Starts')) return NextResponse.json({ status: 'denied' }, { status: 400 });
         const parsed = await readTherapyJsonObject(request, 'web', 'create');
         if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
         const shape = validateTherapyInput(parsed.body, 'web', 'create');

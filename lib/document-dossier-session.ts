@@ -848,6 +848,14 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
+function clearDraftStart(fact: DossierFact): DossierFact {
+    if (fact.kind !== 'therapy' || fact.decision === 'accepted' || fact.values.startDateSource !== 'manual') return fact;
+    const values: DossierFact['values'] = { ...fact.values, startDate: '' };
+    delete values.startDateSource;
+    delete values.confirmedStartDate;
+    return { ...fact, values };
+}
+
 function manualStart({ values }: DossierFact) {
     return values.startDateSource === 'manual' && values.startDate && values.startDate === values.confirmedStartDate;
 }
@@ -856,11 +864,12 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
-        const unconfirmed = fact.kind === 'therapy' && !manualStart(fact);
+        const unconfirmed = fact.kind === 'therapy' && (fact.decision !== 'accepted' || !manualStart(fact));
         if (fact.decision !== 'pending' && !automatic && !unconfirmed) return fact;
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
+        fact = clearDraftStart(fact);
         if (unconfirmed && fact.values.startDate) fact = { ...fact, values: { ...fact.values, proposedStartDate: fact.values.proposedStartDate || fact.values.startDate, startDate: '' } };
         const checked = recheckPreparedWrittenFields(fact, text, units);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
@@ -980,7 +989,8 @@ export async function saveDossierReview(
     const current = await rereadDocument(ports, input.patientId, input.attachmentId, input.signal);
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
-    const next = input.change(current.record);
+    const changed = input.change({ ...current.record, facts: current.record.facts.map(clearDraftStart) });
+    const next = { ...changed, facts: changed.facts.map(clearDraftStart) };
     const admission = await storedDossierAdmission(ports, current, input.signal, guard);
     if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
@@ -1425,10 +1435,11 @@ export async function applyDossierDocument(
             const text = verifiedText(doc.record);
             const spec = recordFor(fact, patientId, attachmentId, ports.now(), text)!;
             let presence;
-            if (fact.kind === 'therapy' && fact.values.status === 'active') {
+            if (fact.kind === 'therapy') {
                 const current = await ports.currentRecords(patientId, signal);
                 guard();
-                presence = currentPresence(fact, factId, { ...current, therapies: current.therapies.filter(row => row.status === 'active' && row.id !== activeClaim.recordId) });
+                presence = currentPresence(fact, factId, { ...current, therapies: current.therapies.filter(row => row.id !== activeClaim.recordId
+                    && (row.status === 'active' && fact.values.status === 'active' || sameDay(row.startDate, fact.values.startDate) && sameDosage(row.dosage, fact.values.dosage))) });
             }
             write = presence ? { outcome: presence.status, detail: presence.detail } : fact.values.textSource === 'document' && !text
                 ? { outcome: 'failed', detail: 'Testo del documento non verificabile: voce non scritta.' }

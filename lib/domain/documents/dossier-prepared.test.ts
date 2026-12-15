@@ -766,3 +766,11 @@ test('a second extracted drug cannot become part of the first name', () => {
     assert.equal(fact.values.startDate, '');
     assert.equal(fact.values.proposedStartDate, '2026-09-01');
 });
+
+test('therapy identity ignores different proposed dates on the same passage', () => {
+    const quote = 'Ramipril 5 mg 1 cp al mattino';
+    const proposals = ['2026-09-01', '2026-08-15'].map(startDate => ramipril(quote, { startDate }));
+    const facts = preparedOn(quote, proposals);
+    assert.equal(facts.length, 1);
+    assert.equal(facts[0]?.factId, preparedOn(quote, proposals.reverse())[0]?.factId);
+});
