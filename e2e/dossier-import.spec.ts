@@ -615,6 +615,21 @@ for (const [scenario, lines] of [
         await expect(ramipril.getByRole('button', { name: /Usa .*inizio/ })).toHaveCount(0);
         await ramipril.getByLabel('Inizio').fill('2026-08-15');
         await document.getByRole('button', { name: 'Salva revisione' }).click();
+        if (scenario === 'sospensione') {
+            const apply = document.getByRole('button', { name: 'Applica 1 fatto accettato' });
+            await expect(apply).toBeEnabled();
+            await ramipril.getByLabel('Farmaco', { exact: true }).fill('Bisoprololo');
+            const edited = document.locator('[data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Bisoprololo"]') });
+            await expect(edited.getByLabel('Decisione')).toHaveValue('pending');
+            await expect(edited.getByLabel('Inizio')).toHaveValue('');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+            await expect(edited.getByLabel('Farmaco', { exact: true })).toBeEnabled();
+            expect(await countOf(page, 'therapies', patientA)).toBe(0);
+            await edited.getByLabel('Farmaco', { exact: true }).fill('Ramipril');
+            await ramipril.getByLabel('Decisione').selectOption('accepted');
+            await ramipril.getByLabel('Inizio').fill('2026-08-15');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+        }
         await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);

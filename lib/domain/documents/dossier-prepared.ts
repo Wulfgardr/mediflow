@@ -526,9 +526,11 @@ export function stableFactId(sha: string, item: PreparedFactInput, evidence: Dos
     if (item.kind !== 'therapy') return `p-${dossierFactId(item.kind, 0, 0, { ...item.values, quote: item.quote ?? '', source: sha })}`;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     const line = text && unit && evidence ? unitText(text, unit).slice(0, evidence.start).split(/\r\n?|\n/).length - 1 : 0;
+    const name = identityName(item.values.drugName);
+    const drug = identityName(item.values.activePrinciple || item.values.drugName);
     return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, line, {
         source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }),
-        drug: identityName(item.values.activePrinciple || item.values.drugName),
+        drug, ...(name !== drug && { name }),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
 }
@@ -679,7 +681,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         if (factNotes.length) values.preparedNotes = factNotes.join(' ');
         if (!(RECHECKED_KINDS.has(item.kind) && check === 'value_missing')
             && codedParser.some((fact) => fact.kind === item.kind && sameIdentity(fact, values))) continue;
-        const factId = stableFactId(source.sha256, item, evidence, text, units);
+        const factId = stableFactId(source.sha256, item.kind === 'therapy' ? { ...item, values } : item, evidence, text, units);
         if (ids.has(factId)) continue;
         ids.add(factId);
         facts.push({ factId, kind: item.kind, origin: 'prepared', evidence, negated, values, decision: 'pending' });

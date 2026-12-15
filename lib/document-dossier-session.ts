@@ -110,6 +110,7 @@ export interface DossierPorts {
     createRecord(table: DossierRecordTable, record: Record<string, unknown>): Promise<void>;
     currentRecords(patientId: string, signal: AbortSignal): Promise<DossierCurrentRecords>;
     exemptionCodes(signal: AbortSignal): Promise<ReadonlySet<string>>;
+    confirmTherapy(record: Record<string, unknown>, signal: AbortSignal): Promise<string>;
     newId(): string;
     now(): Date;
     limits: { createRequestBytes: number; updateRequestBytes: number };
@@ -484,9 +485,10 @@ export async function verifyDossierPrescriptionRowFromBytes(
 }
 
 export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
-    const cdaBlock = cdaIdentityBlock(group.sources.filter((source) => source.status === 'ready'), patients, linkedPatientId, group.physicianTaxCode);
+    const ready = group.sources.filter(source => source.status === 'ready');
+    const cdaBlock = cdaIdentityBlock(ready, patients, linkedPatientId, group.physicianTaxCode);
     if (cdaBlock) return cdaBlock;
-    const identity = documentIdentity(group, patients, linkedPatientId);
+    const identity = evaluateDossierGroupIdentity(ready, patients, linkedPatientId, group.physicianTaxCode);
     const declared = group.declaredTaxCode;
     if (!declared) return identity;
     const linked = linkedPatientId ? patients.find((patient) => patient.id === linkedPatientId) : undefined;
@@ -501,23 +503,6 @@ export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: r
             message: 'Il codice fiscale nei documenti non è quello della cartella. Nessuna fonte verrà salvata.' };
     }
     return identity;
-}
-
-function documentIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
-    return evaluateDossierGroupIdentity(
-        group.sources
-            .filter((source) => source.status === 'ready')
-            .map((source) => ({
-                key: source.key,
-                fileName: source.fileName,
-                taxCodes: source.taxCodes,
-                patientNames: source.patientNames,
-                ...(source.confirmedUncertainCodes?.length ? { confirmedUncertainCodes: source.confirmedUncertainCodes } : {}),
-            })),
-        patients,
-        linkedPatientId,
-        group.physicianTaxCode,
-    );
 }
 
 export function dossierGroupDestination(group: DossierDraftGroup, patients: readonly DossierPatient[], chosenPatientId: string | undefined): string {
@@ -562,27 +547,18 @@ function dataEqual(left: Uint8Array, right: Uint8Array): boolean {
 
 /** Impronte degli originali con conservazione verificata sulla fonte host attuale: solo questi si possono saltare. */
 export async function dossierImportedShas(ports: DossierPorts, patientId: string, signal: AbortSignal): Promise<ReadonlySet<string>> {
-    return preservedBySha(await ports.listAttachments(patientId, signal));
+    return new Set(recordsBySha(await ports.listAttachments(patientId, signal), true).keys());
 }
 
 export function markImportedSources(group: DossierDraftGroup, imported: ReadonlySet<string> | undefined): DossierDraftGroup {
     return { ...group, sources: group.sources.map((source) => source.status === 'ready' && imported?.has(source.sha256) ? { ...source, status: 'already_imported' } : source) };
 }
 
-function preservedBySha(attachments: readonly DossierAttachmentMeta[]): Set<string> {
-    const preserved = new Set<string>();
-    for (const attachment of attachments) {
-        const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
-        if (read.status === 'present' && preservationIsCurrent(read.record, attachment.currentness?.sourceRef)) preserved.add(read.record.source.sha256);
-    }
-    return preserved;
-}
-
-function recordsBySha(attachments: readonly DossierAttachmentMeta[]): Map<string, DossierAttachmentMeta> {
+function recordsBySha(attachments: readonly DossierAttachmentMeta[], preservedOnly = false): Map<string, DossierAttachmentMeta> {
     const map = new Map<string, DossierAttachmentMeta>();
     for (const attachment of attachments) {
         const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
-        if (read.status === 'present') map.set(read.record.source.sha256, attachment);
+        if (read.status === 'present' && (!preservedOnly || preservationIsCurrent(read.record, attachment.currentness?.sourceRef))) map.set(read.record.source.sha256, attachment);
     }
     return map;
 }
@@ -841,23 +817,24 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
-function withoutRecordId({ recordId, ...proposal }: DossierFact) {
-    void recordId;
-    return proposal;
-}
-
 const incomingFact = (fact: DossierFact): DossierFact => fact.kind === 'therapy'
-    ? clearDraftStart(decideByPhysician(withoutRecordId(fact), 'pending')) : fact;
+    ? clearDraftStart(decideByPhysician(fact, 'pending')) : fact;
+
+export function invalidateTherapyEdit(before: DossierFact, after: DossierFact): DossierFact {
+    return before.kind === 'therapy' && ['drugName', 'activePrinciple', 'dosage'].some(key => before.values[key] !== after.values[key])
+        ? incomingFact(after) : after;
+}
 
 function clearDraftStart(fact: DossierFact): DossierFact {
     const values: DossierFact['values'] = { ...fact.values, startDate: '' };
     delete values.startDateSource;
     delete values.confirmedStartDate;
-    return { ...fact, values };
+    const cleared = { ...fact, values };
+    delete cleared.recordId;
+    return cleared;
 }
 
-const therapyFingerprint = (fact: DossierFact) => dossierFactFingerprint(withoutRecordId(fact));
-const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTherapies?.[fact.factId] === therapyFingerprint(fact);
+const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTherapies?.[fact.factId] === dossierFactFingerprint(fact);
 
 function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
@@ -988,10 +965,15 @@ export async function saveDossierReview(
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
     const reviewedTherapies = { ...current.record.reviewedTherapies };
-    const changed = input.change({ ...current.record, facts: current.record.facts.map(fact =>
+    const changed = input.change({ ...current.record, facts: structuredClone(current.record.facts).map(fact =>
         fact.kind === 'therapy' && !reviewed(current.record, fact) && !latestAppliedOutcome(current.record, fact.factId)
             && !current.record.pendingWrites?.some(claim => claim.factId === fact.factId) ? clearDraftStart(fact) : fact) });
-    const next = { ...changed, reviewedTherapies, facts: changed.facts.map(fact => fact.kind === 'therapy' && fact.decision !== 'accepted' ? clearDraftStart(fact) : fact) };
+    const original = new Map(current.record.facts.map(fact => [fact.factId, fact]));
+    const next = { ...changed, reviewedTherapies, facts: structuredClone(changed.facts).map(fact => {
+        const before = original.get(fact.factId);
+        if (before && reviewed(current.record, before)) fact = invalidateTherapyEdit(before, fact);
+        return fact.kind === 'therapy' && fact.decision !== 'accepted' ? clearDraftStart(fact) : fact;
+    }) };
     const admission = await storedDossierAdmission(ports, current, input.signal, guard);
     if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
@@ -999,7 +981,7 @@ export async function saveDossierReview(
         JSON.stringify([applied, pendingWrites, importId, source.sha256, cda, separation, identity, preservation]);
     if (protectedFields(next) !== protectedFields(current.record)) throw new Error('La revisione non può modificare provenienza o registro.');
     for (const fact of next.facts) {
-        const before = current.record.facts.find((item) => item.factId === fact.factId);
+        const before = original.get(fact.factId);
         if (JSON.stringify(before?.cdaEvidence) !== JSON.stringify(fact.cdaEvidence)
             || before?.cdaEvidence && (before.origin !== fact.origin || JSON.stringify(before.evidence) !== JSON.stringify(fact.evidence))) {
             throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
@@ -1008,7 +990,8 @@ export async function saveDossierReview(
         delete reviewedTherapies[fact.factId];
         if (fact.kind === 'therapy' && fact.decision === 'accepted' && !fact.decidedBy) {
             if (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999)) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
-            reviewedTherapies[fact.factId] = therapyFingerprint(fact);
+            fact.recordId = await ports.confirmTherapy(recordFor(fact, input.patientId, input.attachmentId, ports.now(), null)!.record, input.signal);
+            reviewedTherapies[fact.factId] = dossierFactFingerprint(fact);
         }
         if (!before) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();

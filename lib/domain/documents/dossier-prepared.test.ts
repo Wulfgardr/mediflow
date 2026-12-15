@@ -793,7 +793,7 @@ test('distinct unmatched quotes have no shared source occurrence', () => {
 
 test('therapy identity follows the source line across a wider citation', () => {
     const text = 'Terapia attuale: Ramipril 5 mg 1 cp al mattino dal 01/09/2026';
-    const narrow = ramipril(text.slice(17, 46));
+    const narrow = ramipril('Ramipril 5 mg 1 cp al mattino');
     assert.equal(preparedOn(text, [narrow, ramipril(text)]).length, 1);
 });
 
@@ -817,9 +817,11 @@ test('two therapies on one line retain distinct identities', () => {
     assert.deepEqual(facts.map(fact => fact.values.drugName), ['Ramipril', 'Bisoprololo']);
 });
 
-test('therapy identity normalizes the active principle and dose on the same line', () => {
+test('different names remain visible even with the same proposed active principle', () => {
     const text = 'Triatec 5 mg 1 cp al mattino dal 01/09/2026';
     const brand = ramipril(text, { drugName: 'Triatec', activePrinciple: ' RÁMIPRIL ', dosage: '5 mg' });
     const generic = ramipril(text.slice(8), { dosage: '5 mg' });
-    assert.equal(preparedOn(text, [brand, generic]).length, 1);
+    assert.deepEqual(preparedOn(text, [brand, generic]).map(f => f.values.drugName), ['Triatec', 'Ramipril']);
+    const both = 'Triatec Ramipril 5 mg 1 cp al mattino';
+    assert.equal(preparedOn(both, [{ ...brand, quote: both }, { ...generic, quote: both }]).length, 2);
 });
