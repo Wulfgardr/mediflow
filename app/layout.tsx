@@ -101,7 +101,7 @@ export default function RootLayout({
         className="min-h-screen overflow-x-hidden antialiased"
         suppressHydrationWarning
       >
-        <RuntimeTwinDesignProvider comparisonEnabled={runtimeTwin}>
+        <RuntimeTwinDesignProvider>
           <RootRuntimeShell fingerprint={appFingerprint}>
             {children}
           </RootRuntimeShell>

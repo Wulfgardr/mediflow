@@ -92,7 +92,7 @@ function keepActiveRecordInView(tab: HTMLSpanElement) {
 }
 
 export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
-  const { enabled, proposal, composition, pendingForms, pendingVoice, discardPendingForms } = useRuntimeTwinDesign();
+  const { enabled, composition, pendingForms, pendingVoice, discardPendingForms } = useRuntimeTwinDesign();
   const confirm = useConfirm();
   const { showToast } = useToast();
   const { lock, user } = useSecurity();
@@ -101,7 +101,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const incomingCount = useSyncExternalStore(subscribeAgentIncomingCount, agentIncomingCountSnapshot, agentIncomingCountServerSnapshot);
   const pathname = usePathname();
   const patientId = openPatientRecordId(pathname);
-  const unifiedShell = proposal && desktop;
+  const unifiedShell = desktop;
   const wideRecord = !!patientId && unifiedShell;
   const [opened, setOpened] = useState<string[]>([]);
   const [closed, setClosed] = useState<{ id: string; index: number; href: string | null } | null>(null);
@@ -134,7 +134,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const currentRecord = recordLabel?.id === patientId ? recordLabel : null;
   const operator = user?.displayName?.trim() || user?.username || '';
   useEffect(() => {
-    if (!proposal || !patientId) return;
+    if (!patientId) return;
     const search = (event: KeyboardEvent) => {
       if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="dialog"]'))) return;
@@ -143,7 +143,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', search);
     return () => window.removeEventListener('keydown', search);
-  }, [patientId, proposal]);
+  }, [patientId]);
   const directoryReturn = useRef<DirectoryReturn | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -194,13 +194,12 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     };
   }, [enabled, pendingForms, pendingVoice, confirm, discardPendingForms, showToast]);
   useEffect(() => {
-    if (proposal && patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
-  }, [patientId, proposal]);
+    if (patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
+  }, [patientId]);
   const key = opened.join('|');
   const records = useLiveQuery(async () => {
-    if (!proposal) return [];
     return (await Promise.all(key.split('|').filter(Boolean).map(id => db.patients.get(id)))).filter(p => !!p);
-  }, [key, proposal], [], ['patients']) ?? [];
+  }, [key], [], ['patients']) ?? [];
 
   const railToggle = (
     <button type="button" className={styles.iconButton} aria-label={railOpen ? 'Riduci navigazione' : 'Espandi navigazione'} aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
@@ -234,19 +233,19 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <RecordCrumbContext.Provider value={setRecordLabel}>
     <WorkspaceCrumbContext.Provider value={setPageCrumb}>
     <WorkspaceAreaContext.Provider value={setArea}>
-    <WorkspaceCommandContext.Provider value={proposal ? registerCommand : null}>
+    <WorkspaceCommandContext.Provider value={registerCommand}>
     <DirectoryReturnContext.Provider value={directoryReturn}>
-    <div className={styles.workspace} data-twin-workspace data-active={proposal} data-unified-shell={proposal} data-patient-record={proposal && !!patientId} data-composition={composition} data-rail-open={railOpen}>
+    <div className={styles.workspace} data-twin-workspace data-active="true" data-unified-shell="true" data-patient-record={!!patientId} data-composition={composition} data-rail-open={railOpen}>
       <aside className={styles.rail} aria-label="MediFlow">
         <WorkspaceIntentLink href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></WorkspaceIntentLink>
-        {proposal ? <Link prefetch={false} ref={recordSearch} href="/?area=incarico#ricerca-pazienti" className={styles.recordSearch} aria-label="Cerca pazienti">
+        <Link prefetch={false} ref={recordSearch} href="/?area=incarico#ricerca-pazienti" className={styles.recordSearch} aria-label="Cerca pazienti">
           <Search size={15} aria-hidden /><span>Cerca</span>{patientId ? <kbd>⌘K</kbd> : null}
-        </Link> : null}
+        </Link>
         <nav aria-label="Navigazione principale" className={styles.navigation}>
           {destinations.map(({ href, label, icon: Icon }, index) => <Fragment key={href}>
-            {proposal && (index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
+            {(index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
             <WorkspaceIntentLink key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} title={label} aria-label={label} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</WorkspaceIntentLink></Fragment>)}
-          {patientId && proposal ? <div className={styles.proposalNav}>
+          {patientId ? <div className={styles.proposalNav}>
             <span className={styles.railGroup}>Proposte del modello</span>
             <Link prefetch={false} href={`/patients/${patientId}/modules#patient-insight`} title="Proposte del Quadro paziente">
               <CircleDashed size={15} aria-hidden /><span>Quadro paziente</span>
@@ -274,7 +273,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
             </> : null}
           </div>
           <div className={styles.account} data-identified={unifiedShell && !!operator}>
-            {proposal && operator ? <><span className={styles.initials} aria-hidden="true">{operator.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join('').toLocaleUpperCase('it-IT')}</span>
+            {operator ? <><span className={styles.initials} aria-hidden="true">{operator.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join('').toLocaleUpperCase('it-IT')}</span>
               <div className={styles.operator}><span>{operator}</span>{user?.ambulatoryName ? <small>{user.ambulatoryName}</small> : null}</div></> : null}
             {unifiedShell ? <button type="button" className={styles.themeButton} aria-label="Cambia tema" title="Cambia tema" onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className={styles.toDark} size={15} aria-hidden /><Sun className={styles.toLight} size={15} aria-hidden /></button>
               : <button type="button" onClick={lock} aria-label="Blocca" title="Blocca"><LockKeyhole size={17} aria-hidden /><span>Blocca</span></button>}

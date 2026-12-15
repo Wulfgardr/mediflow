@@ -58,6 +58,20 @@ for (const theme of ['light', 'dark']) {
       if (viewport.width > 850) {
         await expect(page.getByTestId('lume-patient-lens')).toContainText(name);
         await expect(page).toHaveURL(/area=incarico/);
+        const trigger = page.getByRole('button', { name: 'Altre azioni paziente' });
+        const menu = page.getByRole('menu', { name: 'Azioni paziente' });
+        await trigger.press('ArrowDown');
+        await expect(menu.getByRole('menuitem', { name: 'Quadro' })).toBeFocused();
+        await assertNotClippedInViewport(menu, 'azioni della lente');
+        await expect(menu.getByRole('menuitem', { name: 'Nuova voce' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Documenti' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+        await second.click();
+        await expect(menu).toBeHidden();
+        await first.click();
         await first.press('Enter');
       }
       await expect(page).toHaveURL(/\/patients\/[^/]+\/modules$/);

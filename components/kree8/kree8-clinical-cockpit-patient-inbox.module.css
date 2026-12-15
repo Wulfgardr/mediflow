@@ -247,7 +247,11 @@ button.directoryAction {
 .worklistLensActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 4px; }
 .worklistLensActions > a { flex: 1; justify-content: center; }
 
-.caseLensActionOverflow { position: relative; }
+.caseLensActionOverflow > [role='menu']:global(.mf-popover) {
+  z-index: 1050;
+  width: min(230px, calc(100vw - 40px));
+  border-radius: 12px;
+}
 
 .caseLensOverflowTrigger {
   display: inline-grid;
@@ -266,25 +270,6 @@ button.directoryAction {
 
 .caseLensOverflowTrigger:focus-visible,
 .caseLensMenuItem:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: -2px; }
-
-.caseLensActionMenu {
-  position: fixed;
-  z-index: 1050;
-  top: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(230px, calc(100vw - 40px));
-  padding: 6px;
-  border: 1px solid var(--lume-record-island-rule);
-  border-radius: 12px;
-  background: var(--lume-record-island);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--lume-ink) 16%, transparent);
-  visibility: hidden;
-}
-
-.caseLensActionMenu[data-positioned='true'] { visibility: visible; }
 
 .caseLensMenuItem {
   display: flex;

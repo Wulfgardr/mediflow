@@ -32,7 +32,7 @@ function installUxProbe() {
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   };
   const ready = (probe: Probe) => {
-    const active = document.activeElement as HTMLElement | null;
+    const active = document.activeElement;
     if (probe.kind === 'ricerca') {
       const rows = [...document.querySelectorAll('[role="option"]')].filter(visible);
       return rows.length > 0 && rows.every(row => (row.textContent ?? '').includes(probe.arg));
@@ -49,7 +49,7 @@ function installUxProbe() {
     }
     if (probe.kind === 'comandi') return active?.getAttribute('aria-label') === 'Cerca un comando';
     if (probe.kind === 'composer') return active?.getAttribute('aria-label') === 'Resoconto clinico'
-      && ((active as HTMLTextAreaElement).value ?? active.innerText ?? '').trim().length > 0;
+      && (active instanceof HTMLTextAreaElement ? active.value : active instanceof HTMLElement ? active.innerText : '').trim().length > 0;
     return false;
   };
   const tick = () => {
@@ -86,7 +86,7 @@ async function audit(page: Page, names: string[]) {
     const accessibleName = (element: Element) => {
       const labelled = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent ?? '').join(' ');
       const forLabel = element.id ? document.querySelector(`label[for="${CSS.escape(element.id)}"]`)?.textContent : '';
-      return (element.getAttribute('aria-label') || labelled || forLabel || element.closest('label')?.textContent || (element as HTMLElement).innerText
+      return (element.getAttribute('aria-label') || labelled || forLabel || element.closest('label')?.textContent || (element instanceof HTMLElement ? element.innerText : element.textContent ?? '')
         || element.getAttribute('title') || element.querySelector('img[alt]')?.getAttribute('alt') || element.getAttribute('placeholder') || '').trim();
     };
     const controls = [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=switch], [role=combobox], [contenteditable="true"]')].filter(visible);
@@ -94,7 +94,7 @@ async function audit(page: Page, names: string[]) {
     const titled = [...document.querySelectorAll('[title]')].filter(visible);
     const redundantTitles = titled.filter(element => {
       const title = (element.getAttribute('title') ?? '').trim();
-      return title === (element as HTMLElement).innerText.trim();
+      return title === (element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim();
     }).map(element => `${element.tagName.toLowerCase()} title="${element.getAttribute('title')}"`);
     const tooltips = [...document.querySelectorAll('[data-tooltip]')].filter(visible).length;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
@@ -121,7 +121,7 @@ async function audit(page: Page, names: string[]) {
       const style = getComputedStyle(element);
       if (element.closest('[disabled], [aria-disabled="true"]')) continue;
       const size = parseFloat(style.fontSize);
-      if (size < 12) smallText.push(`${size}px «${(element as HTMLElement).innerText.trim().slice(0, 40)}»`);
+      if (size < 12) smallText.push(`${size}px «${(element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim().slice(0, 40)}»`);
       let blurred = false;
       for (let node: Element | null = element; node; node = node.parentElement) if (getComputedStyle(node).filter.includes('blur')) { blurred = true; break; }
       if (blurred) continue;
@@ -131,7 +131,7 @@ async function audit(page: Page, names: string[]) {
       const [light, dark] = [luminance(fg), luminance(under)].sort((a, b) => b - a);
       const ratio = (light + 0.05) / (dark + 0.05);
       const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-      if (ratio < (large ? 3 : 4.5)) contrastFails.push(`${ratio.toFixed(2)} ${size}px «${(element as HTMLElement).innerText.trim().slice(0, 40)}»`);
+      if (ratio < (large ? 3 : 4.5)) contrastFails.push(`${ratio.toFixed(2)} ${size}px «${(element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim().slice(0, 40)}»`);
     }
     const privacyText: string[] = [], privacyAttributes: string[] = [], privacyA11y: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -209,7 +209,8 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   const checks: Check[] = [];
   const timings: Record<string, ReturnType<typeof stats> & { domMs: number[]; note?: string }> = {};
   const shots: string[] = [];
-  const surfaces: Record<string, unknown> = {};
+  const views = ['lista1440', 'agenda1440', 'scheda1440', 'scheda1440grafite', 'scheda390'] as const;
+  const surfaces: Partial<Record<typeof views[number], Awaited<ReturnType<typeof auditVerified>>>> & Record<string, unknown> = {};
   const seed: Record<string, unknown> = {};
   const check = (sonda: string, id: string, ok: boolean, observed: unknown, expected?: unknown) => checks.push({ sonda, id, ok, observed, expected });
   const soft = async <T>(label: string, action: () => Promise<T>): Promise<T | undefined> => {
@@ -342,7 +343,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       await search.focus();
       await page.keyboard.press('ArrowDown');
       const afterArrow = await page.evaluate(() => {
-        const active = document.activeElement as HTMLElement | null;
+        const active = document.activeElement;
         const selected = [...document.querySelectorAll('[role="option"][aria-selected="true"]')].map(row => (row.textContent ?? '').trim().slice(0, 40));
         return { attivo: active ? `${active.tagName.toLowerCase()}[role=${active.getAttribute('role')}] ${active.getAttribute('aria-label') ?? (active.textContent ?? '').trim().slice(0, 30)}` : null,
           activedescendant: active?.getAttribute('aria-activedescendant') ?? null, selezionate: selected, focusInLista: Boolean(active?.closest('[role="listbox"]')) };
@@ -411,7 +412,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       check('comandi', 'cmdk-apre-e-mette-a-fuoco', opened, { aperto: opened, primaAperturaMsLatoTest: Math.round(performance.now() - coldStart) });
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
-      const restored = await page.evaluate(() => { const active = document.activeElement as HTMLElement | null; return active ? `${active.tagName.toLowerCase()} ${(active.innerText ?? '').trim().slice(0, 30)}` : null; });
+      const restored = await page.evaluate(() => { const active = document.activeElement; return active instanceof HTMLElement ? `${active.tagName.toLowerCase()} ${(active.innerText ?? '').trim().slice(0, 30)}` : null; });
       check('comandi', 'escape-ripristina-il-fuoco', restored === `button ${originName.trim()}`, restored, `button ${originName.trim()}`);
       await page.keyboard.press('ControlOrMeta+k');
       await input.fill('Impostazioni');
@@ -434,8 +435,8 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
         const label = element.querySelector('span');
         const labelBox = label?.getBoundingClientRect();
         const labelVisibile = Boolean(labelBox && labelBox.width > 8 && labelBox.height > 8);
-        const text = labelVisibile ? (element as HTMLElement).innerText.trim() : '';
-        return { testo: text, nomeAccessibile: element.getAttribute('aria-label') ?? (element as HTMLElement).innerText.trim(), larghezza: Math.round(box.width), labelVisibile, dentroViewport: box.right <= innerWidth && box.left >= 0, tagliato: element.scrollWidth > element.clientWidth };
+        const text = labelVisibile ? (element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim() : '';
+        return { testo: text, nomeAccessibile: element.getAttribute('aria-label') ?? (element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim(), larghezza: Math.round(box.width), labelVisibile, dentroViewport: box.right <= innerWidth && box.left >= 0, tagliato: element.scrollWidth > element.clientWidth };
       }) : null;
       check('controlli', 'altre-sezioni-etichetta-visibile-1440', Boolean(moreInfo && moreInfo.testo.length > 0 && moreInfo.dentroViewport && !moreInfo.tagliato), moreInfo);
       const sectionLinks = await nav.locator('a[href^="#"]').evaluateAll(links => links.map(link => ({ href: link.getAttribute('href'), visibile: link.getBoundingClientRect().width > 0 })));
@@ -464,9 +465,8 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       await page.setViewportSize({ width: 1440, height: 900 });
     });
 
-    const views = ['lista1440', 'agenda1440', 'scheda1440', 'scheda1440grafite', 'scheda390'];
     for (const view of views) {
-      const result = surfaces[view] as Awaited<ReturnType<typeof auditVerified>> | undefined;
+      const result = surfaces[view];
       if (!result) continue;
       check('controlli', `${view}-controlli-senza-nome`, result.unnamed.length === 0, { conteggio: result.unnamed.length, candidatiEuristici: result.unnamedCandidates, esempi: result.unnamed.slice(0, 6) }, 0);
       check('controlli', `${view}-title-ridondanti`, result.redundantTitles.length === 0, { conteggio: result.redundantTitles.length, titoliTotali: result.titled, dataTooltip: result.tooltips, esempi: result.redundantTitles.slice(0, 6) }, 0);
@@ -559,7 +559,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
         const result = await timed(page, 'composer', '', async () => { await start.click(); await page.keyboard.type('Visita'); });
         await page.waitForTimeout(300);
         const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
-        const text = (await editor.evaluate(element => (element as HTMLTextAreaElement).value ?? (element as HTMLElement).innerText)).trim();
+        const text = (await editor.evaluate(element => element instanceof HTMLTextAreaElement ? element.value : element instanceof HTMLElement ? element.innerText : '')).trim();
         preserved.push(text);
         await editor.press('ControlOrMeta+a');
         await editor.press('Backspace');

@@ -6,14 +6,11 @@
    duplicating panel content. */
 
 import { Disclosure } from '@/components/disclosure';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { ListChecks } from 'lucide-react';
 
-import { Badge, type BadgeTone } from '@/components/ui/badge';
 import type {
     PatientReviewQueueRow,
     PatientReviewQueueSummary,
-    ReviewQueueRowState,
 } from '@/lib/domain/documents/patient-review-queue-summary';
 
 interface PatientReviewQueueSummaryProps {
@@ -23,62 +20,16 @@ interface PatientReviewQueueSummaryProps {
     embedded?: boolean;
 }
 
-/* WUL-UIUX (STREAM W2-B): le sette tinte legacy mappate 1:1 sulla
-   dimensione `palette` di Badge (stessa resa, dark-mode inclusa). */
-const STATE_TONE: Record<ReviewQueueRowState, BadgeTone> = {
-    'da-rivedere': 'warning',
-    'bloccato': 'critical',
-    'serve-testo': 'warning',
-    'pronto-da-applicare': 'success',
-    'gia-applicato': 'success',
-    'disponibile': 'neutral',
-    'vuoto': 'neutral',
-};
-
 function ReviewQueueRow({ row }: { row: PatientReviewQueueRow }) {
     /* one line per state; the full reason stays one disclosure away. */
-    const { proposal } = useRuntimeTwinDesign();
-    if (proposal) return <li className="border-b border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-2" data-testid={`review-queue-row-${row.id}`}>
+    return <li className="border-b border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-2" data-testid={`review-queue-row-${row.id}`}>
         <Disclosure title={<><span className="font-medium">{row.panelLabel}</span><span className="ml-3 text-xs text-[color:var(--lume-ink-muted)]">{row.stateLabel}</span></>}>
             <div className="pb-3 pl-4 text-xs leading-6 text-[color:var(--lume-ink-muted)]"><p>{row.detail}</p>{row.blockedReason ? <p>{row.blockedReason}</p> : null}
               {row.anchor ? <a className="underline underline-offset-4" href={row.anchor}>{row.actionLabel}</a> : <span>{row.actionLabel}</span>}
             </div>
         </Disclosure>
     </li>;
-    return (
-        <li
-            className="flex flex-col gap-2 rounded-[12px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-            data-testid={`review-queue-row-${row.id}`}
-        >
-            <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[color:var(--lume-ink)]">{row.panelLabel}</span>
-                    <Badge tone={STATE_TONE[row.state]} size="xs">
-                        {row.stateLabel}
-                    </Badge>
-                </div>
-                <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">{row.detail}</p>
-                {row.blockedReason ? (
-                    <p className="mt-1 text-xs leading-5 text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">
-                        Perché non scrive da solo: {row.blockedReason}
-                    </p>
-                ) : null}
-            </div>
 
-            {row.anchor ? (
-                <a
-                    href={row.anchor}
-                    className="shrink-0 self-start text-xs font-semibold text-[color:var(--lume-ink)] underline decoration-[color:color-mix(in_srgb,var(--lume-ink)_35%,transparent)] underline-offset-4 transition-colors hover:decoration-[color:var(--lume-ink)] sm:self-center"
-                >
-                    {row.actionLabel}
-                </a>
-            ) : (
-                <span className="shrink-0 self-start text-xs font-medium italic text-[color:var(--lume-ink-muted)] sm:self-center">
-                    {row.actionLabel}
-                </span>
-            )}
-        </li>
-    );
 }
 
 export default function PatientReviewQueueSummaryPanel({ summary, embedded = false }: PatientReviewQueueSummaryProps) {

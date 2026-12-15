@@ -14,7 +14,7 @@ export default function SettingsAppearancePage() {
         setReduceMotion,
     } = useUIAccessibility();
     const { isPrivacyMode, togglePrivacyMode } = usePrivacy();
-    const { enabled, proposal, composition, setComposition, setProposal } = useRuntimeTwinDesign();
+    const { enabled, composition, setComposition } = useRuntimeTwinDesign();
 
     return (
         <section className={styles.page} data-testid="settings-appearance-section">
@@ -26,8 +26,8 @@ export default function SettingsAppearancePage() {
                 ] as const).map(({value, title, detail}) => <label key={value} className={styles.row}>
                     <span><strong className={styles.strong}>{title}</strong><span className={styles.copy}>{detail}</span></span>
                     <input type="radio" name="navigation-layout" value={value} aria-label={title}
-                        checked={proposal && composition === value}
-                        onChange={() => { setComposition(value); setProposal(true); }} />
+                        checked={composition === value}
+                        onChange={() => { setComposition(value); }} />
                 </label>)}
             </fieldset>}
             <div className={styles.section} data-testid="ui-accessibility-controls">

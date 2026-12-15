@@ -648,7 +648,7 @@
   "components/kree8/kree8-workspace-shell.tsx": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/kree8/section-opened.test.ts": {
     "type-assertion": 2
@@ -697,7 +697,7 @@
     "catch-discards-error": 5,
     "exact-optional-property-types": 5,
     "no-misused-promises": 3,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "components/patient-entry-revisions.tsx": {
     "no-misused-promises": 1
