@@ -939,7 +939,7 @@ async function storedDossierAdmission(ports: DossierPorts, document: NonNullable
             const original = record.facts.find(item => item.factId === fact.factId);
             const evidence = original?.evidence;
             const unit = units.find(item => item.index === evidence?.unit);
-            if (!unit || !evidence || fact.values.startDate !== original?.values.proposedStartDate) throw new Error('Data proposta senza riscontro nel passaggio.');
+            if (!unit || !evidence || !fact.values.startDate || fact.values.startDate !== original?.values.proposedStartDate) throw new Error('Data proposta senza riscontro nel passaggio.');
             return [unit.start + evidence.start, unit.start + evidence.end, fact.values.startDate];
         });
         const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal, starts));
