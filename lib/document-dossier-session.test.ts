@@ -12,7 +12,7 @@ import {
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import { decideByPhysician, readDossierRecord, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
+import { decideByPhysician, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
 import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
@@ -1549,5 +1549,38 @@ for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', '
             if (scenario === 'active') assert.equal(result.outcomes[0]?.outcome, 'conflict');
             if (scenario === 'legacy') assert.equal((await read()).record.facts.find(item => item.factId === target.factId)?.values.startDate, '');
         }
+    });
+}
+
+for (const documented of [true, false]) {
+    test(documented ? 'reimport retains a second passage with the same therapy' : 'review refuses an unsupported proposed start', async () => {
+        const quote = 'Ramipril 5 mg al mattino';
+        const passages = documented ? [quote + ' dal 01/09/2026', quote + ' dal 03/10/2026'] : [quote];
+        const text = letterText(CF_A, passages.join('\n'));
+        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const inventory = async (count: number) => (await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A,
+            facts: passages.slice(0, count).map((source, i) => ({ kind: 'therapy', quote: source,
+                values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate: i ? '2026-10-03' : '2026-09-01' } })) }]) }))[0]!;
+        const acquire = async (count: number) => acquireDossierGroup(ports, { group: await inventory(count), patientId: 'pa', confirmed: true, ...live });
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        const therapy = (fact: DossierFact) => fact.kind === 'therapy' && fact.origin === 'prepared';
+        await acquire(1);
+        const { attachment } = await read();
+        const args = { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        const save = saveDossierReview(ports, { ...args, change: record => ({ ...record, facts: record.facts.map(item => therapy(item)
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: 'proposed' } }, 'accepted') : item) }) });
+        if (!documented) {
+            await assert.rejects(save, /riscontro/);
+            assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
+            assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+            return;
+        }
+        await save;
+        await applyDossierDocument(ports, { ...args, expected: (await read()).attachment.currentness! });
+        assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 1);
+        await acquire(2);
+        await acquire(2);
+        assert.deepEqual((await read()).record.facts.filter(therapy).map(item => [item.values.proposedStartDate, item.values.startDate]),
+            [['2026-09-01', '2026-09-01'], ['2026-10-03', '']]);
     });
 }

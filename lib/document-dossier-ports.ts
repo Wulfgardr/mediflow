@@ -27,16 +27,7 @@ const day = (value: unknown) => {
     return date && Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 };
 
-function tableFor(name: DossierRecordTable) {
-    switch (name) {
-        case 'therapies': return db.therapies;
-        case 'observations': return db.observations;
-        case 'entries': return db.entries;
-        case 'service_prescriptions': return db.servicePrescriptions;
-        case 'service_prescription_items': return db.servicePrescriptionItems;
-        case 'prosthetic_prescriptions': return db.prostheticPrescriptions;
-    }
-}
+const tableFor = (name: DossierRecordTable) => db[name];
 
 function patientView(patient: Patient): DossierPatient {
     const diagnoses = readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses);
@@ -88,10 +79,10 @@ export function createDossierPorts(): DossierPorts {
             }
             return null;
         },
-        async extract(bytes, signal): Promise<DossierHostExtraction | { status: 'busy' }> {
+        async extract(bytes, signal, starts): Promise<DossierHostExtraction | { status: 'busy' }> {
             try {
                 const response = await fetch(EXTRACTION_ENDPOINT, { method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal,
-                    headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(bytes) });
+                    headers: { 'Content-Type': 'application/octet-stream', ...(starts?.length ? { 'X-Dossier-Starts': JSON.stringify(starts) } : {}) }, body: new Uint8Array(bytes) });
                 if (response.status === 503) return { status: 'busy' };
                 if (!response.ok) return { status: 'failed', detail: 'admission_unavailable' };
                 const value = await response.json() as DossierHostExtraction;

@@ -651,10 +651,10 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         const day = { it: `${String(yesterday.getDate()).padStart(2, '0')}/${String(yesterday.getMonth() + 1).padStart(2, '0')}/${yesterday.getFullYear()}`,
             iso: `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}` };
         const letter = await textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026', 'Indice di Barthel 60/100',
+            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino', 'Indice di Barthel 60/100',
             'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const reminder = await textPdf(['Promemoria terapia sintetico', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026']);
+            'Terapia: Ramipril 5 mg 1 cp al mattino']);
         writeFileSync(path.join(inbox, 'lettera.pdf'), letter);
         writeFileSync(path.join(inbox, 'promemoria.pdf'), reminder);
         const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -712,6 +712,8 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         expect(await countOf(page, 'therapies', patientId)).toBe(0);
         const accepted = preparedRamipril.and(panel.locator('[data-decision="accepted"]'));
         const owner = panel.getByTestId('dossier-document').filter({ has: page.locator('[data-kind="therapy"][data-origin="prepared"][data-decision="accepted"]') });
+        await expect(accepted).toContainText('Data proposta senza riscontro');
+        await expect(accepted.getByRole('button', { name: /Usa il .* come inizio/ })).toHaveCount(0);
         await accepted.getByLabel('Inizio').fill('2026-08-15');
         await owner.getByRole('button', { name: 'Salva revisione' }).click();
         await owner.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
