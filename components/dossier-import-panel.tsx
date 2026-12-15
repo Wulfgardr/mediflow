@@ -905,6 +905,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
+                                {fact.kind === 'therapy' && !fact.values.startDate ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
                                 {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
                                 {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
                                 {fact.cdaEvidence && sourceIsCurrent ? <small className="type-meta" data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}

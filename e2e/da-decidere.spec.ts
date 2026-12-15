@@ -165,7 +165,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const source = syntheticSources(directory);
-    const drug = 'FARMACO SINTETICO 150MG 28 compresse dal 23/11/2026';
+    const drug = 'Dal 23/11/2026 prescrivo FARMACO SINTETICO 150MG 28 compresse';
     const recipe = await source(['Paziente CF ' + fiscalCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
         { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);
@@ -486,7 +486,7 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     mkdirSync(directory, { mode: 0o700 });
     const taxCode = 'RSSMRA85T10A562S';
     const source = syntheticSources(directory, { taxCode, firstName: 'Ada', lastName: 'Sintetica' });
-    const drug = 'FARMACO SINTETICO 150MG 28 compresse dal 23/11/2026';
+    const drug = 'Dal 23/11/2026 prescrivo FARMACO SINTETICO 150MG 28 compresse';
     const recipe = await source(['Paziente CF ' + taxCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
         { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);

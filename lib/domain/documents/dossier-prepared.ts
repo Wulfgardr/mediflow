@@ -287,6 +287,28 @@ const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+rife
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
 
+function therapyStartWritten(values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
+    if (!values.startDate) return true;
+    const tokens = preparedTokens(body.slice(start, end));
+    const drug = words(values.drugName);
+    const afterDrug = contiguous(tokens.map(token => token.text), drug);
+    if (!drug.length || afterDrug < 0) return false;
+    const first = tokens[afterDrug - drug.length];
+    if (!first) return false;
+    const drugStart = start + first.start;
+    const date = values.startDate.split('-').reverse().join('/');
+    const prefix = /\bdal[ \t]+(\d{2}\/\d{2}\/\d{4})[ \t]+(?:in terapia|prescrivo)[ \t]+$/iu.exec(body.slice(Math.max(0, drugStart - 48), drugStart));
+    if (prefix?.[1] === date) return true;
+    const dose = words(values.dosage);
+    if (!dose.length || !dose.every((word, index) => tokens[afterDrug + index]?.text === word)) return false;
+    const last = tokens[afterDrug + dose.length - 1];
+    if (!last) return false;
+    const doseEnd = start + last.end;
+    if (/[;!?\n]/u.test(body.slice(drugStart, doseEnd))) return false;
+    const suffix = /^[ \t]+(?:dal|inizio)[ \t]+(\d{2}\/\d{2}\/\d{4})\b/iu.exec(body.slice(doseEnd, doseEnd + 32));
+    return suffix?.[1] === date;
+}
+
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
     const tokens = preparedTokens(quoted);
     const drug = words(values.drugName);
@@ -358,7 +380,7 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
 
 function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
     switch (kind) {
-        case 'therapy': return therapyDosageWritten(values, body.slice(start, end));
+        case 'therapy': return therapyDosageWritten(values, body.slice(start, end)) && therapyStartWritten(values, body, start, end);
         case 'observation': return dossierObservationFieldsWritten(values, body, start, end);
         case 'service_prescription': return servicePrescriptionWritten(values, body.slice(start, end));
         default: return true;
@@ -651,6 +673,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 const { start, end, unit: unitIndex } = anchor.evidence;
                 const unit = units.find((candidate) => candidate.index === unitIndex)!;
                 const body = unitText(text, unit);
+                if (item.kind === 'therapy' && !therapyStartWritten(values, body, start, end)) values.startDate = '';
                 const structured = structuredContextApplies(item.kind);
                 const context = structured ? clinicalFactContext(item.kind, values, body, start, end) : undefined;
                 const fields = verifyFields(item.kind, values, anchor.words, context && { body, start, end, context });

@@ -782,7 +782,7 @@ test('resume refuses the old multiline professional exemption before any clinica
 // Estrazione preparata (ADR 0176)
 // ---------------------------------------------------------------------------
 
-function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino') {
+function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino dal 01/09/2026') {
     return `%PDF-1.4 sintetico\nLettera di dimissione\nPaziente: Mario Rossi codice fiscale ${cf}\nData: 20/10/2026\nDiagnosi: Ipertensione arteriosa essenziale\nTerapia: ${drug}\nIl paziente riferisce dispnea da sforzo da circa due mesi.`;
 }
 
@@ -1070,15 +1070,15 @@ test('WUL-878 profile physician code is excluded without labels and cannot recei
 });
 
 test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazione in revisione', async () => {
-    const text = letterText(CF_A).replace('Terapia: Ramipril 5 mg 1 cp al mattino', [
+    const text = letterText(CF_A, 'Ramipril 5 mg 1 cp al mattino').replace('Terapia: Ramipril 5 mg 1 cp al mattino', [
         'Terapie sospese:', 'Ramipril 5 mg 1 cp al mattino', 'Atenololo 25 mg 1 cp al mattino',
         'Bisoprololo 5 mg 1 cp al mattino', 'Metoprololo 50 mg 1 cp al mattino', '',
-    ].join('\n'));
+    ].map(line => line.endsWith('al mattino') ? `${line} inizio 01/09/2026` : line).join('\n'));
     const facts = [
         ['Ramipril', '5 mg', 'suspended'], ['Atenololo', '25 mg', 'completed'],
         ['Bisoprololo', '5 mg', 'active'], ['Metoprololo', '50 mg', 'suspended'],
     ].map(([drugName, dosage, status]) => ({
-        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage, status, startDate: '2026-09-01' },
+        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage: `${dosage} 1 cp al mattino`, status, startDate: '2026-09-01' },
     }));
     const { files, ports, records } = setup([['D/R/lettera.pdf', text]]);
     const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A, facts }]) });
@@ -1426,3 +1426,28 @@ test('legacy attachment rechecked on retry, review and application before any wr
     await assert.rejects(retryDossierExtraction(ports, target), DossierAdmissionBlocked);
     assert.deepEqual(counts(), before);
 });
+
+for (const startDate of ['2026-10-20', '2026-09-01']) {
+    test(`a prepared start date absent from the therapy cannot reach the chart (${startDate})`, async () => {
+        const quote = 'Ramipril 5 mg 1 cp al mattino';
+        const text = letterText(CF_A, quote);
+        const { ports, records, files } = setup([['lettera.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A, facts: [{
+            kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', startDate },
+        }] }]);
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+        assert.ok(group);
+        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.ok(stored);
+        assert.equal(stored.status, 'stored');
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const [doc] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+        assert.ok(doc);
+        const therapy = doc.record.facts.find(fact => fact.origin === 'prepared' && fact.kind === 'therapy');
+        assert.ok(therapy);
+        assert.equal(doc.record.documentDate?.value, '2026-10-20');
+        assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value.startDate), []);
+        assert.equal(therapy.decision, 'pending');
+        assert.equal(therapy.values.startDate, '');
+    });
+}
