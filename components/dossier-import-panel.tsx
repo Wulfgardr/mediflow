@@ -895,10 +895,10 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
-                    const proposal = missingStart ? fact.values.proposedStartDate : undefined;
-                    const dateLabel = proposal?.split('-').reverse().join('/');
+                    const proposal = missingStart ? fact.values.proposedStartDate ?? '' : '';
+                    const dateLabel = proposal.split('-').reverse().join('/');
                     const context = proposal && canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
-                    const hasDate = context.includes(proposal ?? '') || context.replace(/[.-]/gu, '/').includes(dateLabel);
+                    const hasDate = context.includes(proposal) || context.replace(/[.-]/gu, '/').includes(dateLabel);
                     const changeField = (name: string, value: string) => updateFact(fact.factId, item => ({
                         ...(name === 'startDate' ? decideByPhysician(item, item.decision) : item), values: { ...item.values, [name]: value },
                     }));
