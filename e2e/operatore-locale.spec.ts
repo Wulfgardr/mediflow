@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,8 +14,8 @@ import { isValidItalianTaxCode } from '../lib/patient-identity.ts';
 const PIN = '271828';
 const OPERATORE = path.resolve(__dirname, '..', 'scripts', 'mediflow-operatore.mjs');
 
-function syntheticPerson() {
-    const letters = Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+function syntheticPerson(initials?: string) {
+    const letters = initials ?? Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
     const day = 1 + Math.floor(Math.random() * 28);
     const prefix = `${letters}80A${String(day).padStart(2, '0')}Z${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
     const check = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(letter => isValidItalianTaxCode(prefix + letter));
@@ -31,11 +32,11 @@ async function textPdf(lines: string[]): Promise<Uint8Array> {
     return document.save();
 }
 
-function operatore(url: string, stato: string, args: string[], credenziali: object | null) {
+function operatore(url: string, stato: string, args: string[], credenziali: object | null, preload: string[] = []) {
     return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
         const env: NodeJS.ProcessEnv = { ...process.env, MEDIFLOW_OPERATORE_STATO: stato, MEDIFLOW_OPERATORE_DIAGNOSI: '1' };
         delete env.PORT;
-        const child = spawn(process.execPath, [OPERATORE, ...args, '--url', url, ...(credenziali ? ['--credenziali-stdin'] : [])],
+        const child = spawn(process.execPath, [...preload, OPERATORE, ...args, '--url', url, ...(credenziali ? ['--credenziali-stdin'] : [])],
             { env, stdio: ['pipe', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
@@ -187,5 +188,100 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         expect(stopped.stderr).toContain('Operatore fermo');
     } finally {
         rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('anagrafica-singola: verifica, crea una volta, rilegge e blocca identità discordanti', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso,
+            fonti: [{ portale: 'FSE', riferimento: 'Visita sintetica', data: '2025-02-01', consultazione: '2025-02-02', lettura: 'estratto' },
+                { portale: 'SGDT', riferimento: 'Progetto sintetico', data: '2025-01-01', consultazione: '2025-02-02', lettura: 'scheda' }] };
+        const run = async (crea: boolean, dati = paziente) => {
+            const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', ...(crea ? ['--crea'] : [])],
+                { segreto: onboardingPassphrase(PIN), paziente: dati });
+            for (const value of Object.values(dati).filter(v => typeof v === 'string')) expect(result.stdout + result.stderr).not.toContain(value);
+            return result;
+        };
+        const before = await rows(page, 'patients');
+        const preview = await run(false);
+        expect(preview.code, preview.stderr).toBe(0);
+        expect(JSON.parse(preview.stdout).scheda).toBe('assente');
+        expect((await run(true, { ...paziente, nascita: '1981-02-02' })).code).not.toBe(0);
+        expect((await run(true, { ...paziente, fonti: [] })).code).not.toBe(0);
+        expect(await rows(page, 'patients')).toHaveLength(before.length);
+        const saved = await run(true);
+        expect(saved.code, saved.stderr + saved.stdout).toBe(0);
+        expect(JSON.parse(saved.stdout).scheda).toBe('creata');
+        expect(JSON.parse((await run(true)).stdout).scheda).toBe('esistente');
+        expect((await run(true, { ...paziente, nome: 'Primia' })).code).not.toBe(0);
+        const after = await rows(page, 'patients');
+        expect(after).toHaveLength(before.length + 1);
+        const patient = after.find(row => row.taxCode === person.code);
+        expect(patient?.notes).not.toContain('Visita sintetica');
+        await openUnlockedDocument(page, `/patients/${patient?.id}/edit`, PIN);
+        await expect(page.locator('#patient-notes')).toHaveValue([
+            'Fonti dell’anagrafica · documenti non allegati in questo inserimento',
+            'FSE · Visita sintetica del 2025-02-01 (estratto, consultazione del 2025-02-02)',
+            'SGDT · Progetto sintetico del 2025-01-01 (scheda, consultazione del 2025-02-02)',
+        ].join('\n'));
+    } finally { rmSync(stato, { recursive: true, force: true }); }
+});
+
+for (const caso of ['sede', 'nota', 'pin']) test(`anagrafica rifiuta la conferma con ${caso} discordante`, async ({ page, isolatedRuntime }) => {
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
+    const file = path.join(isolatedRuntime.dataDirectory, 'medical.db');
+    const db = new Database(file, { fileMustExist: true });
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso,
+            fonti: [{ portale: 'FSE', riferimento: 'Sintesi', data: '2025-02-01', consultazione: '2025-02-02', lettura: 'estratto' }] };
+        const preload = path.join(stato, 'cambio.mjs');
+        writeFileSync(preload, `
+            import { DatabaseSync } from 'node:sqlite';
+            const fetchOriginale = globalThis.fetch;
+            let letture = 0;
+            globalThis.fetch = async (url, init) => {
+                const response = await fetchOriginale(url, init);
+                if (url.pathname !== '/api/patients') return response;
+                if (init.method === 'POST') {
+                    if (init.headers.get('X-MediFlow-Patient-Create-Mode') === 'fixed-preview-v1') {
+                        const { writeFileSync } = await import('node:fs');
+                        writeFileSync(${JSON.stringify(path.join(stato, 'destinazione'))}, init.headers.get('X-MediFlow-Patient-Create-Target'));
+                    }
+                    return response;
+                }
+                letture++;
+                if (letture === 1 && '${caso}' === 'sede') {
+                    const db = new DatabaseSync(${JSON.stringify(file)});
+                    db.exec("BEGIN IMMEDIATE; UPDATE ambulatories SET is_default=0; INSERT INTO ambulatories(id,name,is_default) VALUES ('B','Seconda',1); COMMIT");
+                    db.close();
+                }
+                if (letture === 2 && '${caso}' === 'nota') {
+                    const rows = await response.json();
+                    for (const row of rows) row.notes = null;
+                    return Response.json(rows);
+                }
+                return response;
+            };
+        `);
+        const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', '--crea'],
+            { segreto: onboardingPassphrase(PIN), ...(caso === 'pin' ? { pin: '123456' } : {}), paziente }, ['--import', preload]);
+        const records = db.prepare('SELECT ambulatory_id FROM patients WHERE tax_code = ?').all(person.code);
+        if (caso === 'sede') expect(db.prepare("SELECT id FROM ambulatories WHERE is_default=1").get()).toEqual({ id: 'B' });
+        expect.soft(records).toHaveLength(caso === 'nota' ? 1 : 0);
+        expect(result.code, result.stdout + result.stderr).toBe(caso === 'pin' ? 1 : 4);
+        if (caso === 'nota') {
+            expect(JSON.parse(result.stdout).scheda).toBe('incerta');
+            expect(records).toEqual([{ ambulatory_id: readFileSync(path.join(stato, 'destinazione'), 'utf8') }]);
+        }
+        if (caso === 'pin') expect(result.stderr).toContain('PIN');
+    } finally {
+        db.close();
+        rmSync(stato, { recursive: true, force: true });
     }
 });

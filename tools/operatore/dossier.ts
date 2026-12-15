@@ -35,20 +35,6 @@ export type EsitoScheda = Readonly<{
     vociDaDecidere: number;
 }>;
 
-export type RiepilogoDossier = Readonly<{
-    documenti: number;
-    gruppi: number;
-    schedeCreate: number;
-    schedeNonCreate: number;
-    schedeAggiornate: number;
-    gruppiDaConfermare: number;
-    gruppiBloccati: number;
-    originaliSalvati: number;
-    fattiScritti: number;
-    vociDaDecidere: number;
-    esiti: EsitoScheda[];
-}>;
-
 export type OpzioniDossier = Readonly<{
     cartella: string;
     estrazione: string | null;
@@ -146,7 +132,7 @@ async function creaSchede(proposte: readonly DossierBatchProposal[], pin: string
     return esiti;
 }
 
-export async function importaDossier(opzioni: OpzioniDossier): Promise<RiepilogoDossier> {
+export async function importaDossier(opzioni: OpzioniDossier) {
     const avanzamento = opzioni.avanzamento ?? (() => {});
     const signal = db.getSessionReadSignal();
     const isCurrent = () => !signal.aborted && db.isKeySet();

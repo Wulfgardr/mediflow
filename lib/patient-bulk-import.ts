@@ -25,11 +25,7 @@ export type CsvPatientFields = Readonly<{
     address?: string;
     phone?: string;
 }>;
-export type PatientCsvIssue = Readonly<{
-    code: string;
-    message: string;
-    field?: PatientCsvColumn;
-}>;
+export type PatientCsvIssue = Readonly<{ code: string; message: string; field?: PatientCsvColumn }>;
 export type PatientCsvRow = Readonly<{
     /** One-based logical data record and physical starting line, respectively. */
     row: number;
@@ -53,13 +49,8 @@ export function normalizePatientCsvTaxCode(value: string): string | null {
 }
 
 export function isPatientCsvDate(value: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
-    const year = Number(value.slice(0, 4));
-    const month = Number(value.slice(5, 7));
-    const day = Number(value.slice(8, 10));
-    if (year === 0 || month < 1 || month > 12 || day < 1) return false;
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    const date = new Date(value + 'T00:00:00Z');
+    return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(value) && date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === value;
 }
 
 /* All messages are fixed vocabulary; no input values appear in exceptions/logs. */
@@ -92,14 +83,12 @@ function scanCsv(text: string): RawRecord[] {
     };
     const endRecord = () => {
         // Ignore genuinely empty physical lines, not quoted empty values or ;;;;;.
-        if (touched || cells.length > 0 || field.length > 0) {
+        if (touched) {
             endField();
             if (records.length >= PATIENT_CSV_LIMITS.rows + 1) fail('row-limit', 'Il file supera 500 righe di dati.');
             records.push({ line: startLine, cells });
         }
         cells = [];
-        field = '';
-        mode = 'start';
         touched = false;
         recordLength = 0;
     };
@@ -157,16 +146,11 @@ function validateRecord(record: RawRecord, index: number, expectedColumns: numbe
             issue('field-limit', `Il campo supera ${PATIENT_CSV_LIMITS.fieldChars[column]} caratteri.`, PATIENT_CSV_HEADERS[column]);
         }
         // Address alone can contain quoted CR/LF. Tabs/control codes are not silently removed.
-        let invalidControl = false;
-        for (let offset = 0; offset < value.length; offset += 1) {
-            const code = value.charCodeAt(offset);
-            const addressNewline = column === 4 && (code === 10 || code === 13);
-            if (!addressNewline && (code < 32 || (code >= 127 && code <= 159))) { invalidControl = true; break; }
-        }
-        if (invalidControl) issue('control-character', 'Il campo contiene caratteri di controllo non ammessi.', PATIENT_CSV_HEADERS[column]);
+        const checked = column === 4 ? value.replace(/[\r\n]/gu, '') : value;
+        if (/\p{Cc}/u.test(checked)) issue('control-character', 'Il campo contiene caratteri di controllo non ammessi.', PATIENT_CSV_HEADERS[column]);
     });
-    if (firstName.length < 2 || firstName.trim().length < 2) issue('name', 'Il nome deve contenere almeno due caratteri.', 'nome');
-    if (lastName.length < 2 || lastName.trim().length < 2) issue('name', 'Il cognome deve contenere almeno due caratteri.', 'cognome');
+    if (firstName.trim().length < 2) issue('name', 'Il nome deve contenere almeno due caratteri.', 'nome');
+    if (lastName.trim().length < 2) issue('name', 'Il cognome deve contenere almeno due caratteri.', 'cognome');
     const identifierType = (rawType || inferIdentifierType(rawTaxCode)) as PatientIdentifierType;
     const error = rawType ? identifierError(identifierType, rawTaxCode)
         : normalizePatientCsvTaxCode(rawTaxCode) ? null : 'Il codice fiscale deve contenere 16 caratteri alfanumerici ASCII.';
