@@ -17,7 +17,7 @@ import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatch
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
-import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
+import { identityName, normalizeDosage, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
 import { dossierReview, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
 export type { DossierAcquisitionReceipt, DossierAcquisitionItem } from './domain/documents/dossier-acquisition';
@@ -794,8 +794,10 @@ async function verifyReadback(
     stored?.fill(0);
     const now = ports.now().toISOString();
     // Un dossier già acquisito riceve le nuove proposte preparate da decidere; quelle note restano come sono.
-    const known = new Set(read.record.facts.map((fact) => fact.factId));
-    let added = same ? mergeFacts.filter((fact) => !known.has(fact.factId)) : [];
+    const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy'
+        ? JSON.stringify(['therapy', identityName(fact.values.drugName), normalizeDosage(fact.values.dosage)]) : fact.factId;
+    const known = new Set(read.record.facts.flatMap(fact => [fact.factId, proposalKey(fact)]));
+    let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))) : [];
     if (added.length) {
         // Un'aggiunta che porterebbe l'artefatto oltre il limite non si fa: il dossier resta com'era.
         const probe = writeDossierRecordIntoSnapshot(attachment.parseEvidenceArtifactSnapshot, { ...read.record, facts: [...read.record.facts, ...added] },
@@ -995,7 +997,7 @@ export async function saveDossierReview(
         if (!before || JSON.stringify(before) === JSON.stringify(fact)) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
         const applied = latestAppliedOutcome(current.record, fact.factId);
-        if (applied && (applied.outcome === 'applied' || applied.outcome === 'already_present')) {
+        if (applied && ['applied', 'already_present'].includes(applied.outcome)) {
             throw new Error('Un fatto già scritto non si modifica dal dossier: correggilo nella scheda.');
         }
     }
@@ -1106,7 +1108,7 @@ function documentRefs(attachmentId: string, fact: DossierFact): string {
 }
 
 function entryType(kind: DossierFact['kind']): 'exam' | 'note' | 'visit' {
-    return kind === 'imaging_report' || kind === 'document_entry' ? 'exam' : kind === 'assessment' ? 'visit' : 'note';
+    return ['imaging_report', 'document_entry'].includes(kind) ? 'exam' : kind === 'assessment' ? 'visit' : 'note';
 }
 
 function entryDossierMetadata(metadata: unknown): { factRef?: unknown; cdaEvidence?: unknown } | undefined {
