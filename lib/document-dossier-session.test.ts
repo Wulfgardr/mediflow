@@ -1474,9 +1474,9 @@ for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
         const confirm = (values: Record<string, string>) => saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: doc.attachment.currentness!, ...live,
             change: record => ({ ...record, facts: record.facts.map(item => item.factId === therapy.factId
                 ? decideByPhysician({ ...item, values: { ...item.values, ...values } }, 'accepted') : item) }) });
-        for (const source of [{}, { startDateSource: 'proposed' }]) {
-            await assert.rejects(confirm({ startDate: '2026-09-01', confirmedStartDate: '2026-09-01', ...source }), /inizio/);
-        }
+        const proposed = { startDate: '2026-09-01', confirmedStartDate: '2026-09-01' };
+        await assert.rejects(confirm(proposed), /inizio/);
+        await assert.rejects(confirm({ ...proposed, startDateSource: 'proposed' }), /inizio/);
         await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), /inizio/);
         await assert.rejects(confirm({ startDate: '2026-02-30', startDateSource: 'manual' }), /inizio/);
         await confirm({ startDate: start, startDateSource: 'manual' });

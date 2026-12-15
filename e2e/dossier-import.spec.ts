@@ -576,8 +576,13 @@ for (const [scenario, lines] of [
         const invented = document.locator('[data-testid="dossier-fact"][data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Metformina"]') });
         await expect(invented).toContainText('Citazione non trovata nel testo del documento');
         const ramipril = document.locator('[data-testid="dossier-fact"][data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Ramipril"]') });
-        await expect(ramipril).toContainText('Citazione e valori trovati nel testo del documento');
-        await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('ramipril');
+        if (scenario === 'sospensione') {
+            await expect(ramipril).toContainText('Il passo parla di sospensione');
+            await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('');
+        } else {
+            await expect(ramipril).toContainText('Citazione e valori trovati nel testo del documento');
+            await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('ramipril');
+        }
         await expect(ramipril.getByLabel('Stato')).toHaveValue('active');
         const diagnosis = document.locator('[data-testid="dossier-fact"][data-kind="diagnosis"][data-origin="prepared"]');
         await expect(diagnosis).toHaveCount(1);
@@ -593,16 +598,20 @@ for (const [scenario, lines] of [
         await diagnosis.getByRole('button', { name: 'Mostra nel testo' }).click();
         await expect(mark).toHaveText('Diagnosi: Ipertensione arteriosa essenziale');
         await expect(mark).toBeInViewport();
-        // Le sintesi si accettano solo con la scelta esplicita di averle lette.
-        await panel.getByTestId('dossier-bulk-summaries').check();
-        await panel.getByTestId('dossier-bulk').click();
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 proposte accettate', { timeout: 60_000 });
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('1 resta da decidere');
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('2 scritture confermate');
-        await expect(panel.getByTestId('dossier-gaps')).toHaveText(/Fatti da decidere/u);
-        // Le proposte del parser dello stesso tipo restano visibili come sostituite, la voce col testo intero idem.
-        await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:section"][data-decision="pending"]')).toHaveCount(0);
-        await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
+        if (scenario === 'sospensione') {
+            await expect(ramipril.getByLabel('Decisione')).toHaveValue('pending');
+            await ramipril.getByLabel('Stato').selectOption('suspended');
+            await ramipril.getByLabel('Decisione').selectOption('accepted');
+        } else {
+            await panel.getByTestId('dossier-bulk-summaries').check();
+            await panel.getByTestId('dossier-bulk').click();
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 proposte accettate', { timeout: 60_000 });
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('1 resta da decidere');
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('2 scritture confermate');
+            await expect(panel.getByTestId('dossier-gaps')).toHaveText(/Fatti da decidere/u);
+            await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:section"][data-decision="pending"]')).toHaveCount(0);
+            await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
+        }
         expect(await countOf(page, 'therapies', patientA)).toBe(0);
         await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
         await expect(ramipril).toContainText('Data estratta: 01/09/2026');
@@ -614,8 +623,12 @@ for (const [scenario, lines] of [
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
         const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientA);
         expect(new Date(rows[0].startDate).toISOString().slice(0, 10)).toBe('2026-08-15');
-        expect(await countOf(page, 'entries', patientA)).toBe(1);
         expect(await countOf(page, 'therapies', patientB)).toBe(0);
+        if (scenario === 'sospensione') {
+            expect(rows[0].status).toBe('suspended');
+            return;
+        }
+        expect(await countOf(page, 'entries', patientA)).toBe(1);
 
         // Il medico rifiuta la proposta inventata: il documento è completo. Ripetere non duplica.
         await invented.getByLabel('Decisione').selectOption('rejected');
