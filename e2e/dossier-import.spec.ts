@@ -516,7 +516,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         const day = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
         const iso = today.toISOString().slice(0, 10);
         const letter = (code: string, drug: string) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug}`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug} dal 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const a = await letter(CF_P, 'Ramipril 5 mg 1 cp al mattino');
         const b = await letter(CF_Q, 'Bisoprololo 2,5 mg 1 cp');
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
@@ -530,7 +530,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
             coverage: { pages: 1, unreadablePages: [], complete: true },
             facts: [
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' },
-                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active' }, quote },
+                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active', startDate: '2026-09-01' }, quote },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ],
         });
@@ -642,14 +642,14 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         const day = { it: `${String(yesterday.getDate()).padStart(2, '0')}/${String(yesterday.getMonth() + 1).padStart(2, '0')}/${yesterday.getFullYear()}`,
             iso: `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}` };
         const letter = await textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino', 'Indice di Barthel 60/100',
+            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino dal 01/09/2026', 'Indice di Barthel 60/100',
             'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const reminder = await textPdf(['Promemoria terapia sintetico', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Terapia: Ramipril 5 mg 1 cp al mattino']);
+            'Terapia: Ramipril 5 mg 1 cp al mattino dal 01/09/2026']);
         writeFileSync(path.join(inbox, 'lettera.pdf'), letter);
         writeFileSync(path.join(inbox, 'promemoria.pdf'), reminder);
         const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-        const ramipril = { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Terapia: Ramipril 5 mg 1 cp al mattino' };
+        const ramipril = { kind: 'therapy', values: { startDate: '2026-09-01', drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Terapia: Ramipril 5 mg 1 cp al mattino' };
         const source = (bytes: Uint8Array, fileName: string, documentDate: string, facts: unknown[]) => ({ sha256: sha(bytes), fileName, documentDate,
             patient: { taxCode: code, lastName: 'Zcase', firstName: 'Xdemo' }, summary: { title: `Sintesi ${fileName}`, text: 'Sintesi sintetica del documento.' },
             coverage: { pages: 1, unreadablePages: [], complete: true }, facts });
@@ -901,8 +901,8 @@ type PreparedWriteScenario = {
     items?: string[];
 };
 
-const therapyDose = { drugName: 'Farmaco Sintetico', status: 'active' };
-const therapySource = 'In terapia Farmaco Sintetico 5 mg al mattino.';
+const therapyDose = { startDate: '2026-09-01', drugName: 'Farmaco Sintetico', status: 'active' };
+const therapySource = 'Dal 01/09/2026 in terapia Farmaco Sintetico 5 mg al mattino.';
 const potassium = { display: 'Potassio', value: '6,5', unit: 'mmol/L' };
 const withRange = 'Il testo riporta Potassio 6,5 mmol/L con intervallo di riferimento 3,5–5,0.';
 const threshold = 'Il documento riporta Creatinina <0,9 mg/dL al controllo.';
@@ -926,6 +926,8 @@ const preparedWriteCases: {
         cases: [
             { name: 'unità e orario documentati', source: therapySource, values: { ...therapyDose, dosage: '5 mg al mattino' },
                 expected: [{ dosage: '5 mg al mattino', status: 'active' }] },
+            { name: 'inizio ignoto', source: 'In terapia Farmaco Sintetico 5 mg al mattino.',
+                values: { drugName: 'Farmaco Sintetico', dosage: '5 mg al mattino', status: 'active' }, expected: [] },
             { name: 'unità diversa', source: therapySource, values: { ...therapyDose, dosage: '5 g al mattino' }, expected: [] },
             { name: 'orario diverso', source: therapySource, values: { ...therapyDose, dosage: '5 mg alla sera' }, expected: [] },
             { name: 'numero diverso', source: therapySource, values: { ...therapyDose, dosage: '7 mg al mattino' }, expected: [] },

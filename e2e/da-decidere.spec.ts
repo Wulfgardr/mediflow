@@ -68,12 +68,12 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'S: Controllo sintetico.\nO: Dati sintetici.\nA: Stabile.\nP: Vitamina D e visita pneumologica.';
-    const therapy = 'Prescrivo Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
+    const therapy = 'Dal 17/11/2026 prescrivo Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
     const service = 'Prescritta visita pneumologica di controllo.';
     const exemption = 'Confermata esenzione codice E30.';
     const source = syntheticSources(directory);
     const prescription = await source(['Paziente CF ' + fiscalCode, 'Data Prescrizione: 17/11/2026', therapy, service, exemption], null, [
-        { kind: 'therapy', values: { drugName: 'Dibase', activePrinciple: 'colecalciferolo', dosage: '25.000 UI una fiala ogni 15 giorni', aic: '036588019', atc: 'A11CC05' }, quote: therapy },
+        { kind: 'therapy', values: { startDate: '2026-11-17', drugName: 'Dibase', activePrinciple: 'colecalciferolo', dosage: '25.000 UI una fiala ogni 15 giorni', aic: '036588019', atc: 'A11CC05' }, quote: therapy },
         { kind: 'service_prescription', values: { serviceName: 'visita pneumologica di controllo' }, quote: service },
         { kind: 'exemption', values: { code: 'E30' }, quote: exemption },
     ]);
@@ -165,9 +165,9 @@ test('a therapy from a prescription without a stated status asks the physician, 
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const source = syntheticSources(directory);
-    const drug = 'FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'FARMACO SINTETICO 150MG 28 compresse dal 23/11/2026';
     const recipe = await source(['Paziente CF ' + fiscalCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
-        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG' }, quote: drug },
+        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);
     const note = 'S: Ricetta sintetica.\nO: Dati sintetici.\nA: Stabile.\nP: Terapia dalla ricetta.';
     const visitNote = await source(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-23', ...note.split('\n')], '2026-11-23', [
@@ -486,9 +486,9 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     mkdirSync(directory, { mode: 0o700 });
     const taxCode = 'CF_TEST_00000011';
     const source = syntheticSources(directory, { taxCode, firstName: 'Qax', lastName: 'Sintetica' });
-    const drug = 'FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'FARMACO SINTETICO 150MG 28 compresse dal 23/11/2026';
     const recipe = await source(['Paziente CF ' + taxCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
-        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG' }, quote: drug },
+        { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);
     const extraction = path.join(directory, 'estrazione-preparata.json');
     writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',

@@ -21,7 +21,7 @@ function documentInput(body: string) {
 }
 
 function therapy(quote = dose, extra: Record<string, string> = {}): PreparedFactInput {
-    return { kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active', subject: 'paziente', ...extra } };
+    return { kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active', startDate: '2026-09-01', subject: 'paziente', ...extra } };
 }
 
 function prepared(t: TestContext, body: string, proposal: PreparedFactInput, expected: boolean, codes = exemptionCodes) {

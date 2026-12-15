@@ -794,7 +794,7 @@ function preparedFor(entries: Array<{ text: string; cf: string; facts?: unknown[
             coverage: { pages: 1, unreadablePages: [], complete: entry.complete ?? true },
             facts: entry.facts ?? [
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' },
-                { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Ramipril 5 mg 1 cp al mattino' },
+                { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', startDate: '2026-09-01' }, quote: 'Ramipril 5 mg 1 cp al mattino' },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ] })) }));
     assert.ok(parsed.ok);
@@ -948,7 +948,7 @@ test('rechecks prepared doses saved as verified before the upgrade', async () =>
         assert.equal(therapy.values.preparedCheck, 'value_missing');
         await saveDossierReview(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: document.attachment.currentness!, ...live,
             change: record => ({ ...record, facts: record.facts.map(fact => fact.factId === therapy.factId
-                ? decideByPhysician({ ...fact, values: { ...fact.values, dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
+                ? decideByPhysician({ ...fact, values: { ...fact.values, startDate: '2026-09-01', dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
         await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
         const written = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value.dosage);
         assert.deepEqual(written, ['5 mg al mattino']);
@@ -1078,7 +1078,7 @@ test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazi
         ['Ramipril', '5 mg', 'suspended'], ['Atenololo', '25 mg', 'completed'],
         ['Bisoprololo', '5 mg', 'active'], ['Metoprololo', '50 mg', 'suspended'],
     ].map(([drugName, dosage, status]) => ({
-        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage, status },
+        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage, status, startDate: '2026-09-01' },
     }));
     const { files, ports, records } = setup([['D/R/lettera.pdf', text]]);
     const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A, facts }]) });

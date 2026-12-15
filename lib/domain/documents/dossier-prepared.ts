@@ -590,7 +590,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         for (const field of Object.keys(values)) if (DATE_FIELDS.has(field) && !notFuture(values[field], now)) delete values[field];
         switch (item.kind) {
             case 'therapy': {
-                values.startDate ||= date;
+                values.startDate ??= '';
                 // Un farmaco citato senza dose resta un farmaco: la posologia lo dichiara, non la inventa.
                 values.dosage ||= DOSAGE_NOT_STATED;
                 if (!['active', 'suspended', 'completed'].includes(values.status ?? '')) values.status = 'completed';
