@@ -1,23 +1,15 @@
+import { z } from 'zod';
+
 export const DOSSIER_BATCH_LIMIT = 500;
 export const DOSSIER_BATCH_DIGEST = /^[0-9a-f]{64}$/u;
 
-export type DossierBatchIdentity = Readonly<{
-    firstName: string; lastName: string; taxCode: string; birthDate: string;
-}>;
-
-export type DossierBatchRow = Readonly<{
-    sourceName: string;
-    sourceDigest: string;
-    identity: DossierBatchIdentity;
-}>;
-
+const field = z.string().max(256);
+const identity = z.strictObject({ firstName: field, lastName: field, taxCode: field, birthDate: field });
+const row = z.strictObject({ sourceName: z.string().min(1).max(1024), sourceDigest: z.string().regex(DOSSIER_BATCH_DIGEST), identity });
+export type DossierBatchIdentity = Readonly<z.output<typeof identity>>;
+export type DossierBatchRow = Readonly<z.output<typeof row>>;
 export function isDossierBatchRow(value: unknown): value is DossierBatchRow {
-    if (!value || typeof value !== 'object' || Object.keys(value).sort().join(',') !== 'identity,sourceDigest,sourceName') return false;
-    const { identity, sourceDigest, sourceName } = value as DossierBatchRow;
-    return typeof sourceName === 'string' && sourceName.length > 0 && sourceName.length <= 1024
-        && typeof sourceDigest === 'string' && DOSSIER_BATCH_DIGEST.test(sourceDigest)
-        && Boolean(identity && typeof identity === 'object' && Object.keys(identity).sort().join(',') === 'birthDate,firstName,lastName,taxCode'
-            && Object.values(identity).every(field => typeof field === 'string' && field.length <= 256));
+    return row.safeParse(value).success;
 }
 
 async function digest(value: unknown): Promise<string> {
