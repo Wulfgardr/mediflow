@@ -2,12 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-export type AmbienteOperatore = Readonly<{
-    origin: string;
-    richiestaPrefisso: string;
-    richieste(): number;
-}>;
-
 class MemoriaStorage {
     protected valori = new Map<string, string>();
     get length() { return this.valori.size; }
@@ -71,7 +65,7 @@ export function gestoRiservato(method: string, pathname: string): string | null 
  * eventi, `location` sull'origine loopback, storage e `fetch` same-origin con i cookie della
  * sessione. Ogni richiesta porta `x-request-id` con il prefisso dell'operatore, che l'audit registra.
  */
-export function installaAmbienteOperatore(options: { origin: string; storageFile: string | null }): AmbienteOperatore {
+export function installaAmbienteOperatore(options: { origin: string; storageFile: string | null }) {
     const origin = new URL(options.origin).origin;
     const host = new URL(origin).hostname;
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) throw new Error('L’operatore lavora solo sul loopback.');

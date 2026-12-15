@@ -6,30 +6,10 @@ import { parseArgs } from 'node:util';
 import { installaAmbienteOperatore } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
 import {
-    fermoPerRifiuto, leggiCredenzialiDaStdin, leggiCredenzialiDalPortachiavi, rimuoviCredenzialiDalPortachiavi, salvaCredenzialiNelPortachiavi,
-    type Credenziali,
+    fermoPerRifiuto, leggiIngresso, validaCredenziali, leggiCredenzialiDalPortachiavi, rimuoviCredenzialiDalPortachiavi, salvaCredenzialiNelPortachiavi,
 } from './credenziali';
 
-const USO = `Uso: mediflow-operatore <comando> [opzioni]
-
-Comandi
-  stato                      server, revisione, operatore acceso o spento
-  configura                  legge {"segreto":"…","pin":"…"} dallo standard input, prova l'accesso e lo salva nel Portachiavi
-  spegni                     toglie le credenziali dal Portachiavi
-  avvia                      avvia MediFlow senza launcher né browser, se non risponde già
-  accedi                     prova l'accesso e rinnova i mandati degli agenti collegati
-  anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD). --crea inserisce se assente
-  dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
-        [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
-        [--senza-creare]     non crea schede nuove
-        [--senza-applicare]  legge e riporta, senza salvare né applicare
-        [--ricevuta FILE]    esito per scheda (ultime 4 cifre del CF), permessi 0600
-
-Opzioni comuni
-  --url URL                  MediFlow sul loopback (predefinito http://127.0.0.1:$PORT o :3000)
-  --credenziali-stdin        credenziali dallo standard input invece che dal Portachiavi
-  --avvia                    avvia MediFlow prima del comando, se serve
-`;
+declare const USO: string;
 
 const CARTELLA_STATO = process.env.MEDIFLOW_OPERATORE_STATO
     || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'MediFlow Operatore') : path.join(os.homedir(), '.mediflow-operatore'));
@@ -46,7 +26,6 @@ async function main(argv: string[]): Promise<number> {
     const comando = positionals[0];
     if (!comando || values.aiuto) { process.stdout.write(USO); return comando ? 0 : 2; }
     if (values.crea && comando !== 'anagrafica') return 2;
-    const ingresso = comando === 'anagrafica' ? await (await import('./anagrafica')).leggiAnagrafica(Boolean(values['credenziali-stdin'])) : null;
     const origin = values.url ?? `http://127.0.0.1:${process.env.PORT || '3000'}`;
     const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
     const fermo = fermoPerRifiuto(CARTELLA_STATO);
@@ -72,7 +51,10 @@ async function main(argv: string[]): Promise<number> {
         avviso(`Operatore fermo: ${fermo.motivo()}. Ripeti «configura» con le credenziali giuste.`);
         return 3;
     }
-    const credenziali: Credenziali = ingresso?.credenziali ?? (configurazione || values['credenziali-stdin'] ? await leggiCredenzialiDaStdin() : await leggiCredenzialiDalPortachiavi());
+    const daStdin = configurazione || Boolean(values['credenziali-stdin']);
+    const dati = daStdin || comando === 'anagrafica' ? await leggiIngresso() : null;
+    const ingresso = comando === 'anagrafica' ? (await import('./anagrafica')).leggiAnagrafica(dati, daStdin) : null;
+    const credenziali = daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
     installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
     const { accedi, chiudiSessione, AccessoRifiutato } = await import('./sessione');
 
@@ -96,7 +78,7 @@ async function main(argv: string[]): Promise<number> {
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
         if (ingresso) {
             const { anagrafica } = await import('./anagrafica');
-            const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea)).catch(() => 'da verificare');
+            const scheda = await anagrafica(ingresso, Boolean(values.crea)).catch(() => 'da verificare');
             stampa({ scheda });
             return scheda === 'incerta' || scheda === 'da verificare' ? 4 : 0;
         }
