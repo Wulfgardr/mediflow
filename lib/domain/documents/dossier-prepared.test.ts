@@ -241,7 +241,7 @@ test('the document dates the observation, not the start of treatment', () => {
     assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units).values.preparedCheck, 'value_missing');
     assert.equal(preparedOn('Dal 01/09/2026 in terapia Ramipril 5 mg 1 cp al mattino', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
-    ])[0]?.values.startDate, '2026-09-01');
+    ])[0]?.values.startDate, '');
     assert.equal(preparedOn(quote + ' dal 01/09/2026', [fact])[0]?.values.startDate, '');
     assert.equal(preparedOn(quote + '; Atenololo 25 mg dal 01/09/2026', [fact])[0]?.values.startDate, '');
     assert.equal(preparedOn(quote + '. Inizio: 01/09/2026', [fact])[0]?.values.startDate, '');
@@ -727,4 +727,40 @@ test('an unmatched quote cannot retain the proposed therapy start', () => {
     assert.ok(fact);
     assert.equal(fact.values.preparedCheck, 'not_found');
     assert.equal(fact.values.startDate, '');
+});
+
+for (const [prefix, dosage, suffix] of [
+    ['Bisoprololo sospeso dal 01/09/2026\nIn terapia ', '5 mg 1 cp al mattino', ''],
+    ['', '5 mg 1 cp al mattino e Bisoprololo 2 mg', ' iniziato il 01/09/2026'],
+    ['', '5 mg; 1 cp al mattino', ' inizio: 01/09/2026'],
+    ['Ridotta dose di ', '5 mg 1 cp al mattino', ' inizio: 01/09/2026'],
+    ['Ridotta dose di\n', '5 mg 1 cp al mattino', ' inizio: 01/09/2026'],
+    ['', '5 mg 1 cp al mattino', ' inizio: 01/09/2026 fino al 12/09/2026'],
+] as const) {
+    test(`rejects an ambiguous therapy start: ${prefix}Ramipril ${dosage}${suffix}`, () => {
+        const quote = `Ramipril ${dosage}`;
+        const [fact] = preparedOn(prefix + quote + suffix, [ramipril(quote, { dosage, startDate: '2026-09-01' })]);
+        assert.ok(fact);
+        assert.equal(fact.values.startDate, '');
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+    });
+}
+
+test('a line wrap before the dose preserves an explicit start', () => {
+    const quote = 'Ramipril 5 mg 1 cp al mattino';
+    const [fact] = preparedOn('Ramipril\n5 mg 1 cp al mattino inizio: 01/09/2026', [ramipril(quote, { startDate: '2026-09-01' })]);
+    assert.ok(fact);
+    assert.equal(fact.values.preparedCheck, 'verified');
+    assert.equal(fact.values.startDate, '2026-09-01');
+});
+
+test('a second extracted drug cannot become part of the first name', () => {
+    const quote = 'Ramipril Bisoprololo 5 mg 1 cp al mattino';
+    const [fact] = preparedOn(quote + ' iniziato il 01/09/2026', [
+        ramipril(quote, { drugName: 'Ramipril Bisoprololo', startDate: '2026-09-01' }),
+        ramipril(quote, { drugName: 'Bisoprololo' }),
+    ]);
+    assert.ok(fact);
+    assert.equal(fact.values.startDate, '');
+    assert.equal(preparedFactEligible(fact, new Set()), false);
 });

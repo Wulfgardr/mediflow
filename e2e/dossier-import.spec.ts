@@ -903,7 +903,7 @@ type PreparedWriteScenario = {
 };
 
 const therapyDose = { startDate: '2026-09-01', drugName: 'Farmaco Sintetico', status: 'active' };
-const therapySource = 'Dal 01/09/2026 in terapia Farmaco Sintetico 5 mg al mattino.';
+const therapySource = 'Farmaco Sintetico 5 mg al mattino inizio 01/09/2026.';
 const potassium = { display: 'Potassio', value: '6,5', unit: 'mmol/L' };
 const withRange = 'Il testo riporta Potassio 6,5 mmol/L con intervallo di riferimento 3,5–5,0.';
 const threshold = 'Il documento riporta Creatinina <0,9 mg/dL al controllo.';

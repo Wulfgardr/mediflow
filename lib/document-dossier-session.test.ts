@@ -1427,13 +1427,21 @@ test('legacy attachment rechecked on retry, review and application before any wr
     assert.deepEqual(counts(), before);
 });
 
-for (const [startDate, change] of [['2026-10-20', ''], ['2026-09-01', ''], ['2026-09-01', 'Ridotta dose di '], ['2026-09-01', 'Ridotta dose di\n']] as const) {
-    test(`a prepared start date without evidence cannot reach the chart (${change}${startDate})`, async () => {
-        const quote = 'Ramipril 5 mg 1 cp al mattino';
-        const text = letterText(CF_A, change ? `${change}${quote} dal 01/09/2026` : quote);
+const morningDose = '5 mg 1 cp al mattino';
+for (const [startDate, prefix, dosage, suffix] of [
+    ['2026-10-20', '', morningDose, ''],
+    ['2026-09-01', '', morningDose, ''],
+    ['2026-09-01', 'Ridotta dose di ', morningDose, ' dal 01/09/2026'],
+    ['2026-09-01', 'Ridotta dose di\n', morningDose, ' dal 01/09/2026'],
+    ['2026-09-01', 'Bisoprololo sospeso dal 01/09/2026\nIn terapia ', morningDose, ''],
+    ['2026-09-01', '', morningDose + ' e Bisoprololo 2 mg', ' iniziato il 01/09/2026'],
+] as const) {
+    test(`a prepared start date without evidence cannot reach the chart (${prefix}Ramipril ${dosage}${suffix}, ${startDate})`, async () => {
+        const quote = `Ramipril ${dosage}`;
+        const text = letterText(CF_A, prefix + quote + suffix);
         const { ports, records, files } = setup([['lettera.pdf', text]]);
         const prepared = preparedFor([{ text, cf: CF_A, facts: [{
-            kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', startDate },
+            kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage, status: 'active', startDate },
         }] }]);
         const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
         assert.ok(group);

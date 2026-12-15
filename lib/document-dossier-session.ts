@@ -853,7 +853,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
-        const checked = recheckPreparedWrittenFields(fact, text, units);
+        const checked = recheckPreparedWrittenFields(fact, text, units, record.facts);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
     });
     return { ...record, facts };
@@ -1346,7 +1346,7 @@ export async function applyDossierDocument(
             referencesByRecord.set(record, references);
         }
         return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
-            && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units) === fact);
+            && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units, record.facts) === fact);
     };
     const manualSection = async (fact: DossierFact) => {
         if (fact.origin !== 'parser:cda' || !fact.cdaEvidence || !ports.acquisition || ports.sessionSignal().aborted) return true;

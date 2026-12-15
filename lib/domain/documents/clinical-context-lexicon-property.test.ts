@@ -116,7 +116,8 @@ test('le radici del JSON proteggono terapia, diagnosi, esame ed esenzione nei tr
                             for (const status of ['suspended', 'completed']) {
                                 const fact = prepared(body, { ...proposal, values: { ...proposal.values, status } });
                                 assert.equal(fact.values.status, status, label);
-                                assert.equal(preparedFactEligible(fact, exemptionCodes), true, label);
+                                assert.equal(preparedFactEligible(fact, exemptionCodes), position === 'heading', label);
+                                assert.equal(fact.values.startDate, position === 'heading' ? '2026-09-01' : '', label);
                                 assert.equal(parserEligible({ ...fact, values: { ...fact.values, status: 'active' } }), false, label);
                             }
                         }

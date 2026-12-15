@@ -269,22 +269,22 @@ const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+rife
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
 
-function therapyStartWritten({ startDate, drugName, dosage }: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
+function therapyStartWritten({ startDate, drugName, dosage }: Readonly<Record<string, string>>, body: string, start: number, end: number, facts: readonly PreparedFactInput[]): boolean {
     if (!startDate) return true;
     const tokens = preparedTokens(body.slice(start, end));
     const drug = words(drugName);
     const afterDrug = contiguous(tokens.map(token => token.text), drug);
     if (afterDrug <= 0) return false;
     const drugStart = start + tokens[afterDrug - drug.length].start;
-    const dates = [startDate, ...['/', '.', '-'].map(separator => startDate.split('-').reverse().join(separator))];
-    const prefix = /\bdal\s+([\d./-]{10})\s+in\s+terapia\s+$/iu.exec(body.slice(0, drugStart));
-    if (dates.some(date => date === prefix?.[1])) return true;
-    const dose = words(dosage);
-    if (!dose.length || !dose.every((word, index) => tokens[afterDrug + index]?.text === word)) return false;
-    const doseEnd = start + tokens[afterDrug + dose.length - 1].end;
-    if (/[;!?]|\.(?=\s)/u.test(body.slice(drugStart, doseEnd))) return false;
-    const suffix = /^\s+(?:inizio(?:\s*:\s*|\s+)|(?:iniziat[oa]|avviat[oa])\s+il\s+|in\s+terapia\s+dal\s+)([\d./-]{10})\b/iu.exec(body.slice(doseEnd));
-    return dates.some(date => date === suffix?.[1]);
+    const drugEnd = start + tokens[afterDrug - 1].end;
+    const before = body.slice(0, drugStart).replace(/\b(di|e|sospes[oa]|ridott[oa]|aumentat[oa])\s+$/iu, '$1 ').replace(/^[\s\S]*(?:[;!?\n]|\.\s)/u, '').trim();
+    if (!/^(?:terapia(?: in atto)?:|(?:(?:il|la) paziente )?assume(?:, riferisce (?:il|la) paziente,)?|in terapia)?$/iu.test(before)) return false;
+    if (!/^(?![\s\S]*\b(?:e|sosp\w*|ridott\w*|aument\w*|variat\w*|modificat\w*)\b)\p{L}+(?:\s+\p{L}+)*$/iu.test(body.slice(drugStart, drugEnd))) return false;
+    const match = /^\s+(\d+(?:[.,]\d+)?\s*(?:mg|g|mcg|ml|ui)(?:\s+(?:\d+|cp|cpr|compress[ae]|al|alla|mattino|sera|giorn[oi]|una|fiala|ogni))*)\s+(?:inizio(?:\s*:\s*|\s+)|(?:iniziat[oa]|avviat[oa])\s+il\s+|in\s+terapia\s+dal\s+)([\d./-]{10})(?=[ \t]*(?:$|[\r\n;!?]|\.(?:\s|$)))/iu.exec(body.slice(drugEnd));
+    if (!match || !sameDosage(dosage, match[1])) return false;
+    const entry = [...drug, ...words(dosage)];
+    if (facts.some(({ values }) => values.drugName !== drugName && contiguous(entry, words(values.drugName)) > 0)) return false;
+    return [startDate, ...['/', '.', '-'].map(separator => startDate.split('-').reverse().join(separator))].some(date => date === match[2]);
 }
 
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
@@ -292,16 +292,16 @@ function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: 
     const afterDrug = contiguous(tokens.map(token => token.text), words(values.drugName));
     if (afterDrug <= 0) return false;
     const dose = words(values.dosage);
-    const firstNumber = tokens.findIndex((token, index) => index >= afterDrug && token.numeric);
-    if (values.dosage === DOSAGE_NOT_STATED) return firstNumber < 0;
+    const hasNumberBefore = (end: number) => tokens.slice(afterDrug, end).some(token => token.numeric);
+    if (values.dosage === DOSAGE_NOT_STATED) return !hasNumberBefore(tokens.length);
     const from = contiguous(tokens.map(token => token.text), dose, afterDrug) - dose.length;
     const first = tokens[from];
     const last = tokens[from + dose.length - 1];
     if (!dose.length || !first || !last || from < afterDrug) return false;
-    const before = quoted.slice(tokens[afterDrug - 1].end, first.start);
+    const before = quoted.slice(tokens[afterDrug - 1].end, first.start).replace(/^\s+$/u, '');
     const after = quoted.slice(last.end).trimStart();
     return !/[,;\n]|[.!?](?=\s)|[+−<>≤≥±-]\s*$/u.test(before)
-        && (firstNumber < 0 || firstNumber >= from)
+        && !hasNumberBefore(from)
         && sameDosage(values.dosage, quoted.slice(first.start, last.end))
         && (!last.numeric || !/^[\p{L}\p{N}/%+−±-]/u.test(after));
 }
@@ -357,28 +357,28 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
 
 function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
     switch (kind) {
-        case 'therapy': return therapyDosageWritten(values, body.slice(start, end)) && therapyStartWritten(values, body, start, end);
+        case 'therapy': return therapyDosageWritten(values, body.slice(start, end));
         case 'observation': return dossierObservationFieldsWritten(values, body, start, end);
         case 'service_prescription': return servicePrescriptionWritten(values, body.slice(start, end));
         default: return true;
     }
 }
 
-export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[]): DossierFact {
+export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[], facts: readonly DossierFact[] = []): DossierFact {
     const { values, evidence, kind, origin } = fact;
     if (origin !== 'prepared' || !RECHECKED_KINDS.has(kind)
         || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
-        if (evidence.end <= body.length && writtenFieldsMatch(kind, values, body, evidence.start, evidence.end)) return fact;
+        if (evidence.end <= body.length && writtenFieldsMatch(kind, values, body, evidence.start, evidence.end)
+            && (kind !== 'therapy' || therapyStartWritten(values, body, evidence.start, evidence.end, facts))) return fact;
     }
     return { ...fact, values: { ...values, preparedCheck: text === null ? 'no_text' : 'value_missing' } };
 }
 
 /** Prima posizione da `from` in cui `wanted` compare contiguo; restituisce l'indice dopo l'ultima parola, -1 se assente. */
 function contiguous(passage: readonly string[], wanted: readonly string[], from = 0): number {
-    if (!wanted.length) return from;
     for (let start = from; start + wanted.length <= passage.length; start += 1) {
         if (wanted.every((word, k) => passage[start + k] === word)) return start + wanted.length;
     }
@@ -494,7 +494,7 @@ function verifyFields(kind: DossierFactKind, values: Readonly<Record<string, str
         const tokens = clinicalTokens(body.slice(quoteStart, quoteEnd));
         const start = quoteStart + tokens[subjectAt].start;
         const end = quoteStart + tokens[drugEnd - 1].end;
-        const { after } = clinicalSentence(body, start, end);
+        const { after } = clinicalSentence(body.slice(0, end) + body.slice(end).replace(/^\s+(?=\d)/u, ' '), start, end);
         if (firstNumbersAfter(words(after), 0, words(values.dosage).filter(isNumber)) < 0) return fail('value_missing');
         if (values.status === 'active' && context.suspended) return fail('status_conflict');
     }
@@ -647,7 +647,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 const { start, end, unit: unitIndex } = anchor.evidence;
                 const unit = units.find((candidate) => candidate.index === unitIndex)!;
                 const body = unitText(text, unit);
-                if (item.kind === 'therapy' && !therapyStartWritten(values, body, start, end)) values.startDate = '';
+                if (item.kind === 'therapy' && !therapyStartWritten(values, body, start, end, source.facts)) values.startDate = '';
                 const structured = structuredContextApplies(item.kind);
                 const context = structured ? clinicalFactContext(item.kind, values, body, start, end) : undefined;
                 const fields = verifyFields(item.kind, values, anchor.words, context && { body, start, end, context });
