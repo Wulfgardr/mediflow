@@ -94,12 +94,12 @@ function qualifierNotes(fact: DossierFact): string[] {
         v.certainty ? 'Formulazione incerta nel documento' : '',
         v.sectionLabel ? `Sezione: ${v.sectionLabel}` : '',
         v.codeSource ? `Codice: ${v.codeSource}` : '',
-        v.rowSource,
+        v.rowSource ?? '',
         fact.kind === 'reported_scale' ? 'Totale trascritto: non diventa una scala somministrata' : '',
         fact.kind === 'therapy' && v.status !== 'active' ? 'Resta storica finché non scegli «In corso»' : '',
         v.preparedCheck ? PREPARED_CHECK_LABELS[v.preparedCheck as PreparedCheck] ?? '' : '',
         v.preparedCoverage === 'partial' ? 'L’estrazione preparata non dichiara coperte tutte le pagine: il residuo resta da rivedere' : '',
-        v.preparedNotes,
+        v.preparedNotes ?? '',
     ].filter(Boolean);
 }
 
