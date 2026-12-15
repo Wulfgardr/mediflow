@@ -797,3 +797,19 @@ for (const header of ['X-Dossier-Starts', 'X-Dossier-Page-Partition']) {
         assert.deepEqual(result.after, result.before);
     });
 }
+
+test('Dossier confirmation cannot authorize a different therapy at the Web write boundary', async () => {
+    const ids = seed('bound-review', false);
+    const before = readBack(ids.patientId, ids.therapyId);
+    const body = { patientId: ids.patientId, drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg', startDate: '2026-08-15T00:00:00.000Z' };
+    const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
+    assert.equal(review.status, 200);
+    const { id } = await review.json();
+    assert.match(id, /^dossier-/);
+    for (const changed of [{ drugName: 'Bisoprololo' }, { activePrinciple: 'bisoprololo' }, { dosage: '10 mg' }, { startDate: '2026-09-01' }]) {
+        const denied = await webCreate.POST(request('POST', { ...body, id, ...changed }, 'web'));
+        assert.equal(denied.status, 400);
+    }
+    assert.deepEqual(readBack(ids.patientId, ids.therapyId), before);
+    assert.equal((await webCreate.POST(request('POST', { ...body, id }, 'web'))).status, 201);
+});

@@ -31,7 +31,7 @@ import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
-    dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
+    invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
     type DossierPatient, type DossierPatientView,
@@ -809,7 +809,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const visibleFact = (fact: DossierFact) => dossierFactVisible(fact, handledSections);
     const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
-        setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? change(fact) : fact) }));
+        setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? invalidateTherapyEdit(fact, change(fact)) : fact) }));
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const cdaReferences = dossierCdaReferences(record.cda, record.extraction.stepMap);
     const supported = (fact: DossierFact) => cdaFactIsSupported(fact, record.cda, document.textVerified ? document.text : null,

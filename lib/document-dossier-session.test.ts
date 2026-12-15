@@ -102,6 +102,7 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
             };
         },
         async exemptionCodes() { return new Set(['031', '048']); },
+        confirmTherapy: async () => randomUUID(),
         newId: () => randomUUID(),
         now: () => new Date('2026-11-03T10:00:00.000Z'),
         limits: { createRequestBytes: 25 * 1024 * 1024, updateRequestBytes: 4 * 1024 * 1024 },
@@ -1512,7 +1513,7 @@ test('an older automatic decision cannot apply its start date or replace an exis
     assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')), [['therapies:prior', existing]]);
 });
 
-for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'preconfirmed', 'reimport', 'pending'] as const) {
+for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'preconfirmed', 'reimport', 'pending', 'drugName', 'activePrinciple', 'dosage'] as const) {
     test(`therapy start review: ${scenario}`, async () => {
         const text = letterText(CF_A);
         const { ports, files, records, attachments } = setup([['lettera.pdf', text]]);
@@ -1542,6 +1543,14 @@ for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 
                 scenario === 'pending' ? 'pending' : 'accepted') : item) }) }));
         if (scenario === 'future') await assert.rejects(save(), /inizio/);
         else if (scenario !== 'legacy' && scenario !== 'preconfirmed') await save();
+        if (scenario === 'drugName' || scenario === 'activePrinciple' || scenario === 'dosage') {
+            await saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
+                facts: record.facts.map(item => item.factId === target.factId
+                    ? { ...item, values: { ...item.values, [scenario]: scenario === 'dosage' ? '10 mg la sera' : 'Bisoprololo' } } : item) }) });
+            const edited = (await read()).record.facts.find(item => item.factId === target.factId)!;
+            assert.deepEqual([edited.decision, edited.values.startDate, edited.values.confirmedStartDate, edited.values.startDateSource],
+                ['pending', '', undefined, undefined]);
+        }
         if (scenario === 'pending') {
             const snapshot = JSON.parse([...attachments.values()][0]!.meta.parseEvidenceArtifactSnapshot!);
             const stored = snapshot.dossier.facts.find((item: DossierFact) => item.factId === target.factId).values;
@@ -1646,3 +1655,21 @@ for (const label of ['Ramipril compresse', 'RamipriI', 'Triatec']) {
         assert.deepEqual((await read()).record.facts.filter(therapy).map(item => item.values.startDate), ['2026-09-01']);
     });
 }
+
+test('a discarded principle cannot hide another drug on the same line', async () => {
+    const names = ['Ramipril', 'Bisoprololo'];
+    const quotes = ['Ramipril 5 mg al mattino', 'Bisoprololo 5 mg alla sera'];
+    const text = letterText(CF_A, quotes.join(', '));
+    const { ports, files } = setup([['lettera.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: quotes.map((quote, i) => ({ kind: 'therapy', quote,
+        values: { drugName: names[i]!, activePrinciple: 'Ramipril', dosage: '5 mg', status: 'active' } })) }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    await acquireDossierGroup(ports, { group: group!, patientId: 'pa', confirmed: true, ...live });
+    const facts = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!.record.facts.filter(f => f.origin === 'prepared' && f.kind === 'therapy');
+    assert.deepEqual(facts.map(f => f.values.drugName), names);
+    assert.equal(facts[1]!.values.activePrinciple, undefined);
+    delete prepared.sources[0]!.facts[1]!.values.activePrinciple;
+    const [corrected] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.equal(corrected!.sources[0]!.facts.find(f => f.origin === 'prepared' && f.values.drugName === 'Bisoprololo')!.factId, facts[1]!.factId);
+    assert.notEqual(facts[0]!.factId, facts[1]!.factId);
+});

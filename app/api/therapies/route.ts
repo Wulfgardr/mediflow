@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
@@ -63,6 +64,8 @@ export async function GET(request: Request) {
     }
 }
 
+const reviewKey = randomBytes(32);
+
 export async function POST(request: Request) {
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
@@ -73,6 +76,8 @@ export async function POST(request: Request) {
         if (Array.from(request.headers.keys()).some(name => name.startsWith('x-dossier-'))) return NextResponse.json({ status: 'denied' }, { status: 400 });
         const parsed = await readTherapyJsonObject(request, 'web', 'create');
         if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+        const review = parsed.body.dossierReview === true;
+        if (review) delete parsed.body.dossierReview;
         const shape = validateTherapyInput(parsed.body, 'web', 'create');
         if (shape) return NextResponse.json({ error: shape.error }, { status: shape.status });
         const parsedBody = parseApiBody(therapyCreateSchema, parsed.body);
@@ -95,6 +100,15 @@ export async function POST(request: Request) {
             version: 1, createdAt: new Date(), updatedAt: new Date(),
             deletedAt: null, deletionReason: null,
         };
+        if (review || newId.startsWith('dossier-')) {
+            const { patientId, drugName, activePrinciple, dosage, status, startDate, endDate } = therapyValues;
+            const nonce = review ? randomBytes(8).toString('hex') : newId.slice(8, 24);
+            const payload = JSON.stringify([nonce, patientId, drugName, activePrinciple, dosage, status, startDate, endDate]);
+            const id = 'dossier-' + nonce + createHmac('sha256', reviewKey).update(payload).digest('hex').slice(0, 40);
+            if (session.authChannel !== 'web' || startDate.getTime() > new Date().setHours(23, 59, 59, 999)) return NextResponse.json({ status: 'denied' }, { status: 400 });
+            if (review) return NextResponse.json({ id });
+            if (id !== newId) return NextResponse.json({ status: 'denied' }, { status: 400 });
+        }
         const context = auditContextFromSession(session);
         const result = createTherapyOperation({
             patientId: body.patientId, therapyId: newId, values: therapyValues,
