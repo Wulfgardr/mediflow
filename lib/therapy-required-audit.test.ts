@@ -777,3 +777,13 @@ test('web therapy creation rejects a future start without writing', async () => 
     assert.equal(result.status, 400);
     assert.deepEqual(result.after, result.before);
 });
+
+test('direct Web creation refuses Dossier proposals without writing', async () => {
+    for (const source of [{}, { startDateSource: 'proposed' }]) {
+        const result = await capture('proposal-' + Object.keys(source).length, 'web', 'POST', { change: body => ({
+            ...body, ...source, proposedStartDate: '2026-09-01', startDate: '2026-09-01T00:00:00.000Z',
+        }) });
+        assert.equal(result.status, 400);
+        assert.deepEqual(result.after, result.before);
+    }
+});

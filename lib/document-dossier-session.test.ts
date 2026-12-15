@@ -284,7 +284,8 @@ test('a partially mapped source confirmed by the physician never enters the char
     const bulk = await acceptVerifiedAndApply(fixture.ports, { patientId: 'pa', includeSummaries: true, ...live });
     assert.deepEqual([bulk.accepted, bulk.applied.length, fixture.counts().clinicalCreates], [0, 0, 0]);
     const attachmentId = 'attachmentId' in outcome ? outcome.attachmentId : '';
-    const reviewed = await acceptAll(fixture.ports, 'pa', attachmentId);
+    const reviewed = await acceptAll(fixture.ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.map(fact => fact.kind === 'therapy' ? { ...fact, decision: 'pending' } : fact) }));
     const automatic = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live, verifiedOnly: true });
     assert.deepEqual([automatic.stopped, automatic.admission?.code, fixture.counts().clinicalCreates], ['identity', 'identity_unreadable', 0]);
     const applied = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
@@ -476,7 +477,7 @@ test('missing date and negation block application; historical therapy stays non-
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
     const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: [...record.facts,
         { factId: 'm-therapy-1', kind: 'therapy', origin: 'manual', evidence: null, negated: false, decision: 'accepted',
-            values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', endDate: '' } },
+            values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', startDateSource: 'manual', endDate: '' } },
         { factId: 'm-scale-1', kind: 'reported_scale', origin: 'manual', evidence: null, negated: false, decision: 'accepted',
             values: { scaleName: 'Barthel', scaleTotal: '60', date: '2024-06-01', text: '' } }] }));
     const before = counts().clinicalCreates;
@@ -682,7 +683,7 @@ test('readback compares every clinical field: therapy status, end date and diary
     ]) {
         const { ports, attachmentId, records } = await storedDocument(labText(CF_A));
         const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: [{ factId: 'm-rx', kind: 'therapy', origin: 'manual', evidence: null,
-            negated: false, decision: 'accepted', values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', endDate: '' } }] }));
+            negated: false, decision: 'accepted', values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', startDateSource: 'manual', endDate: '' } }] }));
         const create = ports.createRecord;
         ports.createRecord = async (table, record) => { await create(table, record); tamper(records.get(`${table}:${record.id}`)!); };
         const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
@@ -945,7 +946,7 @@ test('rechecks prepared doses saved as verified before the upgrade', async () =>
         assert.equal(therapy.values.preparedCheck, 'value_missing');
         await saveDossierReview(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: document.attachment.currentness!, ...live,
             change: record => ({ ...record, facts: record.facts.map(fact => fact.factId === therapy.factId
-                ? decideByPhysician({ ...fact, values: { ...fact.values, startDate: '2026-09-01', dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
+                ? decideByPhysician({ ...fact, values: { ...fact.values, startDate: '2026-09-01', startDateSource: 'manual', dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
         const reviewed = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
         assert.ok(reviewed);
         await applyDossierDocument(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: reviewed.attachment.currentness!, ...live });
@@ -1086,7 +1087,7 @@ test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazi
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
     const document = await acceptAll(ports, 'pa', attachmentId, record => ({
         ...record, facts: record.facts.filter(fact => fact.kind === 'therapy' && fact.origin === 'prepared').map(fact =>
-            ({ ...fact, values: { ...fact.values, startDate: '2026-09-01', ...(fact.values.drugName === 'Metoprololo' ? { status: 'active' } : {}) } })),
+            ({ ...fact, values: { ...fact.values, startDate: '2026-09-01', startDateSource: 'manual', ...(fact.values.drugName === 'Metoprololo' ? { status: 'active' } : {}) } })),
     }));
     const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
     assert.deepEqual(result.outcomes.map(item => [item.target, item.outcome]), [['therapies', 'applied'], ['therapies', 'applied']]);
@@ -1428,6 +1429,9 @@ test('legacy attachment rechecked on retry, review and application before any wr
 
 const morningDose = '5 mg 1 cp al mattino';
 for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
+    ['2026-09-01', '', '5 mg al mattino', ', Bisoprololo 2 mg dal 01/09/2026'],
+    ['2026-09-01', 'Ridotta dose di\n', '5 mg al mattino', ' inizio: 01/09/2026'],
+    ['2026-09-01', 'Sospendere\n', '5 mg al mattino', ' iniziato il 01/09/2026'],
     ['2026-09-01', 'Sospendere\n', morningDose, ' iniziato il 01/09/2026'],
     ['2026-09-01', '', morningDose, ' iniziato il 01/09/2026', 'Ramipril Bisoprololo'],
     ['2026-09-01', '', morningDose, ' inizio: 01/09/2026'],
@@ -1465,13 +1469,17 @@ for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
         assert.equal(therapy.values.startDate, '');
         assert.equal(therapy.values.proposedStartDate ?? '', startDate);
         assert.equal(doc.record.facts.filter(fact => fact.origin === 'prepared' && fact.kind === 'therapy').length, 1);
-        if (prefix || drugName !== 'Ramipril' || dosage !== morningDose) return;
-        assert.equal(therapy.decision, 'accepted');
         const attachmentId = doc.attachment.id;
-        const start = therapy.values.proposedStartDate || '2026-08-15';
-        await saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: doc.attachment.currentness!, ...live,
+        const start = '2026-08-15';
+        const confirm = (values: Record<string, string>) => saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: doc.attachment.currentness!, ...live,
             change: record => ({ ...record, facts: record.facts.map(item => item.factId === therapy.factId
-                ? decideByPhysician({ ...item, values: { ...item.values, startDate: start } }, 'accepted') : item) }) });
+                ? decideByPhysician({ ...item, values: { ...item.values, ...values } }, 'accepted') : item) }) });
+        for (const source of [{}, { startDateSource: 'proposed' }]) {
+            await assert.rejects(confirm({ startDate: '2026-09-01', confirmedStartDate: '2026-09-01', ...source }), /inizio/);
+        }
+        await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), /inizio/);
+        await assert.rejects(confirm({ startDate: '2026-02-30', startDateSource: 'manual' }), /inizio/);
+        await confirm({ startDate: start, startDateSource: 'manual' });
         const reviewed = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
         assert.ok(reviewed);
         await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
@@ -1525,9 +1533,11 @@ for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', '
             return { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
         };
         const startDate = scenario === 'future' ? '2099-09-01' : scenario === 'active' ? '2026-09-01' : '2026-08-15';
-        if (scenario !== 'legacy') await saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
-            facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician({ ...item, values: { ...item.values, startDate } },
-                scenario === 'pending' ? 'pending' : 'accepted') : item) }) });
+        const save = () => args().then(input => saveDossierReview(ports, { ...input, change: record => ({ ...record,
+            facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician({ ...item, values: { ...item.values, startDate, confirmedStartDate: startDate, startDateSource: 'manual' } },
+                scenario === 'pending' ? 'pending' : 'accepted') : item) }) }));
+        if (scenario === 'future') await assert.rejects(save(), /inizio/);
+        else if (scenario !== 'legacy') await save();
         if (scenario === 'pending') {
             const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
             assert.deepEqual([values.startDate, values.proposedStartDate], [startDate, '2026-09-01']);
@@ -1568,18 +1578,22 @@ for (const documented of [true, false]) {
         const { attachment } = await read();
         const args = { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
         const save = saveDossierReview(ports, { ...args, change: record => ({ ...record, facts: record.facts.map(item => therapy(item)
-            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: 'proposed' } }, 'accepted') : item) }) });
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: documented ? 'manual' : 'proposed' } }, 'accepted') : item) }) });
         if (!documented) {
-            await assert.rejects(save, /riscontro/);
+            await assert.rejects(save, /inizio/);
             assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
             const meta = attachments.get(attachment.id)!.meta;
             const snapshot = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
             const stored = snapshot.dossier.facts.find(therapy);
             stored.decision = 'accepted';
             Object.assign(stored.values, { startDateSource: 'proposed', startDate: '2026-09-01', confirmedStartDate: '2026-09-01' });
-            meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
-            await assert.rejects(applyDossierDocument(ports, args), /riscontro/);
-            assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+            for (const source of ['proposed', undefined]) {
+                stored.values.startDateSource = source;
+                meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+                assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
+                await applyDossierDocument(ports, args);
+                assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+            }
             return;
         }
         await save;

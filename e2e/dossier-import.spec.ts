@@ -499,7 +499,11 @@ async function countOf(page: Page, resource: 'therapies' | 'entries', patientId:
     }, [resource, patientId] as const);
 }
 
-test('Dossier: estrazione preparata su una cartella mista di più pazienti, citazioni verificate e accettazione in blocco', async ({ page, baseURL }) => {
+for (const [scenario, lines] of [
+    ['due farmaci', ['Ramipril 5 mg al mattino, Bisoprololo 2 mg dal 01/09/2026']],
+    ['riduzione', ['Ridotta dose di', 'Ramipril 5 mg al mattino inizio: 01/09/2026']],
+    ['sospensione', ['Sospendere', 'Ramipril 5 mg al mattino iniziato il 01/09/2026']],
+] as const) test(`Dossier: estrazione preparata su una cartella mista, inizio manuale con ${scenario}`, async ({ page, baseURL }) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     test.setTimeout(300_000);
     expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
@@ -516,10 +520,10 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         const today = new Date();
         const day = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
         const iso = today.toISOString().slice(0, 10);
-        const letter = (code: string, drug: string) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug} inizio 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
-        const a = await letter(CF_P, 'Ramipril 5 mg 1 cp al mattino');
-        const b = await letter(CF_Q, 'Bisoprololo 2,5 mg 1 cp');
+        const letter = (code: string, drug: readonly string[]) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
+            'Diagnosi: Ipertensione arteriosa essenziale', ...drug.map((line, i) => i ? line : 'Terapia: ' + line), 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+        const a = await letter(CF_P, lines);
+        const b = await letter(CF_Q, ['Bisoprololo 2,5 mg 1 cp inizio 01/09/2026']);
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
         writeFileSync(path.join(inbox, 'lettera-b.pdf'), b);
         writeFileSync(path.join(inbox, 'appunto.pdf'), await textPdf(['Appunto sintetico senza estrazione preparata.']));
@@ -537,7 +541,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         });
         const preparedPath = path.join(root, 'estrazione.json');
         writeFileSync(preparedPath, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', preparedAt: today.toISOString(), preparedBy: 'e2e', sources: [
-            entry(a, CF_P, 'Ramipril', '5 mg 1 cp al mattino', 'Terapia: Ramipril 5 mg 1 cp al mattino'),
+            entry(a, CF_P, 'Ramipril', '5 mg al mattino', 'Ramipril 5 mg al mattino'),
             entry(b, CF_Q, 'Bisoprololo', '2,5 mg 1 cp', 'Terapia: Bisoprololo 2,5 mg 1 cp'),
         ] }));
         const patientA = await createPatient(page, CF_P);
@@ -583,7 +587,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         await expect(fullText).not.toHaveAttribute('open');
         await ramipril.getByRole('button', { name: 'Mostra nel testo' }).press('Enter');
         await expect(fullText).toHaveAttribute('open', '');
-        await expect(mark).toHaveText('Terapia: Ramipril 5 mg 1 cp al mattino');
+        await expect(mark).toHaveText('Ramipril 5 mg al mattino');
         await expect(mark).toBeInViewport();
         await expect(mark).toBeFocused();
         await diagnosis.getByRole('button', { name: 'Mostra nel testo' }).click();
@@ -601,13 +605,15 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
         expect(await countOf(page, 'therapies', patientA)).toBe(0);
         await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
-        await expect(ramipril).toContainText('inizio 01/09/2026');
-        await ramipril.getByRole('button', { name: 'Usa il 01/09/2026 come inizio' }).click();
-        await expect(ramipril.getByLabel('Inizio')).toHaveValue('2026-09-01');
+        await expect(ramipril).toContainText('Data estratta: 01/09/2026');
+        await expect(ramipril.getByRole('button', { name: /Usa .*inizio/ })).toHaveCount(0);
+        await ramipril.getByLabel('Inizio').fill('2026-08-15');
         await document.getByRole('button', { name: 'Salva revisione' }).click();
         await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
         await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
+        const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientA);
+        expect(new Date(rows[0].startDate).toISOString().slice(0, 10)).toBe('2026-08-15');
         expect(await countOf(page, 'entries', patientA)).toBe(1);
         expect(await countOf(page, 'therapies', patientB)).toBe(0);
 
@@ -712,7 +718,7 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         expect(await countOf(page, 'therapies', patientId)).toBe(0);
         const accepted = preparedRamipril.and(panel.locator('[data-decision="accepted"]'));
         const owner = panel.getByTestId('dossier-document').filter({ has: page.locator('[data-kind="therapy"][data-origin="prepared"][data-decision="accepted"]') });
-        await expect(accepted).toContainText('Data proposta senza riscontro');
+        await expect(accepted).toContainText('Data estratta: 01/09/2026');
         await expect(accepted.getByRole('button', { name: /Usa il .* come inizio/ })).toHaveCount(0);
         await accepted.getByLabel('Inizio').fill('2026-08-15');
         await owner.getByRole('button', { name: 'Salva revisione' }).click();

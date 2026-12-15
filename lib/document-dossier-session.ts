@@ -1,10 +1,9 @@
-import { startPassage, type DossierStart } from './domain/documents/dossier-explicit-date';
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
     currentPresence, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
-    patientNameWords, resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
+    patientNameWords, resolveDossierText, splitDossierUnits, validIsoDate, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
     type DossierFactAssessment, type DossierHostExtraction, type DossierIdentityEvaluation, type DossierRecord, type DossierResidualSegment,
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
@@ -90,7 +89,7 @@ export interface DossierPorts {
     };
     icd11Title?(code: string, signal: AbortSignal): Promise<string | null>;
     renderSeparation?(bytes: Uint8Array, pages: readonly (readonly number[])[], signal: AbortSignal): Promise<Uint8Array[] | null>;
-    extract(bytes: Uint8Array, signal: AbortSignal, starts?: DossierStart[]): Promise<DossierHostExtraction | { status: 'busy' }>;
+    extract(bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction | { status: 'busy' }>;
     sha256(bytes: Uint8Array): Promise<string>;
     physicianTaxCode?(signal: AbortSignal): Promise<string | null>;
     listPatients(signal: AbortSignal): Promise<DossierPatient[]>;
@@ -182,9 +181,9 @@ function groupKeyOf(relativePath: string): string {
     return parts.length > 2 ? parts[1] : '.';
 }
 
-async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uint8Array, signal: AbortSignal, starts?: DossierStart[]): Promise<DossierHostExtraction> {
+async function extractWithRetry(ports: Pick<DossierPorts, 'extract'>, bytes: Uint8Array, signal: AbortSignal): Promise<DossierHostExtraction> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-        const outcome = await ports.extract(bytes, signal, starts);
+        const outcome = await ports.extract(bytes, signal);
         if (outcome.status !== 'busy') return outcome;
     }
     return { status: 'failed', detail: 'admission_unavailable' };
@@ -849,11 +848,15 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
+function manualStart({ values }: DossierFact) {
+    return values.startDateSource === 'manual' && values.startDate && values.startDate === values.confirmedStartDate;
+}
+
 function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
-        const unconfirmed = fact.kind === 'therapy' && fact.values.startDate !== fact.values.confirmedStartDate;
+        const unconfirmed = fact.kind === 'therapy' && !manualStart(fact);
         if (fact.decision !== 'pending' && !automatic && !unconfirmed) return fact;
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
@@ -928,22 +931,13 @@ function admissionAllows(admission: DossierAdmission, record: DossierRecord): bo
 }
 
 async function storedDossierAdmission(ports: DossierPorts, document: NonNullable<Awaited<ReturnType<typeof rereadDocument>>>,
-    signal: AbortSignal, guard: Guard, validateDestination = false, facts = document.record.facts): Promise<DossierAdmission> {
+    signal: AbortSignal, guard: Guard, validateDestination = false): Promise<DossierAdmission> {
     const { attachment, record } = document;
     const bytes = await boundary(guard, () => ports.readAttachmentBytes(attachment.id, attachment.patientId, signal));
     if (!bytes) return { status: 'blocked', code: 'source_changed' };
     try {
         if (await ports.sha256(bytes) !== record.source.sha256) return { status: 'blocked', code: 'source_changed' };
-        const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
-        const starts = facts.filter(fact => fact.values.startDateSource === 'proposed').map((fact): DossierStart => {
-            const original = record.facts.find(item => item.factId === fact.factId);
-            const evidence = original?.evidence;
-            const unit = units.find(item => item.index === evidence?.unit);
-            if (!unit || !evidence || !fact.values.startDate || fact.values.startDate !== original?.values.proposedStartDate) throw new Error('Data proposta senza riscontro nel passaggio.');
-            return [unit.start + evidence.start, unit.start + evidence.end, fact.values.startDate];
-        });
-        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal, starts));
-        if (starts.some(claim => host.status !== 'extracted' || !startPassage(host.markdown, claim))) throw new Error('Data proposta senza riscontro nel passaggio.');
+        const host = await boundary(guard, () => extractWithRetry(ports, bytes, signal));
         const physicianCode = await boundary(guard, () => ports.physicianTaxCode?.(signal) ?? Promise.resolve(null));
         const admission = evaluateDossierAdmission(host, record.source.sha256, record.source.fileName, physicianCode);
         if (!admissionAllows(admission, record) || (!validateDestination && !record.separation)) return admission;
@@ -987,7 +981,7 @@ export async function saveDossierReview(
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
     const next = input.change(current.record);
-    const admission = await storedDossierAdmission(ports, current, input.signal, guard, false, next.facts);
+    const admission = await storedDossierAdmission(ports, current, input.signal, guard);
     if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
     const protectedFields = ({ applied, pendingWrites = [], importId, source, cda, separation, identity, preservation }: DossierRecord) =>
@@ -999,8 +993,12 @@ export async function saveDossierReview(
             || before?.cdaEvidence && (before.origin !== fact.origin || JSON.stringify(before.evidence) !== JSON.stringify(fact.evidence))) {
             throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
         }
-        if (fact.kind === 'therapy' && fact.values.startDate !== before?.values.startDate) fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate ?? '' };
-        if (!before || JSON.stringify(before) === JSON.stringify(fact)) continue;
+        if (before && JSON.stringify(before) === JSON.stringify(fact)) continue;
+        if (fact.kind === 'therapy' && fact.decision === 'accepted' && !fact.decidedBy) {
+            if (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999)) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
+            fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate };
+        }
+        if (!before) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
         const applied = latestAppliedOutcome(current.record, fact.factId);
         if (applied && ['applied', 'already_present'].includes(applied.outcome)) {
@@ -1287,7 +1285,7 @@ async function applyPatientCode(
 }
 
 function eligible(record: DossierRecord, fact: DossierFact, exemptionCodes: ReadonlySet<string>, verifiedOnly = false): boolean {
-    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || fact.values.startDate !== fact.values.confirmedStartDate)) return false;
+    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || !manualStart(fact))) return false;
     if (verifiedOnly && fact.values.proposedCode) return false;
     if (fact.decision !== 'accepted' || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
     const last = latestAppliedOutcome(record, fact.factId);
