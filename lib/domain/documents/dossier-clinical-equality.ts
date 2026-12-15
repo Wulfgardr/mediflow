@@ -69,3 +69,9 @@ export function sameOptional(left: unknown, right: unknown): boolean {
     const b = right === undefined || right === null ? '' : String(right);
     return collapse(a) === collapse(b);
 }
+
+type Drug = { drugName?: string; activePrinciple?: string | null };
+export function sameDrug(left: Drug, right: Drug): boolean {
+    return identityName(left.drugName) === identityName(right.drugName)
+        || identityName(left.activePrinciple || left.drugName) === identityName(right.activePrinciple || right.drugName);
+}

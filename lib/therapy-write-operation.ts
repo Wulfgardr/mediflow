@@ -2,7 +2,8 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
-import { and, eq } from 'drizzle-orm';
+import { sameDay, sameDosage, sameDrug } from './domain/documents/dossier-clinical-equality';
+import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
 import { parseRedactedMetadata, writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
@@ -25,10 +26,8 @@ export type TherapyUpdateInput = {
 };
 
 function invalidTherapyPeriod(startDate: Date, endDate: Date | null | undefined): Result | null {
-    if (endDate && endDate < startDate) {
-        return { status: 400, value: { error: 'La fine della terapia precede l’inizio.' } };
-    }
-    return null;
+    return endDate && endDate < startDate
+        ? { status: 400, value: { error: 'La fine della terapia precede l’inizio.' } } : null;
 }
 
 function networkScopeContains(tx: Tx, patientId: string, ambulatoryId: string): boolean {
@@ -77,13 +76,15 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     if (denial) return denial;
     const refused = input.mode === 'web' ? rejectLockedFieldWrite('therapies', input.values) : null;
     if (refused) return refused;
-    const admitted = input.mode === 'network'
-        ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
-            && activeParentExists(tx, input.patientId)
-        : activeParentExists(tx, input.patientId);
+    const admitted = (input.mode !== 'network' || networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!))
+        && activeParentExists(tx, input.patientId);
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
+    const dossier = input.mode === 'web' && input.therapyId.startsWith('dossier-');
+    if (dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
+        .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
+            && sameDrug(row, input.values))) return { status: 409, value: { error: 'Conflict' } };
     if (duplicate) {
         if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
             return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };

@@ -813,3 +813,51 @@ test('Dossier confirmation cannot authorize a different therapy at the Web write
     assert.deepEqual(readBack(ids.patientId, ids.therapyId), before);
     assert.equal((await webCreate.POST(request('POST', { ...body, id }, 'web'))).status, 201);
 });
+
+for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
+    test(`Dossier therapy admission at commit: ${scenario}`, async () => {
+        const { patientId, therapyId } = seed(scenario, false);
+        const body = { patientId, drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg', startDate: '2026-08-15' };
+        const post = (fields = {}) => webCreate.POST(request('POST', { ...body, ...fields }, 'web'));
+        const confirm = async () => {
+            const review = await post({ dossierReview: true });
+            assert.equal(review.status, 200);
+            return (await review.json()).id as string;
+        };
+        if (scenario === 'ordinary') {
+            assert.equal((await post()).status, 201);
+            assert.equal((await post()).status, 201);
+            assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
+            return;
+        }
+        if (scenario === 'suspended') assert.equal((await post({ status: 'suspended' })).status, 201);
+        const id = await confirm();
+        if (scenario === 'concurrent') {
+            const second = await confirm();
+            assert.notEqual(id, second);
+            const results = await Promise.all([post({ id }), post({ id: second })]);
+            assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+        } else {
+            if (scenario === 'manual') assert.equal((await post({ drugName: 'Marca', activePrinciple: 'RAMIPRIL', dosage: '5mg' })).status, 201);
+            const before = readBack(patientId, id);
+            assert.equal((await post({ id })).status, 409);
+            assert.deepEqual(readBack(patientId, id), before);
+        }
+        const after = readBack(patientId, id);
+        assert.equal(after.allPatientTherapies.length, 1);
+        assert.equal(after.audit.length, 1);
+    });
+}
+
+test('Dossier admits a different dosage, start day or drug for the same patient', async () => {
+    const { patientId, therapyId } = seed('distinct', false);
+    const original = { patientId, drugName: 'Ramipril', dosage: '5 mg', startDate: '2026-08-15' };
+    for (const change of [{}, { dosage: '10 mg' }, { startDate: '2026-08-16' }, { drugName: 'Bisoprololo' }]) {
+        const body = { ...original, ...change };
+        const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
+        assert.equal(review.status, 200);
+        const { id } = await review.json();
+        assert.equal((await webCreate.POST(request('POST', { ...body, id }, 'web'))).status, 201);
+    }
+    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 4);
+});

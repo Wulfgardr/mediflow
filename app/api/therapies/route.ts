@@ -83,27 +83,22 @@ export async function POST(request: Request) {
         const parsedBody = parseApiBody(therapyCreateSchema, parsed.body);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
-        const normalizedStatus = body.status === undefined ? 'active' : parseTherapyStatus(body.status);
-        if (body.status !== undefined && !normalizedStatus) {
-            return NextResponse.json({ error: 'Invalid therapy status' }, { status: 400 });
-        }
+        const { patientId, drugName, aic = null, atc = null, activePrinciple = null, dosage,
+            motivation = null, diagnosisCode = null, diagnosisName = null, status = 'active' } = body;
+        const normalizedStatus = parseTherapyStatus(status);
+        if (!normalizedStatus) return NextResponse.json({ error: 'Invalid therapy status' }, { status: 400 });
         const newId = therapyCreateId(parsed.body);
         const therapyValues = {
-            id: newId, patientId: body.patientId, drugName: body.drugName,
-            aic: typeof body.aic === 'string' ? body.aic : null,
-            atc: typeof body.atc === 'string' ? body.atc : null,
-            activePrinciple: body.activePrinciple ?? null, dosage: body.dosage,
-            motivation: body.motivation ?? null,
-            diagnosisCode: body.diagnosisCode ?? null, diagnosisName: body.diagnosisName ?? null,
-            status: normalizedStatus ?? 'active', startDate: new Date(body.startDate),
+            id: newId, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode, diagnosisName,
+            status: normalizedStatus, startDate: new Date(body.startDate),
             endDate: body.endDate ? new Date(body.endDate) : null,
             version: 1, createdAt: new Date(), updatedAt: new Date(),
             deletedAt: null, deletionReason: null,
         };
         if (review || newId.startsWith('dossier-')) {
-            const { patientId, drugName, activePrinciple, dosage, status, startDate, endDate } = therapyValues;
+            const { startDate, endDate } = therapyValues;
             const nonce = review ? randomBytes(8).toString('hex') : newId.slice(8, 24);
-            const payload = JSON.stringify([nonce, patientId, drugName, activePrinciple, dosage, status, startDate, endDate]);
+            const payload = JSON.stringify([nonce, patientId, drugName, activePrinciple, dosage, normalizedStatus, startDate, endDate]);
             const id = 'dossier-' + nonce + createHmac('sha256', reviewKey).update(payload).digest('hex').slice(0, 40);
             if (session.authChannel !== 'web' || startDate.getTime() > new Date().setHours(23, 59, 59, 999)) return NextResponse.json({ status: 'denied' }, { status: 400 });
             if (review) return NextResponse.json({ id });

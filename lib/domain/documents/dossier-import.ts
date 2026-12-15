@@ -26,7 +26,7 @@ import {
     REPORT_UNITS, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
     legacyQualifiersOf, parseMedicationItem, prostheticStatusOf, qualifiersOf, reportedObservationCode, segmentDossierSections, splitSectionItems, type DossierSection,
 } from './dossier-sections';
-import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './dossier-clinical-equality';
+import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameDrug, sameOptional, sameUnit } from './dossier-clinical-equality';
 import {
     DOCUMENT_PARSE_EVIDENCE_ARTIFACT_SCHEMA_VERSION,
     buildDocumentParseEvidenceArtifact,
@@ -1210,13 +1210,12 @@ export function currentPresence(fact: DossierFact, ref: string, current: Dossier
         case 'exemption':
             return current.exemptions.some((code) => code.toUpperCase() === (v.code ?? '').toUpperCase()) ? present('Esenzione già in scheda.') : null;
         case 'therapy': {
-            const sameDrug = current.therapies.filter(therapy => identityName(therapy.drugName) === identityName(v.drugName)
-                || identityName(therapy.activePrinciple || therapy.drugName) === identityName(v.activePrinciple || v.drugName));
-            if (!sameDrug.length) return null;
-            const identical = sameDrug.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
+            const matches = current.therapies.filter(therapy => sameDrug(therapy, v));
+            if (!matches.length) return null;
+            const identical = matches.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
                 && sameDay(therapy.startDate, v.startDate) && sameDay(therapy.endDate, v.endDate));
             if (identical) return present('Terapia già in scheda con stessa posologia, stato e date.');
-            const other = sameDrug[0];
+            const other = matches[0];
             return conflict(`Farmaco già in scheda (stato ${other.status}, posologia ${other.dosage}) con posologia, stato o date diversi. Valuta se è una terapia storica.`);
         }
         case 'observation': {
