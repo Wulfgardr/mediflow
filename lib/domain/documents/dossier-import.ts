@@ -736,17 +736,12 @@ const EXEMPTION_LINE = /\besen(?:zione|zioni|te)\b/iu;
 const CODE_TOKEN = /\b[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,4})?\b/giu;
 
 function entryKindForClass(classification: DocumentDecisionClassification): { kind: DossierFactKind; title: string } {
-    switch (classification) {
-        case 'imaging_report': return { kind: 'imaging_report', title: 'Referto di imaging' };
-        case 'lab_report': return { kind: 'document_entry', title: 'Referto di laboratorio' };
-        case 'specialist_report': return { kind: 'document_entry', title: 'Referto specialistico' };
-        case 'prosthetic_prescription': return { kind: 'document_entry', title: 'Documentazione protesica' };
-        case 'administrative': return { kind: 'document_entry', title: 'Documento amministrativo' };
-        case 'specialist_service_prescription': case 'lab_prescription': case 'imaging_prescription':
-            return { kind: 'document_entry', title: 'Richiesta di prestazioni' };
-        case 'medication_prescription': return { kind: 'document_entry', title: 'Prescrizione farmaci' };
-        default: return { kind: 'document_entry', title: 'Documento' };
-    }
+    const titles: Partial<Record<DocumentDecisionClassification, string>> = {
+        imaging_report: 'Referto di imaging', lab_report: 'Referto di laboratorio', specialist_report: 'Referto specialistico',
+        prosthetic_prescription: 'Documentazione protesica', administrative: 'Documento amministrativo', medication_prescription: 'Prescrizione farmaci',
+        specialist_service_prescription: 'Richiesta di prestazioni', lab_prescription: 'Richiesta di prestazioni', imaging_prescription: 'Richiesta di prestazioni',
+    };
+    return { kind: classification === 'imaging_report' ? classification : 'document_entry', title: titles[classification] ?? 'Documento' };
 }
 
 export interface DossierCandidateInput {
