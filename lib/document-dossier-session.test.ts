@@ -1673,3 +1673,28 @@ test('a discarded principle cannot hide another drug on the same line', async ()
     assert.equal(corrected!.sources[0]!.facts.find(f => f.origin === 'prepared' && f.values.drugName === 'Bisoprololo')!.factId, facts[1]!.factId);
     assert.notEqual(facts[0]!.factId, facts[1]!.factId);
 });
+
+for (const separate of [false, true]) {
+    test(`bulk review keeps distinct therapy passages in ${separate ? 'two documents' : 'one document'}`, async () => {
+        const dates = ['2026-09-01', '2026-10-03'];
+        const proposals = dates.map((startDate, i) => ({
+            kind: 'therapy', quote: 'Ramipril 5 mg al mattino dal ' + (i ? '03/10/2026' : '01/09/2026'),
+            values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate },
+        }));
+        const sources = (separate ? proposals.map(item => [item]) : [proposals]).map(facts => ({
+            text: letterText(CF_A, facts.map(item => item.quote).join('\n')), cf: CF_A, facts,
+        }));
+        const { ports, files, records } = setup(sources.map(({ text }, i) => [`lettera-${i}.pdf`, text]));
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor(sources) });
+        assert.ok(group);
+        await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const view = await loadPatientDossier(ports, 'pa', live.signal);
+        assert.ok(view);
+        const therapies = view.documents.flatMap(doc => doc.record.facts.filter(item => item.kind === 'therapy' && item.origin === 'prepared'));
+        assert.deepEqual(therapies.map(item => item.values.proposedStartDate).sort(), dates);
+        assert.deepEqual(therapies.map(item => item.decision).sort(), ['accepted', 'accepted']);
+        assert.ok(therapies.every(item => item.values.startDate === ''));
+        assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+    });
+}
