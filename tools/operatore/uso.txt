@@ -7,6 +7,7 @@ Comandi
   avvia                      avvia MediFlow senza launcher né browser, se non risponde già
   accedi                     prova l'accesso e rinnova i mandati degli agenti collegati
   anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD, fonti). --crea inserisce se assente
+        --credenziali-stdin  solo {"segreto":"…","paziente":{…}}. Il campo pin viene rifiutato
         fonti              elenco con portale (FSE o SGDT), riferimento, data, consultazione e lettura (estratto, scheda o testo integrale)
   dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)

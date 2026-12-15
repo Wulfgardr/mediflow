@@ -25,11 +25,7 @@ export type CsvPatientFields = Readonly<{
     address?: string;
     phone?: string;
 }>;
-export type PatientCsvIssue = Readonly<{
-    code: string;
-    message: string;
-    field?: PatientCsvColumn;
-}>;
+export type PatientCsvIssue = Readonly<{ code: string; message: string; field?: PatientCsvColumn }>;
 export type PatientCsvRow = Readonly<{
     /** One-based logical data record and physical starting line, respectively. */
     row: number;
@@ -87,14 +83,12 @@ function scanCsv(text: string): RawRecord[] {
     };
     const endRecord = () => {
         // Ignore genuinely empty physical lines, not quoted empty values or ;;;;;.
-        if (touched || cells.length > 0 || field.length > 0) {
+        if (touched) {
             endField();
             if (records.length >= PATIENT_CSV_LIMITS.rows + 1) fail('row-limit', 'Il file supera 500 righe di dati.');
             records.push({ line: startLine, cells });
         }
         cells = [];
-        field = '';
-        mode = 'start';
         touched = false;
         recordLength = 0;
     };
@@ -152,16 +146,11 @@ function validateRecord(record: RawRecord, index: number, expectedColumns: numbe
             issue('field-limit', `Il campo supera ${PATIENT_CSV_LIMITS.fieldChars[column]} caratteri.`, PATIENT_CSV_HEADERS[column]);
         }
         // Address alone can contain quoted CR/LF. Tabs/control codes are not silently removed.
-        let invalidControl = false;
-        for (let offset = 0; offset < value.length; offset += 1) {
-            const code = value.charCodeAt(offset);
-            const addressNewline = column === 4 && (code === 10 || code === 13);
-            if (!addressNewline && (code < 32 || (code >= 127 && code <= 159))) { invalidControl = true; break; }
-        }
-        if (invalidControl) issue('control-character', 'Il campo contiene caratteri di controllo non ammessi.', PATIENT_CSV_HEADERS[column]);
+        const checked = column === 4 ? value.replace(/[\r\n]/gu, '') : value;
+        if (/\p{Cc}/u.test(checked)) issue('control-character', 'Il campo contiene caratteri di controllo non ammessi.', PATIENT_CSV_HEADERS[column]);
     });
-    if (firstName.length < 2 || firstName.trim().length < 2) issue('name', 'Il nome deve contenere almeno due caratteri.', 'nome');
-    if (lastName.length < 2 || lastName.trim().length < 2) issue('name', 'Il cognome deve contenere almeno due caratteri.', 'cognome');
+    if (firstName.trim().length < 2) issue('name', 'Il nome deve contenere almeno due caratteri.', 'nome');
+    if (lastName.trim().length < 2) issue('name', 'Il cognome deve contenere almeno due caratteri.', 'cognome');
     const identifierType = (rawType || inferIdentifierType(rawTaxCode)) as PatientIdentifierType;
     const error = rawType ? identifierError(identifierType, rawTaxCode)
         : normalizePatientCsvTaxCode(rawTaxCode) ? null : 'Il codice fiscale deve contenere 16 caratteri alfanumerici ASCII.';
