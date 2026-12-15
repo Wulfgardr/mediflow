@@ -242,8 +242,10 @@ test('the document dates the observation, not the start of treatment', () => {
     assert.equal(preparedOn('Dal 01/09/2026 in terapia Ramipril 5 mg 1 cp al mattino', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
     ])[0]?.values.startDate, '2026-09-01');
-    assert.equal(preparedOn(quote + ' dal 01/09/2026', [fact])[0]?.values.startDate, '2026-09-01');
+    assert.equal(preparedOn(quote + ' dal 01/09/2026', [fact])[0]?.values.startDate, '');
     assert.equal(preparedOn(quote + '; Atenololo 25 mg dal 01/09/2026', [fact])[0]?.values.startDate, '');
+    assert.equal(preparedOn(quote + '. Inizio: 01/09/2026', [fact])[0]?.values.startDate, '');
+    assert.equal(preparedOn(quote + ' inizio: 31/09/2026', [ramipril(quote, { startDate: '2026-09-31' })])[0]?.values.startDate, '');
     assert.equal(preparedOn(quote + ' sospeso dal 01/09/2026', [fact])[0]?.values.startDate, '');
 });
 
@@ -597,10 +599,10 @@ const ramipril = (quote: string, extra: Record<string, string> = {}): PreparedFa
     ({ kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', ...extra } });
 
 test('a negation cut off the quote still negates the fact', () => {
-    const [cut] = preparedOn('Data referto: 20/10/2026\nIl paziente non assume Ramipril 5 mg 1 cp al mattino dal 01/09/2026.', [ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' })]);
+    const [cut] = preparedOn('Data referto: 20/10/2026\nIl paziente non assume Ramipril 5 mg 1 cp al mattino inizio 01/09/2026.', [ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' })]);
     assert.equal(cut.negated, true, 'il «non» prima della citazione, nella stessa frase, nega il fatto');
     assert.equal(preparedFactEligible(cut, new Set()), false);
-    const [plain] = preparedOn('Data referto: 20/10/2026\nIl paziente assume Ramipril 5 mg 1 cp al mattino dal 01/09/2026.', [ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' })]);
+    const [plain] = preparedOn('Data referto: 20/10/2026\nIl paziente assume Ramipril 5 mg 1 cp al mattino inizio 01/09/2026.', [ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' })]);
     assert.equal(plain.negated, false);
     assert.equal(preparedFactEligible(plain, new Set()), true);
     const [other] = preparedOn('Data referto: 20/10/2026\nNon riferisce allergie. Assume Ramipril 5 mg 1 cp al mattino.', [ramipril('Ramipril 5 mg 1 cp al mattino.')]);
@@ -707,13 +709,16 @@ for (const change of ['Ridotta dose di', 'Aumentata dose di', 'Variazione della 
     });
 }
 
-test('an explicit start label accepts a colon', () => {
-    const quote = 'Ramipril 5 mg 1 cp al mattino inizio: 01/09/2026';
-    const [fact] = preparedOn(quote, [ramipril(quote, { startDate: '2026-09-01' })]);
-    assert.ok(fact);
-    assert.equal(fact.values.startDate, '2026-09-01');
-    assert.equal(fact.values.preparedCheck, 'verified');
-});
+for (const label of ['inizio: 01/09/2026', 'iniziato il 01/09/2026', 'iniziato\nil 01/09/2026', 'inizio: 01.09.2026',
+    'inizio: 2026-09-01', 'avviata il 01-09-2026', 'in terapia dal 01/09/2026']) {
+    test(`an explicit therapy start is verified (${label})`, () => {
+        const quote = 'Ramipril 5 mg 1 cp al mattino';
+        const [fact] = preparedOn(`${quote} ${label}`, [ramipril(quote, { startDate: '2026-09-01' })]);
+        assert.ok(fact);
+        assert.equal(fact.values.startDate, '2026-09-01');
+        assert.equal(fact.values.preparedCheck, 'verified');
+    });
+}
 
 test('an unmatched quote cannot retain the proposed therapy start', () => {
     const [fact] = preparedOn('Controllo periodico senza prescrizioni.', [

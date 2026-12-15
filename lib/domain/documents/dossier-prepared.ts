@@ -269,29 +269,28 @@ const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+rife
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
 
-function therapyStartWritten(values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
-    if (!values.startDate) return true;
+function therapyStartWritten({ startDate, drugName, dosage }: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
+    if (!startDate) return true;
     const tokens = preparedTokens(body.slice(start, end));
-    const drug = words(values.drugName);
+    const drug = words(drugName);
     const afterDrug = contiguous(tokens.map(token => token.text), drug);
-    if (!drug.length || afterDrug < 0) return false;
+    if (afterDrug <= 0) return false;
     const drugStart = start + tokens[afterDrug - drug.length].start;
-    const before = body.slice(0, drugStart).split(/[;!?\n]/u).pop()!.trim();
-    const date = values.startDate.split('-').reverse().join('/');
-    if (/^(?:terapia:\s*)?dal\s+(\d{2}\/\d{2}\/\d{4})\s+(?:in terapia|prescrivo)$/iu.exec(before)?.[1] === date) return true;
-    const dose = words(values.dosage);
+    const dates = [startDate, ...['/', '.', '-'].map(separator => startDate.split('-').reverse().join(separator))];
+    const prefix = /\bdal\s+([\d./-]{10})\s+in\s+terapia\s+$/iu.exec(body.slice(0, drugStart));
+    if (dates.some(date => date === prefix?.[1])) return true;
+    const dose = words(dosage);
     if (!dose.length || !dose.every((word, index) => tokens[afterDrug + index]?.text === word)) return false;
     const doseEnd = start + tokens[afterDrug + dose.length - 1].end;
-    if (/[;!?\n]/u.test(body.slice(drugStart, doseEnd))) return false;
-    const suffix = /^[ \t]+(dal[ \t]+|inizio(?:[ \t]*:[ \t]*|[ \t]+))(\d{2}\/\d{2}\/\d{4})\b/iu.exec(body.slice(doseEnd, doseEnd + 32));
-    return suffix?.[2] === date && (/^\s+inizio/iu.test(suffix[0]) || /^(?:(?:in )?terapia:?|(?:il paziente )?(?:non )?assume)?$/iu.test(before));
+    if (/[;!?]|\.(?=\s)/u.test(body.slice(drugStart, doseEnd))) return false;
+    const suffix = /^\s+(?:inizio(?:\s*:\s*|\s+)|(?:iniziat[oa]|avviat[oa])\s+il\s+|in\s+terapia\s+dal\s+)([\d./-]{10})\b/iu.exec(body.slice(doseEnd));
+    return dates.some(date => date === suffix?.[1]);
 }
 
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
     const tokens = preparedTokens(quoted);
-    const drug = words(values.drugName);
-    const afterDrug = contiguous(tokens.map(token => token.text), drug);
-    if (!drug.length || afterDrug < 0) return false;
+    const afterDrug = contiguous(tokens.map(token => token.text), words(values.drugName));
+    if (afterDrug <= 0) return false;
     const dose = words(values.dosage);
     const firstNumber = tokens.findIndex((token, index) => index >= afterDrug && token.numeric);
     if (values.dosage === DOSAGE_NOT_STATED) return firstNumber < 0;
