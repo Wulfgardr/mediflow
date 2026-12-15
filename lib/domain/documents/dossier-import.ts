@@ -1073,6 +1073,7 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         const value = (fact.values[field] ?? '').trim();
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
     }
+    if (fact.kind === 'therapy' && new Date(fact.values.startDate).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
         blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
     }
@@ -1100,7 +1101,7 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
     exemptions: readonly string[];
-    therapies: ReadonlyArray<{ id: string; drugName: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
+    therapies: ReadonlyArray<{ id: string; drugName: string; activePrinciple?: string | null; dosage: string; status: string; startDate?: string; endDate?: string }>;
     observations: ReadonlyArray<{ id: string; code?: string; display: string; value: string; unitCode?: string; observedAt?: string }>;
     entries: ReadonlyArray<{ id: string; dossierFactRef?: string }>;
     servicePrescriptions: ReadonlyArray<{ id: string; serviceName: string; prescribedAt?: string; requestReference?: string; priority?: string; clinicalQuestion?: string }>;
@@ -1200,10 +1201,11 @@ export function reconcileDossierFacts(
     return result;
 }
 
-function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords): DossierFactAssessment | null {
+type Presence = DossierFactAssessment & { status: 'already_present' | 'conflict' };
+export function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords): Presence | null {
     const v = fact.values;
-    const present = (detail: string): DossierFactAssessment => ({ status: 'already_present', detail, relatedFactRefs: [] });
-    const conflict = (detail: string): DossierFactAssessment => ({ status: 'conflict', detail, relatedFactRefs: [] });
+    const present = (detail: string): Presence => ({ status: 'already_present', detail, relatedFactRefs: [] });
+    const conflict = (detail: string): Presence => ({ status: 'conflict', detail, relatedFactRefs: [] });
     switch (fact.kind) {
         case 'diagnosis': {
             const match = current.diagnoses.find((diagnosis) => v.code
@@ -1214,7 +1216,8 @@ function currentPresence(fact: DossierFact, ref: string, current: DossierCurrent
         case 'exemption':
             return current.exemptions.some((code) => code.toUpperCase() === (v.code ?? '').toUpperCase()) ? present('Esenzione già in scheda.') : null;
         case 'therapy': {
-            const sameDrug = current.therapies.filter((therapy) => identityName(therapy.drugName) === identityName(v.drugName));
+            const sameDrug = current.therapies.filter(therapy => identityName(therapy.drugName) === identityName(v.drugName)
+                || identityName(therapy.activePrinciple || therapy.drugName) === identityName(v.activePrinciple || v.drugName));
             if (!sameDrug.length) return null;
             const identical = sameDrug.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
                 && sameDay(therapy.startDate, v.startDate) && sameDay(therapy.endDate, v.endDate));

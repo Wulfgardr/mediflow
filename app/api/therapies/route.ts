@@ -77,6 +77,7 @@ export async function POST(request: Request) {
         const parsedBody = parseApiBody(therapyCreateSchema, parsed.body);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
+        if (new Date(body.startDate).getTime() > new Date().setHours(23, 59, 59, 999)) return NextResponse.json({ error: 'La data di inizio non può essere futura.' }, { status: 400 });
         const normalizedStatus = body.status === undefined ? 'active' : parseTherapyStatus(body.status);
         if (body.status !== undefined && !normalizedStatus) {
             return NextResponse.json({ error: 'Invalid therapy status' }, { status: 400 });

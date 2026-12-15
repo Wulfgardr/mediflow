@@ -771,3 +771,9 @@ test('the therapy writer enforces every status pair and clears a completed date 
         }
     }
 });
+
+test('web therapy creation rejects a future start without writing', async () => {
+    const result = await capture('future-start', 'web', 'POST', { change: body => ({ ...body, startDate: '2099-09-01T00:00:00.000Z' }) });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.after, result.before);
+});
