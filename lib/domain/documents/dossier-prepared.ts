@@ -24,7 +24,7 @@ import { clinicalFactContext, clinicalSentence, clinicalTokens, contextReview, i
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { catalogObservationCode } from './dossier-sections';
 import { anchorTabularQuote } from './dossier-tabular-quote';
-import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
+import { sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
 import {
     DOSSIER_FACT_TARGET, dossierFactBlockers, dossierFactId, dossierServiceItems, latestAppliedOutcome, unitText,
@@ -533,9 +533,7 @@ export function preparedDocumentDate(source: PreparedSource, appDate: string | n
 
 /** Identità stabile del fatto: fonte, tipo, valori e citazione così come proposti, non i valori derivati. */
 function stableFactId(sha: string, item: PreparedFactInput): string {
-    const raw: Record<string, string> = item.kind === 'therapy'
-        ? { source: sha, drugName: identityName(item.values.drugName), dosage: normalizeDosage(item.values.dosage) }
-        : { ...item.values, quote: item.quote ?? '', source: sha };
+    const raw: Record<string, string> = { ...item.values, quote: item.quote ?? '', source: sha };
     return `p-${dossierFactId(item.kind, 0, 0, raw)}`;
 }
 
