@@ -117,12 +117,12 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const created = (code: string) => patients.find(patient => patient.taxCode === code);
         expect(created(P)).toBeTruthy();
         expect(created(Q)).toBeTruthy();
-        for (const [code, drug] of [[P, 'Ramipril'], [Q, 'Bisoprololo']] as const) {
+        for (const code of [P, Q]) {
             const id = String(created(code)!.id);
             const attachments = (await rows(page, 'attachments', id)).filter(row => row.patientId === id);
             expect(attachments).toHaveLength(1);
             const therapies = (await rows(page, 'therapies', id)).filter(row => row.patientId === id && !row.deletedAt);
-            expect(therapies.map(row => row.drugName)).toEqual([drug]);
+            expect(therapies).toEqual([]);
             const entries = (await rows(page, 'entries', id)).filter(row => row.patientId === id && !row.deletedAt);
             expect(entries.map(row => row.type)).toEqual(['exam']);
         }

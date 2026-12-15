@@ -127,8 +127,8 @@ test('WUL-926: counterexamples stay unverified and ineligible', () => {
     assert.deepEqual(
         result.facts.map((fact) => [fact.values.preparedCheck, fact.negated, preparedFactEligible(fact, new Set())]),
         [
-            ['verified', false, false],
-            ['verified', false, false],
+            ['verified', false, true],
+            ['verified', false, true],
             ['value_missing', false, false],
             ['value_missing', false, false],
             ['status_conflict', false, false],

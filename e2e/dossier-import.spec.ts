@@ -594,11 +594,19 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         await panel.getByTestId('dossier-bulk').click();
         await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 proposte accettate', { timeout: 60_000 });
         await expect(panel.getByTestId('dossier-bulk-result')).toContainText('1 resta da decidere');
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 scritture confermate');
+        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('2 scritture confermate');
         await expect(panel.getByTestId('dossier-gaps')).toHaveText(/Fatti da decidere/u);
         // Le proposte del parser dello stesso tipo restano visibili come sostituite, la voce col testo intero idem.
         await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:section"][data-decision="pending"]')).toHaveCount(0);
         await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
+        expect(await countOf(page, 'therapies', patientA)).toBe(0);
+        await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+        await expect(ramipril).toContainText('inizio 01/09/2026');
+        await ramipril.getByRole('button', { name: 'Usa il 01/09/2026 come inizio' }).click();
+        await expect(ramipril.getByLabel('Inizio')).toHaveValue('2026-09-01');
+        await document.getByRole('button', { name: 'Salva revisione' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
         expect(await countOf(page, 'entries', patientA)).toBe(1);
         expect(await countOf(page, 'therapies', patientB)).toBe(0);
@@ -701,6 +709,13 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         await page.screenshot({ path: testInfo.outputPath('wul-927-dopo-il-gesto.png') });
         await page.setViewportSize({ width: 1280, height: 720 });
 
+        expect(await countOf(page, 'therapies', patientId)).toBe(0);
+        const accepted = preparedRamipril.and(panel.locator('[data-decision="accepted"]'));
+        const owner = panel.getByTestId('dossier-document').filter({ has: page.locator('[data-kind="therapy"][data-origin="prepared"][data-decision="accepted"]') });
+        await accepted.getByLabel('Inizio').fill('2026-08-15');
+        await owner.getByRole('button', { name: 'Salva revisione' }).click();
+        await owner.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await expect(accepted.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientId)).toBe(1);
         expect(await countOf(page, 'entries', patientId)).toBe(2);
         const updatedAfter = await auditSubjects(page, 'attachment.updated');
@@ -900,6 +915,7 @@ type PreparedWriteScenario = {
     values: Record<string, string>;
     expected: Record<string, unknown>[];
     items?: string[];
+    awaitingStart?: boolean;
 };
 
 const therapyDose = { startDate: '2026-09-01', drugName: 'Farmaco Sintetico', status: 'active' };
@@ -926,9 +942,9 @@ const preparedWriteCases: {
         readSql: 'SELECT dosage, status FROM therapies WHERE patient_id = ? AND deleted_at IS NULL',
         cases: [
             { name: 'unità e orario documentati', source: therapySource, values: { ...therapyDose, dosage: '5 mg al mattino' },
-                expected: [{ dosage: '5 mg al mattino', status: 'active' }] },
+                awaitingStart: true, expected: [] },
             { name: 'inizio ignoto', source: 'In terapia Farmaco Sintetico 5 mg al mattino.',
-                values: { drugName: 'Farmaco Sintetico', dosage: '5 mg al mattino', status: 'active' }, expected: [] },
+                values: { drugName: 'Farmaco Sintetico', dosage: '5 mg al mattino', status: 'active' }, awaitingStart: true, expected: [] },
             { name: 'unità diversa', source: therapySource, values: { ...therapyDose, dosage: '5 g al mattino' }, expected: [] },
             { name: 'orario diverso', source: therapySource, values: { ...therapyDose, dosage: '5 mg alla sera' }, expected: [] },
             { name: 'numero diverso', source: therapySource, values: { ...therapyDose, dosage: '7 mg al mattino' }, expected: [] },
@@ -1008,7 +1024,7 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
                     await panel.getByRole('button', { name: 'Accetta il verificato e applica', exact: true }).click();
                     await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible({ timeout: 60_000 });
                     await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
-                    await expect.soft(fact, scenario.name).toHaveAttribute('data-decision', scenario.expected.length ? 'accepted' : 'pending');
+                    await expect.soft(fact, scenario.name).toHaveAttribute('data-decision', scenario.awaitingStart || scenario.expected.length ? 'accepted' : 'pending');
                     expect.soft(database.prepare(readSql).all(patientId), scenario.name).toEqual(scenario.expected);
                     if (scenario.items) {
                         const items = database.prepare('SELECT ordinal FROM service_prescription_items WHERE patient_id = ? ORDER BY ordinal')

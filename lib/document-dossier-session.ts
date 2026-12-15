@@ -853,7 +853,8 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
-        const checked = recheckPreparedWrittenFields(fact, text, units, record.facts);
+        if (fact.kind === 'therapy' && fact.values.startDate) fact = { ...fact, values: { ...fact.values, proposedStartDate: fact.values.startDate, startDate: '' } };
+        const checked = recheckPreparedWrittenFields(fact, text, units);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
     });
     return { ...record, facts };
@@ -1285,11 +1286,11 @@ async function applyPatientCode(
 }
 
 function eligible(record: DossierRecord, fact: DossierFact, exemptionCodes: ReadonlySet<string>, verifiedOnly = false): boolean {
+    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy)) return false;
     if (verifiedOnly && fact.values.proposedCode) return false;
     if (fact.decision !== 'accepted' || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
     const last = latestAppliedOutcome(record, fact.factId);
-    if (!last || (last.outcome !== 'applied' && last.outcome !== 'already_present')) return true;
-    return false;
+    return last?.outcome !== 'applied' && last?.outcome !== 'already_present';
 }
 
 /**
@@ -1346,7 +1347,7 @@ export async function applyDossierDocument(
             referencesByRecord.set(record, references);
         }
         return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
-            && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units, record.facts) === fact);
+            && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units) === fact);
     };
     const manualSection = async (fact: DossierFact) => {
         if (fact.origin !== 'parser:cda' || !fact.cdaEvidence || !ports.acquisition || ports.sessionSignal().aborted) return true;

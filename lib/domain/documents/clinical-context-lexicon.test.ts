@@ -9,7 +9,7 @@ const date = '2026-10-20';
 const now = new Date('2026-11-01T12:00:00Z');
 const fileName = 'visita-sintetica.txt';
 const exemptionCodes = new Set<string>();
-const dose = 'Ramipril 5 mg al mattino inizio 01/09/2026';
+const dose = 'Ramipril 5 mg al mattino';
 const a = 'Terapia: senza terapia in atto con ' + dose;
 const b = 'Terapia: ' + dose + ', assunto esclusivamente dalla moglie';
 const c = 'Terapie sospese:\n' + dose;
@@ -21,7 +21,7 @@ function documentInput(body: string) {
 }
 
 function therapy(quote = dose, extra: Record<string, string> = {}): PreparedFactInput {
-    return { kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate: '2026-09-01', subject: 'paziente', ...extra } };
+    return { kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg', status: 'active', subject: 'paziente', ...extra } };
 }
 
 function prepared(t: TestContext, body: string, proposal: PreparedFactInput, expected: boolean, codes = exemptionCodes) {
@@ -141,7 +141,7 @@ test('18 Non solo ma anche', t => {
     prepared(t, 'Assume non solo Atenololo ma anche ' + dose, therapy(), false);
 });
 test('19 Doppia negazione con conferma di assunzione', t => {
-    prepared(t, 'Non è vero che il paziente non assuma Ramipril 5 mg al mattino inizio 01/09/2026, ne conferma la regolare assunzione.', therapy(), false);
+    prepared(t, 'Non è vero che il paziente non assuma Ramipril 5 mg al mattino, ne conferma la regolare assunzione.', therapy(), false);
 });
 test('20 Nega familiarità per una diagnosi codificata', t => {
     icd(t, 'Nega familiarità per ICD-10 E11 diabete mellito', 'E11', false);
@@ -176,7 +176,7 @@ test('la sospensione si estende alla lista e termina a un titolo diverso', t => 
     assert.deepEqual(facts.map(fact => [fact.values.drugName, fact.values.status]), [['Atenololo', 'suspended'], ['Ramipril', 'suspended']]);
     assert.equal(medicationSections(body).length, 1);
     prepared(t, body, therapy(), false);
-    prepared(t, 'Terapie sospese:\nRamipril: 5 mg al mattino inizio 01/09/2026', therapy(), false);
+    prepared(t, 'Terapie sospese:\nRamipril: 5 mg al mattino', therapy(), false);
     prepared(t, 'Terapie sospese:\nAtenololo 50 mg\nAltre note:\n' + dose, therapy(), true);
 });
 
@@ -243,7 +243,7 @@ const diffTherapies: Array<[string, string, boolean, string?]> = [
 for (const [name, body, expected, quote] of diffTherapies) {
     test('Diff ' + name, t => {
         const facts = prepared(t, body, therapy(quote), expected);
-        assert.equal(facts.filter(f => f.evidence && f.values.drugName === 'Ramipril' && f.values.dosage === '5 mg al mattino'
+        assert.equal(facts.filter(f => f.evidence && f.values.drugName === 'Ramipril' && f.values.dosage === '5 mg'
             && f.values.status === 'active' && f.values.subject === 'paziente').length, 1);
     });
 }

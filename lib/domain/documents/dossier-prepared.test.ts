@@ -231,14 +231,14 @@ test('the document dates the observation, not the start of treatment', () => {
         assert.ok(item);
         assert.equal(item.values.startDate, '');
         assert.equal(item.values.status, 'active');
-        assert.equal(preparedFactEligible(item, new Set()), false);
+        assert.equal(preparedFactEligible(item, new Set()), true);
     }
     assert.equal(proposal('2026-09-01')?.values.startDate, '');
     const fact = ramipril(quote, { startDate: '2026-09-01' });
     const [original] = preparedOn(quote, [fact]);
     assert.ok(original);
     const saved = { ...original, values: { ...original.values, startDate: '2026-09-01', preparedCheck: 'verified' } };
-    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units).values.preparedCheck, 'value_missing');
+    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units).values.preparedCheck, 'verified');
     assert.equal(preparedOn('Dal 01/09/2026 in terapia Ramipril 5 mg 1 cp al mattino', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
     ])[0]?.values.startDate, '');
@@ -704,23 +704,24 @@ for (const change of ['Ridotta dose di', 'Aumentata dose di', 'Variazione della 
             const [fact] = preparedOn(text, [ramipril(passage, { startDate: '2026-09-01' })]);
             assert.ok(fact);
             assert.equal(fact.values.startDate, '');
-            assert.equal(preparedFactEligible(fact, new Set()), false);
+            assert.equal(fact.values.proposedStartDate, '2026-09-01');
         }
     });
 }
 
 for (const label of ['inizio: 01/09/2026', 'iniziato il 01/09/2026', 'iniziato\nil 01/09/2026', 'inizio: 01.09.2026',
     'inizio: 2026-09-01', 'avviata il 01-09-2026', 'in terapia dal 01/09/2026']) {
-    test(`an explicit therapy start is verified (${label})`, () => {
+    test(`an explicit therapy start remains a proposal (${label})`, () => {
         const quote = 'Ramipril 5 mg 1 cp al mattino';
         const [fact] = preparedOn(`${quote} ${label}`, [ramipril(quote, { startDate: '2026-09-01' })]);
         assert.ok(fact);
-        assert.equal(fact.values.startDate, '2026-09-01');
+        assert.equal(fact.values.startDate, '');
+        assert.equal(fact.values.proposedStartDate, '2026-09-01');
         assert.equal(fact.values.preparedCheck, 'verified');
     });
 }
 
-test('an unmatched quote cannot retain the proposed therapy start', () => {
+test('an unmatched quote has no confirmed therapy start', () => {
     const [fact] = preparedOn('Controllo periodico senza prescrizioni.', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
     ]);
@@ -742,7 +743,7 @@ for (const [prefix, dosage, suffix] of [
         const [fact] = preparedOn(prefix + quote + suffix, [ramipril(quote, { dosage, startDate: '2026-09-01' })]);
         assert.ok(fact);
         assert.equal(fact.values.startDate, '');
-        assert.equal(preparedFactEligible(fact, new Set()), false);
+        assert.equal(fact.values.proposedStartDate, '2026-09-01');
     });
 }
 
@@ -751,7 +752,8 @@ test('a line wrap before the dose preserves an explicit start', () => {
     const [fact] = preparedOn('Ramipril\n5 mg 1 cp al mattino inizio: 01/09/2026', [ramipril(quote, { startDate: '2026-09-01' })]);
     assert.ok(fact);
     assert.equal(fact.values.preparedCheck, 'verified');
-    assert.equal(fact.values.startDate, '2026-09-01');
+    assert.equal(fact.values.startDate, '');
+        assert.equal(fact.values.proposedStartDate, '2026-09-01');
 });
 
 test('a second extracted drug cannot become part of the first name', () => {
@@ -762,5 +764,5 @@ test('a second extracted drug cannot become part of the first name', () => {
     ]);
     assert.ok(fact);
     assert.equal(fact.values.startDate, '');
-    assert.equal(preparedFactEligible(fact, new Set()), false);
+    assert.equal(fact.values.proposedStartDate, '2026-09-01');
 });
