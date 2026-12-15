@@ -1619,3 +1619,30 @@ for (const documented of [true, false]) {
             [['2026-09-01', '2026-09-01'], ['2026-10-03', '']]);
     });
 }
+
+for (const label of ['Ramipril compresse', 'RamipriI', 'Triatec']) {
+    test(`reimporting only the dose after applying ${label} preserves the confirmed proposal`, async () => {
+        const dose = '5 mg 1 cp al mattino dal 01/09/2026';
+        const full = `${label} ${dose}`;
+        const text = letterText(CF_A, full);
+        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const acquire = async (quote: string) => {
+            const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'therapy', quote,
+                values: { drugName: 'Ramipril', dosage: morningDose, status: 'active', startDate: '2026-09-01' } }] }]);
+            const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+            assert.ok(group!.sources[0]!.facts.find(therapy)?.evidence);
+            await acquireDossierGroup(ports, { group: group!, patientId: 'pa', confirmed: true, ...live });
+        };
+        const therapy = (fact: DossierFact) => fact.kind === 'therapy' && fact.origin === 'prepared';
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        await acquire(full);
+        const { attachment } = await read();
+        const args = { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        await saveDossierReview(ports, { ...args, change: record => ({ ...record, facts: record.facts.map(item => therapy(item)
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: 'manual' } }, 'accepted') : item) }) });
+        await applyDossierDocument(ports, { ...args, expected: (await read()).attachment.currentness! });
+        assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 1);
+        await acquire(dose);
+        assert.deepEqual((await read()).record.facts.filter(therapy).map(item => item.values.startDate), ['2026-09-01']);
+    });
+}

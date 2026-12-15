@@ -525,18 +525,10 @@ function notFuture(value: string | null | undefined, now: Date): string | null {
 export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null, text: string | null, units: readonly DossierUnit[]): string {
     if (item.kind !== 'therapy') return `p-${dossierFactId(item.kind, 0, 0, { ...item.values, quote: item.quote ?? '', source: sha })}`;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
-    const name = words(item.values.drugName);
-    let offset = evidence?.start ?? 0;
-    if (text && unit && evidence && name.length) {
-        const tokens = preparedTokens(unitText(text, unit));
-        const first = tokens.findIndex(token => token.start >= evidence.start);
-        const matches = (i: number) => name.every((word, k) => tokens[i + k]?.text === word);
-        const inside = tokens.find((token, i) => i >= first && token.start < evidence.end && matches(i));
-        const adjacent = [first - name.length, tokens.findIndex(token => token.start >= evidence.end)].find(matches);
-        offset = inside?.start ?? tokens[adjacent ?? -1]?.start ?? offset;
-    }
-    return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, offset, {
-        source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }), drug: identityName(item.values.drugName),
+    const line = text && unit && evidence ? unitText(text, unit).slice(0, evidence.start).split(/\r\n?|\n/).length - 1 : 0;
+    return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, line, {
+        source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }),
+        drug: identityName(item.values.activePrinciple || item.values.drugName),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
 }
