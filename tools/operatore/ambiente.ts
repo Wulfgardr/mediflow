@@ -73,6 +73,7 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
     const cookies = new Map<string, { value: string; httpOnly: boolean }>();
     const prefisso = `mfop-${randomUUID().slice(0, 8)}`;
     let contatore = 0;
+    let sedeLettura = '';
     const nativo = globalThis.fetch.bind(globalThis);
 
     const fetchOperatore: typeof fetch = async (input, init) => {
@@ -82,7 +83,9 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
         const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
         const riservato = gestoRiservato(method, url.pathname);
         if (riservato) throw new GestoRiservatoAlMedico(riservato);
-        if (cookies.size) headers.set('cookie', [...cookies].map(([name, cookie]) => `${name}=${cookie.value}`).join('; '));
+        const inviati = new Map(cookies);
+        if (sedeLettura && method === 'GET' && url.pathname === '/api/patients') inviati.set('ambulatory_id', { value: encodeURIComponent(sedeLettura), httpOnly: false });
+        if (inviati.size) headers.set('cookie', [...inviati].map(([name, cookie]) => `${name}=${cookie.value}`).join('; '));
         headers.set('sec-fetch-site', 'same-origin');
         if (method !== 'GET' && method !== 'HEAD') headers.set('origin', origin);
         headers.set('x-request-id', `${prefisso}-${++contatore}`);
@@ -119,5 +122,5 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
         },
     });
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'MediFlow-Operatore', onLine: true }, configurable: true });
-    return { origin, richiestaPrefisso: prefisso, richieste: () => contatore };
+    return { origin, fissaSede(id: string) { sedeLettura = id; }, richiestaPrefisso: prefisso, richieste: () => contatore };
 }

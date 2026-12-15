@@ -23,18 +23,27 @@ const schema = z.strictObject({
     && p.cf.startsWith(tripla(p.cognome, false) + tripla(p.nome, true)));
 
 export function leggiAnagrafica(input: unknown, conCredenziali: boolean) {
-    const risultato = schema.safeParse(conCredenziali ? z.object({ paziente: z.unknown() }).safeParse(input).data?.paziente : input);
-    if (!risultato.success) throw new Error('Controlla anagrafica e fonti nel JSON di ingresso.');
+    const risultato = conCredenziali ? z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema }).safeParse(input)
+        : schema.transform(paziente => ({ paziente, segreto: undefined })).safeParse(input);
+    if (!risultato.success) throw new Error('Controlla anagrafica e fonti. Con --credenziali-stdin indica solo segreto e paziente, senza PIN di conferma.');
     return risultato.data;
 }
 
-export async function anagrafica(p: z.output<typeof schema>, crea: boolean) {
+export async function anagrafica(p: z.output<typeof schema>, crea: boolean, fissaSede: (id: string) => void) {
     const { db } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
+    const contesto = async () => {
+        const risposta = await fetch('/api/patients/create-context', { signal, cache: 'no-store' });
+        if (!risposta.ok) throw new Error('Sede non disponibile.');
+        return z.object({ version: z.literal(1), ambulatoryId: z.string().min(1), nonce: z.string(), expiresAt: z.int() }).parse(await risposta.json());
+    };
+    const sede = await contesto();
+    fissaSede(sede.ambulatoryId);
     const note = ['Fonti dell’anagrafica · documenti non allegati in questo inserimento', ...p.fonti.map(f =>
         `${f.portale} · ${f.riferimento} del ${f.data} (${f.lettura}, consultazione del ${f.consultazione})`)].join('\n');
     const leggi = async (verifica = false) => {
         const elenco = await db.patients.toArray({ signal, rejectAuthUnavailable: true });
+        if ((await contesto()).ambulatoryId !== sede.ambulatoryId) return false;
         signal.throwIfAborted();
         const stessaPersona = (r: Patient) => r.firstName.toUpperCase() === p.nome.toUpperCase()
             && r.lastName.toUpperCase() === p.cognome.toUpperCase() && r.birthDate?.toISOString().slice(0, 10) === p.nascita;
@@ -52,6 +61,7 @@ export async function anagrafica(p: z.output<typeof schema>, crea: boolean) {
     const id = crypto.randomUUID();
     const ora = new Date();
     return db.patients.add({ id, notes: note, firstName: p.nome, lastName: p.cognome, taxCode: p.cf, identifierType: 'cf',
-            birthDate: new Date(p.nascita), birthDatePrecision: 'exact', address: '', phone: '', createdAt: ora, updatedAt: ora })
+            birthDate: new Date(p.nascita), birthDatePrecision: 'exact', address: '', phone: '', createdAt: ora, updatedAt: ora },
+        { createContext: { ...sede, signal, isCurrent: () => !signal.aborted } })
         .then(() => leggi(true)).then(letto => letto === id ? 'creata' : 'incerta', () => 'incerta');
 }

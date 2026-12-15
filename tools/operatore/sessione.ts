@@ -5,7 +5,6 @@ import {
 import { deriveUnlockMaterial, openUnlockWrapping } from '@/lib/security/unlock-credential';
 import { unwrapMasterKeyVersioned } from '@/lib/security/security';
 import { confirmAgentUnlock } from '@/lib/security/agent-unlock-confirm';
-import type { Credenziali } from './credenziali';
 
 export class AccessoRifiutato extends Error {
     constructor(readonly codice: string, readonly stato: number) { super(`Accesso rifiutato (${codice || stato}).`); }
@@ -15,9 +14,7 @@ export class ServerNonRaggiungibile extends Error {
     constructor() { super('MediFlow non risponde su questo indirizzo.'); }
 }
 
-function base64(valore: string): Uint8Array {
-    return Uint8Array.from(atob(valore), carattere => carattere.charCodeAt(0));
-}
+const base64 = (valore: string) => Uint8Array.from(atob(valore), carattere => carattere.charCodeAt(0));
 
 async function chiaveResidente(transitoria: CryptoKey): Promise<CryptoKey> {
     const bytes = new Uint8Array(await crypto.subtle.exportKey('raw', transitoria));
@@ -25,7 +22,7 @@ async function chiaveResidente(transitoria: CryptoKey): Promise<CryptoKey> {
     finally { bytes.fill(0); }
 }
 
-export async function accedi(credenziali: Credenziali) {
+export async function accedi(segreto: string) {
     installArchiveGenerationTransport();
     let controllo;
     try { controllo = await checkAuthHealthRequest({ fresh: true }); }
@@ -35,8 +32,8 @@ export async function accedi(credenziali: Credenziali) {
     const unlock = readUnlockParameters(controllo.payload.unlock);
     if (!unlock) throw new AccessoRifiutato('SBLOCCO_SCONOSCIUTO', 409);
 
-    const materiale = unlock.credential === 'passphrase' ? await deriveUnlockMaterial(credenziali.segreto, base64(unlock.salt)) : null;
-    const risposta = materiale ? await loginWithVerifierRequest(materiale.verifier) : await loginWithPinRequest(credenziali.segreto);
+    const materiale = unlock.credential === 'passphrase' ? await deriveUnlockMaterial(segreto, base64(unlock.salt)) : null;
+    const risposta = materiale ? await loginWithVerifierRequest(materiale.verifier) : await loginWithPinRequest(segreto);
     const dati = risposta.payload as Record<string, unknown> | null;
     if (!risposta.response.ok || risposta.controlState !== 'accepted') {
         throw new AccessoRifiutato(typeof dati?.code === 'string' ? dati.code : '', risposta.response.status);
@@ -46,10 +43,10 @@ export async function accedi(credenziali: Credenziali) {
     const sale = typeof dati.salt === 'string' ? base64(dati.salt) : Uint8Array.from(Array.isArray(dati.salt) ? dati.salt as number[] : []);
     const chiave = materiale
         ? await chiaveResidente(await openUnlockWrapping(dati.encryptedMasterKey, materiale.kek))
-        : await unwrapMasterKeyVersioned(dati.encryptedMasterKey, credenziali.segreto, sale);
+        : await unwrapMasterKeyVersioned(dati.encryptedMasterKey, segreto, sale);
     const agentiRinnovati = typeof dati.agentUnlockTicket === 'string' ? await confirmAgentUnlock({ ticket: dati.agentUnlockTicket }) : null;
     db.setKey(chiave);
-    return { utente: { id: dati.id, role: dati.role }, archivio: dati.archiveGeneration, agentiRinnovati, pin: credenziali.pin };
+    return { utente: { id: dati.id, role: dati.role }, archivio: dati.archiveGeneration, agentiRinnovati };
 }
 
 export async function chiudiSessione(): Promise<void> {

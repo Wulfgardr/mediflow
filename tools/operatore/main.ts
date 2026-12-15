@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { anagrafica, leggiAnagrafica } from './anagrafica';
 import { installaAmbienteOperatore } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
 import {
@@ -53,13 +54,13 @@ async function main(argv: string[]): Promise<number> {
     }
     const daStdin = configurazione || Boolean(values['credenziali-stdin']);
     const dati = daStdin || comando === 'anagrafica' ? await leggiIngresso() : null;
-    const ingresso = comando === 'anagrafica' ? (await import('./anagrafica')).leggiAnagrafica(dati, daStdin) : null;
-    const credenziali = daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
-    installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
+    const ingresso = comando === 'anagrafica' ? leggiAnagrafica(dati, daStdin) : null;
+    const credenziali = ingresso?.segreto ? ingresso : daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
+    const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
     const { accedi, chiudiSessione, AccessoRifiutato } = await import('./sessione');
 
     let sessione;
-    try { sessione = await accedi(credenziali); }
+    try { sessione = await accedi(credenziali.segreto); }
     catch (error) {
         if (error instanceof AccessoRifiutato && [400, 401, 403, 423, 429].includes(error.stato)) {
             if (!configurazione) fermo.imposta(error.message);
@@ -77,8 +78,7 @@ async function main(argv: string[]): Promise<number> {
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
         if (ingresso) {
-            const { anagrafica } = await import('./anagrafica');
-            const scheda = await anagrafica(ingresso, Boolean(values.crea)).catch(() => 'da verificare');
+            const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea), ambiente.fissaSede).catch(() => 'da verificare');
             stampa({ scheda });
             return scheda === 'incerta' || scheda === 'da verificare' ? 4 : 0;
         }
@@ -86,7 +86,7 @@ async function main(argv: string[]): Promise<number> {
             if (!values.cartella) { avviso('Serve --cartella.'); return 2; }
             const { importaDossier } = await import('./dossier');
             const riepilogo = await importaDossier({
-                cartella: values.cartella, estrazione: values.estrazione ?? null, pin: sessione.pin,
+                cartella: values.cartella, estrazione: values.estrazione ?? null, pin: validaCredenziali(credenziali).pin,
                 creaSchede: !values['senza-creare'] && !values['senza-applicare'], applica: !values['senza-applicare'], avanzamento: avviso,
             });
             const { esiti, ...aggregati } = riepilogo;

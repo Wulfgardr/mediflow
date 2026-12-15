@@ -61,7 +61,7 @@ async function scriviPortachiavi(comandi: string[]): Promise<void> {
     });
 }
 
-export async function salvaCredenzialiNelPortachiavi(credenziali: Credenziali): Promise<void> {
+export async function salvaCredenzialiNelPortachiavi(credenziali: unknown): Promise<void> {
     if (process.platform !== 'darwin') throw new Error('Il Portachiavi è disponibile solo su macOS.');
     const valide = validaCredenziali(credenziali);
     await scriviPortachiavi(Object.entries(VOCI).map(([campo, account]) =>
