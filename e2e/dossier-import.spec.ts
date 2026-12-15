@@ -418,6 +418,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(ramipril.getByLabel('Posologia')).toHaveValue('5 mg 1 cp al mattino');
         await expect(ramipril.getByLabel('Stato')).toHaveValue('completed');
         await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+        await expect(ramipril.getByText('Inizio non indicato · Riscontro del 02/02/2025')).toBeVisible();
         const aid = letter.locator('[data-testid="dossier-fact"][data-kind="prosthetic"]');
         await expect(aid.getByLabel('Codice ISO (solo se scritto)')).toHaveValue('12.06.06');
 
