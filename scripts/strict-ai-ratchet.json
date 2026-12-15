@@ -537,7 +537,7 @@
   },
   "components/drug-autocomplete.tsx": {
     "no-misused-promises": 1,
-    "no-unchecked-indexed-access": 2,
+    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "components/entry-surface/draft-elements.tsx": {
@@ -551,7 +551,6 @@
   },
   "components/exemption-selector.tsx": {
     "no-misused-promises": 1,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 3
   },
   "components/first-visit-recorder.tsx": {
@@ -580,7 +579,6 @@
   "components/icd-autocomplete.tsx": {
     "eslint-disable-without-reason": 1,
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 2
   },
   "components/intelligent-host-checkup-action.test.ts": {
@@ -641,7 +639,7 @@
     "type-assertion": 1
   },
   "components/kree8/kree8-clinical-cockpit.tsx": {
-    "exact-optional-property-types": 8,
+    "exact-optional-property-types": 7,
     "type-assertion": 4
   },
   "components/kree8/kree8-command-center.tsx": {
@@ -3139,7 +3137,7 @@
     "eslint-disable-without-reason": 5,
     "exact-optional-property-types": 9,
     "no-explicit-any": 7,
-    "no-unchecked-indexed-access": 3,
+    "no-unchecked-indexed-access": 2,
     "type-assertion": 14
   },
   "lib/desktop-chat/card.test.ts": {
@@ -4230,7 +4228,7 @@
   "lib/patient-bulk-import.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 4,
+    "no-unchecked-indexed-access": 3,
     "type-assertion": 6
   },
   "lib/patient-cascade.test.ts": {
@@ -4277,7 +4275,7 @@
     "catch-discards-error": 4,
     "empty-catch": 1,
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/patient-document-create-command.test.ts": {
     "exact-optional-property-types": 2,
@@ -4545,10 +4543,8 @@
     "type-assertion": 1
   },
   "lib/patient-workspace.ts": {
-    "catch-discards-error": 1,
     "exact-optional-property-types": 1,
-    "switch-default-over-union": 1,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/patient-write-normalization.ts": {
     "exact-optional-property-types": 1,
@@ -6887,7 +6883,7 @@
     "type-assertion": 3
   },
   "tools/operatore/sessione.ts": {
-    "catch-discards-error": 2,
+    "catch-discards-error": 1,
     "type-assertion": 2
   },
   "visual-qualification/flows.spec.ts": {
