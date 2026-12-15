@@ -1,7 +1,7 @@
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
-    currentPresence, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
+    currentPresence, decideByPhysician, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
     patientNameWords, resolveDossierText, splitDossierUnits, validIsoDate, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
@@ -794,7 +794,7 @@ async function verifyReadback(
     stored?.fill(0);
     const now = ports.now().toISOString();
     // Un dossier già acquisito riceve le nuove proposte preparate da decidere; quelle note restano come sono.
-    const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy'
+    const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy' && fact.evidence
         ? stableFactId(read.record.source.sha256, fact, fact.evidence) : fact.factId;
     const known = new Set(read.record.facts.flatMap(fact => [fact.factId, proposalKey(fact)]));
     let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))).map(incomingFact) : [];
@@ -848,8 +848,13 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
+function withoutRecordId({ recordId, ...proposal }: DossierFact) {
+    void recordId;
+    return proposal;
+}
+
 const incomingFact = (fact: DossierFact): DossierFact => fact.kind === 'therapy'
-    ? clearDraftStart({ ...fact, decision: 'pending', decidedBy: undefined, recordId: undefined }) : fact;
+    ? clearDraftStart(decideByPhysician(withoutRecordId(fact), 'pending')) : fact;
 
 function clearDraftStart(fact: DossierFact): DossierFact {
     const values: DossierFact['values'] = { ...fact.values, startDate: '' };
@@ -858,7 +863,7 @@ function clearDraftStart(fact: DossierFact): DossierFact {
     return { ...fact, values };
 }
 
-const therapyFingerprint = (fact: DossierFact) => dossierFactFingerprint({ ...fact, recordId: undefined });
+const therapyFingerprint = (fact: DossierFact) => dossierFactFingerprint(withoutRecordId(fact));
 const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTherapies?.[fact.factId] === therapyFingerprint(fact);
 
 function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
