@@ -883,7 +883,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 <tbody>{draft.facts.filter(visibleFact).map((fact) => {
                     const assessment = view.assessments.get(dossierFactRef(document.attachment.id, fact.factId));
                     const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes, askPhysician: ['startDate'] });
-                    if (fact.kind === 'therapy' && !fact.values.startDate) blockers.push('Per applicare la terapia alla scheda, indica la data di inizio.');
+                    const missingStart = fact.kind === 'therapy' && !fact.values.startDate;
+                    if (missingStart) blockers.push('Per applicare la terapia alla scheda, indica la data di inizio.');
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
                     const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
@@ -894,7 +895,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
-                    const proposal = fact.kind === 'therapy' ? fact.values.proposedStartDate : undefined;
+                    const proposal = missingStart ? fact.values.proposedStartDate : undefined;
                     const dateLabel = proposal?.split('-').reverse().join('/');
                     const context = proposal && canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
                     const hasDate = context.includes(proposal ?? '') || context.replace(/[.-]/gu, '/').includes(dateLabel);
@@ -913,8 +914,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
-                                {fact.kind === 'therapy' && !fact.values.startDate ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
-                                {proposal && !fact.values.startDate ? <>
+                                {missingStart ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
+                                {proposal ? <>
                                     <small className="type-meta">{hasDate ? <PrivacyBlur>{context}</PrivacyBlur> : 'Data proposta senza riscontro nel passaggio.'}</small>
                                     <button type="button" className="mf-button-secondary" disabled={locked} onClick={() => changeField('startDate', proposal)}>Usa il {dateLabel} come inizio</button>
                                 </> : null}
