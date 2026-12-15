@@ -787,3 +787,12 @@ test('direct Web creation refuses Dossier proposals without writing', async () =
         assert.deepEqual(result.after, result.before);
     }
 });
+
+test('direct Web creation rejects a legacy Dossier header alone', async () => {
+    const result = await capture('legacy-header', 'web', 'POST', {
+        headers: { 'X-Dossier-Starts': JSON.stringify([[0, 13, '2026-09-01']]) },
+        change: body => ({ ...body, drugName: 'Ramipril', dosage: '5 mg', startDate: '2026-09-01T00:00:00.000Z' }),
+    });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.after, result.before);
+});

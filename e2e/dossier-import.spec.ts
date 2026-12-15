@@ -595,6 +595,9 @@ for (const [scenario, lines] of [
         await expect(mark).toBeInViewport();
         if (scenario === 'sospensione') {
             await expect(ramipril.getByLabel('Decisione')).toHaveValue('pending');
+            await ramipril.getByLabel('Inizio').fill('2026-08-14');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+            await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
             await ramipril.getByLabel('Decisione').selectOption('accepted');
         } else {
             await panel.getByTestId('dossier-bulk-summaries').check();

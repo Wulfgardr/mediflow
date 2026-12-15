@@ -1512,7 +1512,7 @@ test('an older automatic decision cannot apply its start date or replace an exis
     assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')), [['therapies:prior', existing]]);
 });
 
-for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', 'pending'] as const) {
+for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'reimport', 'pending'] as const) {
     test(`therapy start review: ${scenario}`, async () => {
         const text = letterText(CF_A);
         const { ports, files, records } = setup([['lettera.pdf', text]]);
@@ -1540,10 +1540,12 @@ for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', '
         else if (scenario !== 'legacy') await save();
         if (scenario === 'pending') {
             const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
-            assert.deepEqual([values.startDate, values.proposedStartDate], [startDate, '2026-09-01']);
+            await assert.rejects(saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
+                facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician(item, 'accepted') : item) }) }), /inizio/);
+            assert.deepEqual([values.startDate, values.proposedStartDate], ['', '2026-09-01']);
         }
-        const prior = { id: 'prior', patientId: 'pa', drugName: scenario === 'active' ? 'Farmaco sintetico' : 'Ramipril', activePrinciple: ' RÁMIPRIL ', dosage: morningDose, status: 'active', startDate: '2026-08-15' };
-        const existing = scenario === 'active' || scenario === 'identical';
+        const prior = { id: 'prior', patientId: 'pa', drugName: scenario === 'active' ? 'Farmaco sintetico' : 'Ramipril', activePrinciple: ' RÁMIPRIL ', dosage: morningDose, status: scenario === 'suspended' ? 'suspended' : 'active', startDate: '2026-08-15' };
+        const existing = scenario === 'active' || scenario === 'identical' || scenario === 'suspended';
         if (existing) records.set('therapies:prior', { ...prior });
         const result = await applyDossierDocument(ports, await args());
         const therapies = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value);
@@ -1556,7 +1558,7 @@ for (const scenario of ['future', 'active', 'identical', 'legacy', 'reimport', '
         } else {
             assert.deepEqual(therapies, existing ? [prior] : []);
             if (scenario === 'identical') assert.equal(result.outcomes[0]?.outcome, 'already_present');
-            if (scenario === 'active') assert.equal(result.outcomes[0]?.outcome, 'conflict');
+            if (scenario === 'active' || scenario === 'suspended') assert.equal(result.outcomes[0]?.outcome, 'conflict');
             if (scenario === 'legacy') assert.equal((await read()).record.facts.find(item => item.factId === target.factId)?.values.startDate, '');
         }
     });

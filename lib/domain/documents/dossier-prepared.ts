@@ -25,7 +25,7 @@ import { clinicalFactContext, clinicalSentence, clinicalTokens, contextReview, i
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { catalogObservationCode } from './dossier-sections';
 import { anchorTabularQuote } from './dossier-tabular-quote';
-import { sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
+import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
 import {
     DOSSIER_FACT_TARGET, dossierFactBlockers, dossierFactId, dossierServiceItems, latestAppliedOutcome, unitText,
@@ -528,7 +528,11 @@ export function preparedDocumentDate(source: PreparedSource, appDate: string | n
 }
 
 /** Identità stabile del fatto: fonte, tipo, valori e citazione così come proposti, non i valori derivati. */
-function stableFactId(sha: string, item: PreparedFactInput): string {
+function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null): string {
+    if (item.kind === 'therapy') return `p-${dossierFactId(item.kind, 0, 0, {
+        source: sha, passage: JSON.stringify(evidence ?? item.quote ?? ''), drug: identityName(item.values.drugName),
+        dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
+    })}`;
     const raw: Record<string, string> = { ...item.values, quote: item.quote ?? '', source: sha };
     return `p-${dossierFactId(item.kind, 0, 0, raw)}`;
 }
@@ -551,9 +555,6 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
     const representedParserFacts = new Set<string>();
     const uncoded = new Set<string>();
     for (const item of source.facts) {
-        const factId = stableFactId(source.sha256, item);
-        if (ids.has(factId)) continue;
-        ids.add(factId);
         const values: Record<string, string> = { ...item.values };
         if (structuredContextApplies(item.kind)) {
             delete values.contextReview;
@@ -680,6 +681,9 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         if (factNotes.length) values.preparedNotes = factNotes.join(' ');
         if (!(RECHECKED_KINDS.has(item.kind) && check === 'value_missing')
             && codedParser.some((fact) => fact.kind === item.kind && sameIdentity(fact, values))) continue;
+        const factId = stableFactId(source.sha256, item, evidence);
+        if (ids.has(factId)) continue;
+        ids.add(factId);
         facts.push({ factId, kind: item.kind, origin: 'prepared', evidence, negated, values, decision: 'pending' });
     }
     if (uncoded.size) notes.push(`Esami senza codice LOINC: ${[...uncoded].join(', ')}.`);
