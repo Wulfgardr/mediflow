@@ -991,7 +991,7 @@ export async function saveDossierReview(
             || before?.cdaEvidence && (before.origin !== fact.origin || JSON.stringify(before.evidence) !== JSON.stringify(fact.evidence))) {
             throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
         }
-        if (fact.kind === 'therapy' && fact.values.startDate !== before?.values.startDate) fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate };
+        if (fact.kind === 'therapy' && fact.values.startDate !== before?.values.startDate) fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate ?? '' };
         if (!before || JSON.stringify(before) === JSON.stringify(fact)) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
         const applied = latestAppliedOutcome(current.record, fact.factId);
