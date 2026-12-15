@@ -1030,7 +1030,7 @@ export function createManualDossierFact(kind: DossierFactKind, values: DossierFa
 // ---------------------------------------------------------------------------
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
-export function validIsoDate(value: string | undefined): boolean {
+export function validIsoDate(value: string | undefined): value is string {
     if (!value || !ISO_DATE.test(value)) return false;
     const [y, m, d] = value.split('-');
     return isoDate(d, m, y) === value;
