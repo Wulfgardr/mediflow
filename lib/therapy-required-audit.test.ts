@@ -822,7 +822,9 @@ for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
         const confirm = async () => {
             const review = await post({ dossierReview: true });
             assert.equal(review.status, 200);
-            return (await review.json()).id as string;
+            const { id } = await review.json();
+            assert.match(id, /^dossier-/);
+            return id;
         };
         if (scenario === 'ordinary') {
             assert.equal((await post()).status, 201);
