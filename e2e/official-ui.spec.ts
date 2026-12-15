@@ -31,6 +31,7 @@ const section = async (id: string) => {
 const noComparison = async (target = page) => {
   await expect(target.locator('html')).not.toHaveAttribute('data-runtime-twin');
   await expect(target.getByTestId('runtime-twin-toolbar')).toHaveCount(0);
+  await expect(target.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
   await expect(target.getByRole('button', { name: 'Originale', exact: true })).toHaveCount(0);
   await expect(target.locator('body')).not.toContainText(/Runtime Twin|Prototipo 0\.8\.6/);
   await expect(target.locator('nextjs-error-overlay')).toHaveCount(0);
@@ -303,6 +304,8 @@ test('both layouts reload and reflow at desktop, phone, narrow and short viewpor
 test('unavailable preference storage is transient and ordinary lock clears open records', async () => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await openUnlockedDocument(page, '/settings/aspetto', pin);
+  await page.getByRole('radio', { name: 'Barra superiore', exact: true }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-twin-composition', 'stream');
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key: string, value: string) {

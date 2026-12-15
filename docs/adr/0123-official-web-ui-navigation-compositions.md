@@ -80,3 +80,9 @@ non attesta PR, release, parity completa o verifica su tutte le piattaforme.
 Gli script del gemello sintetico 0.8.6 sono rimossi dall’albero corrente e
 restano nello storico Git e nel tag v0.9.0. Le disposizioni della UI di
 prodotto e il flag di confronto restano nel perimetro della decisione originale.
+
+## Emendamento del 15 dicembre 2026
+
+Si ritira il confronto grafico con «Originale». Punto d’inchiostro resta
+l’unico design. Le composizioni Diario (`stream`, predefinita) e Postazione
+(`workbench`) restano selezionabili e sincronizzate tra schede del browser.

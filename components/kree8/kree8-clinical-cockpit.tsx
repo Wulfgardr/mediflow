@@ -11,7 +11,6 @@ import dynamic from 'next/dynamic';
 import { Suspense, type FocusEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { useRuntimeWorkspaceArea, useRuntimeWorkspaceCommand } from '@/components/runtime-twin-workspace';
 import { CircleHelp, X } from 'lucide-react';
 
@@ -249,7 +248,6 @@ export function Kree8ClinicalCockpit({
   initialPatientId,
   operatorName: operatorNameProp,
 }: Kree8ClinicalCockpitProps) {
-  const { proposal } = useRuntimeTwinDesign();
   const router = useRouter();
   const isReview = surface === 'review';
   const territorialPacks = useTerritorialPacks();
@@ -298,7 +296,7 @@ export function Kree8ClinicalCockpit({
 
   useEffect(() => {
     if (!isReview && initialPatientId) setSelectedPatientId(initialPatientId);
-  }, [initialPatientId, isReview, proposal]);
+  }, [initialPatientId, isReview]);
 
   /* only an explicit command writes the URL. Deriving a default or
      filtered selection from a late read must not cancel a pending Next link.
@@ -318,14 +316,14 @@ export function Kree8ClinicalCockpit({
   /* ogni CTA interna termina sul titolo semantico della nuova area.
      La ricerca conserva invece il proprio target di focus dedicato. */
   const openArea = useCallback((nextArea: AreaId, focusDestination = true) => {
-    if (isReview || window.location.pathname !== '/' || (proposal && nextArea === 'scheda')) {
+    if (isReview || window.location.pathname !== '/' || (nextArea === 'scheda')) {
       setLocalArea(nextArea);
     } else {
       setLocalArea(null);
       updateLocation({ area: nextArea });
     }
     if (focusDestination && nextArea === area) setAreaFocusRequest(current => current + 1);
-  }, [area, isReview, proposal, updateLocation]);
+  }, [area, isReview, updateLocation]);
 
   const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
     if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
@@ -389,7 +387,6 @@ export function Kree8ClinicalCockpit({
     window.addEventListener('keydown', handleGlobalCommand);
     return () => window.removeEventListener('keydown', handleGlobalCommand);
   }, []);
-
 
   const {
     data: patientSnapshot,
@@ -456,13 +453,12 @@ export function Kree8ClinicalCockpit({
 
   const folderPatientId = selectedPatientId ?? selectedPatient?.id;
   const liveSchedaHref = isReview || area !== 'scheda' ? null
-    : proposal && folderPatientId ? `/patients/${folderPatientId}/modules#quadro`
+    : folderPatientId ? `/patients/${folderPatientId}/modules#quadro`
       : selectedPatient?.modulesHref ?? null;
   useEffect(() => {
     if (!liveSchedaHref) return;
-    if (proposal) router.push(liveSchedaHref);
-    else router.replace(liveSchedaHref);
-  }, [liveSchedaHref, proposal, router]);
+    router.push(liveSchedaHref);
+  }, [liveSchedaHref, router]);
   function sectionRead(rows: unknown[] | undefined, loading: boolean, error: unknown, retain?: boolean) {
     const pending = livePatientLoading || loading;
     const failed = Boolean(livePatientError || error);
@@ -531,7 +527,7 @@ export function Kree8ClinicalCockpit({
         ? String(diaryState.activeCount)
         : '…';
 
-  const recordPage = proposal && isRecordPageArea(area, isReview, territorialHandoff);
+  const recordPage = isRecordPageArea(area, isReview, territorialHandoff);
   const commandTrigger = recordPage ? (
     <button
       type="button"

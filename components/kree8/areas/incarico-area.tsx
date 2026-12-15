@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
 import { beginPatientOpening } from '@/lib/patient-opening';
 import { useRouter } from 'next/navigation';
-import { createPortal } from 'react-dom';
 import {
   CalendarClock,
   Ellipsis,
@@ -32,7 +31,6 @@ import { nextVirtualRowIndex, type VirtualListNavigationKey } from '@/lib/kree8-
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import patientStyles from '../kree8-clinical-cockpit-patient-inbox.module.css';
 import { useDirectoryReturn } from '@/components/runtime-twin-workspace';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -46,9 +44,7 @@ const STATUS_PILL: Record<SemanticSignal, string> = {
   plum: surface.pillProposal,
 };
 
-
 /* ───────────────────────── Pazienti in carico ───────────────────────── */
-
 
 function WorklistTodo({ todos, patientId }: { todos: WorklistTodos; patientId: string }) {
   const item = todos.status === 'ready' ? todos.byPatient.get(patientId) : undefined;
@@ -90,7 +86,6 @@ function IncaricoArea({
   commandTrigger?: ReactNode;
 }) {
   const router = useRouter();
-  const { proposal } = useRuntimeTwinDesign();
   const directoryReturn = useDirectoryReturn();
   const [scope, setScope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
@@ -99,12 +94,7 @@ function IncaricoArea({
     if (directoryReturn) directoryReturn.current = { patientId, query, scope, list, restore: true };
   };
   const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); if (!isReview) beginPatientOpening(patient.id); router.push(patient.modulesHref); };
-  const [isActionsOpen, setIsActionsOpen] = useState(false);
-  const [actionsMenuPosition, setActionsMenuPosition] = useState<{ left: number; top: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const attachSearchInput = useCallback((input: HTMLInputElement | null) => {
     searchInputRef.current = input;
     if (input && window.location.hash === '#ricerca-pazienti') input.focus();
@@ -116,7 +106,6 @@ function IncaricoArea({
     searchInputRef.current?.focus();
     searchInputRef.current?.select();
   }, [searchFocusSignal]);
-
 
   const scopedPatients = useMemo(
     () =>
@@ -141,77 +130,8 @@ function IncaricoArea({
      the cockpit still retains an archived/nonmatching patient. Keep actions
      and the visible record aligned in the proposal. This changes view state. */
   useEffect(() => {
-    if (proposal && selected && selected.id !== selectedPatientId) onAlignPatient(selected.id);
-  }, [proposal, selected, selectedPatientId, onAlignPatient]);
-
-  /* WUL-560 L6A: the disclosure owns focus and closes when its patient
-     context changes. The four existing actions keep their original handlers. */
-  useEffect(() => {
-    setIsActionsOpen(false);
-  }, [selected?.id]);
-
-  useLayoutEffect(() => {
-    if (!isActionsOpen) return;
-    const positionMenu = () => {
-      const trigger = actionsTriggerRef.current?.getBoundingClientRect();
-      const menu = actionsMenuRef.current;
-      if (!trigger || !menu) return;
-      const margin = 8;
-      const gap = 8;
-      const below = trigger.bottom + gap;
-      const above = trigger.top - gap - menu.offsetHeight;
-      const top = below + menu.offsetHeight <= innerHeight - margin
-        ? below
-        : above >= margin && above + menu.offsetHeight <= innerHeight - margin ? above : Math.max(margin, innerHeight - margin - menu.offsetHeight);
-      const left = Math.min(Math.max(margin, trigger.right - menu.offsetWidth), innerWidth - margin - menu.offsetWidth);
-      setActionsMenuPosition({ left, top });
-    };
-    positionMenu();
-    window.addEventListener('resize', positionMenu);
-    window.addEventListener('scroll', positionMenu, true);
-    return () => {
-      window.removeEventListener('resize', positionMenu);
-      window.removeEventListener('scroll', positionMenu, true);
-    };
-  }, [isActionsOpen]);
-
-  useEffect(() => {
-    if (!isActionsOpen) return;
-    const firstItem = actionsMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-    window.requestAnimationFrame(() => firstItem?.focus());
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !actionsRef.current?.contains(event.target) && !actionsMenuRef.current?.contains(event.target)) {
-        setIsActionsOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setIsActionsOpen(false);
-      window.requestAnimationFrame(() => actionsTriggerRef.current?.focus());
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isActionsOpen]);
-
-  const handleActionMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const currentIndex = items.findIndex((item) => item === document.activeElement);
-    const lastIndex = items.length - 1;
-    let nextIndex: number | null = null;
-    if (event.key === 'ArrowDown') nextIndex = currentIndex >= lastIndex ? 0 : currentIndex + 1;
-    else if (event.key === 'ArrowUp') nextIndex = currentIndex <= 0 ? lastIndex : currentIndex - 1;
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = lastIndex;
-    if (nextIndex === null) return;
-    event.preventDefault();
-    items[nextIndex]?.focus();
-  };
+    if (selected && selected.id !== selectedPatientId) onAlignPatient(selected.id);
+  }, [selected, selectedPatientId, onAlignPatient]);
 
   const overflowActions: Array<{ href?: string; icon: ReactNode; label: string; run?: () => void }> = selected ? [
     { label: 'Quadro', icon: <FileSearch size={14} aria-hidden="true" />, run: () => onOpenArea('scheda') },
@@ -235,7 +155,7 @@ function IncaricoArea({
     estimateSize: () => 40,
     overscan: 8,
   });
-  useEffect(() => { patientRowVirtualizer.measure(); }, [proposal, patientRowVirtualizer]);
+  useEffect(() => { patientRowVirtualizer.measure(); }, [patientRowVirtualizer]);
 
   /* il focus segue l'indice completo, non il sottoinsieme DOM prodotto
      dalla virtualizzazione. Dopo lo scroll attende il nuovo render e porta il
@@ -305,7 +225,7 @@ function IncaricoArea({
       pageSize: Math.max(1, Math.floor(viewportHeight / 40)),
     });
     if (index !== null) focusRowAtIndex(index);
-  }, [currentRowIndex, focusRowAtIndex, proposal, visible.length]);
+  }, [currentRowIndex, focusRowAtIndex, visible.length]);
 
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const navigationKeys: VirtualListNavigationKey[] = [
@@ -357,7 +277,7 @@ function IncaricoArea({
     <div className={classNames(surface.page, patientStyles.directory)} data-record-page onClickCapture={event => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (selected && anchor?.getAttribute('href')?.startsWith(`/patients/${selected.id}/`)) rememberRow(selected.id);
-    }} data-patient-directory={proposal ? 'proposal' : undefined}>
+    }} data-patient-directory="proposal">
       <PageHeader title="Pazienti" actions={<><PatientSheetMenu label="Importa" trigger={props => <button {...props} className="mf-button-secondary"><Import size={16} aria-hidden />Importa</button>}>
         <Link prefetch={false} href="/patients/import" role="menuitem" tabIndex={-1} className="mf-popover-row">Elenco CSV</Link><Link prefetch={false} href="/patients/import/dossier" role="menuitem" tabIndex={-1} className="mf-popover-row">Documenti da cartella</Link>
       </PatientSheetMenu><Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link></>} />
@@ -455,7 +375,7 @@ function IncaricoArea({
                             patientStyles.patientRow,
                             isSelected && patientStyles.patientRowSelected,
                           )}
-                          onClick={() => { onSelectPatient(p.id); if (proposal && window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
+                          onClick={() => { onSelectPatient(p.id); if (window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
                           onDoubleClick={() => { if (!isReview) openRecord(p); }}
                           role="option"
                           aria-selected={isSelected}
@@ -500,49 +420,21 @@ function IncaricoArea({
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
               </Link>
-              <div ref={actionsRef} className={patientStyles.caseLensActionOverflow}>
-                <button
-                  ref={actionsTriggerRef}
-                  type="button"
-                  className={patientStyles.caseLensOverflowTrigger}
-                  aria-label="Altre azioni paziente"
-                  aria-haspopup="menu"
-                  aria-expanded={isActionsOpen}
-                  aria-controls={isActionsOpen ? 'lume-patient-actions-menu' : undefined}
-                  data-lume-action="overflow"
-                  onClick={() => setIsActionsOpen((open) => !open)}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'ArrowDown') return;
-                    event.preventDefault();
-                    setIsActionsOpen(true);
-                  }}
-                >
+              <PatientSheetMenu key={selected.id} label="Azioni paziente" className={patientStyles.caseLensActionOverflow}
+                trigger={props => <button {...props} className={patientStyles.caseLensOverflowTrigger}
+                  aria-label="Altre azioni paziente" data-lume-action="overflow">
                   <Ellipsis size={18} aria-hidden="true" />
-                </button>
-                {isActionsOpen ? createPortal(
-                  <div
-                    ref={actionsMenuRef}
-                    id="lume-patient-actions-menu"
-                    className={patientStyles.caseLensActionMenu}
-                    role="menu"
-                    aria-label="Azioni paziente"
-                    data-positioned={actionsMenuPosition ? 'true' : 'false'}
-                    style={actionsMenuPosition ?? undefined}
-                    onKeyDown={handleActionMenuKeyDown}
-                  >
-                    {overflowActions.map(({ href, icon, label, run }) => href ? (
-                      <Link prefetch={false} key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => setIsActionsOpen(false)}>
-                        {icon}{label}
-                      </Link>
-                    ) : (
-                      <button key={label} type="button" className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => { setIsActionsOpen(false); run?.(); }}>
-                        {icon}{label}
-                      </button>
-                    ))}
-                  </div>,
-                  document.body,
-                ) : null}
-              </div>
+                </button>}>
+                {overflowActions.map(({ href, icon, label, run }) => href ? (
+                  <Link prefetch={false} key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1}>
+                    {icon}{label}
+                  </Link>
+                ) : (
+                  <button key={label} type="button" className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={run}>
+                    {icon}{label}
+                  </button>
+                ))}
+              </PatientSheetMenu>
             </div>
             <section className={surface.island} aria-labelledby="lente-quadro">
               <div className={surface.islandHeader}>

@@ -10,7 +10,7 @@ import { projectFollowupReadState } from '@/lib/followup-read-state';
 import { ViewState } from '@/components/ui/view-state';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useRuntimeTwinDesign, useRuntimeTwinFolder } from '@/components/runtime-twin-design';
+import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -133,8 +133,7 @@ export default function PatientDetailPage() {
 }
 
 function PatientDetail({ id, writing: requested }: { id: string; writing: boolean }) {
-    const { proposal } = useRuntimeTwinDesign();
-    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id, proposal);
+    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id);
     const [surfaceOpening, setSurfaceOpening] = useState<EntrySurfaceOpening | null>(null);
     const writing = requested || draftOnOpen || surfaceOpening !== null;
     const savedDraft = useEntryDraftMarker(id);
@@ -728,7 +727,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 </>
             )}
         >
-            {proposal && savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
+            {savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
             <div className={workspaceStyles.clinicalStack}>
                 <EntrySurface writing={writing} hasDraft={savedDraft} opening={surfaceOpening} onOpen={setSurfaceOpening} focusRef={composerFocus}
                     sources={sourceSelection} entries={entriesError ? undefined : entries}
@@ -737,9 +736,9 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
-                            {!proposal ? <p className={workspaceStyles.sectionLabel}>Attenzione</p> : null}
+
                             <span className={`${surface.islandIcon} ${disclosure.folderOnly}`} aria-hidden="true"><Activity size={16} /></span>
-                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{proposal ? 'Da rivedere' : 'Cosa fare adesso'}</h2>
+                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{'Da rivedere'}</h2>
                             <span className={disclosure.folderOnly}>
                                 {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi')}
                             </span>
