@@ -280,7 +280,7 @@ function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: 
     const first = tokens[from];
     const last = tokens[from + dose.length - 1];
     if (!dose.length || !first || !last || from < afterDrug) return false;
-    const before = quoted.slice(tokens[afterDrug - 1].end, first.start).replace(/^\s+$/u, '');
+    const before = quoted.slice(tokens[afterDrug - 1].end, first.start);
     const after = quoted.slice(last.end).trimStart();
     return !/[,;\n]|[.!?](?=\s)|[+−<>≤≥±-]\s*$/u.test(before)
         && !hasNumberBefore(from)
@@ -475,7 +475,7 @@ function verifyFields(kind: DossierFactKind, values: Readonly<Record<string, str
         const tokens = clinicalTokens(body.slice(quoteStart, quoteEnd));
         const start = quoteStart + tokens[subjectAt].start;
         const end = quoteStart + tokens[drugEnd - 1].end;
-        const { after } = clinicalSentence(body.slice(0, end) + body.slice(end).replace(/^\s+(?=\d)/u, ' '), start, end);
+        const { after } = clinicalSentence(body, start, end);
         if (firstNumbersAfter(words(after), 0, words(values.dosage).filter(isNumber)) < 0) return fail('value_missing');
         if (values.status === 'active' && context.suspended) return fail('status_conflict');
     }

@@ -882,7 +882,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 <thead><tr><th scope="col">Tipo</th><th scope="col">Contenuto</th><th scope="col">Confronto</th><th scope="col">Decisione</th></tr></thead>
                 <tbody>{draft.facts.filter(visibleFact).map((fact) => {
                     const assessment = view.assessments.get(dossierFactRef(document.attachment.id, fact.factId));
-                    const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes });
+                    const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes, askPhysician: ['startDate'] });
+                    if (fact.kind === 'therapy' && !fact.values.startDate) blockers.push('Per applicare la terapia alla scheda, indica la data di inizio.');
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
                     const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
@@ -893,12 +894,12 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
-                    const proposal = fact.values.proposedStartDate;
+                    const proposal = fact.kind === 'therapy' ? fact.values.proposedStartDate : undefined;
                     const dateLabel = proposal?.split('-').reverse().join('/');
-                    const context = canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
-                    const hasDate = proposal && (context.includes(proposal) || context.replace(/[.-]/gu, '/').includes(dateLabel));
+                    const context = proposal && canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
+                    const hasDate = context.includes(proposal ?? '') || context.replace(/[.-]/gu, '/').includes(dateLabel);
                     const changeField = (name: string, value: string) => updateFact(fact.factId, item => ({
-                        ...name === 'startDate' ? decideByPhysician(item, item.decision) : item, values: { ...item.values, [name]: value },
+                        ...(name === 'startDate' ? decideByPhysician(item, item.decision) : item), values: { ...item.values, [name]: value },
                     }));
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
@@ -926,10 +927,6 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
                             </div>
                             <div className={styles.factActions}>
-                                {proposal && !fact.values.startDate ? <>
-                                    <small className="type-meta">{hasDate ? <PrivacyBlur>{context}</PrivacyBlur> : 'Data proposta senza riscontro nel passaggio.'}</small>
-                                    <button type="button" className="mf-button-secondary" disabled={locked} onClick={() => changeField('startDate', proposal)}>Usa il {dateLabel} come inizio</button>
-                                </> : null}
                                 {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
                                     sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
                                     evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {

@@ -747,13 +747,13 @@ for (const [prefix, dosage, suffix] of [
     });
 }
 
-test('a line wrap before the dose preserves an explicit start', () => {
+test('a line wrap before the dose does not bypass the dosage check', () => {
     const quote = 'Ramipril 5 mg 1 cp al mattino';
     const [fact] = preparedOn('Ramipril\n5 mg 1 cp al mattino inizio: 01/09/2026', [ramipril(quote, { startDate: '2026-09-01' })]);
     assert.ok(fact);
-    assert.equal(fact.values.preparedCheck, 'verified');
+    assert.equal(fact.values.preparedCheck, 'value_missing');
     assert.equal(fact.values.startDate, '');
-        assert.equal(fact.values.proposedStartDate, '2026-09-01');
+    assert.equal(fact.values.proposedStartDate, '2026-09-01');
 });
 
 test('a second extracted drug cannot become part of the first name', () => {
