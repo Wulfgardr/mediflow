@@ -45,10 +45,10 @@ test('empty counters render data zeros, not invented summaries', () => {
     assert.equal(result.latestEntry, undefined); assert.equal(result.latestObservation, undefined);
 });
 
-test('agenda counters cover all pending rows, even beyond the six-row presentation', () => {
+test('agenda counters cover all pending rows, without truncation', () => {
     const date = new Date(); date.setHours(12, 0, 0, 0);
     const rows: Kree8CheckupSource[] = Array.from({ length: 12 }, (_, i) => ({ id: `ui06-${i}`, patientId: 'ui06-patient', date, title: 'Passaggio sintetico', status: i === 10 ? 'completed' : i === 11 ? 'cancelled' : 'pending' }));
     const { rows: rendered, todayCount, plannedCount } = mapCheckupsForKree8(rows, []);
     assert.equal(todayCount, 10); assert.equal(plannedCount, 10);
-    assert.equal(rendered.length, 6); assert.equal(new Set(rendered.map(row => row.id)).size, 6);
+    assert.equal(rendered.length, 10); assert.equal(new Set(rendered.map(row => row.id)).size, 10);
 });

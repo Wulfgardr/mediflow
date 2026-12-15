@@ -1,3 +1,4 @@
+import PrivacyBlur from '@/components/privacy-blur';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import type * as React from 'react';
@@ -110,11 +111,7 @@ type Kree8AgendaClientState = {
   hasSnapshot?: boolean;
   canRefresh?: boolean;
   patientsUnavailable?: boolean;
-  /* WUL-UIUX: conteggio degli appuntamenti di oggi sull'intero set, non
-     limitato alle max 6 righe mostrate. */
   todayCount?: number;
-  /* WUL-UIUX: totale dei passaggi pianificati (oggi + futuri) prima dello
-     slice(0,6), cosi la testata non dichiara solo le righe visibili. */
   plannedCount?: number;
 };
 
@@ -236,9 +233,9 @@ function railAreaIsSelected(navArea: AreaId, currentArea: AreaId): boolean {
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'Tutti' },
-  { id: 'urgent', label: 'Urgenti' },
-  { id: 'ai', label: 'Proposti' },
-  { id: 'manual', label: 'Inseriti a mano' },
+  { id: 'overdue', label: 'Scaduti' },
+  { id: 'today', label: 'Oggi' },
+  { id: 'upcoming', label: 'Prossimi' },
 ];
 
 const STAGES: { id: StageId; index: number; label: string; title: string }[] = [
@@ -280,7 +277,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Controllo cronicità',
     pill: 'success',
     pillLabel: 'Confermata',
-    filterCategory: 'manual',
+    filterCategory: 'today',
   },
   {
     id: 'review-agenda-0915',
@@ -289,7 +286,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Esito esami ematochimici',
     pill: 'warning',
     pillLabel: 'Da preparare',
-    filterCategory: 'manual',
+    filterCategory: 'today',
   },
   {
     id: 'review-agenda-1000',
@@ -298,7 +295,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Medicazione + vitali',
     pill: 'plum',
     pillLabel: 'Logistica',
-    filterCategory: 'urgent',
+    filterCategory: 'today',
   },
   {
     id: 'review-agenda-1130',
@@ -307,7 +304,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Discussione casi complessi',
     pill: 'neutral',
     pillLabel: 'Interno',
-    filterCategory: 'manual',
+    filterCategory: 'today',
   },
   {
     id: 'review-agenda-1500',
@@ -316,7 +313,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Coda decisioni IA · 7 casi',
     pill: 'plum',
     pillLabel: 'IA',
-    filterCategory: 'ai',
+    filterCategory: 'today',
   },
   {
     id: 'review-agenda-1745',
@@ -325,7 +322,7 @@ const REVIEW_AGENDA: Kree8AgendaRow[] = [
     sub: 'Sessione consenso scaduta tra 6g',
     pill: 'warning',
     pillLabel: 'Attenzione',
-    filterCategory: 'urgent',
+    filterCategory: 'today',
   },
 ];
 
@@ -606,6 +603,7 @@ function patientSearchText(patient: Kree8Patient): string {
     patient.name,
     patient.code,
     patient.raw.taxCode ?? '',
+    patient.raw.notes ?? '',
     patient.ageLabel,
     patient.pathway,
     patient.statusLabel,
@@ -757,7 +755,6 @@ function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
     <span
       className={classNames(styles.pill, styles.diagnosisPill)}
       data-lume-status=""
-      title={diagnosis}
     >
       {code ? <span className={styles.diagnosisCode}>{code}</span> : null}
       {code ? <span aria-hidden>·</span> : null}
@@ -918,7 +915,7 @@ function ClinicalAgendaBridgePanel({
               <span className={styles.agendaCandidateTime}>
                 {formatCandidateTime(candidate.startIso)}
               </span>
-              <span className={styles.agendaCandidateMain}>
+              <PrivacyBlur className={styles.agendaCandidateMain}>
                 <span className={styles.agendaCandidateTitle}>
                   {candidate.title}
                 </span>
@@ -929,7 +926,7 @@ function ClinicalAgendaBridgePanel({
                 <span className={styles.agendaCandidateReason}>
                   {candidate.reasons.slice(0, 2).join(' · ')}
                 </span>
-              </span>
+              </PrivacyBlur>
               <span className={styles.agendaCandidateEnd}>
                 <PillBadge variant="warning">da rivedere</PillBadge>
               </span>

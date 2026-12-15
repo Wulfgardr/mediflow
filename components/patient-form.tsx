@@ -213,7 +213,11 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
     const birthPrecision = watchedPrecision ?? 'unknown';
 
     return (
-        <form onSubmit={handleSubmit(submitOnce)} className={styles.patientForm}>
+        <form onKeyDown={event => {
+            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.requestSubmit();
+        }} onSubmit={handleSubmit(submitOnce)} className={styles.patientForm}>
             <fieldset disabled={disabled || submitting} className={styles.patientFields}>
             <section aria-labelledby="patient-section-identity" className={styles.patientSection}>
                 <SectionHeading id="patient-section-identity" title="Anagrafica" />
@@ -259,19 +263,20 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
                         {birthPrecision !== 'estimated' ? <label className={FORM_LABEL_CLASS} htmlFor="patient-birthDate">Data di nascita</label>
                             : <label className={FORM_LABEL_CLASS} htmlFor="patient-birthYear">Anno di nascita stimato</label>}
                         <div className={styles.birthRow}>
-                            {birthPrecision !== 'estimated'
-                                ? <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
-                                    setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
-                                } })} className={FORM_INPUT_CLASS} />
-                                : <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />}
                             <label className={styles.choice}>
                                 <input type="checkbox" checked={birthPrecision === 'estimated'} onChange={event => {
+                                    if (event.target.checked) requestAnimationFrame(() => document.getElementById('patient-birthYear')?.focus());
                                     setValue('birthDate', '', { shouldDirty: true });
                                     setValue('birthYear', null, { shouldDirty: true });
                                     setValue('birthDatePrecision', event.target.checked ? 'estimated' : 'unknown', { shouldDirty: true });
                                 }} />
                                 Conosco solo l’anno
                             </label>
+                            {birthPrecision !== 'estimated'
+                                ? <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
+                                    setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
+                                } })} className={FORM_INPUT_CLASS} />
+                                : <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />}
                             <PatientBirthAgeHint control={control} />
                         </div>
                         {errors.birthDate && <p className="mf-field-error" role="alert">{errors.birthDate.message}</p>}

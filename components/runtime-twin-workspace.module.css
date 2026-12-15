@@ -133,11 +133,12 @@
   .recordBrand i:first-child { width: 4px; height: 4px; }
   .recordBrand i:last-child { width: 9px; height: 9px; }
   .workspace[data-unified-shell='true'] .recordSearch {
-    display: flex; align-items: center; gap: 8px; flex: none;
-    height: 34px; margin: 1px 2px 8px; padding: 0 10px;
+    display: flex; align-items: center; gap: 8px; flex: none; width: calc(100% - 4px);
+    height: 36px; margin: 1px 2px 8px; padding: 0 10px;
     border-radius: 10px; border: 1px solid var(--record-line); background: var(--record-field);
-    font: var(--type-record-data); color: var(--record-hint);
+    font: var(--type-record-data); color: var(--record-hint); text-align: left;
   }
+  .workspace[data-unified-shell='true'] .recordSearch:hover { border-color: var(--lume-rule-strong); color: var(--lume-ink); }
   .recordSearch kbd { margin-left: auto; padding: 0 5px; border-radius: 10px; border: 1px solid var(--record-line); background: var(--record-soft); font: inherit; font-size: 0.75rem; }
   .workspace[data-unified-shell='true'] .navigation { gap: 2px; }
   .workspace[data-unified-shell='true'] .navigation > a,
@@ -155,7 +156,7 @@
   .account .operator { display: grid; min-width: 0; flex: 1; font: var(--type-record-data); }
   .operator > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .operator small { font-size: 0.75rem; color: var(--record-hint); }
-  .workspace[data-unified-shell='true'] .account[data-identified='true'] button { min-height: 28px; height: 28px; width: 28px; display: grid; place-content: center; padding: 0; background: var(--record-soft); border: 1px solid var(--record-line); border-radius: 10px; }
+  .workspace[data-unified-shell='true'] .account[data-identified='true'] button { min-height: 32px; height: 32px; width: 32px; display: grid; place-content: center; padding: 0; background: var(--record-soft); border: 1px solid var(--record-line); border-radius: 10px; }
   .workspace[data-unified-shell='true'] .account[data-identified='true'] button span { display: none; }
   .workspace[data-unified-shell='true'][data-rail-open='false'] :is(.brand strong, .recordSearch span, .recordSearch kbd, .railGroup, .operator, .initials, .proposalNav small) { display: none; }
   .workspace[data-unified-shell='true'][data-rail-open='false'] .account { justify-content: center; padding: 3px; }
@@ -169,7 +170,7 @@
   .workspace[data-unified-shell='true'] .recordTab { max-width: 216px; color: var(--record-hint); border-color: var(--record-line); background: transparent; }
   .workspace[data-unified-shell='true'] .recordTab:hover { color: var(--lume-ink); border-color: var(--lume-rule-strong); }
   .workspace[data-unified-shell='true'] .recordTab[data-active='true'] { color: var(--lume-ink); border-color: var(--lume-rule-strong); background: var(--record-soft); }
-  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child { width: 24px; height: 24px; border-radius: calc(var(--lume-radius-control) - 4px); }
+  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child { width: 26px; height: 26px; border-radius: calc(var(--lume-radius-control) - 4px); }
   .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child:hover { background: var(--record-field); }
   .workspace[data-unified-shell='true'] .workspaceBar .pageCrumb { padding: 0 4px 0 0; min-height: 22px; font: var(--type-record-meta); color: var(--record-hint); }
   .workspace[data-unified-shell='true'] .workspaceBar .pageCrumb::before { content: '·' / ''; margin: 0 6px 0 0; }
@@ -191,8 +192,8 @@
   }
   .workspace[data-patient-record='true'] .segment > a[aria-current], .workspace[data-patient-record='true'] .moreSections > button[aria-current] { color: var(--lume-ink); background: var(--record-field); box-shadow: 0 0 0 1px var(--record-line), 0 1px 2px color-mix(in srgb, var(--lume-ink) 9%, transparent); }
   .workspace[data-patient-record='true'] .segment > a span { font: var(--type-record-meta); }
-  .workspace[data-patient-record='true'] .moreSections > button { padding-inline: 6px; }
-  .workspace[data-patient-record='true'] .moreSections > button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .workspace[data-patient-record='true'] .moreSections > button { padding-inline: clamp(8px, .85vw, 12px); }
+  .workspace[data-patient-record='true'] .moreSections .attentionBadge { padding: 0 6px; border-radius: 10px; background: var(--lume-record-critical-bg); color: var(--lume-record-critical); font: var(--type-record-meta); font-weight: 600; }
   .workspace[data-patient-record='true'] .lastVisit { display: block; flex: 1 1 15rem; min-width: 15rem; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font: var(--type-record-meta); color: var(--record-hint); }
 }
 @media (max-width: 700px) {
@@ -205,10 +206,10 @@
 .themeButton .toLight, :global(html.dark) .themeButton .toDark { display: none; }
 :global(html.dark) .themeButton .toLight { display: block; }
 @media (min-width: 1001px) {
-  .workspace[data-unified-shell='true'] .railTools { display: flex; align-items: center; gap: 2px; }
+  .workspace[data-unified-shell='true'] .railTools { display: flex; align-items: center; gap: 3px; }
   .railTools a { flex: 1; min-width: 0; font-size: 0.8125rem; padding-inline: 8px; }
-  .workspace[data-unified-shell='true'] .railTools :is(.iconButton,.privacy) { min-width: 28px !important; width: 28px !important; min-height: 28px; height: 28px !important; padding: 0; display: grid; place-items: center; }
-  .workspace[data-unified-shell='true'] .railTools svg { width: 14px; height: 14px; }
+  .workspace[data-unified-shell='true'] .railTools :is(.iconButton,.privacy) { min-width: 30px !important; width: 30px !important; min-height: 30px; height: 30px !important; padding: 0; display: grid; place-items: center; }
+  .workspace[data-unified-shell='true'] .railTools svg { width: 15px; height: 15px; }
   .workspace[data-rail-open='false'] .railTools, .workspace[data-rail-open='false'] .account { flex-direction: column; }
 }
 

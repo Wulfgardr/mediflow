@@ -173,7 +173,7 @@ button.directoryAction {
 }
 
 .listState > p { margin: 0; }
-.listState > button { justify-self: start; }
+.listState > :is(button, a) { justify-self: start; }
 
 .patientListViewport {
   height: calc(100dvh - 276px);
@@ -209,13 +209,16 @@ button.directoryAction {
 .patientRow:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: -2px; }
 
 .recordIdentity { min-width: 0; }
-.recordIdentity strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.recordIdentity strong { display: inline-flex; width: fit-content; max-width: 100%; min-height: 24px; align-items: center; font-weight: 600; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.recordIdentity strong[data-open-record]:hover { text-decoration-line: underline; }
+.birth { display: block; font: var(--type-meta); color: var(--record-hint); }
+.recordIdentity strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recordAge, .patientWhen { color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink-muted); text-overflow: ellipsis; white-space: nowrap; }
+.recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink); text-overflow: ellipsis; white-space: nowrap; }
 
 .patientTodo { display: flex; align-items: baseline; gap: 4px; min-width: 0; font: var(--type-meta); }
 .patientTodo > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.todoEmpty { color: var(--lume-ink-muted); }
+.todoEmpty { color: var(--record-hint); }
 .todoDetail { flex: none; color: var(--lume-ink-muted); white-space: nowrap; }
 
 .caseLens {
