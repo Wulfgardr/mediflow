@@ -7,7 +7,6 @@ import Link from 'next/link';
 
 import { DOSSIER_ADMISSION_LABEL } from '@/lib/domain/documents/dossier-admission';
 import { DossierSeparation } from '@/components/dossier-separation';
-import { startPassage } from '@/lib/domain/documents/dossier-explicit-date';
 import { DossierEvidenceText, splitDossierPassage } from '@/components/dossier-evidence';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import PrivacyBlur from '@/components/privacy-blur';
@@ -896,11 +895,9 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
-                    const proposal = missingStart ? fact.values.proposedStartDate ?? '' : '';
-                    const dateLabel = proposal.split('-').reverse().join('/');
-                    const context = proposal && canShowEvidence ? startPassage(canShowEvidence.passage + canShowEvidence.after, [0, canShowEvidence.passage.length, proposal]) : '';
-                    const changeField = (name: string, value: string, startDateSource = 'manual') => updateFact(fact.factId, item => name === 'startDate'
-                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, confirmedStartDate: value, startDateSource } }
+                    const proposal = fact.kind === 'therapy' && fact.values.proposedStartDate;
+                    const changeField = (name: string, value: string) => updateFact(fact.factId, item => name === 'startDate'
+                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, confirmedStartDate: value, startDateSource: 'manual' } }
                         : { ...item, values: { ...item.values, [name]: value } });
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
@@ -915,12 +912,9 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
                                 {missingStart ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
-                                {context ? <>
-                                    <small className="type-meta"><PrivacyBlur>{context}</PrivacyBlur></small>
-                                    <button type="button" className="mf-button-secondary" disabled={locked} onClick={() => changeField('startDate', proposal, 'proposed')}>Usa il {dateLabel} come inizio</button>
-                                </> : proposal ? <small className="type-meta">Data proposta senza riscontro nel passaggio.</small> : null}
                                 {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
                                 {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
+                                {proposal ? <small className="type-meta">Data estratta: <PrivacyBlur>{proposal.split('-').reverse().join('/')}</PrivacyBlur></small> : null}
                                 {fact.cdaEvidence && sourceIsCurrent ? <small className="type-meta" data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
                                 {documentDate && fact.values.date === documentDate.xml.day ? <small className="type-meta" data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
                                 {record.cda && !sourceIsCurrent && !written(fact) ? <small className="type-meta">Serve un riscontro nel PDF e nel CDA2.</small> : null}

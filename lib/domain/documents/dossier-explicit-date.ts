@@ -20,12 +20,3 @@ export function explicitDossierDateSpans(text: string) {
         start: match.index, end: match.index + match[0].length,
     }));
 }
-
-export type DossierStart = [start: number, end: number, date: string];
-
-export function startPassage(text: string, [start, end, date]: DossierStart): string {
-    if (start < 0 || start >= end || end > text.length) return '';
-    const passage = text.slice(start, end) + (text.slice(end, end + 60).match(/^[ \t,:]*(?:(?:inizio|iniziat[oa]|dal|il|da)[ \t:]+)*(?:\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})\b/iu)?.[0] ?? '');
-    const dates = passage.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})\b/gu) ?? [];
-    return dates.some(value => value === date || value.split(/[./-]/u).reverse().join('-') === date) ? passage : '';
-}
