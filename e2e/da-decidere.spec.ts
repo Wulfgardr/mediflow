@@ -68,7 +68,7 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'S: Controllo sintetico.\nO: Dati sintetici.\nA: Stabile.\nP: Vitamina D e visita pneumologica.';
-    const therapy = 'Dal 17/11/2026 prescrivo Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
+    const therapy = 'Dal 17/11/2026 in terapia Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
     const service = 'Prescritta visita pneumologica di controllo.';
     const exemption = 'Confermata esenzione codice E30.';
     const source = syntheticSources(directory);
@@ -165,7 +165,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const source = syntheticSources(directory);
-    const drug = 'Dal 23/11/2026 prescrivo FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'Dal 23/11/2026 in terapia FARMACO SINTETICO 150MG 28 compresse';
     const recipe = await source(['Paziente CF ' + fiscalCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
         { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);
@@ -486,7 +486,7 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     mkdirSync(directory, { mode: 0o700 });
     const taxCode = 'RSSMRA85T10A562S';
     const source = syntheticSources(directory, { taxCode, firstName: 'Ada', lastName: 'Sintetica' });
-    const drug = 'Dal 23/11/2026 prescrivo FARMACO SINTETICO 150MG 28 compresse';
+    const drug = 'Dal 23/11/2026 in terapia FARMACO SINTETICO 150MG 28 compresse';
     const recipe = await source(['Paziente CF ' + taxCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [
         { kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', startDate: '2026-11-23' }, quote: drug },
     ]);

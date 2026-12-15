@@ -75,7 +75,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const diagnosisQuote = (code: string) => `Diagnosi: ${code === P ? 'I10 ' : ''}Ipertensione arteriosa essenziale`;
         const letter = (person: { code: string; birth: string }, name: string, drug: string) => textPdf(['Lettera di dimissione sintetica',
             `Paziente: ${name}`, `Nato il ${person.birth}`, `Codice fiscale paziente: ${person.code}`, `Data referto: ${day}`,
-            diagnosisQuote(person.code), `Terapia: ${drug} dal 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+            diagnosisQuote(person.code), `Terapia: ${drug} inizio 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const a = await letter(personP, 'Inventata Prima', 'Ramipril 5 mg 1 cp al mattino');
         const b = await letter(personQ, 'Inventato Secondo', 'Bisoprololo 2,5 mg 1 cp');
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);

@@ -517,7 +517,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         const day = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
         const iso = today.toISOString().slice(0, 10);
         const letter = (code: string, drug: string) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug} dal 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug} inizio 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const a = await letter(CF_P, 'Ramipril 5 mg 1 cp al mattino');
         const b = await letter(CF_Q, 'Bisoprololo 2,5 mg 1 cp');
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
@@ -643,10 +643,10 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         const day = { it: `${String(yesterday.getDate()).padStart(2, '0')}/${String(yesterday.getMonth() + 1).padStart(2, '0')}/${yesterday.getFullYear()}`,
             iso: `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}` };
         const letter = await textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino dal 01/09/2026', 'Indice di Barthel 60/100',
+            'Diagnosi: Ipertensione arteriosa essenziale', 'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026', 'Indice di Barthel 60/100',
             'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const reminder = await textPdf(['Promemoria terapia sintetico', `Codice fiscale paziente: ${code}`, `Data referto: ${day.it}`,
-            'Terapia: Ramipril 5 mg 1 cp al mattino dal 01/09/2026']);
+            'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026']);
         writeFileSync(path.join(inbox, 'lettera.pdf'), letter);
         writeFileSync(path.join(inbox, 'promemoria.pdf'), reminder);
         const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');

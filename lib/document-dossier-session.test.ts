@@ -782,7 +782,7 @@ test('resume refuses the old multiline professional exemption before any clinica
 // Estrazione preparata (ADR 0176)
 // ---------------------------------------------------------------------------
 
-function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino dal 01/09/2026') {
+function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino inizio 01/09/2026') {
     return `%PDF-1.4 sintetico\nLettera di dimissione\nPaziente: Mario Rossi codice fiscale ${cf}\nData: 20/10/2026\nDiagnosi: Ipertensione arteriosa essenziale\nTerapia: ${drug}\nIl paziente riferisce dispnea da sforzo da circa due mesi.`;
 }
 
@@ -1427,7 +1427,7 @@ test('legacy attachment rechecked on retry, review and application before any wr
     assert.deepEqual(counts(), before);
 });
 
-for (const [startDate, change] of [['2026-10-20', ''], ['2026-09-01', ''], ['2026-09-01', 'Ridotta dose di ']] as const) {
+for (const [startDate, change] of [['2026-10-20', ''], ['2026-09-01', ''], ['2026-09-01', 'Ridotta dose di '], ['2026-09-01', 'Ridotta dose di\n']] as const) {
     test(`a prepared start date without evidence cannot reach the chart (${change}${startDate})`, async () => {
         const quote = 'Ramipril 5 mg 1 cp al mattino';
         const text = letterText(CF_A, change ? `${change}${quote} dal 01/09/2026` : quote);
