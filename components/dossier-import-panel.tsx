@@ -897,7 +897,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const canShowEvidence = verifiedPassage(fact);
                     const proposal = fact.kind === 'therapy' && fact.values.proposedStartDate;
                     const changeField = (name: string, value: string) => updateFact(fact.factId, item => name === 'startDate'
-                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, confirmedStartDate: value, startDateSource: 'manual' } }
+                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, startDateSource: 'manual' } }
                         : { ...item, values: { ...item.values, [name]: value } });
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>

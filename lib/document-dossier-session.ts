@@ -16,8 +16,8 @@ import { cdaFactEvidenceSchema, cdaForDossier, cdaSupersedes, type DossierCda } 
 import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
-import { preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
-import { identityName, normalizeDosage, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
+import { stableFactId, preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
+import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
 import { dossierReview, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
 export type { DossierAcquisitionReceipt, DossierAcquisitionItem } from './domain/documents/dossier-acquisition';
@@ -658,7 +658,7 @@ function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity
         },
         documentDate: source.documentDate,
         classification: source.classificationResult,
-        facts: source.facts,
+        facts: source.facts.map(incomingFact),
         residualReview: { state: 'pending' },
         applied: [],
         pendingWrites: [],
@@ -795,9 +795,9 @@ async function verifyReadback(
     const now = ports.now().toISOString();
     // Un dossier già acquisito riceve le nuove proposte preparate da decidere; quelle note restano come sono.
     const proposalKey = (fact: DossierFact) => fact.origin === 'prepared' && fact.kind === 'therapy'
-        ? JSON.stringify([read.record.source.sha256, fact.evidence, identityName(fact.values.drugName), normalizeDosage(fact.values.dosage)]) : fact.factId;
+        ? stableFactId(read.record.source.sha256, fact, fact.evidence) : fact.factId;
     const known = new Set(read.record.facts.flatMap(fact => [fact.factId, proposalKey(fact)]));
-    let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))) : [];
+    let added = same ? mergeFacts.filter(fact => !known.has(fact.factId) && !known.has(proposalKey(fact))).map(incomingFact) : [];
     if (added.length) {
         // Un'aggiunta che porterebbe l'artefatto oltre il limite non si fa: il dossier resta com'era.
         const probe = writeDossierRecordIntoSnapshot(attachment.parseEvidenceArtifactSnapshot, { ...read.record, facts: [...read.record.facts, ...added] },
@@ -848,29 +848,29 @@ export interface DossierPatientView {
     exemptionCodes: ReadonlySet<string>;
 }
 
+const incomingFact = (fact: DossierFact): DossierFact => fact.kind === 'therapy'
+    ? clearDraftStart({ ...fact, decision: 'pending', decidedBy: undefined, recordId: undefined }) : fact;
+
 function clearDraftStart(fact: DossierFact): DossierFact {
-    if (fact.kind !== 'therapy' || fact.decision === 'accepted' || fact.values.startDateSource !== 'manual') return fact;
     const values: DossierFact['values'] = { ...fact.values, startDate: '' };
     delete values.startDateSource;
     delete values.confirmedStartDate;
     return { ...fact, values };
 }
 
-function manualStart({ values }: DossierFact) {
-    return values.startDateSource === 'manual' && values.startDate && values.startDate === values.confirmedStartDate;
-}
+const therapyFingerprint = (fact: DossierFact) => dossierFactFingerprint({ ...fact, recordId: undefined });
+const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTherapies?.[fact.factId] === therapyFingerprint(fact);
 
 function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
-        const unconfirmed = fact.kind === 'therapy' && (fact.decision !== 'accepted' || !manualStart(fact));
+        const unconfirmed = fact.kind === 'therapy' && (fact.decision !== 'accepted' || !reviewed(record, fact));
         if (fact.decision !== 'pending' && !automatic && !unconfirmed) return fact;
         if (record.pendingWrites?.some(claim => claim.factId === fact.factId)) return fact;
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
-        fact = clearDraftStart(fact);
-        if (unconfirmed && fact.values.startDate) fact = { ...fact, values: { ...fact.values, proposedStartDate: fact.values.proposedStartDate || fact.values.startDate, startDate: '' } };
+        if (unconfirmed) fact = clearDraftStart(fact);
         const checked = recheckPreparedWrittenFields(fact, text, units);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
     });
@@ -989,8 +989,11 @@ export async function saveDossierReview(
     const current = await rereadDocument(ports, input.patientId, input.attachmentId, input.signal);
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
-    const changed = input.change({ ...current.record, facts: current.record.facts.map(clearDraftStart) });
-    const next = { ...changed, facts: changed.facts.map(clearDraftStart) };
+    const reviewedTherapies = { ...current.record.reviewedTherapies };
+    const changed = input.change({ ...current.record, facts: current.record.facts.map(fact =>
+        fact.kind === 'therapy' && !reviewed(current.record, fact) && !latestAppliedOutcome(current.record, fact.factId)
+            && !current.record.pendingWrites?.some(claim => claim.factId === fact.factId) ? clearDraftStart(fact) : fact) });
+    const next = { ...changed, reviewedTherapies, facts: changed.facts.map(fact => fact.kind === 'therapy' && fact.decision !== 'accepted' ? clearDraftStart(fact) : fact) };
     const admission = await storedDossierAdmission(ports, current, input.signal, guard);
     if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
@@ -1004,9 +1007,10 @@ export async function saveDossierReview(
             throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
         }
         if (before && JSON.stringify(before) === JSON.stringify(fact)) continue;
+        delete reviewedTherapies[fact.factId];
         if (fact.kind === 'therapy' && fact.decision === 'accepted' && !fact.decidedBy) {
             if (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999)) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
-            fact.values = { ...fact.values, confirmedStartDate: fact.values.startDate };
+            reviewedTherapies[fact.factId] = therapyFingerprint(fact);
         }
         if (!before) continue;
         if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
@@ -1295,7 +1299,7 @@ async function applyPatientCode(
 }
 
 function eligible(record: DossierRecord, fact: DossierFact, exemptionCodes: ReadonlySet<string>, verifiedOnly = false): boolean {
-    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || !manualStart(fact))) return false;
+    if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || !reviewed(record, fact))) return false;
     if (verifiedOnly && fact.values.proposedCode) return false;
     if (fact.decision !== 'accepted' || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
     const last = latestAppliedOutcome(record, fact.factId);

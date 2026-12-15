@@ -1278,6 +1278,7 @@ export interface DossierRecord {
     storage?: { originalCiphertextChars: number; measuredAt: string };
     separation?: DossierSeparationReceipt;
     extractionAttempts?: DossierExtractionAttempt[];
+    reviewedTherapies?: Record<string, string>;
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
     cda?: DossierCda;
