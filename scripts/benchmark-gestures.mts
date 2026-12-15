@@ -392,9 +392,9 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     await armSearch();
     save('search', await search());
     save('openPatient', await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
-      waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce'])));
+      waitDom(page, [sheet, target.firstName], ['[data-testid="entry-surface-rest"] textarea[aria-label="Scrivi la visita"]'])));
 
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).click();
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(noteText);
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const note = page.waitForResponse(response => response.request().method() === 'POST' && pathOf(response.url()) === '/api/entries');
