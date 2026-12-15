@@ -317,7 +317,7 @@ test('WUL-926: 100% of kit-prepared quotes across 5 synthetic promemoria PDFs ve
             totalFacts += 1;
             assert.equal(kitResult.facts[i].values.preparedCheck, 'verified', `${doc.name}[${i}] kit check`);
             assert.equal(mediflowResult.facts[i].values.preparedCheck, 'verified', `${doc.name}[${i}] MediFlow check`);
-            assert.equal(preparedFactEligible(mediflowResult.facts[i], exemptionCodes), facts[i]?.kind !== 'therapy', `${doc.name}[${i}] eligible`);
+            assert.equal(preparedFactEligible(mediflowResult.facts[i], exemptionCodes), true, `${doc.name}[${i}] eligible`);
         }
     }
     assert.equal(totalFacts, 18);

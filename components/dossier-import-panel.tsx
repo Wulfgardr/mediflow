@@ -893,19 +893,30 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
+                    const proposal = fact.values.proposedStartDate;
+                    const dateLabel = proposal?.split('-').reverse().join('/');
+                    const context = canShowEvidence ? canShowEvidence.before.slice(-60) + canShowEvidence.passage + canShowEvidence.after.slice(0, 60) : '';
+                    const hasDate = proposal && (context.includes(proposal) || context.replace(/[.-]/gu, '/').includes(dateLabel));
+                    const changeField = (name: string, value: string) => updateFact(fact.factId, item => ({
+                        ...name === 'startDate' ? decideByPhysician(item, item.decision) : item, values: { ...item.values, [name]: value },
+                    }));
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>
                         <td role="cell" data-label="Contenuto">
                             {FIELDS[fact.kind].filter((field) => !(field.name === 'text' && fact.values.textSource === 'document')
                                 && !(proposedCode && (field.name === 'code' || field.name === 'system'))).map((field) => <FactField key={field.name} spec={field} value={fact.values[field.name] ?? ''} disabled={locked}
-                                id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => updateFact(fact.factId, (item) => ({ ...item, values: { ...item.values, [field.name]: value } }))} />)}
+                                id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => changeField(field.name, value)} />)}
                             {proposedCode ? <DossierCodeChoice fact={fact} proposedCode={proposedCode} locked={locked} id={`${ids}-${fact.factId}-code`} chooseCode={chooseCode} /> : null}
                             {fact.negated || fact.origin !== 'manual' ? <label className={styles.consent}>
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
                                 {fact.kind === 'therapy' && !fact.values.startDate ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
+                                {proposal && !fact.values.startDate ? <>
+                                    <small className="type-meta">{hasDate ? <PrivacyBlur>{context}</PrivacyBlur> : 'Data proposta senza riscontro nel passaggio.'}</small>
+                                    <button type="button" className="mf-button-secondary" disabled={locked} onClick={() => changeField('startDate', proposal)}>Usa il {dateLabel} come inizio</button>
+                                </> : null}
                                 {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
                                 {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
                                 {fact.cdaEvidence && sourceIsCurrent ? <small className="type-meta" data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
@@ -915,6 +926,10 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
                             </div>
                             <div className={styles.factActions}>
+                                {proposal && !fact.values.startDate ? <>
+                                    <small className="type-meta">{hasDate ? <PrivacyBlur>{context}</PrivacyBlur> : 'Data proposta senza riscontro nel passaggio.'}</small>
+                                    <button type="button" className="mf-button-secondary" disabled={locked} onClick={() => changeField('startDate', proposal)}>Usa il {dateLabel} come inizio</button>
+                                </> : null}
                                 {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
                                     sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
                                     evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {

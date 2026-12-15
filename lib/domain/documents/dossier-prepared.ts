@@ -269,24 +269,6 @@ const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+rife
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
 
-function therapyStartWritten({ startDate, drugName, dosage }: Readonly<Record<string, string>>, body: string, start: number, end: number, facts: readonly PreparedFactInput[]): boolean {
-    if (!startDate) return true;
-    const tokens = preparedTokens(body.slice(start, end));
-    const drug = words(drugName);
-    const afterDrug = contiguous(tokens.map(token => token.text), drug);
-    if (afterDrug <= 0) return false;
-    const drugStart = start + tokens[afterDrug - drug.length].start;
-    const drugEnd = start + tokens[afterDrug - 1].end;
-    const before = body.slice(0, drugStart).replace(/\b(di|e|sospes[oa]|ridott[oa]|aumentat[oa])\s+$/iu, '$1 ').replace(/^[\s\S]*(?:[;!?\n]|\.\s)/u, '').trim();
-    if (!/^(?:terapia(?: in atto)?:|(?:(?:il|la) paziente )?assume(?:, riferisce (?:il|la) paziente,)?|in terapia)?$/iu.test(before)) return false;
-    if (!/^(?![\s\S]*\b(?:e|sosp\w*|ridott\w*|aument\w*|variat\w*|modificat\w*)\b)\p{L}+(?:\s+\p{L}+)*$/iu.test(body.slice(drugStart, drugEnd))) return false;
-    const match = /^\s+(\d+(?:[.,]\d+)?\s*(?:mg|g|mcg|ml|ui)(?:\s+(?:\d+|cp|cpr|compress[ae]|al|alla|mattino|sera|giorn[oi]|una|fiala|ogni))*)\s+(?:inizio(?:\s*:\s*|\s+)|(?:iniziat[oa]|avviat[oa])\s+il\s+|in\s+terapia\s+dal\s+)([\d./-]{10})(?=[ \t]*(?:$|[\r\n;!?]|\.(?:\s|$)))/iu.exec(body.slice(drugEnd));
-    if (!match || !sameDosage(dosage, match[1])) return false;
-    const entry = [...drug, ...words(dosage)];
-    if (facts.some(({ values }) => values.drugName !== drugName && contiguous(entry, words(values.drugName)) > 0)) return false;
-    return [startDate, ...['/', '.', '-'].map(separator => startDate.split('-').reverse().join(separator))].some(date => date === match[2]);
-}
-
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
     const tokens = preparedTokens(quoted);
     const afterDrug = contiguous(tokens.map(token => token.text), words(values.drugName));
@@ -364,15 +346,14 @@ function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<strin
     }
 }
 
-export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[], facts: readonly DossierFact[] = []): DossierFact {
+export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[]): DossierFact {
     const { values, evidence, kind, origin } = fact;
     if (origin !== 'prepared' || !RECHECKED_KINDS.has(kind)
         || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
-        if (evidence.end <= body.length && writtenFieldsMatch(kind, values, body, evidence.start, evidence.end)
-            && (kind !== 'therapy' || therapyStartWritten(values, body, evidence.start, evidence.end, facts))) return fact;
+        if (evidence.end <= body.length && writtenFieldsMatch(kind, values, body, evidence.start, evidence.end)) return fact;
     }
     return { ...fact, values: { ...values, preparedCheck: text === null ? 'no_text' : 'value_missing' } };
 }
@@ -586,7 +567,8 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         for (const field of Object.keys(values)) if (DATE_FIELDS.has(field) && !notFuture(values[field], now)) delete values[field];
         switch (item.kind) {
             case 'therapy': {
-                values.startDate ??= '';
+                if (values.startDate) values.proposedStartDate = values.startDate;
+                values.startDate = '';
                 // Un farmaco citato senza dose resta un farmaco: la posologia lo dichiara, non la inventa.
                 values.dosage ||= DOSAGE_NOT_STATED;
                 if (!['active', 'suspended', 'completed'].includes(values.status ?? '')) values.status = 'completed';
@@ -647,7 +629,6 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 const { start, end, unit: unitIndex } = anchor.evidence;
                 const unit = units.find((candidate) => candidate.index === unitIndex)!;
                 const body = unitText(text, unit);
-                if (item.kind === 'therapy' && !therapyStartWritten(values, body, start, end, source.facts)) values.startDate = '';
                 const structured = structuredContextApplies(item.kind);
                 const context = structured ? clinicalFactContext(item.kind, values, body, start, end) : undefined;
                 const fields = verifyFields(item.kind, values, anchor.words, context && { body, start, end, context });
@@ -664,7 +645,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 if (fields.check === 'ok' && !writtenFieldsMatch(item.kind, values, body, start, end)) check = 'value_missing';
             }
         }
-        if (item.kind === 'therapy' && !evidence) values.startDate = '';
+
         if (item.kind === 'therapy' && values.activePrinciple && !VERIFIED_CHECKS.has(check)) {
             factNotes.push(`Principio attivo proposto: ${values.activePrinciple}.`);
             delete values.activePrinciple;
@@ -789,7 +770,7 @@ export function isPreparedSummary(fact: DossierFact): boolean {
 
 /** Una proposta entra nel blocco solo se verificabile sulla fonte (la sintesi solo su richiesta esplicita). */
 export function preparedFactEligible(fact: DossierFact, exemptionCodes: ReadonlySet<string>, includeSummaries = false): boolean {
-    if (fact.values.proposedCode || fact.negated || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
+    if (fact.values.proposedCode || fact.negated || dossierFactBlockers(fact, { exemptionCodes, askPhysician: ['startDate'] }).length) return false;
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
         return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck);

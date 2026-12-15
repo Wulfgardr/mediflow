@@ -39,7 +39,7 @@ function values(verified: DossierVerifiedStepEntry): DossierFactValues {
     switch (entry.kind) {
         case 'therapy': return {
             drugName: entry.concept, dosage: entry.dose, status: THERAPY_STATUS[entry.status] ?? '',
-            ...(entry.status === 'suspended' ? { endDate: eventDate } : { startDate: entry.status === 'past' ? '' : eventDate }),
+            ...(entry.status === 'suspended' ? { endDate: eventDate } : { startDate: '', proposedStartDate: entry.status === 'past' ? '' : eventDate }),
             ...qualifiers,
         };
         case 'diagnosis': return { description: entry.concept, date: eventDate, ...qualifiers };
