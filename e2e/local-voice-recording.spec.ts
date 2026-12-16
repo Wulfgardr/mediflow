@@ -587,6 +587,14 @@ test('file audio: il nome o la nascita discordanti richiedono un controllo prima
     await page.setViewportSize({ width: 390, height: 900 });
     await warning.scrollIntoViewIfNeeded();
     await capture(info, page, 'file-verifica-identita.png');
+    await review.fill("Medico: Buongiorno, sono Xdata Casoqak, sono nata l'8 aprile del 1964.");
+    await expect(warning).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Scambia medico e paziente' }).click();
+    await expect(warning).toContainText('Xdata Casoqak', { timeout: 1_500 });
+    await expect(take).toBeDisabled();
+    await review.fill('Paziente: Sono Voce Differita. Sono nato l’8 aprile del 1964.');
+    await expect(warning).toContainText('8 aprile del 1964');
+    await expect(share).toBeDisabled();
     await review.fill('Medico: Mi chiamo Xlogg Blu.\nPaziente: Mia madre si chiama Xone Zsample. Mi chiamo Voce Differita. Sono nato il 1 gennaio 1960.');
     await expect(warning).toHaveCount(0);
     await expect(take).toBeEnabled();
