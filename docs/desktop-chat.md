@@ -72,7 +72,11 @@ La storia comprende diagnosi, terapie, controlli e misure rappresentabili. Una p
 
 Puoi raccogliere o correggere fatti codificati nella conversazione. Chiedi la revisione della visita e seleziona nel Web i singoli fatti che hai verificato per quel paziente. Telefonate, interruzioni, altre persone e digressioni hanno una categoria separata. Puoi spostare i fatti ammessi tra anamnesi, reperti, valutazione e piano oppure scartarli. Per autorizzare valori nuovi o corretti richiedi una nuova anteprima nella stessa chat. Se cambi la registrazione o la revisione, richiedi una nuova anteprima.
 
-Per una visita registrata nella scheda, termina la registrazione, rivedi il testo e scegli **Prepara per la chat**. Nella chat chiedi la visita registrata e incolla il codice nel riquadro **Collega questa chat** sotto il testo. MediFlow ricava in locale i farmaci della scheda con dose e unità e le sei misure ammesse; se la dose è corretta a voce vale l’ultima pronunciata. Seleziona i fatti che hai verificato. Le frasi senza un fatto rappresentabile restano nella scheda e rendono parziale la copertura. Una correzione del testo ritira il rilascio. Il testo in diretta, l’audio e il testo rivisto non escono. **Porta nella nota** chiude la registrazione senza inviare nulla alla chat.
+Se hai [registrato o trascritto una visita nella scheda](./visita-a-voce.md), rivedi il testo e scegli **Prepara per la chat**. Nella chat chiedi la visita registrata. Incolla il codice nel riquadro **Collega questa chat** sotto il testo.
+
+MediFlow cerca sul Mac i farmaci della scheda con dose ed unità di misura e le sei misure ammesse. Se hai corretto una dose a voce, considera l’ultima pronunciata. Verifica i dati proposti e seleziona quelli da inviare. Se una parte della visita rimane fuori dalla selezione, la chat riceve una lettura parziale.
+
+Se correggi il testo, ripeti la preparazione e verifica la nuova anteprima. La chat non riceve l’audio, il testo in diretta o la trascrizione rivista. **Porta nella nota** chiude la registrazione senza inviare nulla alla chat.
 
 Alla chiusura, MediFlow cifra la nota e la mette in **Da decidere** per la revisione del medico. Il deposito usa una scheda attiva con codice fiscale valido, come previsto dall’attuale revisione delle cassette. La chiusura del pannello o del collegamento, il blocco del Web, il cambio di selezione e la revoca del mandato ritirano il rilascio corrente.
 

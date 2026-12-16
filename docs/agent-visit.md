@@ -90,8 +90,33 @@ npm run agent:mcp -- --credenziali /percorso/privato
 
 Il processo comunica su standard input/output. Espone `mediflow_collega`,
 `mediflow_completa_collegamento`, `mediflow_ritira_mandato`, `mediflow_deposita_visita` e
-`mediflow_riprendi_visita`. CLI e MCP chiamano lo stesso client, con gli stessi
+`mediflow_riprendi_visita`. Su macOS puoi anche chiedere la conferma della
+visita e leggerne l’esito. CLI e MCP chiamano lo stesso client, con gli stessi
 permessi e ricevute. Standard output contiene soltanto il protocollo MCP.
+
+## Leggere l’esito nella chat
+
+Leggi l’esito in `content`. Se il client mostra anche una scheda, usa
+`structuredContent` per i dati dell’operazione. I tre canali MCP descrivono
+il passo successivo in `_meta["mediflow/workflow"]`, senza ripetere dati del
+paziente o codici di consegna.
+
+| Campo | Come usarlo |
+| --- | --- |
+| `version` | La versione corrente è `1`. |
+| `channel` | `headless` per le operazioni locali, `desktop_chat` per la [chat abbinata](./desktop-chat.md), `visit_agent` per il deposito da agente. |
+| `state` | Distingue, per esempio, la selezione vuota (`empty`) da una lettura parziale (`partial`). |
+| `next` | Identifica l’azione proposta al client. |
+| `hint` | Spiega a chi legge come proseguire. |
+
+Dopo `deposited` apri **Da decidere** in MediFlow. La ricevuta attesta il
+deposito. Se la risposta si è persa, usa `mediflow_riprendi_visita` con lo
+stesso UUID per completare il deposito con le buste già preparate.
+Per conoscere la decisione del medico usa il riferimento della conferma
+come descritto di seguito.
+
+La conferma resta in MediFlow. Un client che non riconosce la versione
+può mostrare il testo e lasciare la decisione a chi lo legge.
 
 
 ## Conferma di una singola visita su macOS
