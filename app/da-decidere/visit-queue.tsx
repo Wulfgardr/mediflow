@@ -20,6 +20,7 @@ import { captureClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
+import { decisionBusy } from './decision-busy';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
@@ -164,12 +165,20 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const cannotKeep = Boolean(review.itemBlockers.get(item.id)?.length) || review.inRecordItemIds.includes(item.id) || missing;
-    return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label}>
+    const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
+    return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
+        {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
         <Button variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button variant="text" disabled={busy || !canWrite || unreadable} title={unreadable ? UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'] : undefined}
+        {agentItemCorrectable(item.kind) ? <Button variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
         <Button variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
     </div>;
+}
+
+function focusNextDecision(section: Element | null | undefined) {
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
+    const next = section?.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)') ?? document.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)');
+    next?.focus();
 }
 
 function NewPatientFields({ identity, onChange, disabled }: {
@@ -200,7 +209,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
     const liveStatus = useRef<HTMLSpanElement>(null);
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
-    const busy = storeBusy || feedback !== null;
+    const busy = decisionBusy(storeBusy, feedback);
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
     const showPdf = async (visitId: string, revision: number, itemId: string) => {
         setOpeningPdf(true);
@@ -222,6 +231,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
         const authorized = captureClientAccountAuthority();
         const saving: DecisionFeedback = { review, itemId, decision, current: () => !signal.aborted && authorized(),
             index: visits.indexOf(review), phase: 'saving', complete: false };
+        const section = document.activeElement?.closest('[data-record-tray]');
         setFeedback(saving);
         const left = review.visit.items.filter(value => value.id !== itemId && !agentItemDecided(review, value.id)).length;
         const decided = await decideAgentVisitItem(review, itemId, decision, correction, receipt => {
@@ -232,6 +242,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
         }).catch(() => null);
         if (!decided || !saving.current()) setFeedback(current => current === saving ? null : current);
         if (decided === null) showToast('La voce non è stata salvata. Riprova.', 'error');
+        else if (decided && saving.current()) requestAnimationFrame(() => focusNextDecision(section));
     };
     const applyVisit = async (review: AgentVisitReview, title: string, identity: AgentPatientIdentity | null | undefined, choices: AgentPhysicianChoices) => {
         const { id: visitId, revision } = review.visit.cassette;
