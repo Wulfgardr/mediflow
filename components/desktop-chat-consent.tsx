@@ -19,7 +19,7 @@ type Step = { phase: 'enter' | 'closed' | 'loading' | 'deposited' }
     | { phase: 'read'; app: string }
     | { phase: 'delivery'; code: string; app: string };
 const messages: Partial<Record<Step['phase'], string>> = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
-    confirming: 'Autorizzazione in corso…', deposited: 'Proposta ricevuta in «Da decidere». La scheda è ancora invariata.' };
+    confirming: 'Autorizzazione in corso…', deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
 
 async function* frames(response: Response): AsyncGenerator<unknown> {
     if (!response.ok || !response.body) throw new Error();
@@ -50,6 +50,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
     const delivery = useRef<HTMLElement>(null);
     const lifetime = useCallback((element: HTMLDivElement | null) => {
         if (!element) return;
+        if (document.activeElement === document.body || document.activeElement === element.closest('[role="dialog"]')) element.querySelector('input')?.focus();
         const stop = () => live.current?.abort();
         window.addEventListener('pagehide', stop);
         return () => { window.removeEventListener('pagehide', stop); stop(); };
@@ -147,7 +148,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         {info && <strong>{DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}</strong>}
         {['enter', 'closed', 'choose'].includes(step.phase) && <>
             {step.phase === 'enter' && <p>Chiedi alla chat {paged ? '«Mostrami le terapie con MediFlow». Scegli il paziente solo qui.' : '«Apri la visita registrata con MediFlow».'}</p>}
-            <label>Codice mostrato nella chat<input data-initial-focus="" className="mf-input" value={code} autoComplete="off" spellCheck={false}
+            <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
                 onKeyDown={event => {
                     if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                     event.preventDefault();
@@ -185,7 +186,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
             <code ref={delivery}>{step.code}</code></> : step.phase === 'read'
                 ? <>{step.app} ha ricevuto i dati. Lascia aperta la scheda per ricevere la proposta.</> : messages[step.phase]}</div>
-        {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Apri Da decidere</Link>}
+        {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Rivedi la proposta</Link>}
         {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
             if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
         }}>Seleziona il codice</Button>}

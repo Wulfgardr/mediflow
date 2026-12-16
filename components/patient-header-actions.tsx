@@ -50,7 +50,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         window.addEventListener('resize',updatePosition);
         window.addEventListener('scroll',updatePosition,true);
         const current=rootRef.current?.querySelector<HTMLElement>('[role="dialog"]:not([hidden])');
-        (current?.querySelector<HTMLElement>('[data-initial-focus]') ?? current)?.focus();
+        if(!current?.contains(document.activeElement))current?.focus();
         const closeOutside=(event:PointerEvent)=>{
             if(!rootRef.current?.contains(event.target as Node))setPanel(null);
         };
