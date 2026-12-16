@@ -68,7 +68,7 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     const code = claude ? await new Promise<string>((resolve, reject) => {
         const child = execFile(path.join(work, 'delivery', 'Collega Claude Desktop.command'), [], { env, timeout: 15_000 }, (error, stdout) => {
             const result = /Codice per Claude Desktop\s+([0-9A-F]{8})\b/u.exec(stdout);
-            if (error || !result) reject(new Error('Il pacchetto non ha mostrato il codice di abbinamento.'));
+            if (error || !result?.[1]) reject(new Error('Il pacchetto non ha mostrato il codice di abbinamento.'));
             else resolve(result[1]);
         });
         child.stdin!.end(new URL(isolatedRuntime.url).port + '\n');
@@ -103,7 +103,8 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         wire.push(reply.value!);
         const frame = JSON.parse(reply.value!);
         expect(frame.id).toBe(sequence);
-        metrics.push({ method: (params as { name?: string }).name ?? method, ms: performance.now() - (sequence === 1 ? launchAt : at), bytes: Buffer.byteLength(reply.value!) });
+        const label = 'name' in params && typeof params.name === 'string' ? params.name : method;
+        metrics.push({ method: label, ms: performance.now() - (sequence === 1 ? launchAt : at), bytes: Buffer.byteLength(reply.value!) });
         return frame.result;
     }
     const call = (name: string, args: object) => send('tools/call', { name, arguments: args });

@@ -177,6 +177,22 @@ test('il mandato della chat non sostituisce il mandato di un agente per le visit
     } finally { f.database.close(); }
 });
 
+test('un elenco di operazioni incoerente rende inutilizzabile anche un permesso rinnovato', () => {
+    const f = fixture();
+    try {
+        const registration = f.register();
+        f.renew('apertura');
+        const issued = f.retrieve(registration);
+        assert.ok(f.principal(issued.token));
+        f.database.prepare('UPDATE agent_pairing_requests SET operations=? WHERE id=?')
+            .run(JSON.stringify(['visita.apri', 'visita.apri']), f.id);
+        assert.equal(f.principal(issued.token), null);
+        assert.throws(() => f.retrieve(registration), /AGENT_MANDATE_DENIED/u);
+        f.renew('riapertura');
+        assert.equal(f.database.prepare('SELECT count(*) FROM agent_unlock_grants').pluck().get(), 1);
+    } finally { f.database.close(); }
+});
+
 test('lo sblocco salta un abbinamento precedente incompatibile con il canale, senza rinnovare il permesso', () => {
     const f = fixture();
     try {

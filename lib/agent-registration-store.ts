@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { pendingAgentVisitCount } from './agent-cassette-queue';
 import { readSqliteArchiveGeneration } from './archive-generation';
-import { compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
+import { compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import type { AgentPairingRequest, AgentPrincipal } from './agent-pairing-store';
 
@@ -53,8 +53,9 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
     }
 
     function activePrincipal(grant: Grant): AgentPrincipal | null {
-        const operations = JSON.parse(grant.operations) as AgentOperation[];
-        const mandate = mandates.admit(grant.mandateRef, operations[0]!);
+        const operations: unknown = JSON.parse(grant.operations);
+        if (!validAgentOperations(operations)) return null;
+        const mandate = mandates.admit(grant.mandateRef, operations[0]);
         if (!compatibleMandate(mandate, operations) || !actorUnlocked(mandate.actorRef)) return null;
         return { agentRef: grant.agentRef, mandateRef: mandate.id, actorRef: mandate.actorRef, name: grant.name, operations,
             expiresAt: mandate.expiresAt, modelProvider: mandate.provider, allowsClinicalEgress: mandate.allowsClinicalEgress,
