@@ -255,3 +255,14 @@ test('rejects every non-canonical capability field and unexpected status key', (
         );
     }
 });
+
+test('stato di esecuzione non ammesso, motivo assente e dati estranei non si presentano come una lettura riuscita', () => {
+    const observations = FABRIC_VENUES.map(venue => ({ venue, state: 'unknown', reason: 'not_probed' }));
+    const observability = { schemaVersion: 'mediflow.ai.fabric-observability.v1', fallback: 'denied_by_contract', observations };
+    for (const mutation of [{ state: 'ready' }, { state: 'offline', reason: null }, { state: 'unknown', reason: null }, { extra: 'sintetico' }]) {
+        assert.throws(() => parseFabricSnapshotPair(buildFabricStatusSnapshot(), {
+            ...observability, observations: [{ ...observations[0], ...mutation }, ...observations.slice(1)],
+        }), /Osservazioni Fabric/u);
+    }
+    assert.throws(() => parseFabricSnapshotPair(buildFabricStatusSnapshot(), { ...observability, extra: true }));
+});
