@@ -8,7 +8,7 @@ import { formatCountLabel } from '@/lib/format-count';
 import { Disclosure } from '@/components/disclosure';
 
 import styles from './clinical-register.module.css';
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, type ProstheticPrescription, type ProstheticPrescriptionCategory, type ProstheticPrescriptionStatus } from '@/lib/db';
 import { writeFailureMessage } from '@/lib/write-failure-message';
@@ -28,6 +28,7 @@ type Props = {
     register: ReturnType<typeof useProstheticRegister>;
     patientId: string;
     embedded?: boolean;
+    before?: ReactNode;
     surfaceClassName?: string;
 };
 
@@ -128,7 +129,7 @@ function parseDocumentRefs(value: string | undefined): string[] {
     }
 }
 
-export default function ProstheticPrescriptionManager({ patientId, register, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
+export default function ProstheticPrescriptionManager({ patientId, register, before, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -228,11 +229,12 @@ export default function ProstheticPrescriptionManager({ patientId, register, emb
         onClick={() => setIsFormOpen(value => !value)}>Nuova voce protesica</Button>;
     const content = (
         <section className={styles.register}>
+            {before}
             {!embedded && <header className={styles.therapyHeading}><h2>Diario ausili e prescrizioni <span>{count}</span></h2>{newButton}</header>}
             {prescriptions && prescriptions.length > 0 ? <p className={styles.muted}>{formatCountLabel(testedCount, 'collaudo', 'collaudi')}</p> : null}
 
             {isFormOpen && (
-                <Disclosure className="mb-4" title="Cerca un ausilio nel repertorio">
+                <Disclosure defaultOpen className="mb-4" title="Cerca un ausilio nel repertorio">
                     <div className="pb-4">
                         <ProstheticsCatalogLookup onSelect={(entry, revision) => setForm(current => ({ ...current, description: entry.description,
                             catalogSelection: { entryId: entry.id, revision }, catalogLabel: `${entry.source} · ${entry.version} · ${entry.codeSystem} ${entry.code}` }))} />
@@ -245,70 +247,74 @@ export default function ProstheticPrescriptionManager({ patientId, register, emb
             {isFormOpen && (
                 <form ref={formRef} aria-label="Nuova voce protesica" onSubmit={handleSubmit} className={styles.form}>
                     <div className="grid gap-3 md:grid-cols-2">
+                        <label className="block md:col-span-2">
+                            <span className="mf-field-label">Descrizione ausilio <span aria-hidden className="text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">*</span></span>
+                            <input className="mf-input" value={form.description} onChange={(event) => updateForm('description', event.target.value)} placeholder="Carrozzina ad autospinta..." aria-required="true" />
+                        </label>
+                        <label className="block">
+                            <span className="mf-field-label">Codice ISO</span>
+                            <input className="mf-input lume-registro" value={form.isoCode} onChange={(event) => updateForm('isoCode', event.target.value)} placeholder="es. 12.22.03.006" />
+                        </label>
+                        <label className="block">
+                            <span className="mf-field-label">Categoria</span>
+                            <select className="mf-input" value={form.category} onChange={(event) => updateForm('category', event.target.value as ProstheticPrescriptionCategory)}>
+                                {CATEGORY_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                            </select>
+                        </label>
                         <label className="block">
                             <span className="mf-field-label">Data prescrizione</span>
                             <input className="mf-input lume-registro" type="date" value={form.prescribedAt} onChange={(event) => updateForm('prescribedAt', event.target.value)} />
                         </label>
                         <label className="block">
                             <span className="mf-field-label">Stato</span>
-                            <select className="mf-input" value={form.status} onChange={(event) => updateForm('status', event.target.value as ProstheticPrescriptionStatus)}>
+                            <select className="mf-input" value={form.status} onChange={(event) => updateForm('status', STATUS_OPTIONS.find(item => item.value === event.target.value)?.value ?? form.status)}>
                                 {STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                             </select>
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Tipo</span>
-                            <select className="mf-input" value={form.category} onChange={(event) => updateForm('category', event.target.value as ProstheticPrescriptionCategory)}>
-                                {CATEGORY_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                            </select>
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Codice ISO</span>
-                            <input className="mf-input lume-registro" value={form.isoCode} onChange={(event) => updateForm('isoCode', event.target.value)} placeholder="es. 12.22.03.006" />
-                        </label>
-                        <label className="block md:col-span-2">
-                            <span className="mf-field-label">Descrizione ausilio <span aria-hidden className="text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">*</span></span>
-                            <input className="mf-input" value={form.description} onChange={(event) => updateForm('description', event.target.value)} placeholder="Carrozzina ad autospinta..." aria-required="true" />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Misure / configurazione</span>
-                            <textarea className="mf-textarea min-h-24" value={form.measures} onChange={(event) => updateForm('measures', event.target.value)} />
                         </label>
                         <label className="block">
                             <span className="mf-field-label">Motivazione clinico-funzionale</span>
                             <textarea className="mf-textarea min-h-24" value={form.clinicalReason} onChange={(event) => updateForm('clinicalReason', event.target.value)} />
                         </label>
-                        <label className="block">
-                            <span className="mf-field-label">Numero pratica / prescrizione</span>
-                            <input className="mf-input lume-registro" value={form.regionalPrescriptionId} onChange={(event) => updateForm('regionalPrescriptionId', event.target.value)} />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Fornitore / struttura</span>
-                            <input className="mf-input" value={form.supplier} onChange={(event) => updateForm('supplier', event.target.value)} />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Data collaudo</span>
-                            <input className="mf-input lume-registro" type="date" value={form.collaudoAt} onChange={(event) => updateForm('collaudoAt', event.target.value)} />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Esito collaudo</span>
-                            <input className="mf-input" value={form.collaudoOutcome} onChange={(event) => updateForm('collaudoOutcome', event.target.value)} />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Origine</span>
-                            <select className="mf-input" value={form.source} onChange={(event) => updateForm('source', event.target.value as FormState['source'])}>
-                                <option value="manual">Manuale</option>
-                                <option value="document_review">Da documento revisionato</option>
-                            </select>
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Allegati / riferimenti</span>
-                            <input className="mf-input" value={form.documentRefs} onChange={(event) => updateForm('documentRefs', event.target.value)} placeholder="Nome del file, codice dell’allegato o riferimento della pratica" />
-                        </label>
-                        <label className="block md:col-span-2">
-                            <span className="mf-field-label">Note operative</span>
-                            <textarea className="mf-textarea min-h-20" value={form.notes} onChange={(event) => updateForm('notes', event.target.value)} />
-                        </label>
                     </div>
+                    <Disclosure title="Misure, fornitore, collaudo e note" defaultOpen={form.status !== 'prescribed' && form.status !== 'draft'}>
+                        <div className="grid gap-3 md:grid-cols-2">
+                            <label className="block">
+                                <span className="mf-field-label">Misure / configurazione</span>
+                                <textarea className="mf-textarea min-h-24" value={form.measures} onChange={(event) => updateForm('measures', event.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Numero pratica / prescrizione</span>
+                                <input className="mf-input lume-registro" value={form.regionalPrescriptionId} onChange={(event) => updateForm('regionalPrescriptionId', event.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Fornitore / struttura</span>
+                                <input className="mf-input" value={form.supplier} onChange={(event) => updateForm('supplier', event.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Data collaudo</span>
+                                <input className="mf-input lume-registro" type="date" value={form.collaudoAt} onChange={(event) => updateForm('collaudoAt', event.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Esito collaudo</span>
+                                <input className="mf-input" value={form.collaudoOutcome} onChange={(event) => updateForm('collaudoOutcome', event.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Origine</span>
+                                <select className="mf-input" value={form.source} onChange={(event) => updateForm('source', event.target.value === 'document_review' ? 'document_review' : 'manual')}>
+                                    <option value="manual">Manuale</option>
+                                    <option value="document_review">Da documento revisionato</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Allegati / riferimenti</span>
+                                <input className="mf-input" value={form.documentRefs} onChange={(event) => updateForm('documentRefs', event.target.value)} placeholder="Nome del file, codice dell’allegato o riferimento della pratica" />
+                            </label>
+                            <label className="block md:col-span-2">
+                                <span className="mf-field-label">Note operative</span>
+                                <textarea className="mf-textarea min-h-20" value={form.notes} onChange={(event) => updateForm('notes', event.target.value)} />
+                            </label>
+                        </div>
+                    </Disclosure>
                     {error && <p role="alert" className="mt-3 text-xs font-medium text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{error}</p>}
                     <div className="mt-4 flex justify-end gap-3">
                         <button type="button" className="mf-button-secondary" onClick={() => setIsFormOpen(false)}>Annulla</button>

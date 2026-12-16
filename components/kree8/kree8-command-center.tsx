@@ -1,5 +1,8 @@
 'use client';
 
+import { useTerritorialPacks } from '@/lib/territorial-pack-client';
+import { useSissHandoff } from '@/hooks/use-siss-handoff';
+import { SISS_ACTION_LIST } from '@/lib/siss-catalog';
 import Link from 'next/link';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
@@ -9,6 +12,7 @@ import {
   CircleHelp,
   CornerDownLeft,
   Database,
+  ExternalLink,
   FileText,
   Inbox,
   Layers,
@@ -40,6 +44,7 @@ type CommandItem = {
   icon: typeof Search;
   href?: string;
   patientId?: string;
+  group?: string;
   privateLabel?: boolean;
   run?: () => void;
 };
@@ -70,6 +75,10 @@ const CHART_SECTIONS = [
   ['parametri', 'Parametri', 'Misure cliniche e andamenti'],
   ['follow-up', 'Controlli', 'Scadenze e controlli pianificati'],
   ['protesica', 'Protesica', 'Ausili e prescrizioni protesiche'],
+  ['attenzione', 'Attenzione', 'Elementi da rivedere'],
+  ['prestazioni', 'Prestazioni', 'Richieste, prenotazioni e referti'],
+  ['timeline', 'Timeline', 'Eventi in ordine cronologico'],
+  ['siss', 'SISS e FSE', 'Servizi regionali e dati da copiare'],
   ['scale', 'Scale', 'Scale cliniche somministrate'],
 ] as const;
 
@@ -92,6 +101,8 @@ export function Kree8CommandCenter({
   onShowHelp: () => void;
   patientId?: string;
 }) {
+  const { lombardy } = useTerritorialPacks();
+  const { launch } = useSissHandoff({ patientId });
   const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -122,7 +133,7 @@ export function Kree8CommandCenter({
 
     const sectionItems: CommandItem[] = patientId
       ? [
-        ...CHART_SECTIONS.map(([hash, label, hint]) => ({
+        ...CHART_SECTIONS.filter(([hash]) => lombardy || hash !== 'siss').map(([hash, label, hint]) => ({
           id: `section-${hash}`,
           label: `Sezione: ${label}`,
           hint,
@@ -141,6 +152,15 @@ export function Kree8CommandCenter({
 
     const base: CommandItem[] = [
       ...sectionItems,
+      ...SISS_ACTION_LIST.filter(item => patientId && lombardy && item.inCommandPalette).map(item => ({
+        id: `siss-${item.action}`, group: 'SISS · paziente aperto', label: item.shortLabel,
+        hint: 'CF copiato all’apertura', icon: ExternalLink,
+        run: () => {
+          executedRef.current = true;
+          void launch(item.action);
+          onClose();
+        },
+      })),
       areaCommand('patients', 'Apri Pazienti', 'Elenco in carico e anteprima', Users, 'incarico'),
       areaCommand('agenda', 'Apri Agenda', 'Appuntamenti e controlli del giorno', CalendarClock, 'turno'),
       areaCommand('diary', 'Apri Diario', 'Voci cliniche recenti', FileText, 'diario'),
@@ -157,7 +177,7 @@ export function Kree8CommandCenter({
       { id: 'help', label: 'Aiuto tastiera', hint: 'Scorciatoie disponibili', icon: CircleHelp, run: onShowHelp },
     ];
     return base;
-  }, [onClose, onOpenArea, onSearchRequest, onShowHelp, patientId]);
+  }, [onClose, onOpenArea, onSearchRequest, onShowHelp, patientId, lombardy, launch]);
 
   const patientMatches = useMemo<CommandItem[]>(() => {
     if (!loadPatients || searchTokens.length === 0) return [];
@@ -185,7 +205,7 @@ export function Kree8CommandCenter({
     const commandMatches = searchTokens.length === 0
       ? commands
       : commands.filter(command => {
-        const text = normalizeSearch(`${command.label} ${command.hint}`);
+        const text = normalizeSearch(`${command.group ?? ''} ${command.label} ${command.hint}`);
         return searchTokens.every(token => text.includes(token));
       });
     return [...commandMatches, ...patientMatches];
@@ -297,7 +317,7 @@ export function Kree8CommandCenter({
               <kbd>Esc</kbd>
             </label>
             <ul id="kree8-command-list" className={styles.commandList} role="listbox" aria-label="Comandi disponibili">
-              {matches.map(command => {
+              {matches.map((command, index) => {
                 const Icon = command.icon;
                 const isSelected = command === activeCommand;
                 const rowClass = isSelected ? styles.commandActive : styles.command;
@@ -313,6 +333,7 @@ export function Kree8CommandCenter({
                 );
                 return (
                   <li key={command.id} role="presentation">
+                    {command.group && matches[index - 1]?.group !== command.group && <div className="type-meta px-3 py-2">{command.group}</div>}
                     {command.href ? (
                       <Link
                         id={`kree8-command-${command.id}`}

@@ -5,7 +5,6 @@
     "components/backup-scheduler-ui.tsx": 2,
     "components/diagnostic-hub.tsx": 1,
     "components/dossier-import-panel.tsx": 1,
-    "components/kree8/areas/live-handoff-area.tsx": 1,
     "components/lock-screen.tsx": 1,
     "components/onboarding-wizard.tsx": 2,
     "components/patient-edit-form.tsx": 1,
@@ -17,6 +16,5 @@
     "components/settings/service-package-candidates-panel.tsx": 3,
     "components/settings/territorial-pack-settings.tsx": 1,
     "components/settings/update-awareness-panel.tsx": 1,
-    "components/settings/who-embedded-catalog.tsx": 1,
-    "components/siss-patient-context-panel.tsx": 2
+    "components/settings/who-embedded-catalog.tsx": 1
 }

@@ -129,10 +129,14 @@ test('Analisi mostra gli esiti e il limite del conteggio prima di aprire la prov
     await expect(eventCode).toBeHidden();
 });
 
-for (const [path, name] of [['/prestazioni', 'Nuova prestazione'], ['/protesica', 'Nuova voce protesica']]) {
+for (const [path, name, details] of [
+    ['/prestazioni', 'Nuova prestazione', 'Codifica, prenotazione, referto e note'],
+    ['/protesica', 'Nuova voce protesica', 'Misure, fornitore, collaudo e note'],
+]) {
     test(`${name} indica i tre riferimenti accettati`, async t => {
         const page = await open(t, path);
         await page.getByRole('button', { name, exact: true }).click();
+        await page.getByRole('button', { name: details, exact: true }).click();
         const field = page.getByPlaceholder('Nome del file, codice dell’allegato o riferimento della pratica');
         await field.fill('allegato-sintetico.pdf');
         assert.equal(await field.inputValue(), 'allegato-sintetico.pdf');

@@ -480,25 +480,6 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                 ))}
                             </select>
                         </label>
-                        <h3 className="md:col-span-2 mt-1 border-t border-[color:var(--lume-rule)] pt-3 type-section-heading">Codifica, contesto e note</h3>
-                        <label className="block">
-                            <span className="mf-field-label">Sistema codice</span>
-                            <input
-                                className="mf-input lume-registro"
-                                value={form.codeSystem}
-                                onChange={(event) => updateForm('codeSystem', event.target.value)}
-                                placeholder="es. nomenclatore regionale, LOINC, SNOMED"
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Codice prestazione</span>
-                            <input
-                                className="mf-input lume-registro"
-                                value={form.serviceCode}
-                                onChange={(event) => updateForm('serviceCode', event.target.value)}
-                                placeholder="es. 89.7"
-                            />
-                        </label>
                         <label className="block md:col-span-2">
                             <span className="mf-field-label">Quesito clinico</span>
                             <textarea
@@ -508,89 +489,111 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                 placeholder="Motivazione e quesito alla base della richiesta"
                             />
                         </label>
-                        <label className="block">
-                            <span className="mf-field-label">Struttura / erogatore</span>
-                            <input
-                                className="mf-input"
-                                value={form.provider}
-                                onChange={(event) => updateForm('provider', event.target.value)}
-                                placeholder="es. Ambulatorio Cardiologia ASST"
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Riferimento ricetta / impegnativa</span>
-                            <input
-                                className="mf-input lume-registro"
-                                value={form.requestReference}
-                                onChange={(event) => updateForm('requestReference', event.target.value)}
-                                placeholder="es. NRE / numero pratica"
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Data prenotazione</span>
-                            <input
-                                className="mf-input lume-registro"
-                                type="date"
-                                value={form.scheduledAt}
-                                onChange={(event) => updateForm('scheduledAt', event.target.value)}
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Data esecuzione</span>
-                            <input
-                                className="mf-input lume-registro"
-                                type="date"
-                                value={form.performedAt}
-                                onChange={(event) => updateForm('performedAt', event.target.value)}
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Data referto</span>
-                            <input
-                                className="mf-input lume-registro"
-                                type="date"
-                                value={form.reportReceivedAt}
-                                onChange={(event) => updateForm('reportReceivedAt', event.target.value)}
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Origine</span>
-                            <select
-                                className="mf-input"
-                                value={form.source}
-                                onChange={(event) => updateForm('source', event.target.value as FormState['source'])}
-                            >
-                                <option value="manual">Manuale</option>
-                                <option value="document_review">Da documento revisionato</option>
-                            </select>
-                        </label>
-                        <label className="block md:col-span-2">
-                            <span className="mf-field-label">Esito / sintesi referto</span>
-                            <textarea
-                                className="mf-textarea min-h-20"
-                                value={form.outcomeNote}
-                                onChange={(event) => updateForm('outcomeNote', event.target.value)}
-                                placeholder="Sintesi dell'esito utile per il decorso clinico"
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Allegati / riferimenti</span>
-                            <input
-                                className="mf-input"
-                                value={form.documentRefs}
-                                onChange={(event) => updateForm('documentRefs', event.target.value)}
-                                placeholder="Nome del file, codice dell’allegato o riferimento della pratica"
-                            />
-                        </label>
-                        <label className="block md:col-span-2">
-                            <span className="mf-field-label">Note operative</span>
-                            <textarea
-                                className="mf-textarea min-h-20"
-                                value={form.notes}
-                                onChange={(event) => updateForm('notes', event.target.value)}
-                            />
-                        </label>
                     </div>
+                    <Disclosure title="Codifica, prenotazione, referto e note" defaultOpen={form.status !== 'prescribed' || Boolean(form.scheduledAt || form.performedAt || form.reportReceivedAt || form.requestReference || form.notes)}>
+                        <div className="grid gap-3 md:grid-cols-2">
+                            <label className="block">
+                                <span className="mf-field-label">Sistema codice</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    value={form.codeSystem}
+                                    onChange={(event) => updateForm('codeSystem', event.target.value)}
+                                    placeholder="es. nomenclatore regionale, LOINC, SNOMED"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Codice prestazione</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    value={form.serviceCode}
+                                    onChange={(event) => updateForm('serviceCode', event.target.value)}
+                                    placeholder="es. 89.7"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Struttura / erogatore</span>
+                                <input
+                                    className="mf-input"
+                                    value={form.provider}
+                                    onChange={(event) => updateForm('provider', event.target.value)}
+                                    placeholder="es. Ambulatorio Cardiologia ASST"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Riferimento ricetta / impegnativa</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    value={form.requestReference}
+                                    onChange={(event) => updateForm('requestReference', event.target.value)}
+                                    placeholder="es. NRE / numero pratica"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Data prenotazione</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    type="date"
+                                    value={form.scheduledAt}
+                                    onChange={(event) => updateForm('scheduledAt', event.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Data esecuzione</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    type="date"
+                                    value={form.performedAt}
+                                    onChange={(event) => updateForm('performedAt', event.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Data referto</span>
+                                <input
+                                    className="mf-input lume-registro"
+                                    type="date"
+                                    value={form.reportReceivedAt}
+                                    onChange={(event) => updateForm('reportReceivedAt', event.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Origine</span>
+                                <select
+                                    className="mf-input"
+                                    value={form.source}
+                                    onChange={(event) => updateForm('source', event.target.value === 'document_review' ? 'document_review' : 'manual')}
+                                >
+                                    <option value="manual">Manuale</option>
+                                    <option value="document_review">Da documento revisionato</option>
+                                </select>
+                            </label>
+                            <label className="block md:col-span-2">
+                                <span className="mf-field-label">Esito / sintesi referto</span>
+                                <textarea
+                                    className="mf-textarea min-h-20"
+                                    value={form.outcomeNote}
+                                    onChange={(event) => updateForm('outcomeNote', event.target.value)}
+                                    placeholder="Sintesi dell'esito utile per il decorso clinico"
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="mf-field-label">Allegati / riferimenti</span>
+                                <input
+                                    className="mf-input"
+                                    value={form.documentRefs}
+                                    onChange={(event) => updateForm('documentRefs', event.target.value)}
+                                    placeholder="Nome del file, codice dell’allegato o riferimento della pratica"
+                                />
+                            </label>
+                            <label className="block md:col-span-2">
+                                <span className="mf-field-label">Note operative</span>
+                                <textarea
+                                    className="mf-textarea min-h-20"
+                                    value={form.notes}
+                                    onChange={(event) => updateForm('notes', event.target.value)}
+                                />
+                            </label>
+                        </div>
+                    </Disclosure>
                     <div className="mt-4 flex justify-end gap-3">
                         <button
                             type="button"

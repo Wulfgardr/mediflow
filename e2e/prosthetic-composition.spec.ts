@@ -95,7 +95,7 @@ test('Protesica: bozza, provenienza e azioni nei due temi e allo zoom reale', as
         };
         await captures('vuoto', create);
         await create.focus(); await page.keyboard.press('Enter');
-        await pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true }).click();
+        if (baseline) await pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true }).click();
         await pane.getByRole('combobox', { name: 'Fonte', exact: true }).selectOption(source.id);
         await pane.getByLabel('Codice, descrizione o codifica', { exact: true }).fill('W14B-SYNTH');
         await pane.getByRole('button', { name: 'Cerca nel repertorio', exact: true }).click();
@@ -105,6 +105,7 @@ test('Protesica: bozza, provenienza e azioni nei due temi e allo zoom reale', as
         await expect(pane.getByLabel('Codice ISO', { exact: true })).toHaveValue('');
         await pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true }).click();
         await pane.getByLabel('Data prescrizione', { exact: true }).fill('2026-10-25');
+        if (!baseline) await pane.getByRole('button', { name: 'Misure, fornitore, collaudo e note', exact: true }).click();
         await pane.getByLabel('Misure / configurazione', { exact: true }).fill('Configurazione sintetica W14b');
         await pane.getByLabel('Motivazione clinico-funzionale', { exact: true }).fill('Motivazione sintetica da conservare');
         await pane.getByLabel('Allegati / riferimenti', { exact: true }).fill('Riferimento sintetico W14b');

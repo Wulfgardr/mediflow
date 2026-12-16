@@ -75,7 +75,6 @@
     "components/settings/who-local-setup-guide.tsx": 1,
     "components/settings/who-setup-panel.tsx": 1,
     "components/siss-handoff-diary.tsx": 1,
-    "components/siss-patient-context-panel.tsx": 1,
     "components/theme-provider.tsx": 2,
     "components/theme-toggle.tsx": 1,
     "components/therapy-manager.tsx": 10,
