@@ -24,6 +24,7 @@ process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 test.use({ permissions: ['microphone'] });
 
 const HOST = 'chatgpt_codex_local';
+const hosts = { [HOST]: 'Codex in ChatGPT', claude_desktop: 'Claude Desktop' } as const;
 const VOICES = [220, 330] as const;
 const SPOKEN = [
     { speaker: 'doctor' as const, text: 'Buongiorno, come si chiama?' },
@@ -79,14 +80,14 @@ async function capture(info: TestInfo, target: Page | Locator, name: string) {
     await info.attach(name, { path: file, contentType: 'image/png' });
 }
 
-async function connectChat(page: Page, origin: string, dataDirectory: string) {
-    await createSyntheticAgentMandate(page, 'pin', false, true);
+async function connectChat(page: Page, origin: string, dataDirectory: string, host: keyof typeof hosts = HOST) {
+    await createSyntheticAgentMandate(page, 'pin', false, host === 'claude_desktop' ? 'claude' : true);
     const script = path.resolve('scripts/desktop-chat-mcp-stdio.mjs');
     const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: path.join(dataDirectory, 'credentials') };
-    const pairing = JSON.parse((await promisify(execFile)(process.execPath, [script, 'collega', HOST, origin], { env })).stdout);
+    const pairing = JSON.parse((await promisify(execFile)(process.execPath, [script, 'collega', host, origin], { env })).stdout);
     await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
     await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
-    const child = spawn(process.execPath, [script, 'stdio', HOST, origin, pairing.requestId], { env });
+    const child = spawn(process.execPath, [script, 'stdio', host, origin, pairing.requestId], { env });
     const transcript: string[] = [];
     child.stderr.on('data', chunk => transcript.push(chunk.toString()));
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -185,14 +186,14 @@ async function unobscured(target: Locator, message: string) {
     }), { timeout: 1_800, message }).toBe(true);
 }
 
-async function authorize(page: Page, request: string, approve: RegExp[], evidence?: { info: TestInfo; name: string }) {
+async function authorize(page: Page, request: string, approve: RegExp[], evidence?: { info: TestInfo; name: string; host?: keyof typeof hosts }) {
     const dialog = page.getByTestId('local-voice-recorder').getByRole('region', { name: 'Collega questa chat' });
     await dialog.getByLabel('Codice mostrato nella chat').fill(request);
     await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
     await expect(dialog.getByRole('group', { name: 'Fatti dal testo rivisto' })).toBeVisible();
     for (const label of approve) await dialog.getByRole('checkbox', { name: label }).check();
     await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
-    const recipient = dialog.getByText('Visita registrata per Codex in ChatGPT');
+    const recipient = dialog.getByText('Visita registrata per ' + hosts[evidence?.host ?? HOST], { exact: true });
     await expect(recipient).toBeVisible();
     if (evidence) {
         await capture(evidence.info, page, 'pagina-' + evidence.name);
@@ -317,10 +318,10 @@ test('la visita registrata e rivista arriva alla chat solo come fatti approvati,
     } finally { await chat.close(); }
 });
 
-test('file differito, la chat riceve solo le misure scelte e il giorno relativo della visita', async ({ page, isolatedRuntime }, info) => {
+for (const host of [HOST, 'claude_desktop'] as const) test('file differito, ' + hosts[host] + ' riceve solo le misure scelte e il giorno relativo della visita', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(120_000);
     await startService();
-    const chat = await connectChat(page, isolatedRuntime.url, isolatedRuntime.dataDirectory);
+    const chat = await connectChat(page, isolatedRuntime.url, isolatedRuntime.dataDirectory, host);
     try {
         const chart = await syntheticChart(page, isolatedRuntime.dataDirectory, 'Differita');
         await openSyntheticPatient(page, chart.lastName, chart.lastName, chart.id);
@@ -342,7 +343,7 @@ test('file differito, la chat riceve solo le misure scelte e il giorno relativo 
         await page.setViewportSize({ width: 390, height: 844 });
         await share(page);
         const stale = await chat.ask();
-        const first = await authorize(page, stale, [/135 mm.*ieri/u], { info, name: 'file-telefono.png' });
+        const first = await authorize(page, stale, [/135 mm.*ieri/u], { info, host, name: 'file-telefono.png' });
         const withdrawn = page.waitForResponse(r => r.url().endsWith('/reviewed-visit') && r.request().postDataJSON().text === null);
         await when.fill(ago(3) + 'T10:20');
         await expect(first.dialog).toHaveCount(0);
@@ -352,12 +353,20 @@ test('file differito, la chat riceve solo le misure scelte e il giorno relativo 
         await page.setViewportSize({ width: 1280, height: 720 });
         await share(page);
         const request = await chat.ask();
-        const fresh = await authorize(page, request, [/135 mm.*3 giorni fa/u], { info, name: 'file-anteprima.png' });
+        const fresh = await authorize(page, request, [/135 mm.*3 giorni fa/u], {
+            info, host, name: host === HOST ? 'file-anteprima.png' : 'file-anteprima-claude.png',
+        });
         const read = await chat.call('mediflow_leggi', { request, delivery: fresh.delivery });
         expect(read.content[0].text).toBe(fresh.shown);
         const projection: ClinicalProjection = JSON.parse(fresh.shown);
         expect(projection.facts).toMatchObject([{ dayOffset: -3, value: { kind: 'measurement', value: 135, unit: 'mm[Hg]' } }]);
         expect(projection.coverage).toBe('partial');
+        expect(read._meta['mediflow/workflow']).toEqual({
+            version: 1, channel: 'desktop_chat', state: 'partial', next: 'check_source',
+            hint: 'La lettura è parziale. Controlla la fonte in MediFlow.',
+        });
+        expect(read.content).toHaveLength(1);
+        expect(read).not.toHaveProperty('structuredContent');
         const wire = chat.transcript();
         for (const secretValue of [...SENTENCES, chart.lastName, chart.taxCode, chart.id, file.name, ago(1), ago(3), '10:20', 'C09AA05']) {
             expect(wire).not.toContain(secretValue);

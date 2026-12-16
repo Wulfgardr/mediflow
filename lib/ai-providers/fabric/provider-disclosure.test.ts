@@ -65,6 +65,20 @@ test('separa dichiarazione provider e stato effettivo senza inventare osservazio
     });
 });
 
+test('nessun campo dello stato locale può eseguire codice durante la lettura', () => {
+    let reads = 0;
+    for (const key of ['status', 'record', 'lifecycle', 'reason']) {
+        const available = lifecycle('ollama', 'available_unqualified');
+        const value = key === 'reason' ? { status: 'denied', reason: 'missing' } : available;
+        const target = key === 'lifecycle' ? available.record : value;
+        const original = Object.getOwnPropertyDescriptor(target, key)?.value;
+        Object.defineProperty(target, key, { enumerable: true, get() { reads++; return original; } });
+        const row = buildProviderDisclosureSnapshot(sources(() => value)).providers[0];
+        assert.equal(row.effective.lifecycle, 'invalid', key);
+        assert.equal(reads, 0, key);
+    }
+});
+
 test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono chiusi', () => {
     const cases: ReadonlyArray<readonly [string, () => unknown, string]> = [
         ['missing', () => ({ status: 'denied', reason: 'missing' }), 'missing'],
