@@ -41,3 +41,10 @@ test('le preferenze salvate sul Mac non convertono valori compositi in nomi o li
         assert.throws(() => parseOrdinaryStoredSettings(JSON.stringify({ ...config, preferences: { ...config.preferences, patient_insight: item } })));
     }
 });
+
+test('la ricevuta OpenAI usa gli stessi vincoli del catalogo e delle scelte salvate', () => {
+    const valid = receipt('patient_insight');
+    for (const input of [{ ...valid, effort: ['medium'] }, { ...valid, model: '   ' }, { ...valid, effort: { toString: () => 'medium' } }]) {
+        assert.equal(parseOrdinaryRemoteReceipt(input, valid.capability), null);
+    }
+});

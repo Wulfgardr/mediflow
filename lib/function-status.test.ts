@@ -67,3 +67,10 @@ test('status reports each persisted model default and denies stale preferences i
     assert.equal(row(input, 'document_synthesis').state, 'needs_setup');
     assert.equal(row({ ...input, enabled: { ...input.enabled, document_synthesis: false } }, 'document_synthesis').state, 'off');
 });
+
+test('il pannello riconosce soltanto righe complete con uno stato testuale del registro', () => {
+    const valid = buildFunctionStatus(sources, time);
+    for (const row of [{ state: ['off'] }, { model: '😀'.repeat(300) }, { credential: 'unexpected' }]) {
+        assert.throws(() => parseFunctionStatus({ ...valid, functions: [{ ...valid.functions[0], ...row }, ...valid.functions.slice(1)] }));
+    }
+});
