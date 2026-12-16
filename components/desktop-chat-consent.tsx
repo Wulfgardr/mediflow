@@ -15,13 +15,15 @@ const inspection = z.strictObject({ operation, recipient, segments: z.array(visi
 const resultsPage = z.int().min(1).max(1001);
 const notification = z.enum(['read', 'deposited']);
 const packet = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u), recipient, operation, requestId: alias });
-type Step = { phase: 'enter' | 'closed' | 'loading' | 'deposited' }
+type Step = { phase: 'enter' | 'closed' | 'loading' | 'read_closed' | 'deposited' }
     | { phase: 'choose'; info: z.infer<typeof inspection> }
     | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection>; seconds: number }
     | { phase: 'read'; app: string }
     | { phase: 'delivery'; code: string; app: string };
-const messages: Partial<Record<Step['phase'], string>> = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
-    confirming: 'Autorizzazione in corso…', deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
+const onClose: Partial<Record<Step['phase'], Step>> = { read: { phase: 'read_closed' }, deposited: { phase: 'deposited' } };
+const messages: Partial<Record<Step['phase'], string>> = { loading: 'Preparo l’anteprima…', confirming: 'Autorizzazione in corso…',
+    closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', read_closed: 'Collegamento chiuso. Leggi la risposta nella chat.',
+    deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
 
 async function* frames(response: Response): AsyncGenerator<unknown> {
     if (!response.ok || !response.body) throw new Error();
@@ -72,7 +74,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         live.current = null;
         confirmed.current = false;
         owner?.abort();
-        setStep(current => closed && current.phase === 'deposited' ? current : { phase: closed ? 'closed' : 'enter' });
+        setStep(current => closed ? onClose[current.phase] ?? { phase: 'closed' } : { phase: 'enter' });
         setApproved([]); setDoc(''); setPage(1); setCode(value.trim());
     }
     async function prepare() {
@@ -91,9 +93,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 if (!inspect.ok) throw new Error();
                 info = inspection.parse(await inspect.json());
                 signal.throwIfAborted();
-                if (['document', 'reviewed_visit', 'recorded_visit'].includes(info.operation)) {
-                    setStep({ phase: 'choose', info }); return;
-                }
+                if (['document', 'reviewed_visit', 'recorded_visit'].includes(info.operation)) return setStep({ phase: 'choose', info });
             }
             const epoch = await fetch('/api/patient-profile/selection-epoch', { signal, cache: 'no-store',
                 headers: { 'x-mediflow-archive-generation': clientArchiveGeneration() } });
@@ -152,7 +152,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             {DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}
         </strong>}
         {!canDeposit && <p>Senza un codice fiscale valido in scheda, le proposte non arrivano in «Da decidere».</p>}
-        {['enter', 'closed', 'choose'].includes(step.phase) && <>
+        {['enter', 'closed', 'read_closed', 'choose'].includes(step.phase) && <>
             {step.phase === 'enter' && <p>Chiedi alla chat {paged ? '«Mostrami le terapie con MediFlow». Scegli il paziente solo qui.' : '«Apri la visita registrata con MediFlow».'}</p>}
             <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
                 onKeyDown={event => {
