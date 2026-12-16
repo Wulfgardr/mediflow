@@ -132,7 +132,8 @@ for (const withCode of [true, false]) test(withCode ? 'con codice fiscale la cha
             await expect(dialog.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
             await expect(code).toBeEmpty();
             await code.fill(request);
-            await expect(receipt).toBeEmpty();
+            await expect(receipt).toBeHidden();
+            await expect(dialog).not.toContainText('Collegamento chiuso.');
             await expect(next).toBeEnabled();
             return;
         }
