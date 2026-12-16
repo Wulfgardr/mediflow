@@ -17,7 +17,11 @@ export function validateRecording(bytes: number, seconds: number) {
 async function duration(url: string, signal: AbortSignal) {
     const media = new Audio();
     const loaded = new Promise<number>((resolve, reject) => {
-        media.onloadedmetadata = () => resolve(media.duration);
+        media.onloadedmetadata = () => {
+            if (Number.isFinite(media.duration)) resolve(media.duration);
+            else media.currentTime = MAX_SECONDS + 1;
+        };
+        media.onseeked = () => resolve(media.duration);
         media.onerror = () => reject(new AudioFileError('file-unreadable'));
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         media.preload = 'metadata';
@@ -29,8 +33,8 @@ async function duration(url: string, signal: AbortSignal) {
 
 export async function readRecording(file: File, url: string, signal: AbortSignal) {
     validateRecording(file.size, 1);
-    const seconds = await duration(url, signal);
-    if (Number.isFinite(seconds)) validateRecording(file.size, seconds);
+    const seconds = await duration(url, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+    validateRecording(file.size, seconds);
     signal.throwIfAborted();
     const bytes = await file.arrayBuffer();
     try {
@@ -42,7 +46,7 @@ export async function readRecording(file: File, url: string, signal: AbortSignal
             signal.throwIfAborted();
             validateRecording(file.size, audio.duration);
             if (audio.numberOfChannels > 2 || audio.sampleRate !== VOICE_SAMPLE_RATE) throw new AudioFileError('file-unreadable');
-            if (Number.isFinite(seconds) && seconds - audio.duration > 1) throw new AudioFileError('file-incomplete');
+            if (seconds - audio.duration > 1) throw new AudioFileError('file-incomplete');
             return { channels, clear, samples: audio.length };
         } catch (error) { clear(); throw error; }
     } finally { if (bytes.byteLength) new Uint8Array(bytes).fill(0); }

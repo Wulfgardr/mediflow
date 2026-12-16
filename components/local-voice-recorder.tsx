@@ -19,6 +19,7 @@ const NOTICES: Record<RecorderNotice, string> = {
     'file-unreadable': 'Non riesco a leggere l’audio. Prova un file WAV o MP3, mono o stereo.',
     'file-empty': 'Non ho rilevato parole. Riascolta il file e controlla il volume.',
     'file-incomplete': 'È arrivata solo una parte dell’audio. Scegli di nuovo il file per trascriverlo per intero.',
+    'file-discard': 'La trascrizione si è interrotta. Riprova ad annullarla per chiudere la sessione.',
     'handoff-failed': 'Non ho potuto preparare la scheda. Il testo è ancora qui. Riprova.',
     'file-encoding': 'Il PDF non può riportare alcuni caratteri o parole troppo lunghe. Correggi il testo e riprova.',
     off: 'Il servizio della voce non è attivo su questo computer.',
@@ -102,7 +103,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const ids = useId();
     const confirm = useConfirm();
     const [view, recorder] = useLocalVoiceRecorder(subject);
-    useRuntimeTwinPendingForm(recordingOpen(view) ? 'voice' : false);
+    useRuntimeTwinPendingForm(view.file || view.phase === 'live' || view.phase === 'review' ? 'voice' : false);
     const panel = useRef<HTMLElement>(null);
     const [held, setHeld] = useState(false);
     if (held && !recordingOpen(view)) setHeld(false);
@@ -230,7 +231,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
             <ReviewText id={ids + '-text'} review={review} audio={file?.url} busy={busy} edit={text => recorder.edit(text)} />
             {review.suggestions.length ? <PrivacyBlur className={styles.suggestions}>
                 <span>Forse intendevi</span>
-                {review.suggestions.slice(0, 6).map((item, index) => <Button key={item.start} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
+                {review.suggestions.map((item, index) => <Button key={item.start} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
                     {item.original} → {item.replacement}</Button>)}
             </PrivacyBlur> : null}
             <div className={styles.actions}>

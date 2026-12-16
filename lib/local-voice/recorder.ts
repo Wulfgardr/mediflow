@@ -6,7 +6,7 @@ import { AMBULATORY_DRUGS, recognitionVocabulary } from './clinical-vocabulary';
 import type { LocalVoiceAvailability, LocalVoiceForeign, LocalVoiceMode, LocalVoicePageSnapshot } from './web-bridge';
 
 export type PrepareVoiceTransfer = (text: string) => (() => void) | Promise<() => void>;
-export type RecorderNotice = AudioFileError['reason'] | 'handoff-failed' | 'file-encoding'
+export type RecorderNotice = AudioFileError['reason'] | 'handoff-failed' | 'file-encoding' | 'file-discard'
     | 'off' | 'unsupported' | 'model-missing' | 'model-incomplete' | 'model-invalid' | 'permission-denied' | 'audio-missing' | 'audio-lost'
     | 'engine-failed' | 'no-microphone' | 'draining' | 'stop-retry' | 'subject-mismatch' | 'failed' | 'microphone-switched' | 'microphone-paused';
 
@@ -245,7 +245,7 @@ export class LocalVoiceRecorder {
     }
 
     private async poll() {
-        if (!this.session || this.disposed) return;
+        if (!this.session || this.disposed || this.reading) return;
         const id = this.session;
         const previous = this.view.snapshot;
         const reply = await this.call('GET', `${this.path()}?${this.query()}`);
@@ -344,7 +344,7 @@ export class LocalVoiceRecorder {
             if (data?.error !== 'draining') {
                 if (reply.status !== 200 || data?.id !== this.session || data.subject !== this.subject || data.fault || data.limitReached) break;
                 if (stage === 'start' ? LISTENING.has(String(data.state)) : data.state === 'review' && data.review) return reply;
-                if (!['ready', 'finalizing'].includes(String(data.state))) break;
+                if (!ACTIVE.has(String(data.state))) break;
                 stop = false;
             }
             await new Promise(resolve => setTimeout(resolve, 250));
@@ -458,7 +458,11 @@ export class LocalVoiceRecorder {
         this.stopTimer();
         this.set({ pending: 'discard' });
         const reply = await this.call('DELETE', `${this.path()}?${this.query()}`);
-        if (reply.status !== 204 && reply.status !== 404) { this.set({ pending: null, notice: noticeOf(reply) }); this.schedule(); return false; }
+        if (reply.status !== 204 && reply.status !== 404) {
+            this.set({ pending: null, notice: this.reading ? 'file-discard' : noticeOf(reply) });
+            if (!this.reading) this.schedule();
+            return false;
+        }
         await this.forget();
         this.set({ phase: 'idle', snapshot: null, review: null, notice: null, pending: null });
         return reply.status === 204 && !this.disposed;
