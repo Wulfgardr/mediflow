@@ -95,7 +95,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     visit.items = [
         { id: randomUUID(), kind: 'diagnosis', code: who.code, description: who.title, canonicalUri: who.uri, datasetSnapshotId: 'sha256:' + store.status().manifest!.sha256 },
         { id: randomUUID(), kind: 'therapy', aic: '000000101', drugName: 'ACIDO SINTETICO', catalogVersion: manifest!.version, catalogSha256: manifest!.sha256,
-            dosage: 'Posologia sintetica', motivation: 'Indicazione sintetica' },
+            reported: true, dosage: 'Posologia sintetica', motivation: 'Indicazione sintetica' },
         { id: randomUUID(), kind: 'prosthetic', selection: { entryId: device.id, revision: found.revision }, catalogDescription: device.description, clinicalReason: 'Motivo sintetico' },
         { id: randomUUID(), kind: 'exemption', code: 'SYN', description: 'Esenzione sintetica', startDate: '2026-02-01', catalogUpdatedAt: date },
         { id: randomUUID(), kind: 'scale', scaleId: 'adl', answers: { bath: 1, dress: 1, toilet: 1, transfer: 1, cont: 1, feed: 0 } },
@@ -137,6 +137,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.equal(assessment.sourceEntryId, sourceEntryId);
     assert.equal((await open(assessment.metadata!) as { score: number }).score, 5);
     const therapy = db.select().from(therapies).where(eq(therapies.patientId, patientId)).all();
+    assert.deepEqual(therapy.map(row => [row.startDate, row.reportSource, row.reportedOn]), [[null, 'patient', '2026-02-01']]);
     assert.deepEqual(therapy.map(row => [row.id, row.sourceEntryId, row.atc]), [[receipt.items[1].id, sourceEntryId, 'B01AC06']]);
     const prescription = db.select().from(prostheticPrescriptions).where(eq(prostheticPrescriptions.patientId, patientId)).get()!;
     assert.equal(prescription.status, 'draft');

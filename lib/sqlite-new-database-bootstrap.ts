@@ -131,7 +131,7 @@ CREATE TABLE therapies (
     drug_name TEXT NOT NULL,
     dosage TEXT NOT NULL,
     status TEXT NOT NULL,
-    start_date INTEGER NOT NULL,
+    start_date INTEGER,
     end_date INTEGER,
     created_at INTEGER DEFAULT (unixepoch()),
     FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE NO ACTION ON DELETE NO ACTION

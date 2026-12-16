@@ -829,6 +829,7 @@ function clearDraftStart(fact: DossierFact): DossierFact {
     const values: DossierFact['values'] = { ...fact.values, startDate: '' };
     delete values.startDateSource;
     delete values.confirmedStartDate;
+    delete values.confirmedWithoutStartOn;
     const cleared = { ...fact, values };
     delete cleared.recordId;
     return cleared;
@@ -965,7 +966,7 @@ export async function saveDossierReview(
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
     const reviewedTherapies = { ...current.record.reviewedTherapies };
-    const changed = input.change({ ...current.record, facts: structuredClone(current.record.facts).map(fact =>
+    const changed = input.change({ ...current.record, documentDate: structuredClone(current.record.documentDate), facts: structuredClone(current.record.facts).map(fact =>
         fact.kind === 'therapy' && !reviewed(current.record, fact) && !latestAppliedOutcome(current.record, fact.factId)
             && !current.record.pendingWrites?.some(claim => claim.factId === fact.factId) ? clearDraftStart(fact) : fact) });
     const original = new Map(current.record.facts.map(fact => [fact.factId, fact]));
@@ -977,8 +978,8 @@ export async function saveDossierReview(
     const admission = await storedDossierAdmission(ports, current, input.signal, guard);
     if (admission.status !== 'admitted' && !admissionAllows(admission, current.record)) throw new DossierAdmissionBlocked(admission);
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
-    const protectedFields = ({ applied, pendingWrites = [], importId, source, cda, separation, identity, preservation }: DossierRecord) =>
-        JSON.stringify([applied, pendingWrites, importId, source.sha256, cda, separation, identity, preservation]);
+    const protectedFields = ({ applied, pendingWrites = [], importId, source, cda, separation, identity, preservation, documentDate }: DossierRecord) =>
+        JSON.stringify([applied, pendingWrites, importId, source.sha256, cda, separation, identity, preservation, documentDate]);
     if (protectedFields(next) !== protectedFields(current.record)) throw new Error('La revisione non può modificare provenienza o registro.');
     for (const fact of next.facts) {
         const before = original.get(fact.factId);
@@ -989,7 +990,9 @@ export async function saveDossierReview(
         if (before && JSON.stringify(before) === JSON.stringify(fact)) continue;
         delete reviewedTherapies[fact.factId];
         if (fact.kind === 'therapy' && fact.decision === 'accepted' && !fact.decidedBy) {
-            if (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999)) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
+            const unknown = !fact.values.startDate && fact.values.status === 'active' && !fact.values.endDate
+                && validIsoDate(fact.values.confirmedWithoutStartOn) && fact.values.confirmedWithoutStartOn === current.record.documentDate?.value;
+            if (!unknown && (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999))) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
             fact.recordId = await ports.confirmTherapy(recordFor(fact, input.patientId, input.attachmentId, ports.now(), null)!.record, input.signal);
             reviewedTherapies[fact.factId] = dossierFactFingerprint(fact);
         }
@@ -1154,9 +1157,10 @@ function recordFor(fact: DossierFact, patientId: string, attachmentId: string, n
     const base = { id, patientId };
     switch (fact.kind) {
         case 'therapy': {
-            const record = { ...base, drugName: v.drugName.trim(), activePrinciple: v.activePrinciple?.trim() || null, dosage: v.dosage.trim(), status: v.status, startDate: dateIso(v.startDate),
+            const record = { ...base, drugName: v.drugName.trim(), activePrinciple: v.activePrinciple?.trim() || null, dosage: v.dosage.trim(), status: v.status, startDate: v.startDate ? dateIso(v.startDate) : null,
+                ...(!v.startDate ? { reportedOn: v.confirmedWithoutStartOn, reportSource: 'document' } : {}),
                 endDate: v.endDate ? dateIso(v.endDate) : null, motivation: `Da documento ${fact.evidence ? `(unità ${fact.evidence.unit})` : ''}`.trim(), createdAt: now };
-            return { table: 'therapies', record, matches: payloadMatcher({ patientId: 'exact', drugName: 'text', activePrinciple: 'text', dosage: 'dosage', status: 'exact', startDate: 'day', endDate: 'day', motivation: 'text' }, record) };
+            return { table: 'therapies', record, matches: payloadMatcher({ patientId: 'exact', drugName: 'text', activePrinciple: 'text', dosage: 'dosage', status: 'exact', startDate: 'day', reportedOn: 'exact', reportSource: 'exact', endDate: 'day', motivation: 'text' }, record) };
         }
         case 'observation': {
             const record = { ...base, codeSystem: 'LOINC', code: v.code.trim(), display: v.display.trim(), unitSystem: 'UCUM', unitCode: v.unitCode.trim(),

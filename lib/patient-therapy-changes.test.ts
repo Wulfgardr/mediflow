@@ -31,12 +31,13 @@ test('therapy rows report current status and record timestamp without inferring 
         therapy('ended', { status: 'completed', endDate: date(12), updatedAt: date(14), version: 2 }),
         therapy('edited', { version: 3, updatedAt: date(12) }),
         therapy('suspended', { status: 'suspended', version: 2, updatedAt: date(9) }),
+        therapy('reported', { startDate: null, createdAt: date(6) }),
         therapy('new', { startDate: date(18), createdAt: date(5) }),
         therapy('wrong-patient', { patientId: 'other' }),
         therapy('deleted', { deletedAt: date(15) }),
         therapy('invalid', { createdAt: new Date('invalid') }),
     ], date(18));
     assert.deepEqual(updates.map(({ therapy, label, date }) => [therapy.id, label, date.getDate()]), [
-        ['ended', 'Conclusa', 14], ['edited', 'Aggiornata', 12], ['suspended', 'Sospesa', 9], ['new', 'Avviata', 5],
+        ['ended', 'Conclusa', 14], ['edited', 'Aggiornata', 12], ['suspended', 'Sospesa', 9], ['reported', 'Registrata', 6], ['new', 'Avviata', 5],
     ]);
 });

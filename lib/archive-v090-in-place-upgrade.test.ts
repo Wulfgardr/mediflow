@@ -57,7 +57,7 @@ const NEW_TABLES: Record<string, number> = { agent_cassettes: 0, agent_pairing_r
 const NEW_COLUMNS: Record<string, string[]> = {
     patients: ['identifier_type', 'birth_date_precision', 'birth_year', 'identifier_history', 'allergies', 'exemption_details'],
     audit_events: ['proposer_ref', 'mandate_ref', 'model_provider'],
-    entries: ['recorded_by', 'source_entry_id'], therapies: ['source_entry_id'], prosthetic_prescriptions: ['catalog_snapshot', 'source_entry_id'], prosthetics_catalog_entries: ['source_id'],
+    entries: ['recorded_by', 'source_entry_id'], therapies: ['reported_on', 'report_source', 'source_entry_id'], prosthetic_prescriptions: ['catalog_snapshot', 'source_entry_id'], prosthetics_catalog_entries: ['source_id'],
 };
 const NEW_SETTINGS = ['territorial.packs', 'territorial.packs.initialization'];
 const NEW_AUDIT_EVENTS = ['backup.provenance.unattested', 'territorial.packs.migrated'];

@@ -151,7 +151,10 @@ enum PairedPatientsWorkspaceSupport {
     private static let therapyDayFormatter = ClinicalDatePresentation.numericDay
 
     static func therapyDateLine(for therapy: HomeBaseTherapySummary) -> String {
-        let start = therapyDayFormatter.string(from: therapy.startDate)
+        guard let date = therapy.startDate else {
+            return therapy.endDate.map { "Inizio non noto · Fine \(therapyDayFormatter.string(from: $0))" } ?? "Inizio non noto"
+        }
+        let start = therapyDayFormatter.string(from: date)
         guard let endDate = therapy.endDate else { return "Dal \(start)" }
         return "Dal \(start) al \(therapyDayFormatter.string(from: endDate))"
     }
