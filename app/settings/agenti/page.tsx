@@ -407,7 +407,7 @@ export default function AgentSettingsPage() {
                 <div className="flex flex-wrap gap-2">
                     {channels.map(({ label, recipient }) => {
                         const selected = (desktop?.recipient ?? null) === recipient;
-                        return <button key={label} type="button" aria-pressed={selected} className={selected ? SETTINGS_PRIMARY_BUTTON_CLASS : SETTINGS_SECONDARY_BUTTON_CLASS}
+                        return <button key={label} type="button" aria-pressed={selected} className={SETTINGS_SECONDARY_BUTTON_CLASS}
                             onClick={() => { if (!selected) choose(recipient); }}>{label}</button>;
                     })}
                 </div>
