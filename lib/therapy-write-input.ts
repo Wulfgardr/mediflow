@@ -58,7 +58,7 @@ export function validateTherapyInput(body: Record<string, unknown>, surface: The
     if (operation === 'delete') return null;
     for (const name of ['startDate', 'endDate', 'updatedAt', 'createdAt', 'deletedAt'] as const) {
         if (!hasOwn(body, name)) continue;
-        if (surface === 'web' && operation === 'create' && name === 'startDate' && body[name] === null) continue;
+        if (surface === 'web' && (operation === 'create' || (operation === 'update' && body.status === 'unverified')) && name === 'startDate' && body[name] === null) continue;
         if (!dateValue(body[name], ['endDate', 'deletedAt'].includes(name))) {
             if (surface === 'web' && !['updatedAt', 'createdAt'].includes(name)) return invalid('Payload non valido');
             return invalid(`Invalid ${name}`);
