@@ -109,6 +109,8 @@ export const patientDocumentMarker = {
     },
     write(scope: string, commandId: string): boolean {
         try {
+            const prior = this.read(scope);
+            if (prior && prior !== commandId) return false;
             window.localStorage.setItem(markerKey(scope), JSON.stringify({ commandId }));
             return this.read(scope) === commandId;
         } catch { return false; }
