@@ -38,7 +38,7 @@ export type FabricVenueCopy = Readonly<{
 export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> = Object.freeze({
     local_process: Object.freeze({
         title: 'Questo Mac',
-        description: 'Processi locali su questa postazione, incluso il daemon Ollama per le funzioni generative.',
+        description: 'Le funzioni locali usano questo Mac. Ollama gestisce i modelli installati.',
     }),
     home_base: Object.freeze({
         title: 'Postazione principale',
@@ -46,11 +46,11 @@ export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> =
     }),
     on_device: Object.freeze({
         title: 'Sul dispositivo',
-        description: 'Calcolo eseguito direttamente sul client; oggi nessuna capacità usa questa sede.',
+        description: 'Nessuna funzione del registro esegue il calcolo sul dispositivo abbinato.',
     }),
     cloud: Object.freeze({
         title: 'Fuori dalla postazione',
-        description: 'Oggi nessuna capacità usa servizi esterni e il profilo di uscita resta chiuso.',
+        description: 'Il registro locale non assegna funzioni a servizi esterni.',
     }),
 });
 
@@ -70,68 +70,29 @@ export const VENUE_OBSERVATION_STATE_LABELS: Readonly<Record<VenueObservationSta
     unknown: 'Stato non verificato',
 });
 
-export const PROVIDER_DISCLOSURE_LIFECYCLE_LABELS: Readonly<
-    Record<ProviderDisclosureLifecycle, string>
-> = Object.freeze({
-    available_unqualified: 'Lifecycle ammesso; readiness non qualificata',
-    degraded: 'Lifecycle degradato',
-    revoked: 'Lifecycle revocato',
-    missing: 'Lifecycle assente',
-    corrupt: 'Lifecycle non leggibile',
-    unavailable: 'Lifecycle non disponibile',
-    invalid: 'Lifecycle non valido',
+export const PROVIDER_DISCLOSURE_LIFECYCLE_LABELS: Readonly<Record<ProviderDisclosureLifecycle, string>> = Object.freeze({
+    available_unqualified: 'Configurazione presente',
+    degraded: 'Servizio con funzionalità ridotte',
+    revoked: 'Autorizzazione revocata',
+    missing: 'Configurazione assente',
+    corrupt: 'Configurazione illeggibile',
+    unavailable: 'Configurazione non disponibile',
+    invalid: 'Configurazione non valida',
     not_applicable: 'Non applicabile',
 });
 
-export type ProviderDisclosurePresentation = Readonly<{
-    declaredLifecycle: string;
-    declaredRuntimeObservation: string;
-    declaredVenue: string;
-    declaredEgress: string;
-    declaredCredentialClass: string;
-    declaredExecutionDisposition: string;
-    lifecycle: string;
-    runtimeObservation: string;
-    effectiveVenue: string;
-    effectiveEgress: string;
-    effectiveCredentialClass: string;
-    executionDisposition: string;
-    accessBoundary: string;
-}>;
-
-export function describeProviderDisclosure(
-    provider: ProviderDisclosureRow,
-): ProviderDisclosurePresentation {
+export function describeProviderDisclosure(provider: ProviderDisclosureRow) {
+    const { effective } = provider;
     return Object.freeze({
-        declaredLifecycle: provider.declared.lifecycle === 'host_managed'
-            ? 'Gestito dalla postazione'
-            : 'Solo informativo',
-        declaredRuntimeObservation: provider.declared.runtimeObservation === 'operation_receipt_required'
-            ? 'Richiede la prova dell’operazione corrente'
-            : 'Disabilitata',
-        declaredVenue: FABRIC_VENUE_COPY[provider.declared.venue].title,
-        declaredEgress: provider.declared.egress === 'none' ? 'Nessuna' : 'Disabilitata',
-        declaredCredentialClass: provider.declared.credentialClass === 'local_model'
-            ? 'Modello locale'
-            : 'Accesso API separato',
-        declaredExecutionDisposition: provider.declared.executionDisposition === 'proposal_only_candidate'
-            ? 'Candidato locale, massimo solo proposta'
-            : 'Esecuzione disabilitata',
-        lifecycle: PROVIDER_DISCLOSURE_LIFECYCLE_LABELS[provider.effective.lifecycle],
-        runtimeObservation: 'Non osservata: serve una prova dell’operazione corrente.',
-        effectiveVenue: 'Non osservata',
-        effectiveEgress: 'Non osservato',
-        effectiveCredentialClass: provider.effective.credentialClass === 'local_model'
-            ? 'Modello locale'
-            : 'Non osservata',
-        executionDisposition: provider.effective.executionDisposition === 'not_observed'
-            ? 'Nessuna esecuzione corrente osservata'
-            : provider.effective.executionDisposition === 'denied_by_contract'
-                ? 'Negata dal contratto'
-                : 'Esecuzione disabilitata',
-        accessBoundary: provider.declared.accessBoundary === 'consumer_subscription_is_not_api_access'
-            ? 'Un abbonamento consumer non equivale all’accesso API.'
-            : 'Non applicabile.',
+        declared: provider.id === 'ollama'
+            ? 'Solo proposte su questo Mac. Nessun invio esterno.'
+            : `Solo informativo. L’abbonamento a ${provider.id === 'openai' ? 'ChatGPT' : 'Claude'} non include l’accesso alle API.`,
+        lifecycle: PROVIDER_DISCLOSURE_LIFECYCLE_LABELS[effective.lifecycle],
+        executionDisposition: {
+            not_observed: 'Esecuzione da verificare',
+            denied_by_contract: 'Esecuzione bloccata',
+            execution_disabled: 'Esecuzione disabilitata nel registro',
+        }[effective.executionDisposition],
     });
 }
 
@@ -185,11 +146,11 @@ export const FABRIC_AVAILABILITY_COPY: Readonly<
 > = Object.freeze({
     available: Object.freeze({
         title: 'Disponibile nell’app',
-        description: 'Funzione applicativa disponibile; non attesta provider, modello o stato runtime.',
+        description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.',
     }),
     proposal_only: Object.freeze({
         title: 'Solo proposta',
-        description: 'Prepara una proposta da rivedere; non applica dati clinici.',
+        description: 'Rivedi la proposta prima di inserirla nella scheda.',
     }),
     manual_only: Object.freeze({
         title: 'Solo manuale',
@@ -197,7 +158,7 @@ export const FABRIC_AVAILABILITY_COPY: Readonly<
     }),
     unavailable: Object.freeze({
         title: 'Non disponibile',
-        description: 'Classificata per trasparenza, ma non eseguibile.',
+        description: 'Il registro non può eseguire questa funzione.',
     }),
 });
 
@@ -211,7 +172,7 @@ export const EGRESS_PROFILE_LABELS: Readonly<Record<EgressProfileId, Readonly<{
     }),
     cloud_authorized_redacted: Object.freeze({
         title: 'Uscita esterna autorizzata e ridotta',
-        description: 'Chiuso per costruzione: rende esplicito il percorso, ma non lo apre.',
+        description: 'Il registro non consente invii con questo profilo.',
     }),
 });
 

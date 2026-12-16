@@ -1,3 +1,4 @@
+import { providerDisclosureFor } from './ai-providers/fabric/provider-disclosure';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -30,7 +31,7 @@ test('maps every availability disposition to truthful Italian copy', () => {
     ]);
     assert.deepEqual(FABRIC_AVAILABILITY_COPY.available, {
         title: 'Disponibile nell’app',
-        description: 'Funzione applicativa disponibile; non attesta provider, modello o stato runtime.',
+        description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.',
     });
     assert.equal(FABRIC_AVAILABILITY_COPY.proposal_only.title, 'Solo proposta');
     assert.equal(FABRIC_AVAILABILITY_COPY.unavailable.title, 'Non disponibile');
@@ -86,16 +87,25 @@ test('descrive provider dichiarati ed effettivi senza trasformare lifecycle o re
             } },
         }),
     });
-    const [ollama, openai] = snapshot.providerDisclosure.providers.map(describeProviderDisclosure);
-
+    const [local, ...cloud] = snapshot.providerDisclosure.providers;
+    const ollama = describeProviderDisclosure(local);
     assert.equal(ollama.lifecycle, PROVIDER_DISCLOSURE_LIFECYCLE_LABELS.available_unqualified);
-    assert.equal(ollama.runtimeObservation, 'Non osservata: serve una prova dell’operazione corrente.');
-    assert.equal(ollama.executionDisposition, 'Nessuna esecuzione corrente osservata');
-    assert.equal(ollama.effectiveVenue, 'Non osservata');
-    assert.equal(ollama.effectiveEgress, 'Non osservato');
-    assert.equal(openai.lifecycle, 'Non applicabile');
-    assert.equal(openai.executionDisposition, 'Esecuzione disabilitata');
-    assert.equal(openai.accessBoundary, 'Un abbonamento consumer non equivale all’accesso API.');
+    assert.match(ollama.declared, /Solo proposte su questo Mac/u);
+    assert.equal(ollama.executionDisposition, 'Esecuzione da verificare');
+    assert.equal(local.effective.runtimeObservation, 'not_observed');
+    assert.equal(local.effective.venue, null);
+    assert.equal(local.effective.egress, null);
+    for (const row of cloud) {
+        const presentation = describeProviderDisclosure(row);
+        assert.equal(presentation.lifecycle, 'Non applicabile');
+        assert.equal(presentation.executionDisposition, 'Esecuzione disabilitata nel registro');
+        assert.match(presentation.declared, /L’abbonamento a (ChatGPT|Claude) non include l’accesso alle API/u);
+    }
+    for (const state of ['revoked', 'degraded', 'missing', 'corrupt', 'unavailable', 'invalid'] as const) {
+        const unavailable = describeProviderDisclosure(providerDisclosureFor(state).providers[0]);
+        assert.equal(unavailable.executionDisposition, 'Esecuzione bloccata');
+        assert.equal(unavailable.lifecycle, PROVIDER_DISCLOSURE_LIFECYCLE_LABELS[state]);
+    }
 });
 
 test('groups and orders the complete registry by capability class', () => {

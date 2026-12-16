@@ -13,8 +13,8 @@ export function FabricEgressSection({ snapshot }: { snapshot: FabricStatusSnapsh
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-egress-section">
             <header className={styles.fabricBlockHeader}>
-                <h2>Uscita dei dati</h2>
-                <p>Questo controllo chiarisce se una funzione può far uscire informazioni dalla postazione.</p>
+                <h2>Uscita dei dati dal registro locale</h2>
+                <p>ChatGPT, le app desktop e gli agenti hanno autorizzazioni separate. Puoi controllarle in cima alla pagina.</p>
             </header>
 
             <div
@@ -25,11 +25,11 @@ export function FabricEgressSection({ snapshot }: { snapshot: FabricStatusSnapsh
             >
                 <span className={styles.fabricEgressMarker} aria-hidden="true" />
                 <div>
-                    <strong>{gateOpen ? 'Uscita esterna APERTA' : 'Uscita esterna chiusa'}</strong>
+                    <strong>{gateOpen ? 'Uscita esterna aperta per il registro' : 'Uscita esterna chiusa per il registro'}</strong>
                     <p>
                         {gateOpen
-                            ? 'Il gate runtime consente l’uscita: verifica subito policy, consenso e funzione interessata.'
-                            : 'Il gate runtime non consente invii fuori dalla postazione.'}
+                            ? 'Controlla la funzione, i permessi e il consenso prima di inviare dati.'
+                            : 'Questo registro non consente invii a servizi esterni.'}
                     </p>
                 </div>
             </div>
