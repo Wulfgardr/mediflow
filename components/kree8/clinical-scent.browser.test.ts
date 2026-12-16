@@ -28,7 +28,7 @@ before(async () => {
         import { useServiceRegister, useProstheticRegister } from './lib/hooks/use-patient-registers';
         const ServicePanel = () => <Services patientId="synthetic" register={useServiceRegister('synthetic')} />;
         const ProstheticPanel = () => <Prosthetics patientId="synthetic" register={useProstheticRegister('synthetic')} />;
-        const views = { '/analytics': <Analytics />, '/repertori': <RepertoriArea isReview={false} />,
+        const views = { '/analytics': <Analytics />, '/repertori': <RepertoriArea />,
             '/prestazioni': <ServicePanel />, '/protesica': <ProstheticPanel /> };
         async function render() {
             db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));

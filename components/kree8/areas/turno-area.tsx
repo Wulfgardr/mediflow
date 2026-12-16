@@ -21,10 +21,8 @@ import {
   STATUS_FILTERS,
 } from '../cockpit-shared';
 import type {
-  AreaId,
   ClinicalAgendaBridgeClientState,
   Kree8AgendaClientState,
-  Kree8DecisionCard,
   Kree8PatientClientState,
   StatusFilter,
 } from '../cockpit-shared';
@@ -40,38 +38,6 @@ const SIGNAL_PILL: Record<SemanticSignal, string> = {
   critical: surface.pillCritical,
   plum: surface.pillProposal,
 };
-const AI_QUEUE: Kree8DecisionCard[] = [
-  {
-    title: 'Follow-up suggerito',
-    body:
-      'Paziente AB-2026-014 · ultima visita 14 mesi fa, profilo cronicità incompleto.',
-    pill: 'IA',
-    pillVariant: 'plum',
-    action: 'Apri quadro',
-    target: 'scheda',
-    patientId: 'p1',
-  },
-  {
-    title: 'Codifica mancante',
-    body:
-      '2 documenti in coda con diagnosi senza ICD. Suggerimento automatico disponibile.',
-    pill: 'In coda',
-    pillVariant: 'warning',
-    action: 'Apri documenti',
-    target: 'revisione',
-  },
-  {
-    title: 'Esenzione in scadenza',
-    body:
-      'Codice 031 su paziente CD-2026-088 · scade tra 27 giorni. Predisporre rinnovo.',
-    pill: 'Attenzione',
-    pillVariant: 'warning',
-    action: 'Apri paziente',
-    target: 'incarico',
-    patientId: 'p2',
-  },
-];
-
 const AGENDA_HEADING_ID = 'turno-agenda-heading';
 
 function TurnoArea({
@@ -80,9 +46,6 @@ function TurnoArea({
   agendaBridge,
   patientState,
   agendaState,
-  isReview,
-  onSelectPatient,
-  onOpenArea,
   onRetry,
   commandTrigger,
 }: {
@@ -91,9 +54,6 @@ function TurnoArea({
   agendaBridge: ClinicalAgendaBridgeClientState;
   patientState: Kree8PatientClientState;
   agendaState: Kree8AgendaClientState;
-  isReview: boolean;
-  onSelectPatient: (patientId: string) => void;
-  onOpenArea: (area: AreaId) => void;
   onRetry: () => void;
   commandTrigger?: ReactNode;
 }) {
@@ -148,7 +108,7 @@ function TurnoArea({
           {patientState.status === 'ready' ? ` · ${formatCountLabel(patientState.patients.filter(p => p.list === 'attivi').length, 'paziente in carico', 'pazienti in carico')}` : ''}
         </>}
         actions={<>
-          {!isReview && agendaState.canRefresh && agendaState.status !== 'error' && <button type="button" className="mf-button-secondary" disabled={pending} onClick={onRetry}>Aggiorna</button>}
+          {agendaState.canRefresh && agendaState.status !== 'error' && <button type="button" className="mf-button-secondary" disabled={pending} onClick={onRetry}>Aggiorna</button>}
           {commandTrigger}
         </>}
       />
@@ -180,7 +140,7 @@ function TurnoArea({
                     {row.patientHref ? <Link prefetch={false} className={agendaStyles.details} href={row.patientHref}
                       aria-label={isPrivacyMode ? 'Apri i controlli del paziente' : undefined}>{details}</Link>
                       : <div className={agendaStyles.details}>{details}</div>}
-                    {!isReview && row.id && <button type="button" className={agendaStyles.actionLink} disabled={pending || !!saving}
+                    {row.id && <button type="button" className={agendaStyles.actionLink} disabled={pending || !!saving}
                       aria-label={`Segna come fatto · ${row.dateLabel ?? 'Oggi'} ${row.time}`}
                       onClick={() => complete(row)}>{saving === row.id ? 'Verifica in corso…' : 'Segna come fatto'}</button>}
                   </li>;
@@ -191,28 +151,19 @@ function TurnoArea({
           {agendaState.status === 'ready' && visibleAgenda.length === 0 && <ViewState state="empty"
             title={filter === 'all' ? 'Nessun appuntamento in agenda.' : 'Nessun appuntamento con questo filtro.'} />}
         </section>
-        {(isReview || overdue > 0 || incoming > 0) && <section className={surface.tray} data-record-tray="da-fare" aria-labelledby="turno-da-fare-heading">
-          <h2 id="turno-da-fare-heading" className={surface.zoneTitle}>{isReview ? 'Documenti da revisionare' : 'Da riprendere'}</h2>
+        {(overdue > 0 || incoming > 0) && <section className={surface.tray} data-record-tray="da-fare" aria-labelledby="turno-da-fare-heading">
+          <h2 id="turno-da-fare-heading" className={surface.zoneTitle}>Da riprendere</h2>
           <div className={surface.island}>
             <ul className={agendaStyles.actions}>
-              {!isReview && overdue > 0 && <li className={agendaStyles.actionRow}>
+              {overdue > 0 && <li className={agendaStyles.actionRow}>
                 <button type="button" className={agendaStyles.actionLink} aria-controls={AGENDA_HEADING_ID}
                   onClick={() => { setFilter('overdue'); document.getElementById(AGENDA_HEADING_ID)?.focus(); }}>
                   {formatCountLabel(overdue, 'controllo scaduto', 'controlli scaduti')}<ChevronRight size={14} aria-hidden />
                 </button>
               </li>}
-              {!isReview && incoming > 0 && <li className={agendaStyles.actionRow}>
+              {incoming > 0 && <li className={agendaStyles.actionRow}>
                 <Link className={agendaStyles.actionLink} href="/da-decidere">Da decidere · {formatCountLabel(incoming, 'visita', 'visite')}<ChevronRight size={14} aria-hidden /></Link>
               </li>}
-              {isReview && AI_QUEUE.map((card) => <li key={card.title} className={agendaStyles.actionRow}>
-                <div className={agendaStyles.actionText}>
-                  <strong>{card.title}</strong>
-                  <span className={SIGNAL_PILL[resolveSemanticSignal(card.pillVariant)]}>{card.pill}</span>
-                  <p>{card.body}</p>
-                </div>
-                <button type="button" className={agendaStyles.actionLink}
-                  onClick={() => { if (card.patientId) onSelectPatient(card.patientId); onOpenArea(card.target); }}>{card.action}<ChevronRight size={14} aria-hidden="true" /></button>
-              </li>)}
             </ul>
           </div>
         </section>}

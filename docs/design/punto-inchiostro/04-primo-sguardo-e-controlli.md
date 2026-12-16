@@ -669,7 +669,7 @@ Le modifiche GPUI sono state rimosse dalla PR secondo la direzione del 25/11.
   con il ruolo `--type-record-person`, flusso del caso in un vassoio
   (`--lume-record-tray`, raggio 16 px) e sezioni come isole
   (`--lume-record-island`, raggio 14 px). La superficie di review
-  (`/mockups/kree8`) non cambia.
+  (`/mockups/kree8`) non cambia; è stata ritirata il 16 dicembre 2026 (ADR 0060).
 - Web, viste fuori dal cockpit: nuova voce clinica, revisione delle note e
   «Il tuo modo di lavorare» usano lo stesso titolo; il profilo di lavoro e il
   primo avvio condividono l'isola. Le domande del profilo usano

@@ -6,19 +6,34 @@ import styles from './twin-synoptic-sheet.module.css';
 const width = 64;
 const height = 20;
 
-export function measureSeries(observations: readonly Observation[], latestId: string) {
-    const latest = observations.find(item => item.id === latestId);
-    if (!latest) return [];
-    const key = observationSeriesKey(latest);
-    return observations.flatMap(item => {
+type Point = { time: number; value: number };
+const seriesBySnapshot = new WeakMap<readonly Observation[], Map<string, Point[]>>();
+
+export function measureSeries(observations: readonly Observation[], latestId: string): readonly Point[] {
+    const cached = seriesBySnapshot.get(observations);
+    if (cached) return cached.get(latestId) ?? [];
+
+    const byId = new Map<string, Point[]>();
+    const groups = new Map<string, Point[]>();
+    for (const item of observations) {
+        const key = JSON.stringify([item.patientId, observationSeriesKey(item)]);
+        const series = groups.get(key) ?? [];
+        groups.set(key, series);
+        if (!byId.has(item.id)) byId.set(item.id, series);
+        if (item.deletedAt) continue;
         const time = new Date(item.observedAt).getTime();
         const value = toNumericValue(item.value);
-        return !item.deletedAt && item.patientId === latest.patientId && observationSeriesKey(item) === key && Number.isFinite(time) && value !== null
-            ? [{ time, value }] : [];
-    }).toSorted((left, right) => left.time - right.time).slice(-8);
+        if (Number.isFinite(time) && value !== null) series.push({ time, value });
+    }
+    for (const series of groups.values()) {
+        series.sort((left, right) => left.time - right.time);
+        series.splice(0, Math.max(0, series.length - 8));
+    }
+    seriesBySnapshot.set(observations, byId);
+    return byId.get(latestId) ?? [];
 }
 
-export function MeasureTrend({ series, critical }: { series: readonly { time: number; value: number }[]; critical: boolean }) {
+export function MeasureTrend({ series, critical }: { series: readonly Point[]; critical: boolean }) {
     if (series.length < 2) return null;
     const values = series.map(point => point.value);
     const low = Math.min(...values);

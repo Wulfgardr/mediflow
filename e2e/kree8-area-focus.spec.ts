@@ -66,26 +66,38 @@ test('la command palette focalizza il titolo quando il comando smonta la CTA sor
   );
 });
 
-test('Apri quadro focalizza la destinazione, la ricerca il proprio campo', async ({ page }) => {
+test('la ricerca apre la scheda reale di un paziente sintetico e torna al proprio campo', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-  await page.goto('/mockups/kree8');
+  const marker = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const firstName = `Focus${marker}`;
+  const patientId = await page.evaluate(async ({ fixtureFirstName, fixtureMarker }) => {
+    const response = await fetch('/api/patients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ firstName: fixtureFirstName, lastName: 'Area sintetica', taxCode: `SYNTHETIC-FOCUS-${fixtureMarker}`, birthDate: '1980-01-01' }),
+    });
+    if (!response.ok) throw new Error(`Fixture paziente: HTTP ${response.status}`);
+    const created: unknown = await response.json();
+    if (!created || typeof created !== 'object' || !('id' in created) || typeof created.id !== 'string') throw new Error('Fixture paziente senza id');
+    return created.id;
+  }, { fixtureFirstName: firstName, fixtureMarker: marker });
 
-  const quadroAction = page.getByRole('button', { name: 'Apri quadro', exact: true });
-  await quadroAction.focus();
-  await page.keyboard.press('Enter');
-  await expectAreaHeadingFocused(
-    page,
-    'scheda',
-    page.getByRole('heading', { name: 'M. R.', level: 1 }),
-  );
+  await page.goto('/?area=incarico');
+  const patientSearch = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true });
+  await patientSearch.fill(firstName);
+  await expect(page.getByTestId('lume-worklist')).toContainText(firstName);
+  await patientSearch.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules`));
+  await expect(page.getByTestId('lume-scheda-header')).toContainText(firstName);
 
-  const patientSearchAction = page.getByRole('button', {
-    name: 'Cerca nella lista pazienti',
-    exact: true,
-  });
-  await patientSearchAction.focus();
-  await page.keyboard.press('Enter');
+  await page.goto('/?area=turno');
+  await expect(page.getByTestId('lume-frame-canvas')).toHaveAttribute('data-lume-context', 'turno');
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
+  await expect(commandSearch).toBeFocused();
+  await commandSearch.fill('Cerca paziente');
+  await commandSearch.press('Enter');
   await expect(page.getByTestId('lume-frame-canvas')).toHaveAttribute('data-lume-context', 'incarico');
-  await expect(page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true })).toBeFocused();
+  await expect(patientSearch).toBeFocused();
 });
