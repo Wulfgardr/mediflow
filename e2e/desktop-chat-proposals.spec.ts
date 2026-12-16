@@ -99,8 +99,11 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         expect(database.prepare('SELECT COUNT(*) FROM agent_cassettes').pluck().get()).toBe(1);
         for (const local of ['Sintetica', 'RSSMRA80A01F205X', 'Metformina sintetica', 'Synthetic amber condition', id]) expect(wire.join('\n')).not.toContain(local);
 
-        await dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
-        await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere', exact: true }).click();
+        await expect(dialog.getByRole('status')).toContainText('Proposta ricevuta');
+        const inbox = dialog.getByRole('link', { name: 'Apri Da decidere' });
+        await expect(inbox).toBeVisible();
+        await dialog.screenshot({ path: info.outputPath('proposta-ricevuta.png') });
+        await inbox.click();
         const visit = page.getByRole('region', { name: /^Visita / });
         const applyVisit = visit.getByRole('button', { name: 'Applica la visita', exact: true });
         await expect(visit.getByText('Decidi una per una le ipotesi del modello.', { exact: true })).toBeVisible({ timeout: 30000 });

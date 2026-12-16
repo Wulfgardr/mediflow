@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import Link from 'next/link';
 import { z } from 'zod';
 import { Button } from './ui/button';
 import { db, type Patient } from '@/lib/db';
@@ -12,13 +13,13 @@ import styles from './desktop-chat-consent.module.css';
 const inspection = z.strictObject({ operation, recipient, segments: z.array(visitSegment).max(32) });
 const packet = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u), recipient, operation, requestId: alias });
 type Choice = z.infer<typeof inspection>;
-type Step = { phase: 'enter' | 'closed' | 'loading' | 'read' | 'deposited' }
+type Step = { phase: 'enter' | 'closed' | 'loading' | 'deposited' }
     | { phase: 'choose'; info: Choice }
-    | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection> }
-    | { phase: 'delivery'; code: string };
+    | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection>; seconds: number }
+    | { phase: 'read'; app: string }
+    | { phase: 'delivery'; code: string; app: string };
 const messages: Partial<Record<Step['phase'], string>> = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
-    read: 'Dati ritirati dalla chat. Lascia aperta la scheda per ricevere la proposta.',
-    deposited: 'Proposta ricevuta. Apri «Da decidere» per rivederla. Puoi chiudere il collegamento.' };
+    confirming: 'Autorizzazione in corso…', deposited: 'Proposta ricevuta in «Da decidere». La scheda è ancora invariata.' };
 
 async function* frames(response: Response): AsyncGenerator<unknown> {
     if (!response.ok || !response.body) throw new Error();
@@ -103,13 +104,21 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             if (preview.requestId !== code || preview.operation !== info.operation || shown.operation !== info.operation
                 || shown.returnType !== 'visit_note' || preview.recipient.host !== info.recipient.host) throw new Error();
             signal.throwIfAborted();
-            setStep({ phase: 'preview', preview, shown });
-            const timer = window.setTimeout(() => { if (!confirmed.current) close(); }, CONFIRMATION_MS);
+            const until = performance.now() + CONFIRMATION_MS;
+            let timer: number;
+            const tick = () => {
+                if (confirmed.current || signal.aborted) return;
+                const ms = until - performance.now();
+                if (ms <= 0) return close();
+                setStep({ phase: 'preview', preview, shown, seconds: Math.ceil(ms / 1000) });
+                timer = window.setTimeout(tick, Math.min(ms, 1000));
+            };
+            tick();
             signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
             for await (const phase of stream) {
                 signal.throwIfAborted();
                 if (phase !== 'read' && phase !== 'deposited') throw new Error();
-                setStep({ phase });
+                setStep({ phase, app: DESKTOP_CHANNELS[preview.recipient.host].label });
             }
         } catch {}
         close();
@@ -124,7 +133,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             if (!response.ok) throw new Error();
             const token = alias.parse((await response.json()).delivery);
             owner.signal.throwIfAborted();
-            setStep(current => current.phase === 'confirming' ? { phase: 'delivery', code: token } : current);
+            setStep(current => current.phase === 'confirming' ? { phase: 'delivery', code: token, app: DESKTOP_CHANNELS[current.preview.recipient.host].label } : current);
         } catch { owner.abort(); }
     }
     const choice = step.phase === 'choose' ? step.info : null;
@@ -132,10 +141,18 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
     const invalid = !alias.safeParse(code).success;
     const review = 'preview' in step ? step : null;
     const info = review?.preview ?? choice;
+    const disabled = invalid || (choice ? choice.operation === 'document' ? !doc : !approved.length
+        : !Number.isInteger(page) || page < 1 || page > 1001);
     return <div ref={lifetime} className={styles.consent}>
         {info && <strong>{DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}</strong>}
         {['enter', 'closed', 'choose'].includes(step.phase) && <>
-            <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
+            {step.phase === 'enter' && <p>Chiedi alla chat {paged ? '«Mostrami le terapie con MediFlow». Scegli il paziente solo qui.' : '«Apri la visita registrata con MediFlow».'}</p>}
+            <label>Codice mostrato nella chat<input data-initial-focus="" className="mf-input" value={code} autoComplete="off" spellCheck={false}
+                onKeyDown={event => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    if (!disabled) void prepare();
+                }}
                 aria-invalid={!!code && invalid} onChange={event => reset(event.target.value)} /></label>
             {code && invalid && <p>Incolla solo il codice di 32 caratteri.</p>}
             {paged && !choice && <details><summary>Altre pagine</summary>
@@ -155,19 +172,20 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                     : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}
                 <p>{approved.length} di {count} selezionati</p>
             </fieldset>}
-            <Button variant="secondary" disabled={invalid || (choice ? choice.operation === 'document' ? !doc : !approved.length
-                : !Number.isInteger(page) || page < 1 || page > 1001)} onClick={prepare}>Mostra anteprima</Button>
+            <Button variant="secondary" disabled={disabled} onClick={prepare}>Mostra anteprima</Button>
         </>}
         {review && <>
             <ul>{review.shown.facts.map(f => <li key={f.fact}>{describeFact(f.value)} · {describeDay(f.dayOffset)}</li>)}</ul>
             {review.shown.operation === 'document' ? <p>La chat riceverà solo il riferimento al documento. Testo e immagini restano qui.</p>
                 : review.shown.coverage === 'partial' && <p>La fonte contiene dati ulteriori che la chat non riceverà.</p>}
             <details><summary>Dati esatti inviati alla chat</summary><pre>{review.preview.json}</pre></details>
-            <p>Hai 30 secondi per autorizzare. La scheda resta invariata.</p>
+            {step.phase === 'preview' && <p>Tempo per autorizzare · <span role="timer">{step.seconds} s</span>. La scheda resta invariata.</p>}
             <Button disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati</Button>
         </>}
-        <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat e lascia aperta la scheda.
-            <code ref={delivery}>{step.code}</code></> : messages[step.phase]}</div>
+        <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
+            <code ref={delivery}>{step.code}</code></> : step.phase === 'read'
+                ? <>{step.app} ha ricevuto i dati. Lascia aperta la scheda per ricevere la proposta.</> : messages[step.phase]}</div>
+        {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Apri Da decidere</Link>}
         {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
             if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
         }}>Seleziona il codice</Button>}
