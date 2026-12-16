@@ -160,8 +160,17 @@ async function refused(context: BrowserContext, patientId: string, request: stri
     } finally { await tab.close(); }
 }
 
+async function checkIdentity(recorder: Locator) {
+    const identity = recorder.getByTestId('voice-identity');
+    await expect(identity).toContainText('Inventato');
+    await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+    await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toBeDisabled();
+    await identity.getByRole('checkbox', { name: /Ho verificato/u }).check();
+}
+
 async function share(page: Page) {
     const recorder = page.getByTestId('local-voice-recorder');
+    await checkIdentity(recorder);
     await recorder.getByRole('button', { name: 'Prepara per la chat' }).click();
     const region = recorder.getByRole('region', { name: 'Collega questa chat' });
     await expect(region).toBeVisible();
@@ -231,6 +240,7 @@ test('la visita registrata e rivista arriva alla chat solo come fatti approvati,
         await capture(info, recorder, '1-testo-rivisto.png');
 
         await refused(context, chart.id, await chat.ask());
+        await checkIdentity(recorder);
         await recorder.getByTestId('local-voice-take').click();
         await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('Ottavio Inventato');
         await expect.poll(() => service().state.session).toBeNull();

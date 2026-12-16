@@ -112,7 +112,8 @@ test('servizio vero: prima visita detta, proposte d’anagrafica dalla trascrizi
     await capture(info, page, 'vero-5-proposte.png');
 });
 
-for (const first of [false, true]) test('servizio vero, registrazione differita per ' + (first ? 'la prima visita' : 'una scheda esistente'), async ({ page }, info) => {
+for (const target of ['una scheda esistente', 'la prima visita', 'un’altra persona']) test('servizio vero, registrazione differita per ' + target, async ({ page }, info) => {
+    const first = target === 'la prima visita';
     test.setTimeout(180_000);
     const visit = spoken([
         ['M', 'Buongiorno, come sta oggi? Mi ricorda il suo nome?'],
@@ -122,7 +123,8 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
         ['M', 'La pressione è centoventi su ottanta. Non cambiamo la terapia.'],
     ]);
     await bootstrapUnlockedSession(page, pin);
-    const path = first ? '/patients/new#registrazione' : '/patients/' + await syntheticPatient(page, 'Differita') + '/modules?voce=nuova#registrazione';
+    const path = first ? '/patients/new#registrazione' : '/patients/' + (target === 'un’altra persona'
+        ? await syntheticPatient(page, 'Differita') : await syntheticPatient(page, 'Bianchi', 'Anna', '1951-03-12')) + '/modules?voce=nuova#registrazione';
     await openUnlockedDocument(page, path, pin);
     const recorder = page.getByTestId('local-voice-recorder');
     await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
@@ -152,6 +154,21 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
     expect(text).toMatch(/non ho più capogiri/iu);
     await recorder.getByLabel(first ? 'Data della visita' : 'Data e ora della visita', { exact: true }).fill(first ? '2025-03-04' : '2025-03-04T15:30');
     await capture(info, page, 'file-vero.png');
+    if (target === 'un’altra persona') {
+        await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+        await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toBeDisabled();
+        const conflict = recorder.getByTestId('voice-identity');
+        await expect(conflict).toContainText('Bianchi');
+        await expect(conflict).toContainText('Differita Voce');
+        await conflict.scrollIntoViewIfNeeded();
+        await capture(info, page, 'file-identita-diversa.png');
+        await recorder.getByRole('button', { name: 'Scarta', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Scartare la registrazione?' }).getByRole('button', { name: 'Scarta' }).click();
+        await expect(review).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).not.toContainText(/Bianchi|120 su 80/iu);
+        return;
+    }
+    await expect(recorder.getByTestId('voice-identity')).toHaveCount(0);
     await recorder.getByTestId('local-voice-take').click();
     if (first) {
         await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 60_000 });

@@ -42,13 +42,13 @@ export async function syntheticMicrophone(page: Page, sound: SyntheticSound) {
     }, sound);
 }
 
-export async function syntheticPatient(page: Page, lastName: string): Promise<string> {
-    return page.evaluate(async (surname) => {
+export async function syntheticPatient(page: Page, lastName: string, firstName = 'Voce', birthDate = '1960-01-01'): Promise<string> {
+    return page.evaluate(async (identity) => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Voce', lastName: surname, taxCode: `VCE${crypto.randomUUID().replaceAll('-', '').slice(0, 13)}`, birthDate: '1960-01-01' }) });
+            body: JSON.stringify({ ...identity, taxCode: `VCE${crypto.randomUUID().replaceAll('-', '').slice(0, 13)}` }) });
         if (response.status !== 201) throw new Error(`Synthetic patient: ${response.status}`);
         return (await response.json() as { id: string }).id;
-    }, lastName);
+    }, { firstName, lastName, birthDate });
 }
 
 export async function liveSyntheticTracks(page: Page): Promise<number> {

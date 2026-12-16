@@ -11,7 +11,7 @@ import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
 import { useLocalVoiceRecorder } from '@/lib/hooks/effects/use-local-voice-recorder';
 import { recordingOpen, type RecorderNotice, type RecorderView } from '@/lib/local-voice/recorder';
 import type { LocalVoiceMode } from '@/lib/local-voice/web-bridge';
-import { reviewChecks, soapStructured } from '@/lib/local-voice/review-text';
+import { reviewChecks, soapStructured, voiceIdentityConflict, type VoicePatient } from '@/lib/local-voice/review-text';
 import styles from './local-voice-recorder.module.css';
 
 const NOTICES: Record<RecorderNotice, string> = {
@@ -126,7 +126,8 @@ function ReviewText({ id, review, audio, busy, edit, children }: {
     </>;
 }
 
-export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel, onTake, chat, reviewGuard }: {
+export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel, onTake, chat, reviewGuard, patient }: {
+    patient?: VoicePatient | null;
     reviewGuard?: Ref<() => boolean>;
     subject: string; vocabulary: readonly string[]; title: string; takeLabel: string;
     onTake: (text: string, when?: string) => (() => void) | Promise<() => void>; chat?: ReactNode;
@@ -151,8 +152,11 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const allowed = new Set(view.snapshot?.allowed ?? []);
     const busy = view.pending !== null;
     const { foreign, review, snapshot, file } = view;
+    const difference = useMemo(() => review && patient && voiceIdentityConflict(review.text, patient), [patient, review]);
+    const [verified, setVerified] = useState<typeof difference>(null);
+    if (verified && verified !== difference) setVerified(null);
     const [date, updateDate] = useState('');
-    const setDate = (value: string) => { recorder.unshare(); updateDate(value); };
+    const setDate = (value: string) => { recorder.unshare(); setVerified(null); updateDate(value); };
     const [chooseFile, setChooseFile] = useState(false);
     const [fileMode, setFileMode] = useState<LocalVoiceMode>('visit');
     const input = useRef<HTMLInputElement>(null);
@@ -163,7 +167,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const when = dateOnly ? date + 'T12:00' : date;
     const validDate = !!date && Number.isFinite(Date.parse(when)) && localDateTime(new Date(when)) === when
         && date <= localDateTime(new Date()).slice(0, dateOnly ? 10 : 16);
-    const canTake = !busy && review?.text.trim() && (!file || validDate);
+    const canTake = !busy && review?.text.trim() && (!file || validDate) && (dateOnly || patient) && (!difference || verified === difference);
     const canShare = chat && (!file || validDate) && !view.audioGap;
 
     const askDiscard = async (foreignSession = false) => {
@@ -272,6 +276,16 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                     {item.original} → {item.replacement}</Button>)}
             </PrivacyBlur> : null}
             {dateOnly ? <p className={styles.muted}>Rivedrai i dati proposti prima di creare la scheda. Con il PIN alleghi il testo in PDF.</p> : null}
+            {!dateOnly && !patient ? <p className={styles.notice} role="alert">Non riesco a leggere la scheda. Attendi prima di usare la trascrizione.</p> : null}
+            {difference ? <div className={styles.identity} data-testid="voice-identity">
+                <strong role="status">I dati non coincidono con la scheda</strong>
+                <p>Nel testo <PrivacyBlur>«{difference.phrase}»</PrivacyBlur><br />In scheda <PrivacyBlur>{difference.patient}</PrivacyBlur></p>
+                <p>Correggi gli errori di trascrizione. Se la visita riguarda un’altra persona, scarta la registrazione e apri la scheda giusta.</p>
+                <label><input type="checkbox" checked={verified === difference} disabled={busy} onChange={event => {
+                    if (!event.currentTarget.checked) recorder.unshare();
+                    setVerified(event.currentTarget.checked ? difference : null);
+                }} />Ho verificato che la visita riguarda questa persona</label>
+            </div> : null}
             <div className={styles.actions}>
                 {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
                 {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi le sezioni della nota</Button>}

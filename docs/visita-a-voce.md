@@ -30,7 +30,14 @@ dosi ed unità di misura. Per esempio, verifica che «microgrammi» non sia
 diventato «milligrammi». Se hai aperto un file puoi riascoltarlo mentre correggi.
 Se le due voci sono invertite, scegli **Scambia medico e paziente**.
 
-**Nella scheda del paziente** scegli **Porta nella nota**. Controlla il testo
+**Nella scheda del paziente** verifica a chi si riferisce la registrazione.
+Se il nome o la data di nascita che MediFlow riconosce nel testo differiscono
+dalla scheda, controlla la fonte prima di procedere. Se hai aperto la scheda
+sbagliata, scarta la trascrizione, apri quella giusta e ricarica il file.
+Se invece il modello ha sbagliato, correggi il testo. Anche in assenza di
+avvisi verifica sempre l’identità.
+
+Scegli **Porta nella nota**. Controlla il testo
 insieme a quello che avevi già scritto e verifica la data. Scegli **Rivedi** e
 poi **Conferma e registra** per aggiungere la voce al diario.
 
