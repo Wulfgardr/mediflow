@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { executionQuotaMessage, parseExecutionQuotaView } from './quota-view';
+import { executionQuotaMessage, executionQuota } from './quota-view';
 import { parseExecutionDenial } from './execution-contract';
 const view = () => ({ primaryUsedPercent: 100, secondaryUsedPercent: null, includedUsage: 'exhausted', creditAvailability: 'available' });
 test('quota e motivo del rifiuto ammettono soltanto i valori singoli previsti dal canale', () => {
     const granted = { ...view(), primaryUsedPercent: 20, includedUsage: 'available' };
     for (const field of ['includedUsage', 'creditAvailability']) {
-        assert.throws(() => parseExecutionQuotaView({ ...granted, [field]: ['available'] }), /invalid_response/u);
+        assert.equal(executionQuota.safeParse({ ...granted, [field]: ['available'] }).success, false);
     }
     const denial = { source: 'rpc_error', method: 'turn/start', rpcCode: -32000, backendCode: null };
     for (const field of ['source', 'method'] as const) {
@@ -14,12 +14,12 @@ test('quota e motivo del rifiuto ammettono soltanto i valori singoli previsti da
     }
 });
 test('quota view is closed, distinguishes included usage and credits, and promises no entitlement or balance', () => {
-    const parsed = parseExecutionQuotaView(view());
+    const parsed = executionQuota.parse(view());
     const text = executionQuotaMessage(parsed);
     assert.match(text, /Quota inclusa esaurita/u); assert.match(text, /potresti avere crediti disponibili/u);
     assert.match(text, /Decidi tu se procedere/u); assert.match(text, /verifica la disponibilità a ogni richiesta/u);
     assert.doesNotMatch(text, /saldo|dollari|euro|reset|acquista/u);
-    for (const bad of [{ ...view(), balance: '9999' }, { ...view(), creditAvailability: 'unavailable' }, { ...view(), includedUsage: 'available' }, { ...view(), primaryUsedPercent: null }, { ...view(), primaryUsedPercent: Infinity }]) assert.throws(() => parseExecutionQuotaView(bad));
+    for (const bad of [{ ...view(), balance: '9999' }, { ...view(), creditAvailability: 'unavailable' }, { ...view(), includedUsage: 'available' }, { ...view(), primaryUsedPercent: null }, { ...view(), primaryUsedPercent: Infinity }]) assert.equal(executionQuota.safeParse(bad).success, false);
 });
 test('denial receipt accepts only fixed wire categories and actual bounded JSON-RPC codes', () => {
     assert.equal(parseExecutionDenial(null), null);
