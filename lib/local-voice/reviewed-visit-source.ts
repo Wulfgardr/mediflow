@@ -123,7 +123,7 @@ function measuresIn(sentence: string) {
             .map(item => ({ kind: 'measurement' as const, ...item }))));
 }
 
-export function reviewedVisitSource(text: string, drugs: readonly KnownDrug[], contains: CatalogContains): ReviewedVisitSource {
+export function reviewedVisitSource(text: string, drugs: readonly KnownDrug[], contains: CatalogContains, dayOffset = 0): ReviewedVisitSource {
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) return { candidates: [], unrepresented: true };
     const candidates: VisitSegment[] = [];
     let unrepresented = false;
@@ -137,7 +137,7 @@ export function reviewedVisitSource(text: string, drugs: readonly KnownDrug[], c
         if (therapies.partial) unrepresented = true;
         for (const value of found) {
             if (candidates.length >= MAX_VOICE_CANDIDATES) { unrepresented = true; break; }
-            candidates.push({ kind: 'candidate', dayOffset: 0, value });
+            candidates.push({ kind: 'candidate', dayOffset, value });
         }
     }
     return { candidates, unrepresented };

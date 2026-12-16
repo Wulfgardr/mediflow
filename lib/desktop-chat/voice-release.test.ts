@@ -19,6 +19,7 @@ import { confirmDesktopRequest, inspectDesktopRequest, previewDesktopRequest } f
 import { startFakeLocalVoice } from '../local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge } from '../local-voice/web-bridge';
 import { readVoiceSource, shareVoiceSource } from './voice-release';
+import { clinicalDayInRome } from '../clinical-date';
 import type { ClinicalProjection } from './release-contract';
 import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 
@@ -117,6 +118,19 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
     assert.equal((await bridge.command(caller, voiceId, subject, 'stop')).status, 200);
     assert.deepEqual(await share(reviewed, { ...caller, visit: randomUUID() }), { status: 404, body: { error: 'session-not-found' } });
     assert.deepEqual(await share(reviewed, caller, 'paziente:' + otherPatient), { status: 404, body: { error: 'session-not-found' } });
+    assert.equal(readVoiceSource(caller.session), null);
+    const ago = (days: number) => new Date(Date.parse(clinicalDayInRome()) - days * 86_400_000).toISOString().slice(0, 10);
+    for (const day of ['2025-02-29', '2025-07-17T10:00', ago(-1), ago(3651)]) {
+        const reply = await shareVoiceSource(database, bridge, caller, voiceId, { subject, text: reviewed, day }, catalog);
+        assert.notEqual(reply.status, 204);
+        assert.equal(readVoiceSource(caller.session), null);
+    }
+    for (const days of [1, 3650]) {
+        const reply = await shareVoiceSource(database, bridge, caller, voiceId, { subject, text: reviewed, day: ago(days) }, catalog);
+        assert.equal(reply.status, 204);
+        assert.deepEqual(readVoiceSource(caller.session)?.candidates.map(item => item.kind === 'candidate' && item.dayOffset), Array(3).fill(-days));
+    }
+    assert.deepEqual(await share('Buongiorno'), { status: 422, body: { error: 'no-facts' } });
     assert.equal(readVoiceSource(caller.session), null);
     assert.deepEqual(await share(reviewed), { status: 204, body: null });
     assert.equal(readVoiceSource('another-web-session'), null);

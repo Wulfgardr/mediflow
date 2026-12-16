@@ -2,17 +2,20 @@ import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { isEncryptedFieldValue } from '../locked-field-guard';
+import { clinicalDayInRome } from '../clinical-date';
 import { reviewedVisitSource, type KnownDrug } from '../local-voice/reviewed-visit-source';
 import { localVoiceSubject, type LocalVoiceBridge, type LocalVoiceReply } from '../local-voice/web-bridge';
 import type { VoiceVisit } from '../local-voice/visit';
-import type { CatalogContains, VisitSegment } from './release-contract';
+import { relativeDay, type CatalogContains, type VisitSegment } from './release-contract';
 
 export type VoiceSource = Readonly<{ patientId: string; voiceId: string; ref: string; candidates: VisitSegment[]; unrepresented: boolean }>;
-type Entry = VoiceSource & { retired: boolean };
+type Entry = VoiceSource & { retired: boolean; referenceDay: number };
 
 const runtime = globalThis as typeof globalThis & { mediflowDesktopVoiceSources?: Map<string, Entry> };
 const sources = runtime.mediflowDesktopVoiceSources ??= new Map<string, Entry>();
-const body = z.strictObject({ subject: z.string().max(128), text: z.string().min(1).max(64_000).nullable() });
+const body = z.strictObject({ subject: z.string().max(128), text: z.string().min(1).max(64_000).nullable(), day: z.iso.date().optional() });
+const recordedOffset = relativeDay.max(0);
+export const desktopToday = () => Date.parse(clinicalDayInRome()) / 86_400_000;
 const PATIENT = /^paziente:(.+)$/u;
 
 function retire(webSession: string, entry: Entry) {
@@ -27,7 +30,7 @@ export function withdrawVoiceSource(webSession: string, voiceId: string) {
 
 export function readVoiceSource(webSession: string): VoiceSource | null {
     const entry = sources.get(webSession);
-    return entry && !entry.retired ? entry : null;
+    return entry?.referenceDay === desktopToday() && !entry.retired ? entry : null;
 }
 
 function knownDrugs(db: Database.Database, patientId: string, contains: CatalogContains): KnownDrug[] {
@@ -54,9 +57,13 @@ export async function shareVoiceSource(db: Database.Database, bridge: LocalVoice
     }
     const patient = db.prepare('SELECT 1 FROM patients WHERE id=? AND deleted_at IS NULL AND NOT is_archived').get(patientId);
     if (!patient) return { status: 409, body: { error: 'subject-mismatch' } };
-    const derived = reviewedVisitSource(parsed.data.text, knownDrugs(db, patientId, contains), contains);
-    const entry: Entry = { patientId, voiceId, ref: randomBytes(16).toString('hex'), ...derived, retired: false };
     withdrawVoiceSource(caller.session, voiceId);
+    const referenceDay = desktopToday();
+    const offset = recordedOffset.safeParse(parsed.data.day ? Date.parse(parsed.data.day) / 86_400_000 - referenceDay : 0);
+    if (!offset.success) return { status: 422, body: { error: 'voice-day' } };
+    const derived = reviewedVisitSource(parsed.data.text, knownDrugs(db, patientId, contains), contains, offset.data);
+    if (!derived.candidates.length) return { status: 422, body: { error: 'no-facts' } };
+    const entry: Entry = { patientId, voiceId, referenceDay, ref: randomBytes(16).toString('hex'), ...derived, retired: false };
     const reply = await bridge.reviewed(caller, voiceId, subject, () => retire(caller.session, entry));
     if (reply.status !== 200 || entry.retired) return reply.status === 200 ? { status: 409, body: { error: 'review-required' } } : reply;
     const previous = sources.get(caller.session);

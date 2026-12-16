@@ -7,7 +7,7 @@ import { openDesktopChatTab } from '../desktop-chat/release-owner';
 import { depositDesktopDraft } from '../desktop-chat/deposit';
 import type { CatalogLabel } from '../desktop-chat/proposal-intake';
 import { readDesktopSection, type WebSource } from '../desktop-chat/read-sections';
-import { readVoiceSource } from '../desktop-chat/voice-release';
+import { desktopToday, readVoiceSource } from '../desktop-chat/voice-release';
 import { type CatalogContains, type DesktopRecipient, type DesktopSelection, type ReleaseRequest, type VisitSegment } from '../desktop-chat/release-contract';
 import { DESKTOP_CHANNELS, type DesktopCommand } from '../../packages/aip/src/desktop-chat-channel';
 import type { WebSessionProjection } from './web-auth-lifecycle-owner-adapter';
@@ -137,7 +137,7 @@ export async function previewDesktopRequest(id: string, session: WebSessionProje
     try {
         const selection = currentSelection();
         if (!selection || selection.patientId !== input.patientId || selection.archiveGeneration !== generation) { forget(id); return denied(); }
-        const today = Math.floor(Date.now() / 86_400_000);
+        const today = desktopToday();
         const recorded = e.operation === 'recorded_visit' ? readVoiceSource(session.id) : null;
         if (e.operation === 'recorded_visit' && (recorded?.patientId !== selection.patientId || recorded.ref !== e.inspectedVoice)) {
             forget(id); return denied();
