@@ -3,7 +3,7 @@ import { executionQuota } from '../chatgpt-execution/quota-view';
 import { FUNCTION_MODEL_IDS } from '../ai-function-availability';
 import { isAiLaneEnabledValue } from '../ai-lane-kill-switch';
 /* same preview output; no account/clinical material in browser storage. */
-import { browserPolicy, modelEffort, modelName, ordinaryWireObject, payloadHash, sourceHash, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
+import { browserPolicy, modelEffort, modelName, ordinaryWireObject, disclosureSchema, wireName as name, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
 import type { SynthesisCatalog } from '../chatgpt-execution/execution-contract';
 import { loginChallenge, PRODUCT_CODES, type ProductLoginChallenge, type OrdinaryContentDisclosure } from '../chatgpt-product/product-contract';
 const PREFIX = '/api/settings/ai/chatgpt/ordinary/';
@@ -11,7 +11,6 @@ export type BrowserOrdinarySettings = Readonly<Omit<z.output<typeof browserPolic
 export type OrdinaryBrowserView = Readonly<{ loading: boolean; error: string | null; errorReason?: 'public_ca_mismatch' | null; settings: BrowserOrdinarySettings | null;
     state: OrdinaryFlowState | null; disclosure: OrdinaryContentDisclosure | null;
     challenge: ProductLoginChallenge | null; catalog: SynthesisCatalog | null; choice: string; completed: boolean }>;
-const text = (v: unknown, n = 256): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\x00-\x1f\x7f]/u.test(v);
 const errorCode = z.enum(PRODUCT_CODES).catch('upstream_error');
 const failure = (code?: unknown) => Object.assign(new Error('Operazione OpenAI non disponibile.'), { code: errorCode.parse(code) });
 const steps = {
@@ -25,7 +24,6 @@ export function parseOrdinaryBrowserSettings(v: unknown): BrowserOrdinarySetting
     const { revision, enabled, retention, preferences, lanes } = parsed.data;
     return Object.freeze({ revision, enabled, retention, preferences, lanes });
 }
-const name = z.string().refine(value => text(value));
 const choice = z.preprocess(raw => ordinaryWireObject(raw, ['optionId', 'model', 'effort']),
     z.strictObject({ optionId: name, model: modelName, effort: modelEffort }).readonly());
 const catalog = z.strictObject({
@@ -46,12 +44,6 @@ function parseState(value: unknown, functionId: OrdinaryFunction): OrdinaryFlowS
     if (!result.success || result.data.functionId !== functionId) throw failure();
     return result.data;
 }
-const disclosureSchema = z.strictObject({
-    schema: z.literal('mediflow.chatgpt-ordinary-disclosure.v1'), operation: z.enum(FUNCTION_MODEL_IDS),
-    profileVersion: z.literal('mediflow.ordinary-redacted-profile.v1'), revision: name, contextRevision: name, attemptRevision: name,
-    qualificationRevision: name, sourceSha256: sourceHash, payloadSha256: payloadHash, payloadBytes: z.int().positive(),
-    egress: z.tuple([z.literal('auth.openai.com:443'), z.literal('chatgpt.com:443')]).readonly(), proposalOnly: z.literal(true), clinicalWrites: z.literal(0),
-});
 function parseDisclosure(value: unknown, state: OrdinaryFlowState): OrdinaryContentDisclosure | null {
     const result = disclosureSchema.safeParse(ordinaryWireObject(value, Object.keys(disclosureSchema.shape)));
     return result.success && result.data.operation === state.functionId ? Object.freeze(result.data) : null;

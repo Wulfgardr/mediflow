@@ -29,6 +29,14 @@ export const browserPolicy = z.strictObject({
 }).readonly();
 export const payloadHash = z.string().regex(/^[0-9a-f]{64}$/u);
 export const sourceHash = z.string().regex(/^sha256_[0-9a-f]{64}$/u);
+export const wireName = z.string().max(256).regex(/^[^\x00-\x1f\x7f]+$/u);
+export const openAiDestinations = z.tuple([z.literal('auth.openai.com:443'), z.literal('chatgpt.com:443')]).readonly();
+export const disclosureSchema = z.strictObject({
+    schema: z.literal('mediflow.chatgpt-ordinary-disclosure.v1'), operation: z.enum(FUNCTION_MODEL_IDS),
+    profileVersion: z.literal('mediflow.ordinary-redacted-profile.v1'), revision: wireName, contextRevision: wireName, attemptRevision: wireName,
+    qualificationRevision: wireName, sourceSha256: sourceHash, payloadSha256: payloadHash, payloadBytes: z.int().positive(),
+    egress: openAiDestinations, proposalOnly: z.literal(true), clinicalWrites: z.literal(0),
+});
 const remote = { capability: z.enum(FUNCTION_MODEL_IDS), provider: z.literal('chatgpt_subscription'), venue: z.literal('cloud'), model: modelName };
 const remoteReceipt = z.strictObject({
     schemaVersion: z.literal('mediflow.ai.chatgpt-receipt.v1'), ...remote, effort: modelEffort,

@@ -1,9 +1,7 @@
 import { z } from 'zod';
-import { modelEffort } from './ordinary-wire';
-import { parseExecutionDenial, isSupportedChatGptPlan, type SupportedChatGptPlan, type SynthesisRequest } from '../chatgpt-execution/execution-contract';
-import { executionQuota } from '../chatgpt-execution/quota-view';
+import type { SynthesisRequest } from '../chatgpt-execution/execution-contract';
 /* browser-only controller; no authority, automatic inference or storage. */
-import { loginChallenge, productRevision as uuid, PRODUCT_CODES, PRODUCT_NAMESPACE, PRODUCT_OPERATION, PRODUCT_DATA_CLASS, ProductError,
+import { productResponse, PRODUCT_CODES, PRODUCT_NAMESPACE, PRODUCT_OPERATION, PRODUCT_DATA_CLASS, ProductError,
     type ProductResponse, type ProductSnapshot, type ProductLoginChallenge, type ProductOperation, type ProductRequest } from './product-contract';
 import { selectProductOption } from './product-dispatch-seam';
 export type ProductBrowserView = Readonly<{
@@ -23,55 +21,6 @@ function sameLoginContext(previous: ProductSnapshot | null, next: ProductSnapsho
         && next.consentExpiresAt !== null && next.consentExpiresAt > Date.now()
         && next.loginExpiresAt !== null && next.loginExpiresAt > Date.now();
 }
-const text = (max: number) => z.string().min(1).max(max);
-const sha = z.string().regex(/^[a-f0-9]{64}$/u);
-const deadline = z.int().positive().nullable();
-const observation = z.enum(['not_observed', 'confirmed', 'unconfirmed']);
-const sources = z.array(z.strictObject({ id: text(128), title: text(256), text: text(32_000), sha256: sha })).min(1).max(32)
-    .refine(rows => new Set(rows.map(row => row.id)).size === rows.length && rows.reduce((sum, row) => sum + row.text.length, 0) <= 64_000);
-const constraints = { dataClass: z.literal(PRODUCT_DATA_CLASS), proposalOnly: z.literal(true), clinicalWrites: z.literal(0) };
-const notClaimed = z.literal('not_claimed');
-const receipt = z.strictObject({
-    denial: z.unknown().transform(parseExecutionDenial), localAuthorityWithdrawn: z.boolean(), egressWithdrawalRequested: z.boolean(),
-    interruption: z.enum(['not_attempted', 'attempted', 'acknowledged']), remoteLogout: z.enum(['not_attempted', 'confirmed', 'unconfirmed']),
-    leaderExit: observation, ownedGroupCessation: observation, cleanup: observation, escapedDescendants: z.literal('not_attested'),
-    globalRemoteRevocation: notClaimed, secureErase: notClaimed, quotaRefund: notClaimed,
-});
-const model = { model: text(256), effort: modelEffort };
-const catalog = z.strictObject({
-    revision: uuid, choices: z.array(z.strictObject({ ...model, optionId: uuid })).min(1).max(800)
-        .refine(rows => new Set(rows.map(row => row.optionId)).size === rows.length),
-});
-const synthesis = z.strictObject({
-    ...constraints, status: z.literal('completed'), summary: text(4000), explanation: text(2000), sources,
-    citations: z.array(z.strictObject({ sourceId: text(128), quote: text(2000), sourceSha256: sha })).min(1).max(32),
-    provenance: z.strictObject({ ...model, provider: z.literal('openai'), channel: z.literal('codex_app_server'),
-        authentication: z.literal('chatgpt_subscription'), requestedServiceTier: z.literal('priority'), observedServiceTier: text(80).nullable(),
-        fallback: z.literal('none'), fixtureId: text(128), inputSha256: sha, outputSha256: sha }),
-});
-const snapshot = z.strictObject({
-    schema: z.literal('mediflow.chatgpt-product.v1'), contextRevision: uuid, notice: z.enum(PRODUCT_CODES).nullable(),
-    state: z.enum(['preparing', 'held', 'needs_consent', 'consented', 'starting', 'awaiting_login', 'verifying', 'connected', 'ready', 'generating', 'completed', 'canceled', 'error']),
-    qualification: z.strictObject({ platform: text(80), revision: text(256), state: z.enum(['qualified', 'unqualified', 'unsupported']), missing: z.array(text(256)).max(32) }),
-    preparation: z.strictObject({ state: z.enum(['not_prepared', 'preparing', 'ready', 'in_use', 'closing', 'closed', 'blocked']), expiresAt: deadline }),
-    disclosure: z.strictObject({ ...constraints, operation: z.literal(PRODUCT_OPERATION), revision: uuid, sources,
-        egress: z.tuple([z.literal('auth.openai.com:443'), z.literal('chatgpt.com:443')]), inputSha256: sha, fixtureId: text(128), maximumDurationMs: z.literal(300_000) }),
-    authenticatedProcess: z.enum(['none', 'dedicated_execution']), plan: z.custom<SupportedChatGptPlan>(isSupportedChatGptPlan).nullable(),
-    consentExpiresAt: deadline, loginExpiresAt: deadline, accountControlAdmitsExecution: z.literal(false),
-    clinicalAdmission: z.literal('held'), manualGenerationOnly: z.literal(true), receipt,
-    limits: executionQuota.nullable(), catalog: catalog.nullable(), result: synthesis.nullable(),
-}).refine(({ state, catalog, disclosure, result }) => {
-    if (catalog && state !== 'ready' && state !== 'generating') return false;
-    if (!result) return true;
-    const sourceById = new Map(disclosure.sources.map(source => [source.id, source]));
-    return state === 'completed' && result.provenance.fixtureId === disclosure.fixtureId && result.provenance.inputSha256 === disclosure.inputSha256
-        && JSON.stringify(result.sources) === JSON.stringify(disclosure.sources)
-        && result.citations.every(item => {
-            const source = sourceById.get(item.sourceId);
-            return source?.sha256 === item.sourceSha256 && source.text.includes(item.quote);
-        });
-});
-const productResponse = z.strictObject({ snapshot, login: loginChallenge.optional() });
 function parse(value: unknown, operation: ProductOperation): ProductResponse {
     const { snapshot, login } = productResponse.parse(value);
     if (!login) return { snapshot };

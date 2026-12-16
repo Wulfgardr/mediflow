@@ -9,11 +9,6 @@ export const executionQuota = z.strictObject({
     return highest >= 0 && (row.includedUsage === 'exhausted' ? row.creditAvailability === 'available' : highest < 100);
 }).readonly();
 export type ExecutionQuotaView = z.infer<typeof executionQuota>;
-export function parseExecutionQuotaView(value: unknown): ExecutionQuotaView {
-    const parsed = executionQuota.safeParse(value);
-    if (!parsed.success) throw new Error('invalid_response');
-    return parsed.data;
-}
 export function executionQuotaMessage(view: ExecutionQuotaView): string {
     const current = view.includedUsage === 'exhausted'
         ? 'Quota inclusa esaurita. OpenAI segnala che potresti avere crediti disponibili.'
