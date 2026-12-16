@@ -1,4 +1,20 @@
+import { proposeSpokenIdentityFields, sameIdentityValue } from '../domain/documents/dossier-identity';
+import { effectiveBirthDatePrecision, patientDisplayName, type PatientIdentityInput } from '../patient-identity';
 import { COMMON_ITALIAN_WORDS } from './clinical-vocabulary';
+
+export type VoicePatient = PatientIdentityInput & { firstName: string; lastName: string };
+
+export function voiceIdentityConflict(text: string, patient: VoicePatient) {
+    const birthDate = effectiveBirthDatePrecision(patient) === 'exact' && patient.birthDate
+        ? new Date(patient.birthDate).toJSON()?.slice(0, 10) : undefined;
+    const chart = { firstName: patient.firstName, lastName: patient.lastName, birthDate, taxCode: null };
+    const difference = proposeSpokenIdentityFields(text, null).find(({ field, value }) => {
+        const recorded = chart[field];
+        return recorded && !sameIdentityValue(recorded, value);
+    });
+    if (!difference) return null;
+    return { phrase: difference.excerpt, patient: [patientDisplayName(patient), birthDate?.split('-').reverse().join('/')].filter(Boolean).join(' · ') };
+}
 
 export type ReviewSuggestion = { start: number; end: number; original: string; replacement: string };
 

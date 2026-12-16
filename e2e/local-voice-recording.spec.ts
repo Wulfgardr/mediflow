@@ -546,6 +546,60 @@ test('file audio, scheda esistente: riascolto, correggo la dose e conservo data 
     await capture(info, page, 'file-nota-registrata.png');
 });
 
+test('file audio: il nome o la nascita discordanti richiedono un controllo prima della nota e della chat', async ({ page }, info) => {
+    await startService('ready', [
+        { speaker: 'doctor', text: 'Mi chiamo Xlogg Blu. Come si chiama?' },
+        { speaker: 'patient', text: 'Mi chiamo Xone Zsample. Sono nata il 12 marzo 1951. Pressione 120 su 80.' },
+    ]);
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    const patient = await syntheticPatient(page, 'Differita');
+    await openUnlockedDocument(page, '/patients/' + patient + '/modules?voce=nuova#registrazione', pin);
+    const panel = page.getByTestId('local-voice-recorder');
+    await panel.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await panel.getByTestId('recorded-audio').setInputFiles(toneFile(3));
+    const review = panel.getByTestId('local-voice-review');
+    await expect(review).toHaveValue(/Xone Zsample/u);
+    const when = panel.getByLabel('Data e ora della visita', { exact: true });
+    await when.fill('2025-03-04T10:20');
+    const take = panel.getByTestId('local-voice-take');
+    const share = panel.getByRole('button', { name: 'Prepara per la chat' });
+    await expect(share).toBeVisible();
+    await expect(take).toBeDisabled({ timeout: 1_500 });
+    await expect(share).toBeDisabled();
+    const warning = panel.getByTestId('voice-identity');
+    await expect(warning).toContainText('Xone Zsample');
+    await expect(warning).toContainText('Differita Voce');
+    await expect(warning).not.toContainText('Xlogg Blu');
+    const checked = warning.getByRole('checkbox', { name: /Ho verificato/u });
+    await checked.check();
+    await expect(take).toBeEnabled();
+    await expect(share).toBeEnabled();
+    await when.fill('2025-03-04T10:21');
+    await expect(checked).not.toBeChecked();
+    await checked.check();
+    await review.fill('Paziente: Mi chiamo Voce Differita. Sono nato il 12 marzo del 1951. Pressione 120 su 80.');
+    await expect(checked).not.toBeChecked();
+    await expect(share).toBeDisabled();
+    await expect(take).toBeDisabled();
+    await expect(warning).toContainText('12 marzo del 1951');
+    await expect(warning).toContainText('01/01/1960');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await warning.scrollIntoViewIfNeeded();
+    await capture(info, page, 'file-verifica-identita.png');
+    await review.fill('Medico: Mi chiamo Xlogg Blu.\nPaziente: Mia madre si chiama Xone Zsample. Mi chiamo Voce Differita. Sono nato il 1 gennaio 1960.');
+    await expect(warning).toHaveCount(0);
+    await expect(take).toBeEnabled();
+    await expect(share).toBeEnabled();
+    await review.fill('Paziente: Mi chiamo Voce Diversa.');
+    await expect(take).toBeDisabled();
+    await expect(share).toBeDisabled();
+    await expect(checked).not.toBeChecked();
+    await review.fill('Paziente: Mi chiamo Voce Differita. Pressione 120 su 80.');
+    await take.click();
+    await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toHaveText(/Voce Differita/u);
+});
+
 test('file audio, prima visita: nessuna data implicita e correzione prima del documento', async ({ page }, info) => {
     test.setTimeout(120_000);
     await startService('ready', [{ speaker: 'doctor', text: 'Cognome Zsample. Nome Xone. Nata il 12 marzo 1951. Non assume farmaci.' }]);
