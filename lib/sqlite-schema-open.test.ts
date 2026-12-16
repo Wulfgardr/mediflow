@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
+import { encryptData, generateMasterKey } from './security/security';
 import { initializeSqliteSchema } from './sqlite-schema';
 import { openVersionedSqliteDatabase, CURRENT_SQLITE_SCHEMA_VERSION } from './sqlite-schema-open';
 import reservation from '../scripts/native-first-install-contract.json' with { type: 'json' };
@@ -653,7 +654,7 @@ test('schema 12 migration failure rolls back all provenance columns and permits 
     } finally { w.cleanup(); }
 });
 
-test('therapy start may be unknown without losing existing dates on upgrade', () => {
+test('therapy start may be unknown without losing existing dates or encrypted fields on upgrade', async () => {
     const w = workspace();
     try {
         const db = seed(w.file);
@@ -664,12 +665,21 @@ test('therapy start may be unknown without losing existing dates on upgrade', ()
         db.exec(ddl.replace(/start_date INTEGER( NOT NULL)?/, 'start_date INTEGER NOT NULL'));
         for (const sql of indices) db.exec(String(sql));
         db.exec("INSERT INTO patients(id,first_name,last_name,tax_code) VALUES ('p','Ada','Sintetica','SYNTHETIC')");
-        db.exec("INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date) VALUES ('old','p','A','B','active',123456)");
+        const key = await generateMasterKey();
+        const seal = async (value: string) => {
+            const { iv, data } = await encryptData(value, key);
+            return `ENC:${iv}:${data}`;
+        };
+        const motivation = await seal('synthetic indication');
+        const deletionReason = await seal('synthetic correction');
+        db.prepare("INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date,motivation,deletion_reason) VALUES ('old','p','A','B','active',123456,?,?)")
+            .run(motivation, deletionReason);
         db.pragma('user_version = 19');
         db.close();
         const migrated = openVersionedSqliteDatabase(w.file);
         try {
-            assert.equal(migrated.prepare('SELECT start_date FROM therapies').pluck().get(), 123456);
+            assert.deepEqual(migrated.prepare('SELECT start_date,motivation,deletion_reason FROM therapies').get(),
+                { start_date: 123456, motivation, deletion_reason: deletionReason });
             assert.equal(migrated.prepare("SELECT `notnull` FROM pragma_table_info('therapies') WHERE name='start_date'").pluck().get(), 0);
         } finally { migrated.close(); }
     } finally { w.cleanup(); }
