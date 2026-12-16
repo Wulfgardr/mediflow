@@ -1,3 +1,4 @@
+import { clinicalDayInRome } from './clinical-date';
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -64,7 +65,9 @@ function recordItem(tx: Tx, item: VisitItem, source: VisitSource) {
             if (!row || manifest.version !== item.catalogVersion || manifest.sha256 !== item.catalogSha256
                 || row.name !== item.drugName) return deny(422, 'VISIT_DRUG_UNKNOWN');
             requireWrite(tx.insert(therapies).values({ ...identity, drugName: row.name, activePrinciple: row.activePrinciple,
-                atc: row.atc, aic: row.aic, dosage: item.dosage, motivation: item.motivation, status: 'active', startDate: date }).run());
+                atc: row.atc, aic: row.aic, dosage: item.dosage, motivation: item.motivation, status: 'active',
+                ...(item.reported ? { startDate: null, reportSource: 'patient',
+                    reportedOn: clinicalDayInRome(date) } : { startDate: date }) }).run());
             break;
         }
         case 'prosthetic': {

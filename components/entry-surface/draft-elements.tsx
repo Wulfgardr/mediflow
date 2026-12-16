@@ -18,7 +18,7 @@ function localDay() {
 
 export function itemDetail(item: SurfaceItem): string {
     switch (item.kind) {
-        case 'therapy': return [item.drugName, item.packaging, item.dosage].filter(Boolean).join(' · ');
+        case 'therapy': return [item.drugName, item.packaging, item.dosage, item.reported ? 'Inizio non noto' : null].filter(Boolean).join(' · ');
         case 'exemption': return `dal ${new Date(item.startDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
         case 'prosthetic': return 'bozza di prescrizione';
         case 'diagnosis': return item.description;

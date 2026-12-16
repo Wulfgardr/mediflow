@@ -17,3 +17,5 @@ export function compareClinicalDatesDesc(left: unknown, right: unknown): number 
     const rightTime = parseClinicalDate(right)?.getTime() ?? Number.NEGATIVE_INFINITY;
     return leftTime === rightTime ? 0 : rightTime - leftTime;
 }
+
+export const clinicalDayInRome = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format;

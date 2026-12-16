@@ -1049,6 +1049,8 @@ const DATE_FIELDS = new Set(['date', 'startDate', 'endDate', 'observedAt', 'pres
 export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes?: ReadonlySet<string>; askPhysician?: readonly string[];
     phrase?: { missing: (field: string) => string; invalidDate: (field: string) => string } } = {}): string[] {
     const asked = new Set(context.askPhysician ?? []);
+    if (fact.kind === 'therapy' && !fact.decidedBy && fact.values.status === 'active' && !fact.values.startDate
+        && !fact.values.endDate && validIsoDate(fact.values.confirmedWithoutStartOn)) asked.add('startDate');
     const blockers: string[] = [];
     if (structuredContextApplies(fact.kind) && fact.values.subject === 'familiare') {
         blockers.push('Il dato riguarda un familiare.');

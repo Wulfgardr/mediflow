@@ -652,3 +652,25 @@ test('schema 12 migration failure rolls back all provenance columns and permits 
         retried.close();
     } finally { w.cleanup(); }
 });
+
+test('therapy start may be unknown without losing existing dates on upgrade', () => {
+    const w = workspace();
+    try {
+        const db = seed(w.file);
+        db.pragma('foreign_keys = OFF');
+        const ddl = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='therapies'").pluck().get());
+        const indices = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name='therapies' AND type='index' AND sql IS NOT NULL").pluck().all();
+        db.exec('DROP TABLE therapies');
+        db.exec(ddl.replace(/start_date INTEGER( NOT NULL)?/, 'start_date INTEGER NOT NULL'));
+        for (const sql of indices) db.exec(String(sql));
+        db.exec("INSERT INTO patients(id,first_name,last_name,tax_code) VALUES ('p','Qax','Sintetica','SYNTHETIC')");
+        db.exec("INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date) VALUES ('old','p','A','B','active',123456)");
+        db.pragma('user_version = 19');
+        db.close();
+        const migrated = openVersionedSqliteDatabase(w.file);
+        try {
+            assert.equal(migrated.prepare('SELECT start_date FROM therapies').pluck().get(), 123456);
+            assert.equal(migrated.prepare("SELECT `notnull` FROM pragma_table_info('therapies') WHERE name='start_date'").pluck().get(), 0);
+        } finally { migrated.close(); }
+    } finally { w.cleanup(); }
+});

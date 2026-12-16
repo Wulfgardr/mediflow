@@ -17,7 +17,7 @@ import { initializeTerritorialPacks } from './territorial-pack-store';
 // 11: drop of the durable review and headless SOAP tables, never written by the product.
 // A version is validated without DDL at every start: any change to the canonical
 // schema needs a new number, or the archives already stamped are refused.
-export const CURRENT_SQLITE_SCHEMA_VERSION = 19;
+export const CURRENT_SQLITE_SCHEMA_VERSION = 20;
 // Same values as scripts/native-first-install-contract.json, which the native
 // helper writes; sqlite-schema-open.test.ts reserves with the JSON and opens here.
 const reservation = { applicationId: 1296451154, userVersion: 0 };
@@ -174,6 +174,20 @@ export function openVersionedSqliteDatabase(databasePath: string, openConnection
                     const introducesOriginIndex = !connection.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='portable_import_origins'").get();
                     initializeSqliteSchema(connection);
                     if (!fresh && introducesOriginIndex) freezeUnattestedBackupHistory(connection);
+                    if (connection.prepare("SELECT 1 FROM pragma_table_info('therapies') WHERE name='start_date' AND [notnull]=1").get()) {
+                        const legacy = new Database(':memory:');
+                        try {
+                            const ddl = canonical.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name='therapies' AND sql IS NOT NULL ORDER BY type DESC").pluck().all();
+                            for (const statement of ddl) legacy.exec(String(statement).replace('start_date INTEGER', 'start_date INTEGER NOT NULL'));
+                            if (JSON.stringify(schemaSnapshot(connection).therapies) !== JSON.stringify(schemaSnapshot(legacy).therapies)) deny('unsupported therapy schema');
+                        } finally { legacy.close(); }
+                        connection.exec(`
+                            ALTER TABLE therapies ADD COLUMN preserved_start INTEGER;
+                            UPDATE therapies SET preserved_start = start_date;
+                            ALTER TABLE therapies DROP COLUMN start_date;
+                            ALTER TABLE therapies RENAME COLUMN preserved_start TO start_date;
+                        `);
+                    }
                     upgradeObservationTimestampDefault(connection, canonical);
                     upgradeAgentMandateDurationConstraint(connection, canonical);
                     assertCanonical(connection, canonical);
