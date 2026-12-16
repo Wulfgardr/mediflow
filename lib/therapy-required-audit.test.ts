@@ -806,12 +806,16 @@ test('Dossier confirmation cannot authorize a different therapy at the Web write
     assert.equal(review.status, 200);
     const { id } = await review.json();
     assert.match(id, /^dossier-/);
+    for (const unsigned of [{}, { id: 'dossier-123' }, { id: 'client-123' }]) {
+        const denied = await webCreate.POST(request('POST', { ...body, ...unsigned, dossierReview: 'commit' }, 'web'));
+        assert.equal(denied.status, 400);
+    }
     for (const changed of [{ drugName: 'Bisoprololo' }, { activePrinciple: 'bisoprololo' }, { dosage: '10 mg' }, { startDate: '2026-09-01' }]) {
-        const denied = await webCreate.POST(request('POST', { ...body, id, ...changed }, 'web'));
+        const denied = await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit', ...changed }, 'web'));
         assert.equal(denied.status, 400);
     }
     assert.deepEqual(readBack(ids.patientId, ids.therapyId), before);
-    assert.equal((await webCreate.POST(request('POST', { ...body, id }, 'web'))).status, 201);
+    assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, 201);
 });
 
 for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
@@ -828,7 +832,7 @@ for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
         };
         if (scenario === 'ordinary') {
             assert.equal((await post()).status, 201);
-            assert.equal((await post()).status, 201);
+            assert.equal((await post({ id: 'dossier-123' })).status, 201);
             assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
             return;
         }
@@ -837,12 +841,12 @@ for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
         if (scenario === 'concurrent') {
             const second = await confirm();
             assert.notEqual(id, second);
-            const results = await Promise.all([post({ id }), post({ id: second })]);
+            const results = await Promise.all([post({ id, dossierReview: 'commit' }), post({ id: second, dossierReview: 'commit' })]);
             assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
         } else {
             if (scenario === 'manual') assert.equal((await post({ drugName: 'Marca', activePrinciple: 'RAMIPRIL', dosage: '5mg' })).status, 201);
             const before = readBack(patientId, id);
-            assert.equal((await post({ id })).status, 409);
+            assert.equal((await post({ id, dossierReview: 'commit' })).status, 409);
             assert.deepEqual(readBack(patientId, id), before);
         }
         const after = readBack(patientId, id);
@@ -859,7 +863,7 @@ test('Dossier admits a different dosage, start day or drug for the same patient'
         const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
         assert.equal(review.status, 200);
         const { id } = await review.json();
-        assert.equal((await webCreate.POST(request('POST', { ...body, id }, 'web'))).status, 201);
+        assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, 201);
     }
     assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 4);
 });

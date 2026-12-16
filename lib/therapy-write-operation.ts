@@ -17,7 +17,7 @@ type Mode = 'web' | 'v1' | 'network';
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type CreateInput = {
     patientId: string; therapyId: string; values: typeof therapies.$inferInsert; changedFields: string[];
-    mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
+    mode: Mode; dossier?: boolean; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 export type TherapyUpdateInput = {
     patientId?: string; therapyId: string; expectedVersion: number; request?: Request;
@@ -81,8 +81,7 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
-    const dossier = input.mode === 'web' && input.therapyId.startsWith('dossier-');
-    if (dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
+    if (input.dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
         .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
             && sameDrug(row, input.values))) return { status: 409, value: { error: 'Conflict' } };
     if (duplicate) {

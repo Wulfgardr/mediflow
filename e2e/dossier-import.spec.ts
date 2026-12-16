@@ -630,10 +630,15 @@ for (const [scenario, lines] of [
             await ramipril.getByLabel('Inizio').fill('2026-08-15');
             await document.getByRole('button', { name: 'Salva revisione' }).click();
         }
+        const commits: unknown[] = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/therapies') commits.push(request.postDataJSON());
+        });
         await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
         const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientA);
+        expect(commits).toContainEqual(expect.objectContaining({ id: rows[0].id, dossierReview: 'commit' }));
         expect(new Date(rows[0].startDate).toISOString().slice(0, 10)).toBe('2026-08-15');
         expect(await countOf(page, 'therapies', patientB)).toBe(0);
         if (scenario === 'sospensione') {

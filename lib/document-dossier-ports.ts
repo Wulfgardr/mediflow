@@ -196,10 +196,9 @@ export function createDossierPorts(): DossierPorts {
             return (await response.json()).id;
         },
         async createRecord(table, record) {
-            if (table === 'therapies' && !String(record.id).startsWith('dossier-')) throw new DossierWriteRejected(400);
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await (tableFor(table) as any).add(record);
+                await (tableFor(table) as any).add(table === 'therapies' ? { ...record, dossierReview: 'commit' } : record);
             } catch (error) {
                 const status = /: (\d{3}) /u.exec(error instanceof Error ? error.message : '')?.[1];
                 throw new DossierWriteRejected(status ? Number(status) : null);
