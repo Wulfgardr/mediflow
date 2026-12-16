@@ -172,18 +172,22 @@ test('una terapia registrata in «Cambiato» mantiene createdAt e aggiunge «ini
         therapies: [
             ...(input.therapies ?? []),
             therapy('terapia-anteriore', { startDate: day(1), createdAt: day(22) }),
+            therapy('terapia-senza-inizio', { startDate: null, createdAt: day(23) }),
             therapy('terapia-stesso-giorno', { startDate: day(21), createdAt: day(21) }),
         ],
     }), 'cambiato').rows;
     const anterior = rows.find(row => row.key === 'therapy_change:terapia-anteriore');
+    const undated = rows.find(row => row.key === 'therapy_change:terapia-senza-inizio');
     const sameDay = rows.find(row => row.key === 'therapy_change:terapia-stesso-giorno');
     assert.equal(anterior?.label, 'Registrata');
     assert.equal(anterior?.date?.getTime(), day(22).getTime());
     assert.deepEqual(anterior?.dates.map(item => [item.role, item.at.getUTCDate()]), [['registrata', 22], ['iniziata', 1]]);
     assert.equal(anterior?.gaps, undefined);
-    assert.equal(sameDay?.label, 'Registrata');
+    assert.equal(undated?.label, 'Registrata');
+    assert.deepEqual(undated?.dates.map(item => [item.role, item.at.getUTCDate()]), [['registrata', 23]]);
+    assert.deepEqual(undated?.gaps, ['inizio_non_noto']);
+    assert.equal(sameDay?.label, 'Avviata');
     assert.deepEqual(sameDay?.dates.map(item => [item.role, item.at.getUTCDate()]), [['registrata', 21]]);
-    assert.deepEqual(sameDay?.gaps, ['inizio_non_noto']);
 });
 
 test('«In sospeso» raggruppa controlli, prestazioni senza referto, voci del documento da rivedere e serie interrotte', () => {

@@ -1,8 +1,8 @@
+import { clinicalDayInRome } from '../clinical-date';
 import { z } from 'zod';
 import {
     dateInputSchema,
     nullableDateInputSchema,
-    optionalDateInputSchema,
     optionalIdSchema,
     optionalTextSchema,
     requiredTextSchema,
@@ -37,18 +37,11 @@ export const therapyCreateSchema = z.object({
     endDate: nullableDateInputSchema,
 });
 
-export const therapyUpdateSchema = z.object({
-    drugName: requiredTextSchema.optional(),
-    aic: optionalTextSchema,
-    atc: optionalTextSchema,
-    activePrinciple: optionalTextSchema,
-    dosage: requiredTextSchema.optional(),
-    motivation: optionalTextSchema,
-    diagnosisCode: optionalTextSchema,
-    diagnosisName: optionalTextSchema,
-    status: z.string().optional(),
-    startDate: optionalDateInputSchema,
-    endDate: nullableDateInputSchema,
-});
+export const webTherapyCreateSchema = therapyCreateSchema.extend({
+    startDate: dateInputSchema.nullable(),
+    reportedOn: z.string().date().refine(day => day <= clinicalDayInRome()).optional(),
+    reportSource: z.enum(['patient', 'document', 'caregiver', 'clinician']).optional(),
+}).refine(v => Boolean(v.reportedOn) === Boolean(v.reportSource) && (v.startDate !== null || !!v.reportedOn));
 
-
+export const therapyUpdateSchema = therapyCreateSchema.omit({ id: true, patientId: true })
+    .partial({ drugName: true, dosage: true, startDate: true });

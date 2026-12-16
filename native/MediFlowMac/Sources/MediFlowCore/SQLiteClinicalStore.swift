@@ -120,7 +120,7 @@ public struct SQLiteClinicalStore {
                 aic: row.text(3), atc: row.text(4), activePrinciple: row.text(5),
                 dosage: row.text(6) ?? "", motivation: row.text(7), diagnosisCode: row.text(8),
                 diagnosisName: row.text(9), status: ClinicalStatusNormalization.therapyStatus(row.text(10)),
-                startDate: row.date(11) ?? Date(timeIntervalSince1970: 0), endDate: row.date(12),
+                startDate: row.date(11), endDate: row.date(12),
                 version: row.int(13) ?? 1, createdAt: row.date(14), updatedAt: row.date(15),
                 deletedAt: row.date(16), deletionReason: row.text(17))
         }

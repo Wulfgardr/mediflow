@@ -81,7 +81,7 @@ function TherapyDetails({ update, entries, openDiary, grouped, started }: {
     </ChangeRow>;
 }
 
-const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Registrata: 4, 'Valore nuovo': 5, Documenti: 6 };
+const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documenti: 6 };
 
 type ActivityRow = { id: string; date: Date; status: string; tone: 'change' | 'critical' | 'neutral'; content: (grouped: boolean) => ReactNode };
 
@@ -99,7 +99,7 @@ function groupActivity(rows: ActivityRow[]) {
 }
 
 const statusWords: Record<string, string> = {
-    Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi',
+    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi',
 };
 
 const outOfRange = 'Fuori intervallo';

@@ -7,7 +7,7 @@ import {
     type PatientSummary, type PatientSummaryInput, type SummaryMoment, type SummaryRow,
 } from './patient-summary.ts';
 import { serializePatientSummaryContext } from './patient-summary-context.ts';
-import { SUMMARY_DATE_ROLE_LABELS } from './patient-summary-dates.ts';
+import { therapyDating, SUMMARY_DATE_ROLE_LABELS } from './patient-summary-dates.ts';
 
 const P = 'paziente-sintetico-momenti';
 const SHA = 'b'.repeat(64);
@@ -263,4 +263,10 @@ test('un dato assente non diventa mai un negativo clinico, in nessun momento', (
         const text = serializePatientSummaryContext(projectPatientSummary({ ...empty, moment })).text.toLowerCase();
         for (const negative of ['nessuna allergia', 'negativ', 'assent', 'normale', 'non ha ']) assert.ok(!text.includes(negative), `${moment.kind}: ${negative}`);
     }
+});
+
+test('il riscontro non vale come inizio e una data aggiunta resta esplicita anche a parità di giorno', () => {
+    const reported = therapy('riferita', { startDate: null, reportedOn: '2026-11-02', reportSource: 'document' });
+    assert.deepEqual(therapyDating(reported, true).gaps, ['inizio_non_noto']);
+    assert.equal(therapyDating({ ...reported, startDate: day(2) }, true).dates[0]?.role, 'iniziata');
 });

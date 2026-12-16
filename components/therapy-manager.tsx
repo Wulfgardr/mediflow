@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalDayInRome } from '@/lib/clinical-date';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -38,6 +39,10 @@ type PatientDiagnosis = NonNullable<Patient['diagnoses']>[number];
 const ICDAutocomplete = dynamic(() => import('./icd-autocomplete'), { loading: () => null });
 const DrugAutocomplete = dynamic(() => import('./drug-autocomplete'), { loading: () => null });
 
+const reportLabels: Record<string, string> = {
+    patient: 'Riferita dal paziente', caregiver: 'Riferita dal caregiver', document: 'Da documento', clinician: 'Confermata dal medico',
+};
+
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
 
@@ -47,11 +52,14 @@ const therapySchema = z.object({
     activePrinciple: z.string().optional(),
     dosage: z.string().min(1, "La posologia è richiesta"),
     motivation: z.string().optional(),
+    started: z.string().optional(),
+    reportedOn: z.string().optional(),
+    reportSource: z.string().optional(),
     status: z.enum(['active', 'suspended', 'completed']).default('active'),
 });
 
 type TherapyFormValues = z.infer<typeof therapySchema>;
-type TherapyDraft = { patientId: string; id: string; version?: number; editing: boolean };
+type TherapyDraft = { patientId: string; id: string; version?: number; editing: boolean; hasStart?: boolean };
 type TherapyRecovery = {
     title: string;
     message: string;
@@ -185,16 +193,20 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([readonly]):not(:disabled)')?.focus();
     }, [isAdding, editingId]);
 
+    const cannotReread = isReading || draft?.patientId !== patientId;
+    const actionsDisabled = !!deleteRecovery || statusChange.blocked;
+    const busy = () => deletion.blocked || statusChange.blocked || saving.current || isReading;
     const startEditing = (therapy: Therapy) => {
-        if (deletion.blocked || statusChange.blocked || isSaving || isReading || therapy.patientId !== patientId) return;
+        if (busy() || isSaving || therapy.patientId !== patientId) return;
         statusChange.cancel();
-        const context = { patientId, id: therapy.id, version: therapy.version, editing: true };
+        const context = { patientId, id: therapy.id, version: therapy.version, editing: true, hasStart: !!therapy.startDate };
         activeDraft.current = context;
         setDraft(context);
         setRecovery(null);
         setEditingId(therapy.id);
         setIsAdding(true);
         setEditingDrugName(therapy.drugName);
+        setValue('started', '');
         setValue('drugName', therapy.drugName);
 
         setValue('aic', therapy.aic || '');
@@ -224,12 +236,14 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     const startAdding = () => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading) return;
+        if (busy()) return;
         statusChange.cancel();
         cancelEditing();
         const context = { patientId, id: uuidv4(), editing: false };
         activeDraft.current = context;
         setDraft(context);
+        setValue('reportedOn', clinicalDayInRome());
+        setValue('reportSource', 'clinician');
         setIsAdding(true);
     };
 
@@ -289,12 +303,13 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         document.getElementById(`therapy-dosage-${patientId}`)?.focus();
     };
 
-    const onSubmit = async (data: TherapyFormValues) => {
+    const onSubmit = async ({ started, reportedOn, reportSource, ...data }: TherapyFormValues) => {
         const context = activeDraft.current;
-        if (deletion.blocked || statusChange.blocked || saving.current || recovery || !context || context.patientId !== patientId) return;
+        if (busy() || recovery || !context || context.patientId !== patientId) return;
         statusChange.cancel();
         saving.current = true;
         setIsSaving(true);
+        const diagnosis = { diagnosisCode: selectedDiagnosis?.code, diagnosisName: selectedDiagnosis?.title };
         let therapyCreated = false;
         try {
             if (context.editing) {
@@ -305,13 +320,11 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                 // UPDATE EXISTING
                 await db.therapies.update(context.id, {
                     ...data,
+                    ...(!context.hasStart && started ? { startDate: new Date(started) } : {}),
                     // Status is edited by the separate explicit row actions.
                     // The form must not restore its implicit 'active' default.
                     status: undefined,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisCode: selectedDiagnosis?.code as any,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisName: selectedDiagnosis?.title as any,
+                    ...diagnosis,
                     updatedAt: new Date(),
                     version: context.version,
                 });
@@ -321,11 +334,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                     id: context.id,
                     patientId: context.patientId,
                     ...data,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisCode: selectedDiagnosis?.code as any,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisName: selectedDiagnosis?.title as any,
-                    startDate: new Date(),
+                    ...diagnosis,
+                    startDate: started ? new Date(started) : null, reportedOn, reportSource,
                     createdAt: new Date(),
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     updatedAt: new Date() as any
@@ -364,7 +374,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     const updateStatus = (id: string, status: Therapy['status']) => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading) return;
+        if (busy()) return;
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || !patient || patient.id !== patientId) return;
         const age = patient.birthDate ? ageInYears(new Date(), new Date(patient.birthDate)) : NaN;
@@ -373,7 +383,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     const handleSoftDelete = async (id: string) => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading || isAdding) return;
+        if (busy() || isAdding) return;
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || therapy.patientId !== patientId || !Number.isSafeInteger(therapy.version) || (therapy.version ?? 0) < 1) {
             showToast({ tone: 'error', title: 'Versione terapia non disponibile', description: 'Ricarica la pagina e riprova.' });
@@ -397,7 +407,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         ...(endedTherapies.length ? [formatCountLabel(endedTherapies.length, 'conclusa', 'concluse')] : []),
     ].join(' · ');
     const newButton = <Button variant="text" onClick={startAdding}
-        disabled={isAdding || !!deleteRecovery || statusChange.blocked}>Nuova terapia</Button>;
+        disabled={isAdding || actionsDisabled}>Nuova terapia</Button>;
 
     const content = (
         <section className={styles.register} data-clinical-register="therapies">
@@ -549,6 +559,19 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className="mf-input" placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00" />
                                 {errors.dosage && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
                             </div>
+                            {!draft?.hasStart && <label className={fieldLabelClassName}>Inizio, se noto
+                                <input type="date" className="mf-input" {...register('started')} />
+                            </label>}
+                            {!editingId && <>
+                                <label className={fieldLabelClassName}>Data del riscontro
+                                    <input type="date" required className="mf-input" {...register('reportedOn')} />
+                                </label>
+                                <label className={fieldLabelClassName}>Fonte
+                                    <select className="mf-input" required {...register('reportSource')}>
+                                        {Object.entries(reportLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                                    </select>
+                                </label>
+                            </>}
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-motivation-${patientId}`} className={fieldLabelClassName}>Indicazione o nota clinica</label>
                                 <textarea id={`therapy-motivation-${patientId}`} {...register('motivation')} className="mf-textarea" placeholder="Es. scompenso cardiaco, dolore cronico, prevenzione..." />
@@ -618,11 +641,11 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                     </div>
                                 )}
                                 <div className="mt-3 flex flex-wrap gap-2">
-                                    <button type="button" onClick={rereadTherapy} disabled={isReading || draft?.patientId !== patientId} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                    <button type="button" onClick={rereadTherapy} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                         {isReading ? 'Rilettura...' : 'Rileggi terapia'}
                                     </button>
                                     {recovery.readComplete && (draft?.editing ? !!recovery.current : !recovery.current) && (
-                                        <button type="button" onClick={keepReviewedDraft} disabled={isReading || draft?.patientId !== patientId} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                        <button type="button" onClick={keepReviewedDraft} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                             {draft?.editing ? 'Ho confrontato i dati: mantieni la bozza' : 'Ho verificato: continua con la bozza'}
                                         </button>
                                     )}
@@ -660,16 +683,17 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                             <td data-therapy-cell="period" className={styles.muted}>
                                 {t.startDate && <div>Dal {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
-                                {!t.startDate && group.status !== 'completed' && '–'}
+                                {!t.startDate && <div>Inizio non noto</div>}
+                                {t.reportedOn && t.reportSource && <small>{reportLabels[t.reportSource]} · Riscontro del {t.reportedOn.split('-').reverse().join('/')}</small>}
                             </td>
                             <td><div className={styles.therapyActions}>
-                                {group.status === 'active' ? <Button variant="text" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => startEditing(t)}>Modifica</Button>
-                                    : <Button variant="text" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'active')}>Riattiva</Button>}
+                                {group.status === 'active' ? <Button variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
+                                    : <Button variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>Riattiva</Button>}
                                 {group.status !== 'completed' && <PatientSheetMenu label={`Azioni terapia ${t.drugName}`}
                                     trigger={props => <Button {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
-                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'suspended')}>Sospendi</button>}
-                                    <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
-                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
+                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>Sospendi</button>}
+                                    <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
+                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
                                 </PatientSheetMenu>}
                             </div></td>
                         </tr>)}

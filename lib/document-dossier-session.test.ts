@@ -1480,6 +1480,7 @@ for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
         await assert.rejects(confirm({ ...proposed, startDateSource: 'proposed' }), /inizio/);
         await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), /inizio/);
         await assert.rejects(confirm({ startDate: '2026-02-30', startDateSource: 'manual' }), /inizio/);
+        await assert.rejects(confirm({ confirmedWithoutStartOn: '2026-10-13' }), /inizio/);
         await confirm({ startDate: start, startDateSource: 'manual' });
         const reviewed = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
         assert.ok(reviewed);
