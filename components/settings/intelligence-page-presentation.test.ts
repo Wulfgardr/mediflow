@@ -108,3 +108,11 @@ test('l’ancora della dettatura aspetta lo stato del modello e scorre quando la
     assert.deepEqual(ready.arrivals, [{ id: settingsNavigation.DICTATION_ANCHOR, ready: true }]);
     assert.equal(flatten(readyTree).some(node => node.props.id === settingsNavigation.DICTATION_ANCHOR), true);
 });
+
+test('la ricerca della voce raggiunge anche la postazione senza installatore', () => {
+    const unavailable = mountPage(read, { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' });
+    const tree = flatten(unavailable.render());
+    assert.ok(tree.some(node => node.props.id === settingsNavigation.DICTATION_ANCHOR));
+    assert.deepEqual(unavailable.arrivals, [{ id: settingsNavigation.DICTATION_ANCHOR, ready: true }]);
+    assert.ok(tree.some(node => node.props.href === '/patients/new#registrazione'));
+});

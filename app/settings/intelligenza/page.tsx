@@ -28,7 +28,6 @@ import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
 import { useHashTarget } from '@/lib/hooks/use-hash-target';
 import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
 import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
-import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
 import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
 import styles from './page.module.css';
@@ -146,9 +145,8 @@ function IntelligenceSettings() {
     const readings = useIntelligenceReadings(revision + policyRevision);
     usePreferencesRead(client, true, revision);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
-    const voiceModel = useLocalVoiceModelInstall();
-    const dictationView = localVoiceModelView(voiceModel.state);
-    useHashArrival(DICTATION_ANCHOR, { ready: dictationView !== null });
+    const voiceModel = useLocalVoiceModelInstall(undefined, revision);
+    useHashArrival(DICTATION_ANCHOR, { ready: voiceModel.state !== null });
     const reread = () => setRevision(value => value + 1);
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
@@ -200,7 +198,7 @@ function IntelligenceSettings() {
                     {local?.state === 'offline' ? <p role="status">{local.reason === 'target_invalid' ? 'Verifica l’indirizzo di Ollama.' : 'Ollama non risponde.'} <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
                     {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
                     <nav className={styles.shortcuts} aria-label="Configura i canali">
-                        {dictationView && <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>}
+                        <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
                         <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
                         <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
                         <a href="#canali">Tutte le impostazioni dei modelli</a>
@@ -227,12 +225,13 @@ function IntelligenceSettings() {
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>{view.busy ? 'Salvataggio…' : 'Applica'}</button>
             </div> : null}
 
-            {dictationView ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
+            {voiceModel.state ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
                 aria-labelledby="intelligence-dictation-title" data-settings-section="local-voice">
                 <h2 id="intelligence-dictation-title" className={lume.islandTitle}>Dettatura</h2>
-                <LocalVoiceModelInstallView {...voiceModel} />
-                <p>Apri «Registra la visita» nella scheda. Puoi anche scegliere «Trascrivi un file». L’audio viene elaborato sul Mac.</p>
-                <SettingsSectionLink href="/patients/new#registrazione">Registra una prima visita</SettingsSectionLink>
+                {voiceModel.state.reason === 'launcher' ? <p>Per installare il modello, apri MediFlow sul Mac che ospita l’archivio.</p>
+                    : <LocalVoiceModelInstallView {...voiceModel} />}
+                <p>Per un paziente già in scheda scegli «Registra la visita». Se hai già l’audio, scegli «Trascrivi un file». MediFlow lo elabora sul Mac.</p>
+                <SettingsSectionLink href="/patients/new#registrazione">Registra o trascrivi una prima visita</SettingsSectionLink>
             </section> : null}
 
             <section className={lume.island} id="canali" aria-labelledby="intelligence-places-title">
