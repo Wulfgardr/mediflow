@@ -8,6 +8,7 @@ import type { LocalVoiceAvailability, LocalVoiceForeign, LocalVoiceMode, LocalVo
 
 export type PrepareVoiceTransfer = (text: string) => (() => void) | Promise<() => void>;
 export type RecorderNotice = AudioFileError['reason'] | 'handoff-failed' | 'file-encoding' | 'file-discard'
+    | 'no-facts' | 'voice-day' | 'withdraw'
     | 'off' | 'unsupported' | 'model-missing' | 'model-incomplete' | 'model-invalid' | 'permission-denied' | 'audio-missing' | 'audio-lost'
     | 'engine-failed' | 'no-microphone' | 'draining' | 'stop-retry' | 'subject-mismatch' | 'failed' | 'microphone-switched' | 'microphone-paused';
 
@@ -33,7 +34,7 @@ type Reply = { status: number; body: Record<string, unknown> | null };
 const POLL_MS = 500;
 const ACTIVE = new Set(['ready', 'preparing', 'recording', 'paused', 'finalizing']);
 const LISTENING = new Set<string | undefined>(['preparing', 'recording']);
-const REPORTED = new Set<unknown>(['off', 'subject-mismatch', 'model-missing', 'model-invalid', 'permission-denied', 'audio-missing', 'audio-lost', 'engine-failed', 'unsupported']);
+const REPORTED = new Set<unknown>(['off', 'subject-mismatch', 'model-missing', 'model-invalid', 'permission-denied', 'audio-missing', 'audio-lost', 'engine-failed', 'unsupported', 'no-facts', 'voice-day']);
 const INITIAL: RecorderView = { phase: 'checking', availability: null, foreign: null, snapshot: null, review: null, notice: null, pending: null, shared: false, audioGap: false, file: null };
 
 function noticeOf(reply: Reply): RecorderNotice {
@@ -401,28 +402,38 @@ export class LocalVoiceRecorder {
         await this.halt('stop');
     }
 
-    private reviewedVisit(text: string | null): Promise<Reply> {
+    private reviewedVisit(text: string | null, day?: string): Promise<Reply> {
         const path = this.path('/reviewed-visit');
-        const run = this.sharing.then(() => this.call('POST', path, { subject: this.subject, text }));
+        const run = this.sharing.then(() => this.call('POST', path, { subject: this.subject, text, day }));
         this.sharing = run;
         return run;
     }
 
-    private unshare() {
-        if (!this.session || (!this.view.shared && this.view.pending !== 'share')) return;
-        this.set({ shared: false });
-        void this.reviewedVisit(null);
+    unshare() {
+        const session = this.session;
+        if (!session || (!this.view.shared && this.view.pending !== 'share' && this.view.notice !== 'withdraw')) return;
+        this.set({ shared: false, notice: null });
+        const request = this.reviewedVisit(null);
+        void request.then(reply => {
+            if (reply.status !== 204 && request === this.sharing && session === this.session) this.set({ notice: 'withdraw' });
+        });
     }
 
-    async share(): Promise<void> {
+    private readyReview() {
         const { review, snapshot } = this.view;
-        if (this.disposed || this.view.file || this.view.audioGap || this.view.pending || !this.subject.startsWith('paziente:') || !review || !snapshot || snapshot.id !== this.session || !review.text.trim()) return;
-        const text = review.text;
-        this.set({ pending: 'share', shared: false });
-        const reply = await this.reviewedVisit(text);
+        if (this.disposed || this.view.pending || !review?.text.trim() || !snapshot || snapshot.id !== this.session || snapshot.subject !== this.subject) return null;
+        return { review, snapshot };
+    }
+
+    async share(day?: string): Promise<void> {
+        const ready = this.readyReview();
+        if (!ready || !!this.view.file !== !!day || this.view.audioGap || !this.subject.startsWith('paziente:')) return;
+        this.set({ pending: 'share', shared: false, notice: null });
+        const request = this.reviewedVisit(ready.review.text, day);
+        const reply = await request;
         if (this.view.pending !== 'share') return;
-        const current = this.view.review?.text === text;
-        this.set({ pending: null, shared: current && reply.status === 204, notice: current && reply.status !== 204 ? noticeOf(reply) : this.view.notice });
+        if (request !== this.sharing) return this.set({ pending: null });
+        this.set({ pending: null, shared: reply.status === 204, notice: reply.status === 204 ? null : noticeOf(reply) });
     }
 
     private revise(change: (review: NonNullable<RecorderView['review']>) => {
@@ -434,7 +445,7 @@ export class LocalVoiceRecorder {
         if (!next) return;
         this.unshare();
         const notice = this.view.notice;
-        this.set({ notice: notice === 'file-encoding' || notice === 'handoff-failed' ? null : notice,
+        this.set({ notice: ['file-encoding', 'handoff-failed', 'no-facts'].includes(String(notice)) ? null : notice,
             review: { mode: review.mode, ...next, cues: next.cues ?? rebaseSuggestions(review.text, next.text, review.cues) } });
     }
 
@@ -445,8 +456,9 @@ export class LocalVoiceRecorder {
 
     /** The reviewed text, handed over once and only for this subject; the service forgets it first. */
     async take(prepare?: PrepareVoiceTransfer): Promise<string | null> {
-        const { review, snapshot } = this.view;
-        if (this.disposed || this.view.pending || !review || !snapshot || snapshot.id !== this.session || snapshot.subject !== this.subject || !review.text.trim()) return null;
+        const ready = this.readyReview();
+        if (!ready) return null;
+        const { review, snapshot } = ready;
         let deliver: (() => void) | undefined;
         if (prepare) {
             this.set({ pending: 'prepare', notice: null });

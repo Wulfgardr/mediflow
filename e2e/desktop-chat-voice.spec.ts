@@ -10,7 +10,8 @@ import { promisify } from 'node:util';
 import { expect, test } from './fixtures/isolated-runtime';
 import { agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { openSyntheticPatient } from './fixtures/synthetic-sheet';
-import { syntheticMicrophone } from './local-voice-utils';
+import { syntheticMicrophone, wavAudio } from './local-voice-utils';
+import { clinicalDayInRome } from '../lib/clinical-date';
 import { openUnlockedDocument } from './utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
 import type { ClinicalProjection } from '../packages/aip/src/desktop-chat-channel';
@@ -283,6 +284,68 @@ test('la visita registrata e rivista arriva alla chat solo come fatti approvati,
             expect(file).not.toMatch(/\.(wav|aiff?|pcm|raw|webm|ogg|m4a)$/iu);
             if (statSync(file).size < 64 * 1024 * 1024) expect(readFileSync(file).includes(heard), file).toBe(false);
         }
+    } finally { await chat.close(); }
+});
+
+test('file differito, la chat riceve solo le misure scelte e il giorno relativo della visita', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(120_000);
+    await startService();
+    const chat = await connectChat(page, isolatedRuntime.url, isolatedRuntime.dataDirectory);
+    try {
+        const chart = await syntheticChart(page, isolatedRuntime.dataDirectory, 'Differita');
+        await openSyntheticPatient(page, chart.lastName, chart.lastName, chart.id);
+        await page.getByRole('link', { name: 'Registra la visita' }).click();
+        const recorder = page.getByTestId('local-voice-recorder');
+        await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+        const file = wavAudio(Buffer.from(twoVoices().pcm16k, 'base64'));
+        await recorder.getByTestId('recorded-audio').setInputFiles(file);
+        const review = recorder.getByTestId('local-voice-review');
+        await expect(review).toHaveValue(/Nomeqaf Inventato/u);
+        const when = recorder.getByLabel('Data e ora della visita', { exact: true });
+        const prepare = recorder.getByRole('button', { name: 'Prepara per la chat' });
+        await expect(prepare).toHaveCount(0);
+        await when.fill('2099-12-01T10:20');
+        await expect(prepare).toHaveCount(0);
+        const ago = (days: number) => new Date(Date.parse(clinicalDayInRome()) - days * 86_400_000).toISOString().slice(0, 10);
+        await when.fill(ago(1) + 'T09:30');
+        await expect(prepare).toBeVisible();
+        await share(page);
+        const stale = await chat.ask();
+        const first = await authorize(page, stale, [/135 mm.*ieri/u]);
+        const withdrawn = page.waitForResponse(r => r.url().endsWith('/reviewed-visit') && r.request().postDataJSON().text === null);
+        await when.fill(ago(3) + 'T10:20');
+        await expect(first.dialog).toHaveCount(0);
+        expect((await withdrawn).status()).toBe(204);
+        expect((await chat.call('mediflow_leggi', { request: stale, delivery: first.delivery })).isError).toBe(true);
+
+        await share(page);
+        const request = await chat.ask();
+        const fresh = await authorize(page, request, [/135 mm.*3 giorni fa/u], { info, name: 'file-anteprima.png' });
+        const read = await chat.call('mediflow_leggi', { request, delivery: fresh.delivery });
+        expect(read.content[0].text).toBe(fresh.shown);
+        const projection: ClinicalProjection = JSON.parse(fresh.shown);
+        expect(projection.facts).toMatchObject([{ dayOffset: -3, value: { kind: 'measurement', value: 135, unit: 'mm[Hg]' } }]);
+        expect(projection.coverage).toBe('partial');
+        const wire = chat.transcript();
+        for (const secretValue of [...SENTENCES, chart.lastName, chart.taxCode, chart.id, file.name, ago(1), ago(3), '10:20', 'C09AA05']) {
+            expect(wire).not.toContain(secretValue);
+        }
+        await expect(review).toHaveValue(/Nomeqaf Inventato/u);
+        await expect(when).toHaveValue(ago(3) + 'T10:20');
+        await expect(recorder.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
+        await page.route('**/reviewed-visit', route => route.fulfill({ status: 503 }), { times: 1 });
+        await recorder.getByRole('button', { name: 'Chiudi il collegamento' }).click();
+        await expect(fresh.dialog).toHaveCount(0);
+        await expect(recorder.getByTestId('local-voice-notice')).toContainText('Chiusura non confermata');
+        const retry = recorder.getByRole('button', { name: 'Riprova a chiudere' });
+        await retry.click();
+        await expect(retry).toHaveCount(0);
+        await expect(prepare).toBeVisible();
+        await review.fill('Solo un saluto.');
+        await prepare.click();
+        await expect(recorder.getByRole('region', { name: 'Collega questa chat' })).toHaveCount(0);
+        await expect(recorder.getByTestId('local-voice-notice')).toContainText('Nessuna misura o terapia');
+        await expect(recorder.getByTestId('local-voice-take')).toBeEnabled();
     } finally { await chat.close(); }
 });
 

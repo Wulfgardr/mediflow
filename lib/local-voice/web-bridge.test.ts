@@ -123,6 +123,24 @@ test('scartare la visita azzera anche il PCM in attesa di un comando', async (t)
     assert.equal(service.state.requests.some(request => request.path.endsWith('/audio')), false);
 });
 
+test('ogni nuova preparazione ritira la precedente, anche senza una chiusura esplicita', async t => {
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret, lines: [{ speaker: 'doctor', text: 'Visita sintetica.' }] });
+    t.after(service.close);
+    const bridge = createLocalVoiceBridge({ endpoint: () => ({ url: service.url, secret }) });
+    await bridge.create(first, firstInput);
+    const id = service.state.session!.id;
+    await bridge.snapshot(first, id, firstInput.subject);
+    assert.equal((await bridge.command(first, id, firstInput.subject, 'stop')).status, 200);
+    const retired: number[] = [];
+    for (let i = 0; i < 10; i++) {
+        assert.equal((await bridge.reviewed(first, id, firstInput.subject, () => retired.push(i))).status, 200);
+        assert.deepEqual(retired, Array.from({ length: i }, (_, j) => j));
+    }
+    await bridge.discard(first, id, firstInput.subject);
+    assert.deepEqual(retired, Array.from({ length: 10 }, (_, j) => j));
+});
+
 test('un DELETE temporaneamente indisponibile conserva la revisione per la stessa visita', async (t) => {
     const secret = randomBytes(32).toString('hex');
     const service = await startFakeLocalVoice({ secret, lines: [{ speaker: 'doctor', text: 'Visita sintetica.' }] });

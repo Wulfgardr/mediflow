@@ -15,6 +15,9 @@ import { reviewChecks, soapStructured } from '@/lib/local-voice/review-text';
 import styles from './local-voice-recorder.module.css';
 
 const NOTICES: Record<RecorderNotice, string> = {
+    'no-facts': 'Nessuna misura o terapia da proporre alla chat. Puoi usare il testo nella nota.',
+    'voice-day': 'La chat può ricevere dati degli ultimi 3.650 giorni. Puoi usare il testo nella nota.',
+    withdraw: 'Chiusura non confermata. Riprova a chiudere il collegamento con la chat.',
     'file-limit': 'Scegli una registrazione di un’ora al massimo, fino a 256 MB.',
     'file-unreadable': 'Non riesco a leggere l’audio. Prova un file WAV o MP3, mono o stereo.',
     'file-empty': 'Non ho rilevato parole. Riascolta il file e controlla il volume.',
@@ -148,7 +151,8 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const allowed = new Set(view.snapshot?.allowed ?? []);
     const busy = view.pending !== null;
     const { foreign, review, snapshot, file } = view;
-    const [date, setDate] = useState('');
+    const [date, updateDate] = useState('');
+    const setDate = (value: string) => { recorder.unshare(); updateDate(value); };
     const [chooseFile, setChooseFile] = useState(false);
     const [fileMode, setFileMode] = useState<LocalVoiceMode>('visit');
     const input = useRef<HTMLInputElement>(null);
@@ -160,7 +164,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const validDate = !!date && Number.isFinite(Date.parse(when)) && localDateTime(new Date(when)) === when
         && date <= localDateTime(new Date()).slice(0, dateOnly ? 10 : 16);
     const canTake = !busy && review?.text.trim() && (!file || validDate);
-    const canShare = chat && !file && !view.audioGap;
+    const canShare = chat && (!file || validDate) && !view.audioGap;
 
     const askDiscard = async (foreignSession = false) => {
         const { confirmed } = await confirm({ title: 'Scartare la registrazione?', message: 'Il testo trascritto si perde.',
@@ -271,12 +275,14 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
             <div className={styles.actions}>
                 {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
                 {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi le sezioni della nota</Button>}
-                {canShare && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>{view.pending === 'share' ? 'Preparo i dati…' : 'Prepara per la chat'}</Button> : null}
+                {view.notice === 'withdraw' ? <Button variant="secondary" disabled={busy} onClick={() => recorder.unshare()}>Riprova a chiudere</Button>
+                    : canShare && !view.shared ? <Button variant="text" disabled={!canTake} onClick={() => void recorder.share(file ? date.slice(0, 10) : undefined)}>{view.pending === 'share' ? 'Preparo i dati…' : 'Prepara per la chat'}</Button> : null}
                 <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
                 <Button className={styles.take} disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{view.pending === 'prepare' ? 'Preparo il testo…' : takeLabel}</Button>
             </div>
             {canShare && view.shared ? <section className={styles.chat} aria-labelledby={`${ids}-chat`}>
                 <h3 id={`${ids}-chat`}>Collega questa chat</h3>{chat}
+                <Button variant="text" onClick={() => recorder.unshare()}>Chiudi il collegamento</Button>
             </section> : null}
         </div> : null}
     </section>;
