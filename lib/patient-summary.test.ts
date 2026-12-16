@@ -151,15 +151,39 @@ test('«Cambiato» ordina per data di registrazione decrescente e mostra sotto i
     const rows = summarySection(projectPatientSummary(baseInput()), 'cambiato').rows;
     assert.deepEqual(rows.map(row => [row.key, row.label]), [
         ['new_value:valore-manuale', 'Valore nuovo'],
-        ['therapy_change:terapia-doc', 'Avviata'],
+        ['therapy_change:terapia-doc', 'Registrata'],
         ['document:referto-nuovo', 'Documento'],
         ['new_value:valore-alto', 'Fuori intervallo'],
         ['therapy_change:terapia-sospesa', 'Sospesa'],
     ]);
+    const docTherapy = rows.find(row => row.key === 'therapy_change:terapia-doc');
+    assert.deepEqual(docTherapy?.dates.map(item => item.role), ['registrata']);
+    assert.deepEqual(docTherapy?.gaps, ['inizio_non_noto']);
     assert.equal(rows[3].flag, 'alto');
     assert.ok(!keys(rows).includes('new_value:valore-doc'));
     assert.ok(!keys(rows).includes('new_value:valore-prima'));
     assert.ok(!keys(rows).includes('document:referto-vecchio'));
+});
+
+test('una terapia registrata in «Cambiato» mantiene createdAt e aggiunge «iniziata» solo se la data d’inizio è nota', () => {
+    const input = baseInput();
+    const rows = summarySection(projectPatientSummary({
+        ...input,
+        therapies: [
+            ...(input.therapies ?? []),
+            therapy('terapia-anteriore', { startDate: day(1), createdAt: day(22) }),
+            therapy('terapia-stesso-giorno', { startDate: day(21), createdAt: day(21) }),
+        ],
+    }), 'cambiato').rows;
+    const anterior = rows.find(row => row.key === 'therapy_change:terapia-anteriore');
+    const sameDay = rows.find(row => row.key === 'therapy_change:terapia-stesso-giorno');
+    assert.equal(anterior?.label, 'Registrata');
+    assert.equal(anterior?.date?.getTime(), day(22).getTime());
+    assert.deepEqual(anterior?.dates.map(item => [item.role, item.at.getUTCDate()]), [['registrata', 22], ['iniziata', 1]]);
+    assert.equal(anterior?.gaps, undefined);
+    assert.equal(sameDay?.label, 'Registrata');
+    assert.deepEqual(sameDay?.dates.map(item => [item.role, item.at.getUTCDate()]), [['registrata', 21]]);
+    assert.deepEqual(sameDay?.gaps, ['inizio_non_noto']);
 });
 
 test('«In sospeso» raggruppa controlli, prestazioni senza referto, voci del documento da rivedere e serie interrotte', () => {
