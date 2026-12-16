@@ -1,3 +1,4 @@
+import { clinicalDayInRome } from './clinical-date';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
@@ -25,8 +26,9 @@ export type TherapyUpdateInput = {
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard; occurredAt?: Date;
 };
 
-function invalidTherapyPeriod(startDate: Date, endDate: Date | null | undefined): Result | null {
-    return endDate && endDate < startDate
+function invalidTherapyPeriod(startDate: Date | null | undefined, endDate: Date | null | undefined, reportedOn?: string | null): Result | null {
+    if (reportedOn && startDate && clinicalDayInRome(startDate) > reportedOn) return { status: 400, value: { error: 'L’inizio è successivo al riscontro di assunzione.' } };
+    return startDate && endDate && endDate < startDate
         ? { status: 400, value: { error: 'La fine della terapia precede l’inizio.' } } : null;
 }
 
@@ -92,7 +94,10 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     }
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
-    const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate);
+    if (!values.startDate && (!values.reportSource || !values.reportedOn || values.status !== 'active' || values.endDate)) {
+        return { status: 400, value: { error: 'Per una terapia in corso senza inizio indica la fonte e la data del riscontro.' } };
+    }
+    const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate, values.reportedOn);
     if (invalidPeriod) return invalidPeriod;
     const inserted = tx.insert(therapies).values(values).run();
     if (inserted.changes !== 1) throw new Error('Therapy create did not write exactly one row');
@@ -136,8 +141,8 @@ export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdate
     const values = plan.endDate === undefined ? input.values : { ...input.values, endDate: plan.endDate };
     const startDate = values.startDate ?? existing.startDate;
     const endDate = values.endDate === undefined ? existing.endDate : values.endDate;
-    if (startDate.getTime() !== existing.startDate.getTime() || endDate?.getTime() !== existing.endDate?.getTime()) {
-        const invalidPeriod = invalidTherapyPeriod(startDate, endDate);
+    if (startDate?.getTime() !== existing.startDate?.getTime() || endDate?.getTime() !== existing.endDate?.getTime()) {
+        const invalidPeriod = invalidTherapyPeriod(startDate, endDate, existing.reportedOn);
         if (invalidPeriod) return invalidPeriod;
     }
     const changedFields = plan.endDate === undefined || input.changedFields.includes('endDate')

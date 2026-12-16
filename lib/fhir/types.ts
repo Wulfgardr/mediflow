@@ -43,7 +43,7 @@ export interface FhirTherapyInput {
     dosage: string;
     motivation?: string;
     status: 'active' | 'suspended' | 'completed';
-    startDate: Date | string;
+    startDate: Date | string | null;
     endDate?: Date | string | null;
 }
 

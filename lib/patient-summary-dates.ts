@@ -48,10 +48,10 @@ export function describeSummaryDate(date: SummaryDate): string {
     return `${SUMMARY_DATE_ROLE_LABELS[date.role]} ${isoDay(date.at)}`;
 }
 
-export function therapyDating(therapy: Pick<Therapy, 'startDate' | 'createdAt'>, broughtByDocument: boolean): SummaryDating {
+export function therapyDating(therapy: Pick<Therapy, 'startDate' | 'createdAt' | 'reportedOn'>, broughtByDocument: boolean): SummaryDating {
     const start = recordDate(therapy.startDate);
     const registered = recordDate(therapy.createdAt);
-    const startKnown = start !== null && !broughtByDocument && (registered === null || isoDay(start) !== isoDay(registered));
+    const startKnown = start !== null && (therapy.reportedOn || (!broughtByDocument && (registered === null || isoDay(start) !== isoDay(registered))));
     if (startKnown) return dated([['iniziata', start], ['registrata', registered]]);
     return dated([['registrata', registered ?? start]], ['inizio_non_noto']);
 }

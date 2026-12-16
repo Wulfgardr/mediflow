@@ -4,7 +4,7 @@ import { readEncryptedList } from '../encrypted-list';
 
 type ItemBase = { id: string; included: boolean; chip?: string; label: string };
 export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; description: string; canonicalUri: string; datasetSnapshotId: string };
-export type TherapyItem = ItemBase & { kind: 'therapy'; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
+export type TherapyItem = ItemBase & { kind: 'therapy'; reported?: boolean; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
 export type ExemptionItem = ItemBase & { kind: 'exemption'; code: string; description: string; catalogUpdatedAt: string | null; startDate: string };
 export type ProstheticItem = ItemBase & { kind: 'prosthetic'; code: string; selection: { entryId: string; revision: string }; catalogDescription: string; clinicalReason: string };
 export type SurfaceItem = DiagnosisItem | TherapyItem | ExemptionItem | ProstheticItem;
@@ -181,7 +181,7 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
             case 'diagnosis':
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, canonicalUri: item.canonicalUri, datasetSnapshotId: item.datasetSnapshotId };
             case 'therapy':
-                return { id: item.id, kind: item.kind, aic: item.aic, drugName: item.drugName, catalogVersion: item.catalogVersion, catalogSha256: item.catalogSha256, dosage: item.dosage.trim() };
+                return { id: item.id, kind: item.kind, aic: item.aic, drugName: item.drugName, catalogVersion: item.catalogVersion, catalogSha256: item.catalogSha256, dosage: item.dosage.trim(), ...(item.reported ? { reported: true } : {}) };
             case 'exemption':
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, catalogUpdatedAt: item.catalogUpdatedAt, startDate: item.startDate };
             case 'prosthetic':
@@ -205,7 +205,7 @@ function parseItem(value: unknown): SurfaceItem | null {
             return str(item.code) && str(item.description) && str(item.canonicalUri) && str(item.datasetSnapshotId) ? item as SurfaceItem : null;
         case 'therapy':
             return str(item.aic) && str(item.drugName) && str(item.catalogVersion) && str(item.catalogSha256) && typeof item.dosage === 'string'
-                && (item.atc === undefined || str(item.atc)) && (item.packaging === undefined || str(item.packaging)) ? item as SurfaceItem : null;
+                && (item.reported === undefined || typeof item.reported === 'boolean') && (item.atc === undefined || str(item.atc)) && (item.packaging === undefined || str(item.packaging)) ? item as SurfaceItem : null;
         case 'exemption':
             return str(item.code) && str(item.description) && (item.catalogUpdatedAt === null || str(item.catalogUpdatedAt))
                 && str(item.startDate) && /^\d{4}-\d{2}-\d{2}$/u.test(item.startDate) ? item as SurfaceItem : null;

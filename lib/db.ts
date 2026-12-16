@@ -1566,7 +1566,9 @@ export interface Therapy {
     diagnosisCode?: string;
     diagnosisName?: string;
     status: 'active' | 'suspended' | 'completed';
-    startDate: Date;
+    startDate: Date | null;
+    reportedOn?: string | null;
+    reportSource?: string | null;
     endDate?: Date | null;
     createdAt: Date;
     updatedAt?: Date;

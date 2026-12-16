@@ -32,17 +32,11 @@ type EntryUpdateValues = {
     updatedAt?: Date;
 };
 
-type TherapyCreateValues = {
+type TherapyCreateValues = Record<typeof therapyFields[number], string | null> & {
     id: string;
     patientId: string;
     drugName: string;
-    aic: string | null;
-    atc: string | null;
-    activePrinciple: string | null;
     dosage: string;
-    motivation: string | null;
-    diagnosisCode: string | null;
-    diagnosisName: string | null;
     status: 'active' | 'suspended' | 'completed';
     startDate: Date;
     endDate: Date | null;
@@ -168,55 +162,24 @@ function parseDate(value: unknown): Date | null {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function parseString(value: unknown, field: string): WriteNormalizationResult<string> {
+    return typeof value === 'string' ? { ok: true, values: value } : { ok: false, error: `Invalid ${field}` };
+}
+
 function parseNullableString(value: unknown, field: string): WriteNormalizationResult<string | null> {
-    if (value === undefined || value === null) {
-        return { ok: true, values: null };
-    }
-
-    if (typeof value !== 'string') {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: value };
+    return value == null ? { ok: true, values: null } : parseString(value, field);
 }
 
 function parseOptionalString(value: unknown, field: string): WriteNormalizationResult<string | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    if (typeof value !== 'string') {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: value };
+    return value === undefined ? { ok: true, values: undefined } : parseString(value, field);
 }
 
 function parseOptionalRequiredString(value: unknown, field: string): WriteNormalizationResult<string | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    const parsed = parseRequiredString(value, field);
-    if (!parsed.ok) return parsed;
-
-    return { ok: true, values: parsed.values };
+    return value === undefined ? { ok: true, values: undefined } : parseRequiredString(value, field);
 }
 
 function parseOptionalNullableString(value: unknown, field: string): WriteNormalizationResult<string | null | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    if (value === null || value === '') {
-        return { ok: true, values: null };
-    }
-
-    if (typeof value !== 'string') {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: value };
+    return value === null || value === '' ? { ok: true, values: null } : parseOptionalString(value, field);
 }
 
 /* Service prescription item IDs are identifiers, never meaningful blank text. */
@@ -234,36 +197,15 @@ function parseOptionalNullableTrimmedString(value: unknown, field: string): Writ
 }
 
 function parseOptionalDate(value: unknown, field: string): WriteNormalizationResult<Date | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    const parsed = parseDate(value);
-    if (!parsed) {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: parsed };
+    return value === undefined ? { ok: true, values: undefined } : parseRequiredDate(value, field);
 }
 
 function parseOptionalNullableDate(value: unknown, field: string): WriteNormalizationResult<Date | null | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-    if (value === null || value === '') {
-        return { ok: true, values: null };
-    }
-
-    const parsed = parseDate(value);
-    if (!parsed) {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: parsed };
+    return value === null || value === '' ? { ok: true, values: null } : parseOptionalDate(value, field);
 }
 
 function normalizeJsonText(value: unknown, field: string): WriteNormalizationResult<string | null> {
-    if (value === undefined || value === null) {
+    if (value == null) {
         return { ok: true, values: null };
     }
 
@@ -287,7 +229,7 @@ function normalizeOptionalJsonText(value: unknown, field: string): WriteNormaliz
 }
 
 function normalizeEntrySetting(value: unknown): WriteNormalizationResult<string | null> {
-    if (value === undefined || value === null || value === '') {
+    if (value == null || value === '') {
         return { ok: true, values: null };
     }
 
@@ -307,7 +249,7 @@ function normalizeOptionalEntrySetting(value: unknown): WriteNormalizationResult
 }
 
 export function normalizeCheckupSource(value: unknown): WriteNormalizationResult<CheckupSource> {
-    if (value === undefined || value === null || value === '') {
+    if (value == null || value === '') {
         return { ok: true, values: 'manual' };
     }
 
@@ -442,18 +384,8 @@ export function normalizeEntryUpdateInput(
     const nextContent = typeof input.content === 'string' ? input.content : undefined;
     const hasDeletionReason = Object.prototype.hasOwnProperty.call(input, 'deletionReason');
 
-    if (
-        nextType === undefined &&
-        nextContent === undefined &&
-        nextDate.values === undefined &&
-        nextTitle.values === undefined &&
-        nextSetting.values === undefined &&
-        nextMetadata.values === undefined &&
-        nextAttachments.values === undefined &&
-        nextDeletedAt.values === undefined &&
-        !hasDeletionReason &&
-        nextUpdatedAt.values === undefined
-    ) {
+    if (!hasDeletionReason && [nextType, nextContent, nextDate.values, nextTitle.values, nextSetting.values,
+        nextMetadata.values, nextAttachments.values, nextDeletedAt.values, nextUpdatedAt.values].every(value => value === undefined)) {
         return { ok: false, error: 'No valid fields to update' };
     }
 
@@ -474,6 +406,19 @@ export function normalizeEntryUpdateInput(
     };
 }
 
+const therapyFields = ['aic', 'atc', 'activePrinciple', 'motivation', 'diagnosisCode', 'diagnosisName'] as const;
+function therapyDetails<T>(input: Record<string, unknown>, empty: T, parse: (value: unknown, key: string) => WriteNormalizationResult<T>) {
+    const values: Record<typeof therapyFields[number], T> = {
+        aic: empty, atc: empty, activePrinciple: empty, motivation: empty, diagnosisCode: empty, diagnosisName: empty,
+    };
+    for (const key of therapyFields) {
+        const parsed = parse(input[key], key);
+        if (!parsed.ok) return parsed;
+        values[key] = parsed.values;
+    }
+    return { ok: true, values } as const;
+}
+
 export function normalizeTherapyCreateInput(
     input: Record<string, unknown>,
     context: { id: string; patientId: string; now?: Date }
@@ -488,26 +433,11 @@ export function normalizeTherapyCreateInput(
     const startDate = parseRequiredDate(input.startDate, 'startDate');
     if (!startDate.ok) return startDate;
 
-    const aic = parseNullableString(input.aic, 'aic');
-    if (!aic.ok) return aic;
-
-    const atc = parseNullableString(input.atc, 'atc');
-    if (!atc.ok) return atc;
-
-    const activePrinciple = parseNullableString(input.activePrinciple, 'activePrinciple');
-    if (!activePrinciple.ok) return activePrinciple;
-
-    const motivation = parseNullableString(input.motivation, 'motivation');
-    if (!motivation.ok) return motivation;
-
-    const diagnosisCode = parseNullableString(input.diagnosisCode, 'diagnosisCode');
-    if (!diagnosisCode.ok) return diagnosisCode;
-
-    const diagnosisName = parseNullableString(input.diagnosisName, 'diagnosisName');
-    if (!diagnosisName.ok) return diagnosisName;
+    const details = therapyDetails(input, null, parseNullableString);
+    if (!details.ok) return details;
 
     const normalizedStatus = input.status === undefined ? 'active' : parseTherapyStatus(input.status);
-    if (input.status !== undefined && !normalizedStatus) {
+    if (!normalizedStatus) {
         return { ok: false, error: 'Invalid therapy status' };
     }
 
@@ -523,14 +453,9 @@ export function normalizeTherapyCreateInput(
             id: context.id,
             patientId: context.patientId,
             drugName: drugName.values,
-            aic: aic.values,
-            atc: atc.values,
-            activePrinciple: activePrinciple.values,
+            ...details.values,
             dosage: dosage.values,
-            motivation: motivation.values,
-            diagnosisCode: diagnosisCode.values,
-            diagnosisName: diagnosisName.values,
-            status: normalizedStatus ?? 'active',
+            status: normalizedStatus,
             startDate: startDate.values,
             endDate: nextEndDate,
             version: 1,
@@ -566,23 +491,8 @@ export function normalizeTherapyUpdateInput(
     const deletionReason = parseOptionalNullableString(input.deletionReason, 'deletionReason');
     if (!deletionReason.ok) return deletionReason;
 
-    const aic = parseOptionalNullableString(input.aic, 'aic');
-    if (!aic.ok) return aic;
-
-    const atc = parseOptionalNullableString(input.atc, 'atc');
-    if (!atc.ok) return atc;
-
-    const activePrinciple = parseOptionalNullableString(input.activePrinciple, 'activePrinciple');
-    if (!activePrinciple.ok) return activePrinciple;
-
-    const motivation = parseOptionalNullableString(input.motivation, 'motivation');
-    if (!motivation.ok) return motivation;
-
-    const diagnosisCode = parseOptionalNullableString(input.diagnosisCode, 'diagnosisCode');
-    if (!diagnosisCode.ok) return diagnosisCode;
-
-    const diagnosisName = parseOptionalNullableString(input.diagnosisName, 'diagnosisName');
-    if (!diagnosisName.ok) return diagnosisName;
+    const details = therapyDetails(input, undefined, parseOptionalNullableString);
+    if (!details.ok) return details;
 
     const hasStatus = Object.prototype.hasOwnProperty.call(input, 'status');
     const hasDeletionReason = Object.prototype.hasOwnProperty.call(input, 'deletionReason');
@@ -595,22 +505,9 @@ export function normalizeTherapyUpdateInput(
         status = parsedStatus;
     }
 
-    if (
-        drugName.values === undefined &&
-        aic.values === undefined &&
-        atc.values === undefined &&
-        activePrinciple.values === undefined &&
-        dosage.values === undefined &&
-        motivation.values === undefined &&
-        diagnosisCode.values === undefined &&
-        diagnosisName.values === undefined &&
-        status === undefined &&
-        startDate.values === undefined &&
-        endDate.values === undefined &&
-        updatedAt.values === undefined &&
-        deletedAt.values === undefined &&
-        !hasDeletionReason
-    ) {
+    if (!hasDeletionReason && [drugName.values, ...Object.values(details.values), dosage.values,
+        status, startDate.values,
+        endDate.values, updatedAt.values, deletedAt.values].every(value => value === undefined)) {
         return { ok: false, error: 'No valid fields to update' };
     }
 
@@ -618,13 +515,8 @@ export function normalizeTherapyUpdateInput(
         ok: true,
         values: {
             drugName: drugName.values,
-            aic: aic.values,
-            atc: atc.values,
-            activePrinciple: activePrinciple.values,
+            ...details.values,
             dosage: dosage.values,
-            motivation: motivation.values,
-            diagnosisCode: diagnosisCode.values,
-            diagnosisName: diagnosisName.values,
             status,
             startDate: startDate.values,
             endDate: endDate.values,
@@ -650,7 +542,7 @@ export function normalizeCheckupCreateInput(
     if (!notes.ok) return notes;
 
     const normalizedStatus = input.status === undefined ? 'pending' : parseCheckupStatus(input.status);
-    if (input.status !== undefined && !normalizedStatus) {
+    if (!normalizedStatus) {
         return { ok: false, error: 'Invalid checkup status' };
     }
 
@@ -665,7 +557,7 @@ export function normalizeCheckupCreateInput(
             date: date.values,
             title: title.values,
             notes: notes.values,
-            status: normalizedStatus ?? 'pending',
+            status: normalizedStatus,
             source: source.values,
             version: 1,
             createdAt: now,
@@ -711,16 +603,8 @@ export function normalizeCheckupUpdateInput(
     if (!source.ok) return source;
     const hasDeletionReason = Object.prototype.hasOwnProperty.call(input, 'deletionReason');
 
-    if (
-        date.values === undefined &&
-        title.values === undefined &&
-        notes.values === undefined &&
-        status === undefined &&
-        source.values === undefined &&
-        updatedAt.values === undefined &&
-        deletedAt.values === undefined &&
-        !hasDeletionReason
-    ) {
+    if (!hasDeletionReason && [date.values, title.values, notes.values, status, source.values,
+        updatedAt.values, deletedAt.values].every(value => value === undefined)) {
         return { ok: false, error: 'No valid fields to update' };
     }
 
