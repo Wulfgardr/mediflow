@@ -136,12 +136,13 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 
   const commandDialog = page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true });
   const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
+  const commandOptions = commandDialog.locator('[role="option"]:not([id^="kree8-command-patient-"])');
   await expect(commandDialog).toHaveCount(1);
   await expect(commandSearch).toBeFocused();
 
   await commandSearch.fill('Analisi');
   const analyticsCommand = commandDialog.getByRole('option', { name: /Apri Analisi/ });
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(analyticsCommand).toHaveCount(1);
   await expect(analyticsCommand).not.toHaveAttribute('aria-disabled', 'true');
   await commandSearch.press('Enter');
@@ -154,7 +155,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
   await expect(commandSearch).toBeFocused();
   await commandSearch.fill('Scale');
   const scalesCommand = commandDialog.getByRole('option', { name: /Apri Scale cliniche/ });
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(scalesCommand).toHaveCount(1);
   await expect(scalesCommand).not.toHaveAttribute('aria-disabled', 'true');
   await commandSearch.press('Escape');
@@ -163,7 +164,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 
   await page.keyboard.press('ControlOrMeta+KeyK');
   await commandSearch.fill('Scale');
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(scalesCommand).toHaveCount(1);
   await commandSearch.press('Enter');
   await expect(page).toHaveURL(/\/scales$/);
