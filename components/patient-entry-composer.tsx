@@ -233,7 +233,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         onDiscarded?.();
     };
     const patientRead = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
-    const patient = patientRead.data;
+    const patient = patientRead.data?.id === id && !patientRead.error ? patientRead.data : undefined;
     /* WUL-420 */
     const attachmentsRead = useLiveQueryState<Attachment[]>(
         async () => db.attachments.query({ patientId: id, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
@@ -373,7 +373,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
     const holdForVoice = useRef<() => boolean>(null);
-    const voiceRecorder = <LocalVoiceRecorderPanel key={id} reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} patient={patient}
+    const voiceRecorder = <LocalVoiceRecorderPanel key={id} reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} patient={patient ?? null}
         title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text, when) => () => {
             if (when) { setEntryDate(when); setDateSource('user'); }
             appendReviewedText(text);

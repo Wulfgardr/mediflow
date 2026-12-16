@@ -1,4 +1,4 @@
-import { readPreviewFields as record } from './ai-providers/fabric/preview-fields';
+import { readPreviewFields as record } from './chatgpt-product/ordinary-wire';
 import {
     parsePatientSmartImportProposalWire,
     serializePatientSmartImportProposalWire,

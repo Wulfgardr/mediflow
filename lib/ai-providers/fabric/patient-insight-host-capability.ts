@@ -1,9 +1,9 @@
 import 'server-only';
-import { readPreviewFields as exact, previewTimestamp as iso } from './preview-fields';
+import { previewTimestamp as iso } from './preview-fields';
 import { isOrdinaryFunctionSelected, executeOwnedOrdinaryProfile, ordinaryResultMetadata } from '../../chatgpt-product/ordinary-flow';
 import { validateGenerativeJson } from '../generative-json-validation';
 import { createPatientInsightOrdinaryTaskProfile } from '../../chatgpt-execution/ordinary-task-profile';
-import type { OrdinaryRemoteReceipt, OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
+import { readPreviewFields as exact, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
 
 import { randomBytes } from 'node:crypto';
 
