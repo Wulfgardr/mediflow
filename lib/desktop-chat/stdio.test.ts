@@ -24,7 +24,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
     const label = (system: string) => system === 'ATC' ? 'LocalDrugName' : 'LocalDiagnosisName';
     const clinical = (section: ClinicalProjection['operation'], input: WebSource = source) => readDesktopSection(database, select(), input, section, catalog, day);
     assert.deepEqual(clinical('checkups').segments, []);
-    for (const [midnight, iso] of [['2026-01-19T23:00:00Z', '2026-01-20'], ['2026-07-19T22:00:00Z', '2026-07-20']]) {
+    for (const [midnight, iso] of [['2026-01-19T23:00:00Z', '2026-01-20'], ['2026-07-19T22:00:00Z', '2026-07-20']] as const) {
         const at = Date.parse(midnight) / 1000;
         const insert = database.prepare("INSERT INTO checkups(id,patient_id,date,title,status) VALUES (?,?,?,'PrivateTitle','pending')");
         insert.run('before', patientId, at - 1);
