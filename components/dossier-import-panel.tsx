@@ -149,7 +149,7 @@ function groupTitle(key: string, sources: DossierDraftGroup['sources']): string 
 }
 
 function patientLabel(patient: DossierPatient): string {
-    return `${patientDisplayName(patient)} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate}` : ''}`;
+    return `${patientDisplayName(patient)} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/u, '$3/$2/$1')}` : ''}`;
 }
 
 function describeExtraction(record: Pick<DossierRecord, 'extraction'>): string {
@@ -479,8 +479,11 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         ? dossierFolderDeletionAdvice(dossierFolderSettlement(groups, outcomes, folderUnread)) : null;
     const fsePatient = patients.find((patient) => patient.id === initialPatientId) ?? null;
     const first = newPatient?.source === 'voice' && groups.length === 1 && !backupProposed ? groups[0] : null;
-    if (first && first.sources.length === 1 && first.sources[0].file.origin === 'visit-transcript') {
-        const source = first.sources[0];
+    const source = first?.sources[0];
+    const receipt = source && outcomes[source.key];
+    const attached = receipt && 'verified' in receipt && receipt.verified ? receipt.attachmentId : null;
+    const filed = attached || (first && source && known[dossierGroupDestination(first, patients, links[first.key])]?.has(source.sha256));
+    if (first && first.sources.length === 1 && source?.file.origin === 'visit-transcript') {
         const identity = evaluateDraftGroupIdentity(first, patients, null);
         if (!identity.blocking && !identity.candidatePatientIds.length && first.key === creating?.groupKey
             && source.key === creating.sourceKey && dossierCreationCandidates(first).includes(source)) {
@@ -494,7 +497,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const content = (
             <div className={newPatient ? styles.embeddedPanel : styles.panel} data-testid="dossier-import" aria-busy={busy ? 'true' : 'false'}>
                 {newPatient ? groups.length ? <div className={styles.actions}>
-                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
+                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{filed ? 'Nuova prima visita' : newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
                 </div> : <>
                     <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
                         <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
@@ -541,7 +544,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
                 {groups.length ? (
                     <section className={styles.section} aria-labelledby={`${ids}-groups`}>
-                        <h2 id={`${ids}-groups`}>{first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
+                        <h2 id={`${ids}-groups`}>{filed ? 'Trascrizione in scheda' : first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
                         {backupProposed ? <DossierBackupProposal patients={dossierWritablePatientCount(groups)} disabled={Boolean(busy)} onChoice={setBackupChoice} />
                             : backupChoice.kind === 'made' ? <p role="status" data-testid="dossier-backup-made">Backup creato: {backupChoice.fileName}.</p> : null}
                         {!backupProposed && !creating && <DossierBatchPatients key={batchSelection} proposals={batchProposals}
@@ -565,12 +568,12 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size && effectiveGroup.sources.length === 1
                                 && !effectiveGroup.sources[0].admission && !effectiveGroup.sources[0].unverifiedIdentity ? effectiveGroup.sources[0] : null;
                             const result = transcript && outcomes[transcript.key];
-                            const saved = result && 'verified' in result && result.verified;
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>
                                     {transcript ? <p data-testid="dossier-source"><PrivacyBlur>{transcript.fileName} · Codice fiscale letto {identity.documentPatientCodes.join(', ')}</PrivacyBlur></p>
                                         : <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>}
-                                    {knownCount ? <p className={styles.notice} role="alert" data-testid="dossier-known"><strong>ATTENZIONE: stai importando documenti già noti.</strong> {fresh
+                                    {knownCount && transcript ? <p role="status" data-testid="dossier-known">La stessa trascrizione è già presente nella scheda.</p>
+                                    : knownCount ? <p className={styles.notice} role="alert" data-testid="dossier-known"><strong>ATTENZIONE: stai importando documenti già noti.</strong> {fresh
                                         ? `${formatCountLabel(knownCount, 'già presente (saltato automaticamente)', 'già presenti (saltati automaticamente)')} · ${formatCountLabel(fresh, 'nuovo selezionato', 'nuovi selezionati')} per l’importazione.`
                                         : formatCountLabel(knownCount, 'Il documento è già presente in cartella: nulla da importare.', 'Tutti i {count} documenti sono già presenti in cartella: nulla da importare.', { template: true })}</p> : null}
                                     {transcript && !(result?.status === 'skipped' && result.admission) ? null : <table className={styles.table} role="table">
@@ -628,10 +631,10 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                         })}</tbody>
                                     </table>}
                                     {effectiveGroup.sources.some(source => !source.admission) ? <>
-                                    <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
+                                    {transcript && filed ? null : <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
                                         {transcript ? 'Il codice fiscale coincide con una scheda esistente. Controlla anche il nome e la data di nascita.' : identity.message}
                                         {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
-                                    </p>
+                                    </p>}
                                     {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
                                     {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
                                         creating={dossierCreationSource(creating, group.key, backupProposed)}
@@ -644,10 +647,10 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                         }} />}
                                     {transcript ? null : <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
                                             onChange={(value) => { void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
-                                    {result && <p role="status" data-testid="dossier-acquire-outcome">{saved
+                                    {result && <p role="status" data-testid="dossier-acquire-outcome">{attached
                                         ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
                                         : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
-                                    {transcript && (saved || knownCount > 0) ? <div className={styles.actions}>
+                                    {transcript && filed ? <div className={styles.actions}>
                                         <Link className="mf-button-primary" href={`/patients/${linked}`}>Apri la scheda</Link>
                                     </div> : <>
                                     <label className={styles.consent}>
@@ -672,12 +675,12 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                         {deletionAdvice ? <p role="status" data-testid="fse-cleanup">{deletionAdvice}</p> : null}
                     </section>
                 ) : null}
-                {newPatient && !view ? null : <section className={styles.section} aria-labelledby={`${ids}-dossier`}>
+                {newPatient && (!view || (first && !attached)) ? null : <section className={styles.section} aria-labelledby={`${ids}-dossier`}>
                     <h2 id={`${ids}-dossier`}>{newPatient ? 'Rivedi i dati clinici' : '3. Rivedi il dossier'}</h2>
                     {newPatient ? null : <PatientPicker id={`${ids}-dossier-patient`} label="Scheda" patients={patients} value={dossierPatientId} disabled={Boolean(busy)}
                         onChange={(value) => { setDossierPatientId(value); void loadDossier(value); }} />}
                     {view?.patient.id === dossierPatientId ? <DossierReview key={view.patient.id} view={view} busy={Boolean(busy)} ports={ports} operation={operation} setBusy={setBusy} setNotice={setNotice}
-                        outcomes={outcomes}
+                        outcomes={outcomes} visitId={attached}
                         reload={() => loadDossier(view.patient.id)} /> : null}
                 </section>}
             </div>
@@ -692,17 +695,19 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
 
 type ReviewProps = {
     view: PatientDossier; busy: boolean; ports: ReturnType<typeof createDossierPorts>;
-    outcomes: Readonly<Record<string, DossierAcquireOutcome>>;
+    outcomes: Readonly<Record<string, DossierAcquireOutcome>>; visitId: string | null;
     operation: () => { signal: AbortSignal; isCurrent: () => boolean };
     setBusy: (value: string | null) => void; setNotice: (value: string | null) => void; reload: () => Promise<void>;
 };
 
-function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes }: ReviewProps) {
+function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes, visitId }: ReviewProps) {
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
     const [withdrawals, setWithdrawals] = useState<Record<string, DossierAcquisitionReceipt>>({});
     const confirm = useConfirm();
     const [bulkResult, setBulkResult] = useState<DossierBulkResult | null>(null);
     const [includeSummaries, setIncludeSummaries] = useState(false);
+    const selection = visitId ? view.documents.filter(item => item.attachment.id === visitId) : view.documents;
+    if (visitId && !selection.length) return <p role="alert">Non riesco a rileggere la visita. Controlla gli allegati nella scheda.</p>;
     if (!view.documents.length) {
         return <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
     }
@@ -792,7 +797,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         return transient?.status === 'stored' || transient?.status === 'reused'
             ? { state: 'read', receipt: transient.acquisition ?? null } : stored;
     };
-    const documents = view.documents.map(document => {
+    const documents = selection.map(document => {
         const acquisition = receiptRead(document);
         const coverage = dossierReviewCoverage(document, acquisition?.state === 'read' ? acquisition.receipt : null, acquisition?.state === 'failed');
         return { document, acquisition, coverage };
@@ -800,7 +805,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     const receipt = buildDossierReceipt(documents.map(({ document, coverage }) => ({ ...document, coverage })), new Date());
     const receiptUrl = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(receipt, null, 2))}`;
     const complete = documents.filter(({ coverage }) => coverage.complete).length;
-    const withPrepared = view.documents.some((document) => document.record.facts.some((fact) => fact.origin === 'prepared'));
+    const withPrepared = !visitId && selection.some((document) => document.record.facts.some((fact) => fact.origin === 'prepared'));
     return <>
         {withPrepared ? <div className={styles.section} data-testid="dossier-bulk-panel">
             <p className={styles.muted}>Accetta e scrive le proposte dell’estrazione preparata la cui citazione si ritrova nel documento. Codici ICD-11 proposti, sintesi, conflitti, negazioni e citazioni non trovate restano da decidere nel documento.</p>
@@ -816,8 +821,10 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
             {formatCountLabel(bulkResult.accepted, 'proposta accettata', 'proposte accettate')}, {formatCountLabel(bulkResult.alreadyPresent, 'già presente', 'già presenti')}, {formatCountLabel(bulkResult.superseded + bulkResult.setAside, 'messa da parte', 'messe da parte')}; {formatCountLabel(bulkResult.leftPending, 'resta da decidere', 'restano da decidere')}.
             {' '}{formatCountLabel(bulkResult.applied.reduce((sum, item) => sum + item.outcomes.filter((entry) => entry.outcome === 'applied' || entry.outcome === 'already_present').length, 0), 'scrittura confermata', 'scritture confermate')}
             {bulkResult.applied.some((item) => item.partial) ? '; alcune applicazioni sono parziali: controlla i documenti segnati.' : '.'}</p> : null}
-        <p data-testid="dossier-summary"><strong>{complete} di {formatCountLabel(view.documents.length, 'documento', 'documenti')} completi.</strong> Un documento è completo solo con originale riletto, testo verificato, ogni proposta decisa, il residuo rivisto e le scritture confermate.</p>
-        {view.invalidDocuments ? <p className={styles.notice}>{formatCountLabel(view.invalidDocuments, 'documento ha', 'documenti hanno')} un record dossier non leggibile e non {view.invalidDocuments === 1 ? 'viene' : 'vengono'} modificati.</p> : null}
+        {visitId ? <p data-testid="dossier-summary">{complete ? 'Revisione completata.' : 'Controlla le proposte di questa visita. Puoi decidere quali voci aggiungere alla scheda.'}</p>
+        : <p data-testid="dossier-summary"><strong>{complete} di {formatCountLabel(view.documents.length, 'documento', 'documenti')} completi.</strong> Un documento è completo solo con originale riletto, testo verificato, ogni proposta decisa, il residuo rivisto e le scritture confermate.</p>
+        }
+        {!visitId && view.invalidDocuments ? <p className={styles.notice}>{formatCountLabel(view.invalidDocuments, 'documento ha', 'documenti hanno')} un record dossier non leggibile e non {view.invalidDocuments === 1 ? 'viene' : 'vengono'} modificati.</p> : null}
         {documents.map(({ document, acquisition, coverage }) => <DossierDocument key={`${document.attachment.id}:${document.attachment.currentness?.revision ?? 0}:${document.attachment.currentness?.freshnessEpoch ?? 0}`} document={document} view={view} busy={busy}
             result={results[document.attachment.id]} onSave={(change) => save(document, change)} onApply={() => apply(document)} onRetry={() => retry(document)}
             acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { void reload(); }} />)}

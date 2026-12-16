@@ -17,7 +17,7 @@ export class TranscriptRangeError extends RangeError {
 /** The reviewed text of a first visit as a PDF source for the document engine that proposes the new sheet. */
 export async function firstVisitSource(text: string, day: Date): Promise<File> {
     const { PDFDocument, StandardFonts } = await import('pdf-lib');
-    const pdf = await PDFDocument.create();
+    const pdf = await PDFDocument.create({ updateMetadata: false });
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const letters = new Set(font.getCharacterSet());
     const width = PAGE[0] - MARGIN * 2;

@@ -29,6 +29,7 @@ const DOCUMENT_CLASS_LABELS: Record<string, string> = {
     imaging_prescription: 'Impegnativa imaging',
     screening_prescription_or_invitation: 'Screening/invito',
     specialist_report: 'Referto specialistico',
+    visit_transcript: 'Trascrizione della visita',
     lab_report: 'Referto di laboratorio',
     imaging_report: 'Referto imaging',
     exemption_document: 'Esenzione',
@@ -38,7 +39,6 @@ const DOCUMENT_CLASS_LABELS: Record<string, string> = {
     unknown: 'Da classificare',
 };
 
-/** Classe documentale del router deterministico (14 tipi di document-decision). */
 export function documentClassLabel(value: string | undefined | null): string {
     const key = fallbackLabel(value).toLowerCase();
     return DOCUMENT_CLASS_LABELS[key] ?? fallbackLabel(value);
