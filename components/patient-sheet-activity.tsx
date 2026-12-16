@@ -2,8 +2,8 @@
 
 import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
-import { projectTherapyRecordUpdates, type projectVisitReference, recordDate } from '@/lib/patient-therapy-changes';
-import { summarySection, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
+import { projectTherapyRecordUpdates, type projectVisitReference, recordDate, therapyRecordDate } from '@/lib/patient-therapy-changes';
+import { summarySection, therapySummaryKey, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
 import { DerivedRows, SummaryRowDates, type SummarySourceOpener } from './patient-summary-rows';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, History } from 'lucide-react';
@@ -38,11 +38,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ChangeRow({ name, detail, status, tone, children }: {
-    name: ReactNode;
-    detail?: ReactNode;
-    status?: string;
-    tone?: 'change' | 'critical';
-    children: ReactNode;
+    name: ReactNode; detail?: ReactNode; status?: string; tone?: 'change' | 'critical'; children: ReactNode;
 }) {
     return <details className={styles.changeDetails}>
         <summary>
@@ -54,11 +50,10 @@ function ChangeRow({ name, detail, status, tone, children }: {
     </details>;
 }
 
-function TherapyDetails({ update, entries, openDiary, grouped }: {
-    update: TherapyUpdate;
-    entries: readonly ClinicalEntry[];
-    openDiary: (entryId: string) => void;
-    grouped?: boolean;
+const therapyStateLabels: Record<Therapy['status'], string> = { active: 'Attiva', suspended: 'Sospesa', completed: 'Conclusa' };
+
+function TherapyDetails({ update, entries, openDiary, grouped, started }: {
+    update: TherapyUpdate; entries: readonly ClinicalEntry[]; openDiary: (entryId: string) => void; grouped?: boolean; started?: Date | undefined;
 }) {
     const { therapy, date, label } = update;
     const start = recordDate(therapy.startDate);
@@ -66,8 +61,8 @@ function TherapyDetails({ update, entries, openDiary, grouped }: {
     const sameDay = entries.filter(entry => !entry.deletedAt && recordDate(entry.createdAt)?.toDateString() === date.toDateString());
     const [more, setMore] = useState(false);
     const moreId = `altri-dettagli-${useId().replace(/:/g, '')}`;
-    return <ChangeRow name={<DrugLabel name={therapy.drugName} />} status={grouped ? undefined : label}>
-        <Fact label="Stato attuale">{therapy.status === 'active' ? 'Attiva' : therapy.status === 'suspended' ? 'Sospesa' : 'Conclusa'}{therapy.status === 'active' && therapy.dosage ? <> · <PrivacyBlur>{therapy.dosage}</PrivacyBlur></> : null}</Fact>
+    return <ChangeRow name={<DrugLabel name={therapy.drugName} />} {...(started ? { detail: <>inizio <SheetDate date={started} /></> } : {})} status={grouped ? undefined : label}>
+        <Fact label="Stato attuale">{therapyStateLabels[therapy.status]}{therapy.status === 'active' && therapy.dosage ? <> · <PrivacyBlur>{therapy.dosage}</PrivacyBlur></> : null}</Fact>
         <Fact label="Prima">Non conservato.</Fact>
         {therapy.motivation ? <Fact label="Nota clinica"><PrivacyBlur>{therapy.motivation}</PrivacyBlur></Fact> : null}
         {sameDay.length ? <Fact label="Stesso giorno"><span className={styles.sameDay}>{sameDay.map(entry => <button key={entry.id} type="button" className={styles.sourceLink}
@@ -142,7 +137,8 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     const [showProposals, setShowProposals] = useState(false);
     const visit = reference?.latest;
     const patientEntries = (entries ?? []).filter(entry => entry.patientId === patientId);
-    const detail = (row: TherapyUpdate, grouped = false) => <TherapyDetails update={row} entries={patientEntries} openDiary={openDiary} grouped={grouped} />;
+    const knownStart = (therapyId: string) => summary ? summarySection(summary, 'da_sapere').rows.find(row => row.key === therapySummaryKey(therapyId))?.dates.find(item => item.role === 'iniziata')?.at : undefined;
+    const detail = (row: TherapyUpdate, grouped = false) => <TherapyDetails update={row} entries={patientEntries} openDiary={openDiary} grouped={grouped} started={row.label === 'Registrata' ? knownStart(row.therapy.id) : undefined} />;
     const recent = projectTherapyRecordUpdates(patientId, therapies ?? [], now);
     const changed = visit ? recent.filter(row => row.date > visit.date) : [];
     const results = visit ? outOfRangeAfter((measures ?? []).filter(item => item.patientId === patientId), visit.date, now) : [];
@@ -174,8 +170,7 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     const documentCount = summaryRows.filter(row => row.kind === 'document').length;
     const partial = unavailable || reference?.undated || (visit && (
         patientEntries.some(entry => !entry.deletedAt && !recordDate(entry.createdAt))
-        || (therapies ?? []).some(therapy => therapy.patientId === patientId && !therapy.deletedAt
-            && !recordDate(therapy.status === 'active' && (therapy.version ?? 1) <= 1 ? therapy.createdAt : therapy.updatedAt))
+        || (therapies ?? []).some(therapy => therapy.patientId === patientId && !therapy.deletedAt && !therapyRecordDate(therapy))
     ));
     const hasActivity = rows.length > 0 || contacts.length > 0 || datedProposal !== null;
     const heading = visit ? <>Dall&apos;ultima visita · <SheetDate date={visit.date} />{visit.author ? <> · <PrivacyBlur>{visit.author}</PrivacyBlur></> : null}</> : null;
