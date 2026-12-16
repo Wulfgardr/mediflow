@@ -22,7 +22,7 @@ type Step = { phase: 'enter' | 'closed' | 'loading' | 'read_closed' | 'deposited
     | { phase: 'delivery'; code: string; app: string };
 const onClose: Partial<Record<Step['phase'], Step>> = { read: { phase: 'read_closed' }, deposited: { phase: 'deposited' } };
 const messages: Partial<Record<Step['phase'], string>> = { loading: 'Preparo l’anteprima…', confirming: 'Autorizzazione in corso…',
-    closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', read_closed: 'Collegamento chiuso. Leggi la risposta nella chat.',
+    closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', read_closed: 'Hai già inviato i dati. Leggi la risposta nella chat.',
     deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
 
 async function* frames(response: Response): AsyncGenerator<unknown> {

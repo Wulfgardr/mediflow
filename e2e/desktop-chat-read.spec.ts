@@ -128,12 +128,12 @@ for (const withCode of [true, false]) test(withCode ? 'con codice fiscale la cha
         const final = { request, proposal: { ...proposal, draftRevision: 1, action: 'finish' } };
         if (!withCode) {
             expect((await call('mediflow_bozza_visita', final)).isError).toBe(true);
-            await expect(receipt).toHaveText('Collegamento chiuso. Leggi la risposta nella chat.');
+            await expect(receipt).toHaveText('Hai già inviato i dati. Leggi la risposta nella chat.');
             await expect(dialog.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
             await expect(code).toBeEmpty();
             await code.fill(request);
             await expect(receipt).toBeHidden();
-            await expect(dialog).not.toContainText('Collegamento chiuso.');
+            await expect(dialog).not.toContainText('Hai già inviato i dati.');
             await expect(next).toBeEnabled();
             return;
         }
