@@ -89,7 +89,7 @@ test('patient section menu closes when navigation selects a primary or secondary
                 const primary = f.navigation.getByRole('link');
                 const labels = width === 1280
                     ? ['Riepilogo', 'Diario', 'Terapie', 'Documenti', 'Parametri', 'Controlli']
-                    : ['Riepilogo', 'Terapie', 'Parametri', 'Documenti'];
+                    : ['Riepilogo', 'Diario', 'Terapie', 'Documenti'];
                 await expect(primary).toHaveText(labels);
                 await f.summary.click();
                 await expect(f.menu).toBeVisible();

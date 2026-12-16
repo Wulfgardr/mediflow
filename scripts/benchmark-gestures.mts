@@ -296,7 +296,7 @@ async function adoptPassphrase(page: Page, pin: string) {
   await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
   await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).waitFor({ timeout });
   await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-  await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+  await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
   const form = page.getByTestId('settings-access-adopt');
   await form.getByLabel('PIN attuale', { exact: true }).fill(pin);
   await form.getByLabel('Nuova passphrase', { exact: true }).fill(passphrase);
