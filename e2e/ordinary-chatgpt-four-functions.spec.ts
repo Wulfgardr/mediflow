@@ -56,7 +56,9 @@ test('Quadro paziente ordinary ChatGPT: consent, catalog, review-only source pro
   await expect(proposal).toContainText('Sintesi remota sintetica da rivedere. [S1]');
   await expect(proposal).toContainText('Fonte clinica sintetica. [S1]');
   await expect(proposal).not.toContainText('0 scritture');
-  await expect(proposal).toContainText('chatgpt_subscription · synthetic-current-model · Servizio esterno · Contenuti oscurati inviati con consenso');
+  await expect(proposal).toContainText('inviati a OpenAI con il tuo consenso');
+  await expect(proposal).not.toContainText('chatgpt_subscription');
+  await expect(proposal).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
   await expect(disclosure.getByRole('button', { name: 'Nuova proposta', exact: true })).toBeDisabled();
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(proposal).toHaveCount(0);
@@ -98,10 +100,10 @@ test('Smart Import ordinary ChatGPT: selected context returns a source-linked pr
   remote.arm(); await card.getByRole('button', { name: 'Conferma e genera proposta' }).click();
   await finishOrdinaryChatGpt(controls);
   await expect(card).toContainText('Proposta remota sintetica da rivedere.');
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
-  await expect(card).toContainText('chatgpt_subscription · synthetic-current-model');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
+  await expect(card).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
   await card.getByText('Dettagli di verifica').click();
-  await expect(card).toContainText('Testo redatto inviato a OpenAI con consenso · nessun provider alternativo');
+  await expect(card).toContainText('inviati a OpenAI con il tuo consenso');
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(card.getByTestId('smart-import-review-proposal')).toHaveCount(0);
   expect(remote.previews).toHaveLength(1); expect(remote.operations.filter(value => value === 'generate')).toHaveLength(1);
@@ -166,7 +168,10 @@ test('Document Synthesis ordinary ChatGPT: encrypted fixture, source citation an
   await card.getByText(/Citazioni dal documento/u).click();
   await expect(card).toContainText(quote);
   await card.getByText('Dettagli di verifica').click();
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
+  await expect(card).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
+  await expect(card).toContainText('inviati a OpenAI con il tuo consenso');
+  await expect(card).not.toContainText('chatgpt_subscription');
   const controlsAfterResult = card.getByRole('group', { name: 'OpenAI per questa proposta' });
   await controlsAfterResult.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(card).not.toContainText('Sintesi remota sintetica con fonte [S1].');
