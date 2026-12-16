@@ -1,4 +1,4 @@
-import { snapshotProviderLifecycle } from './provider-lifecycle';
+import { PROVIDER_LIFECYCLE_STATES, snapshotProviderLifecycle } from './provider-lifecycle';
 
 export const PROVIDER_DISCLOSURE_SCHEMA_VERSION = 'mediflow.ai.provider-disclosure.v1' as const;
 
@@ -13,15 +13,9 @@ export type ProviderDisclosureSources = Readonly<{
     ollama: () => unknown;
 }>;
 
-export type ProviderDisclosureLifecycle =
-    | 'available_unqualified'
-    | 'degraded'
-    | 'revoked'
-    | 'missing'
-    | 'corrupt'
-    | 'unavailable'
-    | 'invalid'
-    | 'not_applicable';
+export const LOCAL_DISCLOSURE_STATES = [...PROVIDER_LIFECYCLE_STATES, 'missing', 'corrupt', 'unavailable', 'invalid'] as const;
+type LocalDisclosure = typeof LOCAL_DISCLOSURE_STATES[number];
+export type ProviderDisclosureLifecycle = LocalDisclosure | 'not_applicable';
 
 export type ProviderDisclosureRow = Readonly<{
     id: ProviderDisclosureId;
@@ -56,18 +50,12 @@ function hasExactKeys(value: object, expected: readonly string[]): boolean {
     return keys.length === expected.length && expected.every((key) => keys.includes(key));
 }
 
-function readLocalLifecycle(
-    read: () => unknown,
-    expectedProvider: 'ollama',
-): Readonly<{
-    lifecycle: ProviderDisclosureLifecycle;
-    credentialClass: 'local_model' | null;
-}> {
+function readLocalLifecycle(read: () => unknown): LocalDisclosure {
     let value: unknown;
     try {
         value = read();
     } catch {
-        return Object.freeze({ lifecycle: 'unavailable', credentialClass: null });
+        return 'unavailable';
     }
 
     try {
@@ -80,7 +68,7 @@ function readLocalLifecycle(
             const reasonDescriptor = Object.getOwnPropertyDescriptor(value, 'reason');
             const reason = reasonDescriptor && 'value' in reasonDescriptor ? reasonDescriptor.value : null;
             if (reason !== 'missing' && reason !== 'corrupt' && reason !== 'unavailable') throw new Error();
-            return Object.freeze({ lifecycle: reason, credentialClass: null });
+            return reason;
         }
 
         if (statusDescriptor.value !== 'available' || !hasExactKeys(value, ['status', 'record'])) {
@@ -92,25 +80,20 @@ function readLocalLifecycle(
         const lifecycleDescriptor = Object.getOwnPropertyDescriptor(record, 'lifecycle');
         if (!lifecycleDescriptor || !('value' in lifecycleDescriptor)) throw new Error();
         const lifecycle = snapshotProviderLifecycle(lifecycleDescriptor.value);
-        if (lifecycle.provider !== expectedProvider || lifecycle.credentialClass !== 'local_model') {
+        if (lifecycle.provider !== 'ollama' || lifecycle.credentialClass !== 'local_model') {
             throw new Error();
         }
-        return Object.freeze({ lifecycle: lifecycle.status, credentialClass: 'local_model' });
+        return lifecycle.status;
     } catch {
-        return Object.freeze({ lifecycle: 'invalid', credentialClass: null });
+        return 'invalid';
     }
 }
 
-function localRow(
-    id: 'ollama',
-    label: string,
-    read: () => unknown,
-): ProviderDisclosureRow {
-    const observed = readLocalLifecycle(read, id);
-    const lifecycleAllowsCandidate = observed.lifecycle === 'available_unqualified';
+function localRow(lifecycle: LocalDisclosure): ProviderDisclosureRow {
+    const observed = PROVIDER_LIFECYCLE_STATES.some(state => state === lifecycle);
     return Object.freeze({
-        id,
-        label,
+        id: 'ollama',
+        label: 'Ollama',
         declared: Object.freeze({
             lifecycle: 'host_managed' as const,
             runtimeObservation: 'operation_receipt_required' as const,
@@ -121,12 +104,12 @@ function localRow(
             accessBoundary: 'not_applicable' as const,
         }),
         effective: Object.freeze({
-            lifecycle: observed.lifecycle,
+            lifecycle,
             runtimeObservation: 'not_observed' as const,
             venue: null,
             egress: null,
-            credentialClass: observed.credentialClass,
-            executionDisposition: lifecycleAllowsCandidate
+            credentialClass: observed ? 'local_model' : null,
+            executionDisposition: lifecycle === 'available_unqualified'
                 ? 'not_observed' as const
                 : 'denied_by_contract' as const,
         }),
@@ -157,16 +140,16 @@ function cloudRow(id: 'openai' | 'anthropic', label: string): ProviderDisclosure
     });
 }
 
-export function buildProviderDisclosureSnapshot(
-    sources: ProviderDisclosureSources,
-): ProviderDisclosureSnapshot {
-    const providers = Object.freeze([
-        localRow('ollama', 'Ollama', sources.ollama),
-        cloudRow('openai', 'OpenAI'),
-        cloudRow('anthropic', 'Anthropic'),
-    ]);
+const openai = cloudRow('openai', 'OpenAI');
+const anthropic = cloudRow('anthropic', 'Anthropic');
+
+export function providerDisclosureFor(lifecycle: LocalDisclosure): ProviderDisclosureSnapshot {
     return Object.freeze({
         schemaVersion: PROVIDER_DISCLOSURE_SCHEMA_VERSION,
-        providers,
+        providers: Object.freeze([localRow(lifecycle), openai, anthropic]),
     });
+}
+
+export function buildProviderDisclosureSnapshot(sources: ProviderDisclosureSources): ProviderDisclosureSnapshot {
+    return providerDisclosureFor(readLocalLifecycle(sources.ollama));
 }

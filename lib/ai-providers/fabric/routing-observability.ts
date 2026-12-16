@@ -26,7 +26,8 @@ export const VENUE_OBSERVATION_REASONS = Object.freeze([
 ] as const);
 
 export type VenueObservationReason = typeof VENUE_OBSERVATION_REASONS[number];
-export type VenueObservationState = 'available' | 'degraded' | 'offline' | 'unknown';
+export const VENUE_OBSERVATION_STATES = ['available', 'degraded', 'offline', 'unknown'] as const;
+export type VenueObservationState = typeof VENUE_OBSERVATION_STATES[number];
 
 export type VenueObservation = Readonly<{
     venue: FabricVenue;
@@ -67,12 +68,7 @@ export type ObserveAndResolveResult = Readonly<{
 }>;
 
 const VENUE_VALUES: ReadonlySet<string> = new Set(FABRIC_VENUES);
-const OBSERVATION_STATE_VALUES: ReadonlySet<string> = new Set([
-    'available',
-    'degraded',
-    'offline',
-    'unknown',
-]);
+const OBSERVATION_STATE_VALUES: ReadonlySet<string> = new Set(VENUE_OBSERVATION_STATES);
 const OBSERVATION_REASON_VALUES: ReadonlySet<string> = new Set(VENUE_OBSERVATION_REASONS);
 const VENUE_ORDER: ReadonlyMap<FabricVenue, number> = new Map(
     FABRIC_VENUES.map((venue, index) => [venue, index]),
