@@ -65,7 +65,14 @@ test('separa dichiarazione provider e stato effettivo senza inventare osservazio
     });
 });
 
-test('nessun campo dello stato locale può eseguire codice durante la lettura', () => {
+function localProvider(read: () => unknown) {
+    const row = buildProviderDisclosureSnapshot(sources(read)).providers[0];
+    assert.ok(row);
+    assert.equal(row.id, 'ollama');
+    return row;
+}
+
+test('la lettura dello stato locale rifiuta i getter senza eseguirli', () => {
     let reads = 0;
     for (const key of ['status', 'record', 'lifecycle', 'reason']) {
         const available = lifecycle('ollama', 'available_unqualified');
@@ -73,7 +80,7 @@ test('nessun campo dello stato locale può eseguire codice durante la lettura', 
         const target = key === 'lifecycle' ? available.record : value;
         const original = Object.getOwnPropertyDescriptor(target, key)?.value;
         Object.defineProperty(target, key, { enumerable: true, get() { reads++; return original; } });
-        const row = buildProviderDisclosureSnapshot(sources(() => value)).providers[0];
+        const row = localProvider(() => value);
         assert.equal(row.effective.lifecycle, 'invalid', key);
         assert.equal(reads, 0, key);
     }
@@ -100,7 +107,7 @@ test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono ch
     ];
 
     for (const [name, read, expectedLifecycle] of cases) {
-        const provider = buildProviderDisclosureSnapshot(sources(read)).providers[0];
+        const provider = localProvider(read);
         assert.equal(provider.effective.lifecycle, expectedLifecycle, name);
         assert.equal(provider.effective.runtimeObservation, 'not_observed', name);
         assert.equal(provider.effective.executionDisposition, 'denied_by_contract', name);
