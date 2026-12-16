@@ -1,6 +1,6 @@
 {
   "files": {
-    "components/therapy-manager.tsx": "f3d7491f1f3b40591ce8888f568720fd7288e23dd9603bc7ac415561b094be6b",
+    "components/therapy-manager.tsx": "0109cf1e4f4989957c2e25ae11660acb7d592aad0b2252820fca0fe7de78cd7e",
     "docs/formal/durable-therapy-command/DurableTherapyCommand.tla": "61e0e339855faa3bfe8d40be01ac55cb5eaf293a31518d6520d4beaec2c3e92a",
     "docs/formal/durable-therapy-command/MC.cfg": "8f89a0e51d1be224b70d44b1dcbd7a0b61f04b19d2216f78fe109375a2e4a863",
     "lib/backup-import-provenance.ts": "13eb1cc6083b5a07489d64cc9d195b82b6b8b660cb9874e4dc46b93fdf25999e",
@@ -16,5 +16,5 @@
     "lib/therapy-status-durable-model.test.ts": "cb57f4add8feb66690665b373886c408ab575459ae7a5022bd01e5fb0c1141f3",
     "lib/therapy-write-operation.ts": "fd9ffee5968b747f79ec0b55b32af03bd735977086905ae56e80eca794426478"
   },
-  "filesSha256": "ecfce552bedfdfa6c80d790c7c5a7cf0344ae4dd52a8c3e1784c88208e10911b"
+  "filesSha256": "33d342cd283f93db7ab2ee9a88755b00fd2ac971e20d747c52f8ff9e94586709"
 }

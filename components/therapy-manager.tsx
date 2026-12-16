@@ -712,7 +712,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                     trigger={props => <Button {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
                                     {(group.status === 'active' || group.status === 'unverified') && <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
                                     <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
-                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
+                                    {['active', 'unverified'].includes(group.status) && <button type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
                                 </PatientSheetMenu>}
                             </div></td>
                         </tr>)}
