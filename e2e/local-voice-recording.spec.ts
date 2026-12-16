@@ -243,7 +243,8 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await expect(group.getByTestId('dossier-source')).toHaveCount(1);
     await expect(group.getByTestId('dossier-source')).toContainText(/prima-visita-\d{4}-\d{2}-\d{2}\.pdf/u);
     const create = group.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
-    await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
+    await expect(group.getByRole('table')).toHaveCount(0);
+    await expect(group.getByLabel('Scheda di destinazione')).toHaveCount(0);
     await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
     const proposals = create.getByTestId('patient-document-dossier-proposals');
     await expect(proposals).toContainText('Cognome Bianchi');
@@ -260,6 +261,8 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await create.getByLabel('PIN di conferma').fill(pin);
     await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
     await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(create.getByRole('link', { name: 'Apri la scheda' })).toBeVisible();
+    await expect(page.getByText('Salva 1 originale nella scheda')).toHaveCount(0);
     await capture(info, page, '8-scheda-creata.png');
 });
 
@@ -413,6 +416,12 @@ test('file audio, scheda esistente: riascolto, correggo la dose e conservo data 
     const player = recorder.locator('audio');
     await expect(player).toHaveAttribute('src', /^blob:/u);
     await review.fill((await review.inputValue()).replace('Prendo', 'Assumo'));
+    const swap = recorder.getByRole('button', { name: 'Scambia medico e paziente' });
+    await swap.click();
+    await expect(recorder.getByRole('button', { name: '120 su 80' })).toHaveAttribute('title', /00:00/u);
+    await swap.click();
+    await recorder.getByRole('button', { name: 'Aggiungi le sezioni della nota' }).click();
+    await expect(review).toHaveValue(/^S: Soggettivo/u);
     await expect(recorder.getByRole('button', { name: '75 mg', exact: true })).toHaveAttribute('title', /00:01/u);
     await recorder.getByRole('button', { name: '75 mg', exact: true }).click();
     await expect(review).toBeFocused();
@@ -466,7 +475,21 @@ test('file audio, prima visita: nessuna data implicita e correzione prima del do
     await capture(info, page, 'file-prima-visita-stretta.png');
     expect(await recorder.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await take.click();
-    await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 30_000 });
+    const group = page.getByTestId('dossier-group');
+    await expect(group.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 30_000 });
+    const creation = group.getByTestId('patient-document-create');
+    await expect(creation.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 10_000 });
+    await expect(creation.getByTestId('patient-document-dossier-proposals')).toContainText('Bianchi');
+    await expect(group.getByRole('table')).toHaveCount(0);
+    await expect(group.getByText('Chiudi la creazione')).toHaveCount(0);
+    await expect(creation.getByLabel('Cognome', { exact: true })).toHaveValue('');
+    expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
+    await capture(info, page, 'file-anagrafica-stretta.png');
+    await creation.getByRole('button', { name: 'Annulla e ritira' }).click();
+    await expect(creation.getByRole('button', { name: 'Rivedi i dati della visita' })).toBeVisible();
+    await creation.getByRole('button', { name: 'Torna alla registrazione' }).click();
+    await expect(page.getByTestId('local-voice-recorder')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Compila', exact: true })).toBeEnabled();
     expect(service().state.session).toBeNull();
     await expect(page.locator('html')).not.toHaveAttribute('data-microphone-requested', 'yes');
 });
@@ -549,4 +572,20 @@ test('file audio, una chiusura non confermata blocca la consegna e si può riten
     await picker.setInputFiles(toneFile(2));
     await expect(recorder.getByTestId('local-voice-review')).toBeVisible();
     expect(refused).toBe(2);
+});
+
+test('file audio lungo, i punti di controllo portano alla riga da correggere anche fuori dalla parte visibile', async ({ page }) => {
+    await startService('ready', [{ speaker: 'doctor', text: 'Nega febbre.' + ' Condizioni stabili.'.repeat(280) + ' Prende 25 mg.' }]);
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
+    const panel = page.getByTestId('local-voice-recorder');
+    await panel.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await panel.getByTestId('recorded-audio').setInputFiles(toneFile(6));
+    const review = panel.getByTestId('local-voice-review');
+    await expect(review).toHaveValue(/25 mg/u);
+    await panel.getByRole('button', { name: '25 mg', exact: true }).click();
+    await expect.poll(() => review.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(30);
+    await panel.getByRole('button', { name: 'Nega', exact: true }).click();
+    await expect.poll(() => review.evaluate(el => el.scrollTop)).toBeLessThan(30);
 });

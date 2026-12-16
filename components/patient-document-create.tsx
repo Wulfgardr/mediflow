@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'react';
 import { FileUp } from 'lucide-react';
 import { db } from '@/lib/db';
 import { useToast } from '@/components/ui/toast-provider';
@@ -28,8 +28,9 @@ import { useConfirmationPin } from '@/components/use-confirmation-pin';
 export type PatientDocumentDossierSource = Readonly<{
     file: File;
     proposals: readonly SourcedIdentityProposal[];
-    onCreated: (created: { patientId: string; attachmentId: string }) => void;
-}>;
+} & ({ returnToVoice: () => void; onCreated?: never } | {
+    returnToVoice?: never; onCreated: (created: { patientId: string; attachmentId: string }) => void;
+})>;
 
 type Fields = { firstName: string; lastName: string; identifierType: PatientIdentifierType; taxCode: string; birthDate: string; estimatedBirth: boolean; birthYear: string };
 type Duplicate = 'possible' | 'identifier' | null;
@@ -171,12 +172,17 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
         } catch { await settle(null, commandId, token, reason); }
     }, [settle]);
 
+    const reviewFirstVisit = useEffectEvent(() => {
+        if (dossier?.returnToVoice && phase.kind === 'idle' && !phase.notice) void choose(dossier.file);
+    });
     useEffect(() => {
         // The marker lives in browser storage, read after hydration so server and client render the same first frame.
         let live = true;
         void resolveScope().then((resolved) => {
             const commandId = patientDocumentMarker.read(resolved);
-            if (live && commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
+            if (!live) return;
+            if (commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
+            else reviewFirstVisit();
         });
         const owned = work;
         return () => { live = false; owned.current.controller.abort(); owned.current.original?.fill(0); };
@@ -301,7 +307,8 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             message: 'Da questa sessione l’esito non è leggibile: se la scheda è stata creata resta nell’archivio. Chiudendo l’avviso MediFlow non potrà più mostrarti l’esito di questa lavorazione.',
             confirmLabel: 'Ho verificato, chiudi', cancelLabel: 'Non ancora' });
         if (!confirmed) return;
-        patientDocumentMarker.clear(scope.current, commandId); restart(); setPhase({ kind: 'idle' });
+        patientDocumentMarker.clear(scope.current, commandId); restart();
+        setPhase({ kind: 'idle', notice: { text: 'Avviso chiuso.', tone: 'info' } });
     }
 
     function select(files: File[]) {
@@ -354,7 +361,12 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             {phase.kind === 'idle' && (
                 <>
                     {phase.notice && <div className={`mf-alert ${phase.notice.tone === 'critical' ? 'mf-alert-critical' : 'mf-alert-info'}`} role="alert">{phase.notice.text}</div>}
-                    {dossier ? (
+                    {dossier?.returnToVoice ? phase.notice ? (
+                        <div className="flex flex-wrap gap-3">
+                            <button type="button" className="mf-button-primary" onClick={() => void choose(dossier.file)}>Rivedi i dati della visita</button>
+                            <button type="button" className="mf-button-secondary" onClick={dossier.returnToVoice}>Torna alla registrazione</button>
+                        </div>
+                    ) : <p role="status">Preparo la revisione della prima visita…</p> : dossier ? (
                         <div className="mf-alert mf-alert-info">
                             <p className="text-sm">Documento del lotto: {dossier.file.name}. La lettura locale avvia una lavorazione revisionabile; nessuna scheda viene creata senza PIN.</p>
                             <button type="button" className="mf-button-primary mt-3" onClick={() => { void choose(dossier.file); }}>Avvia la revisione del documento</button>
@@ -396,7 +408,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                 }}>
                     <div className="mf-alert mf-alert-warning">
                         <h3 ref={heading} tabIndex={-1} className="font-semibold">{phase.kind === 'review' ? 'Revisione dei dati' : 'Conferma della creazione'}</h3>
-                        <p className="text-sm">{dossier
+                        <p className="text-sm">{dossier?.returnToVoice
+                            ? 'Confronta i dati con la trascrizione e scegli quali usare. Il PIN crea la scheda e allega il testo rivisto.'
+                            : dossier
                             ? 'Le proposte entrano nei campi solo con un tuo gesto: confronta ogni campo con la sua fonte.'
                             : 'MediFlow non compila i dati dal documento: leggi il testo estratto e scrivi tu ogni campo.'}</p>
                         <p className="mt-1 text-xs">Fonte: {sourceLine(phase.source)}</p>
@@ -414,7 +428,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     {phase.duplicate === 'identifier' && <div className="mf-alert mf-alert-warning" role="alert">{PATIENT_IDENTIFIER_DUPLICATE.error}</div>}
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                         <section aria-labelledby="patient-document-create-text" className="space-y-2 min-w-0">
-                            <h4 id="patient-document-create-text" className="mf-eyebrow">Testo estratto</h4>
+                            <h4 id="patient-document-create-text" className="mf-eyebrow">{dossier?.returnToVoice ? 'Trascrizione della visita' : 'Testo estratto'}</h4>
                             <pre className="mf-input max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed" tabIndex={0}>
                                 {phase.view.text.trim() || 'Il documento non contiene testo leggibile.'}
                             </pre>
@@ -424,12 +438,12 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                             {dossier?.proposals.length ? (
                                 <div className="space-y-2" data-testid="patient-document-dossier-proposals">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <p className="mf-field-helper">Proposte dai documenti, con il passaggio letto:</p>
+                                        <p className="mf-field-helper">{dossier.returnToVoice ? 'Dati proposti dalla visita' : 'Proposte dai documenti, con il passaggio letto:'}</p>
                                         {dossier.proposals.length > 1 && <button type="button" className="mf-button-secondary" onClick={() => applyAllProposals(dossier.proposals)}>Usa tutte le proposte</button>}
                                     </div>
                                     <ul className="space-y-2">{dossier.proposals.map((proposal) => (
                                         <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center gap-2 text-sm">
-                                            <span>{proposal.excerpt} <span className="text-[color:var(--lume-ink-muted)]">({proposal.sourceName})</span></span>
+                                            <span>{proposal.excerpt} {!dossier.returnToVoice && <span className="text-[color:var(--lume-ink-muted)]">({proposal.sourceName})</span>}</span>
                                             <button type="button" className="mf-button-secondary" onClick={() => changeFields(proposalChanges(proposal.field, proposal.value))}>
                                                 Usa per {FIELD_NAMES[proposal.field]}
                                             </button>
@@ -530,7 +544,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     <div className="mt-3 flex flex-wrap gap-3">
                         <Link href={`/patients/${phase.patientId}`} className="mf-button-secondary">Apri la scheda</Link>
                         {phase.verified === 'failed' && <button type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito e allegato</button>}
-                        {phase.verified !== 'failed' && <button type="button" className="mf-button-secondary" onClick={() => { restart(); setPhase({ kind: 'idle' }); }}>Nuova scheda da documento</button>}
+                        {phase.verified !== 'failed' && <button type="button" className="mf-button-secondary" onClick={dossier?.returnToVoice ?? (() => { restart(); setPhase({ kind: 'idle' }); })}>
+                            {dossier?.returnToVoice ? 'Nuova prima visita' : 'Nuova scheda da documento'}
+                        </button>}
                     </div>
                 </div>
             )}

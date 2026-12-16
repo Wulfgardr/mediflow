@@ -65,38 +65,55 @@ function localDateTime(now: Date) {
 
 type Review = NonNullable<RecorderView['review']>;
 
-function ReviewText({ id, review, audio, busy, edit }: { id: string; review: Review; audio?: string | undefined; busy: boolean; edit: (text: string) => void }) {
+function selectPassage(node: HTMLTextAreaElement, start: number, end: number) {
+    node.focus({ preventScroll: true });
+    node.setSelectionRange(start, end);
+    if (node.scrollHeight > node.clientHeight) {
+        const sample = document.createElement('textarea');
+        sample.inert = true;
+        sample.style.cssText = 'visibility:hidden;position:absolute;inset:0 auto auto 0;height:0;min-height:0;width:' + node.offsetWidth + 'px';
+        sample.value = node.value.slice(0, end);
+        node.after(sample);
+        node.scrollTop = sample.scrollHeight - node.clientHeight / 2;
+        sample.remove();
+    }
+    node.scrollIntoView({ block: 'nearest' });
+}
+
+function ReviewText({ id, review, audio, busy, edit, children }: {
+    id: string; review: Review; audio?: string | undefined; busy: boolean; edit: (text: string) => void; children?: ReactNode;
+}) {
     const field = useRef<HTMLTextAreaElement>(null);
     const player = useRef<HTMLAudioElement>(null);
     const register = useCallback((node: HTMLTextAreaElement | null) => {
         field.current = node;
-        if (node && review.issue) {
-            node.focus();
-            node.setSelectionRange(review.issue.start, review.issue.end);
-        }
+        if (node && review.issue) selectPassage(node, review.issue.start, review.issue.end);
     }, [review.issue]);
     const [start, setStart] = useState(0);
     const checks = useMemo(() => reviewChecks(review.text), [review.text]);
     const offset = start < checks.length ? start : 0;
     const go = (check: typeof checks[number], seconds?: number) => {
-        field.current?.focus();
-        field.current?.setSelectionRange(check.start, check.end);
+        if (field.current) selectPassage(field.current, check.start, check.end);
         if (player.current && seconds !== undefined) player.current.currentTime = seconds;
     };
     return <>
-        {audio ? <audio ref={node => { player.current = node; if (node) node.disableRemotePlayback = true; }} controls
-            aria-label="Riascolta la registrazione" controlsList="nodownload noremoteplayback" preload="metadata" src={audio} /> : null}
+        {audio ? <div className={styles.files}>
+            <audio ref={node => { player.current = node; if (node) node.disableRemotePlayback = true; }} controls
+                aria-label="Riascolta la registrazione" controlsList="nodownload noremoteplayback" preload="metadata" src={audio} />
+            {children}
+        </div> : null}
         <label htmlFor={id}>Testo da rivedere</label>
         <PrivacyBlur><textarea id={id} ref={register} aria-invalid={!!review.issue} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
             readOnly={busy} onChange={event => edit(event.currentTarget.value)} /></PrivacyBlur>
         {checks.length ? <div className={styles.checks}>
-            <p>Verifica dosi e negazioni. Il modello può confondere mg e microgrammi. {audio && review.cues.length
-                ? 'Scegli un punto per ritrovarlo nel testo e, quando disponibile, nell’audio.' : 'Scegli un punto per ritrovarlo nel testo.'}</p>
+            <p>Controlla date, dosi e negazioni, in particolare mg e microgrammi. {audio && review.cues.length
+                ? 'Il simbolo audio riporta all’inizio della frase.' : 'Seleziona un punto nel testo.'}</p>
             <PrivacyBlur className={styles.spots}>
                 {checks.slice(offset, offset + 6).map(check => {
                     const seconds = audio ? review.cues.find(cue => cue.start === check.start && cue.end === check.end)?.seconds : undefined;
                     return <button key={check.start} type="button" disabled={busy} onClick={() => go(check, seconds)}
-                        title={seconds === undefined ? 'Seleziona nel testo' : 'Vai alla frase a ' + clock(seconds * 1000)}>{check.value}</button>;
+                        title={seconds === undefined ? 'Seleziona nel testo' : 'Vai alla frase a ' + clock(seconds * 1000)}>
+                        {seconds !== undefined && <AudioLines size={14} aria-hidden="true" />}{check.value}</button>;
                 })}
             </PrivacyBlur>
             {checks.length > 6 ? <Button variant="text" onClick={() => setStart(offset + 6 < checks.length ? offset + 6 : 0)}>
@@ -236,7 +253,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
         </> : null}
 
         {view.phase === 'review' && review ? <div className={styles.review}>
-            {file ? <div className={styles.files}>
+            <ReviewText id={ids + '-text'} review={review} audio={file?.url} busy={busy} edit={text => recorder.edit(text)}>
                 <label>{dateOnly ? 'Data della visita' : 'Data e ora della visita'}
                     <input ref={focusDate} type={dateOnly ? 'date' : 'datetime-local'} value={date} disabled={busy} aria-required="true"
                         aria-invalid={!!date && !validDate} aria-describedby={ids + '-when'} onChange={event => setDate(event.currentTarget.value)} />
@@ -244,17 +261,17 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                 <Button variant="text" disabled={busy} onClick={() => setDate(localDateTime(new Date()).slice(0, dateOnly ? 10 : 16))}>{dateOnly ? 'Oggi' : 'Adesso'}</Button>
                 <p id={ids + '-when'} role="status">{!date ? 'Indica quando si è svolta la visita per usare il testo.' : !validDate ? 'Verifica la data. La visita deve essere già avvenuta.'
                     : dateOnly ? 'La data comparirà sul documento della prima visita.' : 'La nota avrà la data e l’ora che scegli qui.'}</p>
-            </div> : null}
-            <ReviewText id={ids + '-text'} review={review} audio={file?.url} busy={busy} edit={text => recorder.edit(text)} />
+            </ReviewText>
             {review.suggestions.length ? <PrivacyBlur className={styles.suggestions}>
                 <span>Forse intendevi</span>
                 {review.suggestions.map((item, index) => <Button key={item.start} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
                     {item.original} → {item.replacement}</Button>)}
             </PrivacyBlur> : null}
+            {dateOnly ? <p className={styles.muted}>Rivedrai i dati proposti prima di creare la scheda. Con il PIN alleghi il testo in PDF.</p> : null}
             <div className={styles.actions}>
                 {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
-                {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi sezioni S/O/A/P</Button>}
-                {canShare && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>Prepara per la chat</Button> : null}
+                {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi le sezioni della nota</Button>}
+                {canShare && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>{view.pending === 'share' ? 'Preparo i dati…' : 'Prepara per la chat'}</Button> : null}
                 <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
                 <Button className={styles.take} disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{view.pending === 'prepare' ? 'Preparo il testo…' : takeLabel}</Button>
             </div>

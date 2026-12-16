@@ -104,15 +104,12 @@ test('servizio vero: prima visita detta, proposte d’anagrafica dalla trascrizi
     await expect(group.getByTestId('dossier-source')).toHaveCount(1, { timeout: 120_000 });
     await capture(info, page, 'vero-4-fonte-nel-motore.png');
     const create = group.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
-    if (await create.count()) {
-        await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
-        await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
-        const proposals = await create.getByTestId('patient-document-dossier-proposals').innerText().catch(() => '');
-        await info.attach('proposte.txt', { body: proposals, contentType: 'text/plain' });
-        expect(proposals).toContain('Bianchi');
-        expect(proposals).toContain('Anna');
-        await capture(info, page, 'vero-5-proposte.png');
-    }
+    await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 30_000 });
+    const proposals = create.getByTestId('patient-document-dossier-proposals');
+    await expect(proposals).toContainText('Bianchi');
+    await expect(proposals).toContainText('Anna');
+    await expect(proposals).toContainText('12 marzo 1951');
+    await capture(info, page, 'vero-5-proposte.png');
 });
 
 for (const first of [false, true]) test('servizio vero, registrazione differita per ' + (first ? 'la prima visita' : 'una scheda esistente'), async ({ page }, info) => {
@@ -158,6 +155,11 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
     await recorder.getByTestId('local-voice-take').click();
     if (first) {
         await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 60_000 });
+        const proposals = page.getByTestId('patient-document-dossier-proposals');
+        await expect(proposals).toContainText('Bianchi', { timeout: 30_000 });
+        await expect(proposals).toContainText('Anna');
+        await expect(page.getByLabel('Cognome', { exact: true })).toHaveValue('');
+        await capture(info, page, 'file-proposte.png');
     } else {
         await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText(/pressione/iu);
         await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2025-03-04T15:30');

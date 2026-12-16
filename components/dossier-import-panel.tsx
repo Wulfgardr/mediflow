@@ -233,7 +233,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const [outcomes, setOutcomes] = useState<Record<string, DossierAcquireOutcome>>({});
     const [known, setKnown] = useState<Record<string, ReadonlySet<string>>>({});
     // Creazione di una scheda da un documento del gruppo: una sola alla volta, nessun dato nell'URL o nello storage.
-    const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string } | null>(null);
+    const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string; firstVisit?: boolean } | null>(null);
     const [dossierPatientId, setDossierPatientId] = useState(initialPatientId ?? '');
     const [view, setView] = useState<PatientDossier | null>(null);
     // Estrazione preparata (ADR 0176): solo in memoria, mai nello storage del browser.
@@ -306,7 +306,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         lastSelection.current = files;
         lastOrigin.current = origin;
         const op = operation();
-        if (newPatient) { setView(null); setDossierPatientId(''); }
+        if (newPatient) { setView(null); setDossierPatientId(''); setCreating(null); }
         setGroups([]); setKnown({}); setOutcomes({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({});
         setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
@@ -327,7 +327,8 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             setPatients(listed); setKnown(Object.fromEntries(learned));
             if (newPatient) {
                 const start = newPatientDossierStart(next, listed);
-                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey } : null);
+                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey,
+                    firstVisit: files.length === 1 && files[0]?.origin === 'visit-transcript' && newPatient.source === 'voice' } : null);
                 newPatient.onActiveChange(start.kind === 'create');
             }
             return true;
@@ -452,6 +453,21 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const deletionAdvice = groups.some((group) => group.declaredTaxCode)
         ? dossierFolderDeletionAdvice(dossierFolderSettlement(groups, outcomes, folderUnread)) : null;
     const fsePatient = patients.find((patient) => patient.id === initialPatientId) ?? null;
+    if (newPatient?.source === 'voice' && busy && !creating) return <p role="status">Preparo i dati della prima visita…</p>;
+    const first = newPatient?.source === 'voice' && groups.length === 1 && creating?.firstVisit && !backupProposed ? groups[0] : null;
+    if (first && creating && first.key === creating.groupKey && first.sources.length === 1) {
+        const source = first.sources[0];
+        const identity = evaluateDraftGroupIdentity(first, patients, null);
+        if (!identity.blocking && !identity.candidatePatientIds.length && source?.key === creating.sourceKey
+            && source.file.origin === 'visit-transcript' && dossierCreationCandidates(first).includes(source)) {
+            return <div className={styles.embeddedPanel} data-testid="dossier-import">
+                <article className={styles.section} data-testid="dossier-group" data-group={first.key} data-identity={identity.status}>
+                    <p className="mf-field-helper" data-testid="dossier-source">Prima visita · {source.fileName}</p>
+                    <ReviewDossierSource group={first} source={source} onCancel={clearSelection} />
+                </article>
+            </div>;
+        }
+    }
     const content = (
             <div className={newPatient ? styles.embeddedPanel : styles.panel} data-testid="dossier-import" aria-busy={busy ? 'true' : 'false'}>
                 {newPatient ? groups.length ? <div className={styles.actions}>
@@ -471,6 +487,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     {newPatient.source === 'voice' ? <div data-new-patient-source="voice">
                         <FirstVisitRecorder onSource={(file) => {
                             setBackupChoice({ kind: 'pending' });
+                            newPatient.onActiveChange(true);
                             void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
                         }} />
                     </div> : null}
@@ -1004,21 +1021,6 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
     const ids = useId();
     const candidates = dossierCreationCandidates(group);
     const [choice, setChoice] = useState(candidates[0]?.key ?? '');
-    const [prepared, setPrepared] = useState<{ key: string; file: File } | { key: string; error: string } | null>(null);
-    const source = group.sources.find((item) => item.key === creating);
-    const preparation = prepared?.key === creating ? prepared : null;
-    const file = preparation && 'file' in preparation ? preparation.file : null;
-    useEffect(() => {
-        let live = true;
-        if (!source) return;
-        void readAdmittedDossierDraft(createDossierPorts(), source, db.getSessionReadSignal()).then((bytes) => {
-            if (live) setPrepared({ key: source.key, file: new File([new Uint8Array(bytes)], source.fileName, { type: 'application/pdf' }) });
-            bytes.fill(0);
-        }).catch(error => {
-            if (live) setPrepared({ key: source.key, error: error instanceof DossierAdmissionBlocked ? error.message : 'Documento non disponibile.' });
-        });
-        return () => { live = false; };
-    }, [source]);
     if (identityBlocking || !candidates.length) return null;
     if (!creating) {
         return <div className={styles.actions} data-testid="dossier-new-patient">
@@ -1030,10 +1032,33 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
             <button type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
         </div>;
     }
+    const source = group.sources.find(item => item.key === creating);
+    return source && <ReviewDossierSource key={source.key} group={group} source={source} onCancel={onCancel} onCreated={onCreated} />;
+}
+
+function ReviewDossierSource({ group, source, onCancel, onCreated }: {
+    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void; onCreated?: (patientId: string) => Promise<void>;
+}) {
+    const [prepared, setPrepared] = useState<{ key: string; file: File } | { key: string; error: string } | null>(null);
+    const preparation = prepared?.key === source.key ? prepared : null;
+    const file = preparation && 'file' in preparation ? preparation.file : null;
+    useEffect(() => {
+        let live = true;
+        void readAdmittedDossierDraft(createDossierPorts(), source, db.getSessionReadSignal()).then((bytes) => {
+            if (live) setPrepared({ key: source.key, file: new File([new Uint8Array(bytes)], source.fileName, { type: 'application/pdf' }) });
+            bytes.fill(0);
+        }).catch(error => {
+            if (live) setPrepared({ key: source.key, error: error instanceof DossierAdmissionBlocked ? error.message : 'Documento non disponibile.' });
+        });
+        return () => { live = false; };
+    }, [source]);
     return <div className={styles.section} data-testid="dossier-new-patient">
-        {file && source ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
-            onCreated: ({ patientId }) => { void onCreated(patientId); } }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
-        <div className={styles.actions}><button type="button" className="mf-button-secondary" onClick={onCancel}>Chiudi la creazione</button></div>
+        {file ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
+            ...(onCreated ? { onCreated: ({ patientId }) => { void onCreated(patientId); } } : { returnToVoice: onCancel }),
+        }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
+        {onCreated || !file ? <div className={styles.actions}><button type="button" className="mf-button-secondary" onClick={onCancel}>
+            {onCreated ? 'Chiudi la creazione' : 'Torna alla registrazione'}
+        </button></div> : null}
     </div>;
 }
 

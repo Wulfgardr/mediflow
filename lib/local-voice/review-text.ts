@@ -62,20 +62,36 @@ export function drugSuggestions(text: string, names: readonly (string | null)[],
 
 export const soapStructured = (text: string) => text.startsWith(SOAP_HEAD);
 
-export function soapSections(text: string, suggestions: readonly ReviewSuggestion[]): { text: string; suggestions: ReviewSuggestion[] } {
-    return { text: SOAP_HEAD + text + SOAP_TAIL, suggestions: suggestions.map((item) => ({ ...item, start: item.start + SOAP_HEAD.length, end: item.end + SOAP_HEAD.length })) };
+type Cue = ReturnType<typeof reviewCues>[number];
+
+function moveRanges<T extends { start: number; end: number }>(items: readonly T[], shift: (position: number) => number) {
+    return items.map(item => ({ ...item, start: shift(item.start), end: shift(item.end) }));
 }
 
-/** Swaps the speaker labels at line starts and moves every suggestion with the text it points to. */
-export function swapSpeakers(text: string, suggestions: readonly ReviewSuggestion[]): { text: string; suggestions: ReviewSuggestion[] } {
+export function soapSections(text: string, suggestions: readonly ReviewSuggestion[], cues: readonly Cue[] = []) {
+    const shift = (position: number) => position + SOAP_HEAD.length;
+    return { text: SOAP_HEAD + text + SOAP_TAIL, suggestions: moveRanges(suggestions, shift), cues: moveRanges(cues, shift) };
+}
+
+export function swapSpeakers(text: string, suggestions: readonly ReviewSuggestion[], cues: readonly Cue[] = []) {
     const shifts: Array<{ at: number; delta: number }> = [];
+    let delta = 0;
     const swapped = text.replace(LABEL, (label: string, speaker: string, offset: number) => {
         const next = speaker === 'Medico' ? 'Paziente:' : 'Medico:';
-        shifts.push({ at: offset, delta: next.length - label.length });
+        delta += next.length - label.length;
+        shifts.push({ at: offset, delta });
         return next;
     });
-    const moved = (position: number) => position + shifts.filter((shift) => shift.at < position).reduce((total, shift) => total + shift.delta, 0);
-    return { text: swapped, suggestions: suggestions.map((item) => ({ ...item, start: moved(item.start), end: moved(item.end) })) };
+    function shift(position: number) {
+        let start = 0, end = shifts.length;
+        while (start < end) {
+            const middle = (start + end) >>> 1;
+            if (shifts[middle]!.at < position) start = middle + 1;
+            else end = middle;
+        }
+        return position + (shifts[start - 1]?.delta ?? 0);
+    }
+    return { text: swapped, suggestions: moveRanges(suggestions, shift), cues: moveRanges(cues, shift) };
 }
 
 /** After a free edit, keeps the suggestions outside the changed span, moved by the length difference. */
@@ -113,7 +129,12 @@ export function reviewCues(text: string, lines: readonly { text: string; startMs
     });
 }
 
-const CHECK = /(?<![\p{L}\d])(?:(?:\d+(?:[.,]\d+)?[ \t]*)?(?:mcg|[µμu]g|mg|ml|ui|g|(?:mill?i|micro|chilo)?gramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae])|non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie]|\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+|[ \t]*%|[ \t]*kg)?)(?![\p{L}\d])/giu;
+const DATE = /\d{1,2}(?:[\/.-]\d{1,2}[\/.-]|[ \t]+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)[ \t]+)\d{4}/u;
+const COUNT = /(?:\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+)?|zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|mille|mezz[oa])/u;
+const UNIT = /(?:mcg|[µμu]g|mg|ml|ui|kg|g|%|(?:mill?i|micro|chilo)?gramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae]|capsul[ae]|volt[ae])/u;
+const NEGATION = /(?:non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie])/u;
+const CHECK = new RegExp('(?<![\\p{L}\\d])(?:' + DATE.source + '|' + COUNT.source + '(?:[ \\t]*' + UNIT.source + ')?|'
+    + '(?:(?:un|una)[ \\t]+)?' + UNIT.source + '|' + NEGATION.source + ')(?![\\p{L}\\d])', 'giu');
 
 export function reviewChecks(text: string) {
     return [...text.matchAll(CHECK)].map(({ index: start, 0: value }) => ({ start, end: start + value.length, value }));

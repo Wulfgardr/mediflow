@@ -112,10 +112,14 @@
     font: inherit;
 }
 .files p, .checks p { flex-basis: 100%; font-size: 0.8125rem; line-height: 1.45; margin: 0; color: var(--lume-ink-muted); }
-.review audio { width: 100%; height: 42px; }
+.review audio { flex: 1 1 16rem; width: 100%; min-width: 0; height: 42px; }
 .review textarea { display: block; line-height: 1.55; }
 .checks, .spots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .spots button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--lume-ink);
     background: var(--lume-surface-field);
     border: 1px solid color-mix(in srgb, var(--lume-signal-warning) 46%, transparent);
     border-radius: var(--lume-radius-control);
@@ -127,6 +131,7 @@
     cursor: pointer;
     padding: 4px 10px;
 }
+.spots button svg { color: var(--lume-ink-fresh); flex: none; }
 .spots button:hover { background: color-mix(in srgb, var(--lume-signal-warning) 10%, var(--lume-surface-field)); }
 .spots button:focus-visible, .files :is(input, select):focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 2px; }
 .take { margin-inline-start: auto; }
