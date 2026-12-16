@@ -97,7 +97,7 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         const receipt = dialog.getByRole('status');
         await expect(receipt).toContainText('codice di consegna');
         await expect(receipt).toContainText('Codex in ChatGPT');
-        await expect(dialog.getByRole('link', { name: 'Apri Da decidere' })).toHaveCount(0);
+        await expect(dialog.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
         const delivery = (await receipt.innerText()).match(/[a-f0-9]{32}$/u)![0];
         expect(confirmed).toBe(1);
         await expect(next).toHaveCount(0);

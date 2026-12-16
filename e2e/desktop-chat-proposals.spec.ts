@@ -100,7 +100,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         for (const local of ['Sintetica', 'CF_TEST_00000007', 'Metformina sintetica', 'Synthetic amber condition', id]) expect(wire.join('\n')).not.toContain(local);
 
         await expect(dialog.getByRole('status')).toContainText('Proposta ricevuta');
-        const inbox = dialog.getByRole('link', { name: 'Apri Da decidere' });
+        const inbox = dialog.getByRole('link', { name: 'Rivedi la proposta' });
         await expect(inbox).toBeVisible();
         await dialog.screenshot({ path: info.outputPath('proposta-ricevuta.png') });
         await inbox.click();
