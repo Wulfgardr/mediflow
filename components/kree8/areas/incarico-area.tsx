@@ -446,8 +446,6 @@ function IncaricoArea({
               <span><PrivacyBlur>{selected.ageLabel}</PrivacyBlur></span>
               <span aria-hidden="true">·</span>
               <span>aggiornato {selected.lastTouch}</span>
-              <span aria-hidden="true">·</span>
-              <span><PrivacyBlur>{selected.pathway}</PrivacyBlur></span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
               <Link prefetch onNavigate={() => beginPatientOpening(selected.id)} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
