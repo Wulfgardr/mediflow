@@ -228,9 +228,9 @@ const LABEL_WORD = String.raw`(?:Nome|Cognome|Data|Codice|Nato|Nata|CF|Sesso|Ind
 const NAME_TOKEN = String.raw`(?!${LABEL_WORD})[A-ZÀ-Ý][A-Za-zÀ-ÿ'’]+(?:\s+(?!${LABEL_WORD})[A-ZÀ-Ý][A-Za-zÀ-ÿ'’]+){0,2}`;
 const SURNAME = new RegExp(String.raw`\b[Cc]ognome\s*[:.]\s*(${NAME_TOKEN})`, 'u');
 const GIVEN = new RegExp(String.raw`(?<![Cc]og)\b[Nn]ome\s*[:.]\s*(${NAME_TOKEN})`, 'u');
-const BIRTH = /\b(?:nat[oa]\s+il|data\s+di\s+nascita\s*[:.]?)\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/iu;
+const BIRTH = /\b(?:nat[oa]\s+il|data\s+di\s+nascita\s*[:.]?)\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/iu;
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-const SPOKEN_BIRTH = new RegExp(String.raw`\b(?:nat[oa]\s+il|data\s+di\s+nascita\s*[:.]?)\s*(\d{1,2})°?\s+(${MONTHS.join('|')})\s+(\d{4})`, 'iu');
+const SPOKEN_BIRTH = new RegExp(String.raw`\b(?:nat[oa]\s+il|data\s+di\s+nascita\s*[:.]?)\s*(\d{1,2})°?\s+(${MONTHS.join('|')})\s+(?:del\s+)?(\d{4})\b`, 'iu');
 
 function birthMatch(text: string): [string, string, string, string] | null {
     const numeric = BIRTH.exec(text);
@@ -280,18 +280,18 @@ export function proposeSpokenIdentityFields(text: string, patientTaxCode: string
     const proposals: DossierIdentityProposal[] = [];
     if (patientTaxCode) proposals.push({ field: 'taxCode', value: patientTaxCode, excerpt: `Codice fiscale paziente nel documento: ${patientTaxCode}` });
     const offer = (field: DossierIdentityProposal['field'], value: string, excerpt: string) => {
-        if (!proposals.some((proposal) => proposal.field === field)) proposals.push({ field, value: value.trim(), excerpt: excerpt.trim() });
+        proposals.push({ field, value: value.trim(), excerpt: excerpt.trim() });
     };
     for (const turn of spokenTurns(text)) {
         let relativeNamed = false;
         for (const sentence of turn.sentences) {
             if (RELATIVE.test(sentence)) { relativeNamed = true; continue; }
-            if (relativeNamed && !FIRST_PERSON.test(sentence)) continue;
+            if (FIRST_PERSON.test(sentence) ? turn.doctor : relativeNamed) continue;
             const surname = SPOKEN_SURNAME.exec(sentence);
             if (surname) offer('lastName', surname[1], surname[0]);
             const given = SPOKEN_GIVEN.exec(sentence);
             if (given) offer('firstName', given[1], given[0]);
-            const called = (turn.doctor ? null : SPOKEN_CALLED.exec(sentence)) ?? SPOKEN_REFERENT_CALLED.exec(sentence);
+            const called = SPOKEN_CALLED.exec(sentence) ?? SPOKEN_REFERENT_CALLED.exec(sentence);
             if (called) {
                 offer('firstName', called[1], called[0]);
                 if (called[2].trim()) offer('lastName', called[2], called[0]);

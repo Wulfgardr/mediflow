@@ -189,6 +189,30 @@ test('trascrizione di una visita: il nome di un familiare non diventa una propos
 const spokenIdentity = (text: string) => groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf')
     .map((proposal) => [proposal.field, proposal.value]);
 
+test('nascita nella visita differita, il passaggio conserva anche «del» e la data del medico resta fuori', () => {
+    const text = 'Medico: Io sono nato il 10 marzo 1983. Paziente: Mi chiamo Xone Zsample. Sono nata il 12 marzo del 1951.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(offers.filter(item => item.field === 'birthDate').map(({ value, excerpt }) => [value, excerpt]),
+        [['1951-03-12', 'nata il 12 marzo del 1951']]);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata il 29 febbraio del 1951.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Mio padre è nato il 3 maggio del 1947.'), []);
+    assert.deepEqual(spokenIdentity('Medico: Sono nato il 3 maggio 1989.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata il 4 marzo del 19512.'), []);
+});
+
+test('due date discordanti nella trascrizione richiedono una scelta', () => {
+    const text = 'Paziente: Sono nata il 12 marzo 1951. Anzi, sono nata il 13 marzo 1951.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(allIdentityProposals(offers), { values: {}, undecided: ['birthDate'], leftOut: [] });
+});
+
+test('due pronunce discordanti del cognome non decidono quale scrivere nella scheda', () => {
+    const text = 'Paziente: Mi chiamo Xone Zsample. Mi chiamo Xone Casodd. Mi chiamo Xone Zsample.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(offers.map(item => item.value), ['Zsample', 'Casodd', 'Xone']);
+    assert.deepEqual(allIdentityProposals(offers), { values: { firstName: 'Xone' }, undecided: ['lastName'], leftOut: [] });
+});
+
 test('trascrizione di una visita: ciò che si dice di un familiare o di un altro curante non diventa anagrafica del paziente', () => {
     for (const text of [
         'Medico: Buongiorno, chi è con lei?\nPaziente: Sono qui con mia moglie. Si chiama Xone Zsample.',
