@@ -184,7 +184,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
         {view.notice ? <p className={styles.notice} role={view.phase === 'unavailable' || ['draining', 'microphone-switched'].includes(String(view.notice)) ? 'status' : 'alert'} data-testid="local-voice-notice">{NOTICES[view.notice]}</p> : null}
         {['model-missing', 'model-incomplete', 'model-invalid'].includes(String(view.notice))
             ? <LocalVoiceModelInstall repair={view.notice === 'model-invalid'} onInstalled={() => void recorder.refresh()} /> : null}
-        {snapshot?.limitReached ? <p className={styles.notice} role="status">La registrazione ha raggiunto la durata massima e si è fermata.</p> : null}
+        {snapshot?.limitReached && !file ? <p className={styles.notice} role="status">La registrazione ha raggiunto la durata massima e si è fermata.</p> : null}
 
         {view.audioGap ? <p role="alert" className={styles.notice}>Manca un tratto dell’audio. Verifica e completa il testo prima di usarlo.</p> : null}
         {view.phase === 'unavailable' && view.notice === 'off' ? <div><Button variant="secondary" onClick={() => void recorder.refresh()}>Ricontrolla il servizio</Button></div> : null}

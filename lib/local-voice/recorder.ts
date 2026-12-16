@@ -1,7 +1,7 @@
 import { LOCAL_VOICE_VISIT_HEADER, localVoiceHost } from './visit';
 import { MicrophoneUnavailable, openMicrophone, type OpenMicrophone } from './microphone';
 import { reviewCues, applySuggestion, rebaseSuggestions, soapSections, soapStructured, swapSpeakers, drugSuggestions, type ReviewSuggestion } from './review-text';
-import { AudioFileError, pcmBlocks, readRecording } from './audio-file';
+import { AudioFileError, pcmBlocks, readRecording, verifyRecordingEnd } from './audio-file';
 import { AMBULATORY_DRUGS, recognitionVocabulary } from './clinical-vocabulary';
 import { TranscriptRangeError } from './first-visit-source';
 import type { LocalVoiceAvailability, LocalVoiceForeign, LocalVoiceMode, LocalVoicePageSnapshot } from './web-bridge';
@@ -201,7 +201,7 @@ export class LocalVoiceRecorder {
         this.timer = null;
     }
 
-    private async apply(reply: Reply) {
+    private async apply(reply: Reply, file?: { samples: number; mode: LocalVoiceMode }) {
         if (this.disposed || !this.session) return;
         if (reply.status === 401 || reply.status === 403) { this.dispose(); return; }
         if (reply.status === 409 && reply.body?.error === 'subject-mismatch') {
@@ -223,6 +223,11 @@ export class LocalVoiceRecorder {
             return;
         }
         const { review, ...rest } = snapshot;
+        if (file) {
+            verifyRecordingEnd(file.samples, snapshot.acceptedSamples, snapshot.limitReached);
+            if (snapshot.mode !== file.mode) throw new AudioFileError('file-incomplete');
+            if (!review?.text.trim()) throw new AudioFileError('file-empty');
+        }
         const view: LocalVoicePageSnapshot = { ...rest, review: null };
         if (snapshot.state === 'cancelled') { await this.forget(); this.set({ phase: 'idle', snapshot: null, review: null }); return; }
         const fault = snapshot.fault as RecorderNotice | null;
@@ -320,11 +325,7 @@ export class LocalVoiceRecorder {
                 sent += block.length / 2;
                 this.set({ file: { url, samples, sent } });
             }
-            const reply = await this.waitForFile(signal, 'stop');
-            const final = reply.body as unknown as LocalVoicePageSnapshot;
-            if (final.acceptedSamples !== samples || final.mode !== mode) throw new AudioFileError('file-incomplete');
-            if (!final.review?.text.trim()) throw new AudioFileError('file-empty');
-            await this.apply(reply);
+            await this.apply(await this.waitForFile(signal, 'stop'), { samples, mode });
             if (!signal.aborted) this.reading = null;
         } catch (error) {
             if (this.disposed || this.reading !== controller || this.view.pending === 'discard') return;
@@ -345,8 +346,9 @@ export class LocalVoiceRecorder {
                 : await this.call('GET', `${this.path()}?${this.query()}`);
             signal.throwIfAborted();
             const data = reply.body;
+            if (stop && reply.status === 409 && data?.error === 'not-allowed') { stop = false; continue; }
             if (data?.error !== 'draining') {
-                if (reply.status !== 200 || data?.id !== this.session || data.subject !== this.subject || data.fault || data.limitReached) break;
+                if (reply.status !== 200 || data?.id !== this.session || data.subject !== this.subject || data.fault) break;
                 if (stage === 'start' ? LISTENING.has(String(data.state)) : data.state === 'review' && data.review) return reply;
                 if (!ACTIVE.has(String(data.state))) break;
                 stop = false;

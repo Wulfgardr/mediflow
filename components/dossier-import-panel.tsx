@@ -565,8 +565,9 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             const fresh = effectiveGroup.sources.filter((source) => source.status === 'ready').length;
                             const knownCount = effectiveGroup.sources.filter((source) => source.status === 'already_imported' || source.status === 'duplicate_in_selection').length;
                             const match = identity.status === 'matched' ? patients.find((patient) => patient.id === linked) : undefined;
-                            const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size && effectiveGroup.sources.length === 1
-                                && !effectiveGroup.sources[0].admission && !effectiveGroup.sources[0].unverifiedIdentity ? effectiveGroup.sources[0] : null;
+                            const sole = effectiveGroup.sources.length === 1 && effectiveGroup.sources[0];
+                            const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size
+                                && sole && !sole.admission && !sole.unverifiedIdentity ? sole : null;
                             const result = transcript && outcomes[transcript.key];
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>

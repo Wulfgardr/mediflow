@@ -14,6 +14,10 @@ export function validateRecording(bytes: number, seconds: number) {
     if (!bytes || !(seconds > 0)) throw new AudioFileError('file-unreadable');
 }
 
+export function verifyRecordingEnd(samples: number, received: number, limitReached: boolean) {
+    if (received !== samples || (limitReached && samples !== MAX_SECONDS * VOICE_SAMPLE_RATE)) throw new AudioFileError('file-incomplete');
+}
+
 async function duration(url: string, signal: AbortSignal) {
     const media = new Audio();
     const loaded = new Promise<number>((resolve, reject) => {

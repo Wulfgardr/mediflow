@@ -9,10 +9,9 @@ const unread = { phase: 'unavailable', reason: 'unread', total: 0, received: 0 }
 async function read(init?: RequestInit): Promise<LocalVoiceModelState> {
     const deadline = AbortSignal.timeout(10_000);
     const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
-    try {
-        const response = await fetch('/api/local-voice/model', { cache: 'no-store', ...init, signal });
-        return response.ok ? readLocalVoiceModelState(await response.json()) ?? unread : unread;
-    } catch { return unread; }
+    const response = await fetch('/api/local-voice/model', { cache: 'no-store', ...init, signal }).catch(() => null);
+    if (!response?.ok) return unread;
+    return readLocalVoiceModelState(await response.json().catch(() => null)) ?? unread;
 }
 
 /** Reads the installer once, then follows it every half second while a download runs; says when an installation ends well. */

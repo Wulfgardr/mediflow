@@ -272,7 +272,9 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     const attachments = () => page.evaluate(async (id) => {
         const reply = await fetch('/api/attachments?metadata=true&patientId=' + encodeURIComponent(id), { cache: 'no-store' });
         if (!reply.ok) throw new Error('Lettura allegati non riuscita.');
-        return (await reply.json() as { patientId: string }[]).filter(row => row.patientId === id).length;
+        const metadata: unknown = await reply.json();
+        if (!Array.isArray(metadata) || metadata.some(row => row?.patientId !== id)) throw new Error('Allegati di un paziente diverso.');
+        return metadata.length;
     }, patientId);
     expect(await attachments()).toBe(1);
     await expect(page.getByText('Salva 1 originale nella scheda')).toHaveCount(0);
