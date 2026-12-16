@@ -6,7 +6,7 @@ import { AGENT_OPERATIONS, type AgentOperation } from '../lib/agent-mandate-cont
 
 export const agentVisitPin = '24682468';
 export const agentVisitPassphrase = 'mandato sintetico visita novembre';
-export async function createSyntheticAgentMandate(page: Page, credential: 'passphrase' | 'pin' = 'passphrase', captureRecovery = false, desktopChat = false) {
+export async function createSyntheticAgentMandate(page: Page, credential: 'passphrase' | 'pin' = 'passphrase', captureRecovery = false, desktopChat: boolean | 'claude' = false) {
     const pin = agentVisitPin, passphrase = agentVisitPassphrase;
     let recovery: { key: string; content: Buffer } | null = null;
     await bootstrapUnlockedSession(page, pin);
@@ -41,14 +41,28 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
     }
     await openConnectedAssistants(page);
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
-    if (desktopChat) for (const operation of ['Chat desktop Codex', 'Proporre controlli']) await page.getByLabel(operation, { exact: true }).check();
+    const claude = desktopChat === 'claude';
+    const app = claude ? 'Claude Desktop' : 'Codex in ChatGPT';
+    if (desktopChat) {
+        const button = page.getByRole('button', { name: app, exact: true });
+        await button.click();
+        await expect(button).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByLabel('Fornitore', { exact: true })).toHaveCount(0);
+    }
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
-    await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
+    if (desktopChat) {
+        await expect(page.getByRole('button', { name: 'Crea mandato', exact: true })).toBeDisabled();
+        const grant = page.getByLabel(`Autorizzo gli invii che confermerò a ${claude ? 'Anthropic' : 'OpenAI'} tramite ${app}`, { exact: true });
+        await expect(grant).not.toBeChecked();
+        await grant.check();
+    } else await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     const creation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Crea mandato', exact: true }).click();
     const created = await creation; expect(created.status()).toBe(201);
     const mandate = created.request().postDataJSON().mandate;
-    expect(mandate).toMatchObject({ provider: 'openai', allowsClinicalEgress: true });
+    expect(mandate).toMatchObject({ provider: claude ? 'anthropic' : 'openai', allowsClinicalEgress: true });
+    if (desktopChat) expect(mandate.operations).toEqual([claude ? 'chat.claude' : 'chat.codex', 'visita.apri', 'visita.nota',
+        'visita.chiudi', 'visita.proponi.terapia', 'visita.proponi.controllo', 'visita.proponi.diagnosi']);
     expect(mandate.durationMs).toBe(86400000);
     return { ...mandate, recovery };
 }

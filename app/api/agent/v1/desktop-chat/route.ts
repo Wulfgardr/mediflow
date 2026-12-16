@@ -1,4 +1,5 @@
 import { openDbServer } from '@/lib/db-server';
+import { DESKTOP_CHANNELS } from '@/packages/aip/src/desktop-chat-channel';
 import { withAuthenticatedAgentTransaction, requireNonBrowserAgentRequest, requireAgentLoopbackContext } from '@/lib/security/agent-channel';
 import { desktopAgentCall } from '@/lib/security/desktop-chat-owner-port';
 import { desktopFrame, desktopBody, desktopDenied } from '@/lib/security/desktop-chat-agent-http';
@@ -9,7 +10,7 @@ export async function POST(request: Request) {
         requireAgentLoopbackContext(request);
         requireNonBrowserAgentRequest(request, true);
         const { host, channel, command } = desktopFrame.parse(await desktopBody(request));
-        const op = host.host === 'claude_desktop' ? 'chat.claude' : 'chat.codex';
+        const op = DESKTOP_CHANNELS[host.host].scope;
         const database = openDbServer();
         return withAuthenticatedAgentTransaction(database, request, op, principal => {
             const permitted = () => {

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { pendingAgentVisitCount } from './agent-cassette-queue';
 import { readSqliteArchiveGeneration } from './archive-generation';
-import { MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
+import { compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import type { AgentPairingRequest, AgentPrincipal } from './agent-pairing-store';
 
@@ -55,8 +55,7 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
     function activePrincipal(grant: Grant): AgentPrincipal | null {
         const operations = JSON.parse(grant.operations) as AgentOperation[];
         const mandate = mandates.admit(grant.mandateRef, operations[0]!);
-        if (!operations.every(operation => mandate.operations.includes(operation))
-            || !actorUnlocked(mandate.actorRef)) return null;
+        if (!compatibleMandate(mandate, operations) || !actorUnlocked(mandate.actorRef)) return null;
         return { agentRef: grant.agentRef, mandateRef: mandate.id, actorRef: mandate.actorRef, name: grant.name, operations,
             expiresAt: mandate.expiresAt, modelProvider: mandate.provider, allowsClinicalEgress: mandate.allowsClinicalEgress,
             publicKey: mandate.publicKey, archiveGeneration: mandate.archiveGeneration };
@@ -121,8 +120,11 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                     AND NOT EXISTS (SELECT 1 FROM agent_unlock_grants WHERE agent_ref=registration.id AND unlock_ref=?)`)
                     .all(actorRef, expectedGeneration, unlockRef) as { id: string; templateRef: string; operations: string }[];
                 for (const row of rows) {
-                    const { provider, allowsClinicalEgress, publicKey, wrappedPrivateKey } = mandates.read(row.templateRef)!;
-                    const mandate = mandates.create({ id: randomUUID(), durationMs: MANDATE_MAX_DURATION_MS, operations: JSON.parse(row.operations),
+                    const template = mandates.read(row.templateRef)!;
+                    const operations: unknown = JSON.parse(row.operations);
+                    if (!validAgentOperations(operations) || !compatibleMandate(template, operations)) continue;
+                    const { provider, allowsClinicalEgress, publicKey, wrappedPrivateKey } = template;
+                    const mandate = mandates.create({ id: randomUUID(), durationMs: MANDATE_MAX_DURATION_MS, operations,
                         provider, allowsClinicalEgress, publicKey, wrappedPrivateKey }, actorRef, expectedGeneration);
                     written(database.prepare('INSERT INTO agent_unlock_grants(mandate_ref,agent_ref,unlock_ref) VALUES (?,?,?)')
                         .run(mandate.id, row.id, unlockRef));
@@ -156,6 +158,21 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
             return database.prepare(`SELECT pairing.operations, registration.revoked_at AS revokedAt ${grants}
                 WHERE grant.agent_ref=? AND grant.mandate_ref=?`)
                 .get(agentRef, mandateRef) as { operations: string; revokedAt: number | null } | undefined;
+        },
+        permissions(actorRef: string, expectedGeneration: string) {
+            if (generation() !== expectedGeneration) throw new AgentMandateDenied();
+            const time = now();
+            const rows = database.prepare<[number, number, string, string], {
+                provider: AgentMandate['provider']; operations: string; expiresAt: number; external: number;
+            }>(`SELECT m.provider, m.operations, m.expires_at AS expiresAt, m.allows_clinical_egress AS external
+                FROM agent_mandates AS m
+                LEFT JOIN agent_unlock_grants AS g ON g.mandate_ref=m.id
+                LEFT JOIN agent_registrations AS r ON r.id=g.agent_ref AND r.current_mandate_ref=m.id AND r.revoked_at IS NULL
+                WHERE m.revoked_at IS NULL AND m.expires_at>? AND m.created_at<=? AND m.actor_ref=? AND m.archive_generation=?
+                    AND (g.mandate_ref IS NULL OR r.id IS NOT NULL) ORDER BY m.expires_at`)
+                .all(time, time, actorRef, expectedGeneration);
+            return rows.map(({ operations, external, ...row }) => ({ ...row, operations: JSON.parse(operations),
+                allowsClinicalEgress: external === 1, revokedAt: null }));
         },
         listOneOffMandates(actorRef: string): AgentMandate[] {
             const renewed = new Set(database.prepare('SELECT mandate_ref FROM agent_unlock_grants').pluck().all());

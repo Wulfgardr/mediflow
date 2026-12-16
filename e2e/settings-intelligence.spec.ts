@@ -29,23 +29,21 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
         if (route.request().method() !== 'GET') return route.fallback();
         if (path === '/api/ai/fabric/status') return route.fulfill({ json: status });
         if (path === '/api/ai/fabric/observability') return route.fulfill({ json: observability });
-        if (path === '/api/settings/ai/chatgpt/status') return route.fulfill({ json: {
-            state: value.chatgpt, notice: null, plan: null, loginExpiresAt: null, actions: [value.chatgpt === 'connected' ? 'logout' : 'connect'],
-            inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
+        if (path === '/api/settings/ai/chatgpt/ordinary/settings') return route.fulfill({ json: {
+            schema: 'mediflow.chatgpt-ordinary-settings.v1', revision: 'sha256_' + 'a'.repeat(64), enabled: value.chatgpt === 'connected',
+            retention: 'chatgpt_service_terms_apply', lanes: { document_synthesis: 'enabled' },
+            preferences: Object.fromEntries(['document_synthesis', 'smart_import', 'patient_insight', 'treatment_reasoning']
+                .map(id => [id, { use: 'local', model: null, effort: null }])) } });
         if (path === '/api/local-voice/model') return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/network-overview') return value.network === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
             : route.fulfill({ json: { session: { operatingMode: value.network } } });
-        if (path === '/api/agent-mandates') return value.mandates === 'failed'
-            ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
-            : route.fulfill({ json: value.mandates !== 'sending' ? [] : [{ id: '00000000-0000-4000-8000-000000000001', provider: 'openai',
-                operations: ['open_visit'], allowsClinicalEgress: true, actorRef: 'synthetic', archiveGeneration: 'synthetic',
-                createdAt: now - 60_000, expiresAt: now + 4 * 3_600_000, revokedAt: null }] });
-        if (path === '/api/agent-mandates/registrations') return value.mandates === 'registrations-failed'
-            ? route.fulfill({ status: 503, json: { code: 'AGENT_REGISTRATION_UNAVAILABLE' } })
-            : route.fulfill({ json: value.mandates !== 'renewed' ? [] : [{ id: '00000000-0000-4000-8000-000000000002', name: 'Assistente sintetico',
-                lastRenewalAt: now - 60_000, revokedAt: null,
-                currentMandate: { provider: 'openai', allowsClinicalEgress: true, expiresAt: now + 4 * 3_600_000, revokedAt: null } }] });
+        if (path === '/api/agent-mandates/registrations') {
+            expect(new URL(route.request().url()).search).toBe('?view=permissions');
+            if (value.mandates.endsWith('failed')) return route.fulfill({ status: 503, json: { code: 'AGENT_REGISTRATION_UNAVAILABLE' } });
+            return route.fulfill({ json: value.mandates === 'none' ? [] : [{ operations: ['visita.apri'], provider: 'openai',
+                allowsClinicalEgress: true, expiresAt: now + 4 * 3_600_000, revokedAt: null }] });
+        }
         return route.fallback();
     });
 }
@@ -78,14 +76,14 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await openUnlockedDocument(page, '/settings/intelligenza');
         const surface = page.getByTestId('settings-intelligence-section');
         await expect(page.getByRole('heading', { level: 1, name: 'Intelligenza e riservatezza', exact: true })).toBeVisible();
-        await expect(surface.getByRole('heading', { level: 2, name: 'Esce qualche dato dal Mac?', exact: true })).toBeVisible();
+        await expect(surface.getByRole('heading', { level: 2, name: 'Quando possono uscire dati dal Mac?', exact: true })).toBeVisible();
         await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');
-        await expect(egress).toContainText('Backup ed esportazioni restano gesti espliciti');
+        await expect(egress).toContainText('Nessun invio abilitato dalle impostazioni lette.');
+        await expect(egress).toContainText('Qui vedi i permessi attuali');
         const who = page.getByTestId('intelligence-who-answer');
         await expect(who).toContainText('11 regole fisse');
-        await expect(who).toContainText('0 servizi esterni in uso');
+        await expect(who).toContainText('0 canali esterni autorizzati');
 
         const table = page.getByTestId('intelligence-who-table');
         await expect(table.getByRole('switch')).toHaveCount(3);
@@ -95,8 +93,8 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await expect(page.getByTestId('intelligence-row-document_reading').getByRole('link', { name: 'Regola' })).toHaveAttribute('href', '/settings/ai/funzioni');
         await page.getByTestId('intelligence-fixed-rules').getByText('11 funzioni con regole fisse, sempre sul Mac', { exact: true }).click();
         await expect(page.getByTestId('intelligence-fixed-rules')).toContainText('Esportazione FHIR');
-        for (const href of ['/settings/ai/modelli', '/settings/ai/chatgpt', '/settings/agenti', '/settings/ai/funzioni']) {
-            await expect(surface.getByRole('region', { name: 'Dove si regola' }).locator(`a[href="${href}"]`)).toHaveCount(1);
+        for (const href of ['/settings/ai/modelli', '/settings/ai/chatgpt', '/settings/agenti#mandato-nuovo', '/settings/agenti#codex-ambulatorio', '/settings/ai/funzioni', '/settings/ai/provider-esterni']) {
+            await expect(surface.getByRole('region', { name: 'Dove lavorare' }).locator(`a[href="${href}"]`)).toHaveCount(1);
         }
         await capture(page, 'tutto-locale');
 
@@ -141,15 +139,15 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('Sì, in 3 casi che hai autorizzato.');
-        await expect(egress).toContainText('Sintesi dei documenti con ChatGPT');
-        await expect(egress).toContainText('Un assistente collegato');
+        await expect(egress).toContainText('Sì, in questi casi');
+        await expect(egress).toContainText('OpenAI con l’abbonamento ChatGPT');
+        await expect(egress).toContainText('Agenti per le visite');
         await expect(egress).toContainText('iPhone e iPad in rete locale');
-        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
-        await expect(egress.getByRole('link', { name: 'Revoca' })).toHaveAttribute('href', '/settings/agenti');
-        await expect(page.getByTestId('intelligence-who-answer')).toContainText('2 servizi esterni in uso');
+        await expect(egress).not.toContainText('Nessun invio abilitato');
+        await expect(egress.locator('a[href="/settings/agenti"]')).toHaveAttribute('href', '/settings/agenti');
+        await expect(page.getByTestId('intelligence-who-answer')).toContainText('2 canali esterni autorizzati');
         await expect(page.getByTestId('intelligence-row-document_synthesis')).toContainText('Solo se confermi l’invio');
-        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Sì, l’autorizzazione lo consente');
+        await expect(page.getByTestId('intelligence-row-agents')).toContainText('Secondo il mandato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await capture(page, 'uscite');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
@@ -166,15 +164,15 @@ test('Intelligenza: una lettura fallita dice «Non letto» e mai «No» finché 
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('Non letto.');
+        await expect(egress).toContainText('Verifica incompleta.');
         await expect(egress).toContainText('assistenti collegati, iPhone e iPad in rete locale');
-        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
+        await expect(egress).not.toContainText('Nessun invio abilitato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('Non letto');
-        await expect(page.getByTestId('intelligence-who-answer')).toContainText('Servizi esterni in uso: non letto');
+        await expect(page.getByTestId('intelligence-who-answer')).toContainText('Canali esterni: non letto');
         await capture(page, 'lettura-fallita');
         scenario.current = ALL_LOCAL;
         await egress.getByRole('button', { name: 'Rileggi', exact: true }).click();
-        await expect(egress).toContainText('No. Nessun dato dei pazienti esce da questo Mac.');
+        await expect(egress).toContainText('Nessun invio abilitato dalle impostazioni lette.');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
 });
@@ -189,16 +187,16 @@ test('Intelligenza: un assistente con il mandato rinnovato è un’uscita; senza
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('Sì, in un caso che hai autorizzato.');
-        await expect(egress).toContainText('Un assistente collegato');
-        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
+        await expect(egress).toContainText('Sì, in questi casi');
+        await expect(egress).toContainText('Agenti per le visite');
+        await expect(egress).not.toContainText('Nessun invio abilitato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
-        await expect(page.getByTestId('intelligence-who-answer')).toContainText('1 servizi esterni in uso');
+        await expect(page.getByTestId('intelligence-who-answer')).toContainText('1 canale esterno autorizzato');
         scenario.current = { ...ALL_LOCAL, mandates: 'registrations-failed' };
         await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();
-        await expect(egress).toContainText('Non letto.');
+        await expect(egress).toContainText('Verifica incompleta.');
         await expect(egress).toContainText('assistenti collegati');
-        await expect(egress).not.toContainText('Nessun dato dei pazienti esce');
+        await expect(egress).not.toContainText('Nessun invio abilitato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('Non letto');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
@@ -261,4 +259,38 @@ test('/settings/ai/funzioni rimanda in testa a Intelligenza e riservatezza', asy
     const link = page.getByTestId('functions-overview-link').getByRole('link', { name: 'Apri Intelligenza e riservatezza', exact: true });
     await expect(link).toHaveAttribute('href', '/settings/intelligenza');
     await expect(page.getByRole('heading', { name: 'Parametri avanzati', exact: true })).toBeVisible();
+});
+
+test('Intelligenza: preferenze disponibili durante la prova locale, richieste minime e scadenza senza ricaricare', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    const mock = await installFunctionsMocks(page, baseURL, 'configured');
+    await installReadings(page, { current: ALL_LOCAL });
+    const probe = Promise.withResolvers<void>();
+    const urls: string[] = [];
+    page.on('request', request => urls.push(new URL(request.url()).pathname));
+    await page.route('**/api/ai/fabric/observability', async route => {
+        await probe.promise;
+        await route.fallback();
+    });
+    let expiresAt = 0;
+    await page.route('**/api/agent-mandates/registrations?view=permissions', route => {
+        expiresAt ||= Date.now() + 2500;
+        return route.fulfill({ json: [{ operations: ['chat.claude'], provider: 'anthropic', allowsClinicalEgress: true, revokedAt: null, expiresAt }] });
+    });
+    try {
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        await openUnlockedDocument(page, '/settings/intelligenza');
+        await expect(page.getByRole('switch', { name: 'Quadro paziente', exact: true })).toBeEnabled();
+        await expect(page.getByTestId('intelligence-read-line')).toContainText('Lettura');
+        probe.resolve();
+        const egress = page.getByTestId('intelligence-egress-answer');
+        await expect(egress).toContainText('Claude Desktop');
+        await expect(egress).not.toContainText('Agenti per le visite');
+        await expect(egress).toContainText('Nessun invio abilitato');
+        expect(urls.filter(url => ['/api/system/function-status', '/api/agent-mandates', '/api/settings/ai/chatgpt/status'].includes(url))).toEqual([]);
+        expect(urls.filter(url => url === '/api/agent-mandates/registrations')).toHaveLength(2);
+        await page.locator('#dettagli-tecnici summary').first().click();
+        await expect.poll(() => urls.includes('/api/system/function-status')).toBe(true);
+        await capture(page, 'dettagli-tecnici');
+    } finally { probe.resolve(); await mock.close(); }
 });

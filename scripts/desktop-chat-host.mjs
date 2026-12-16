@@ -3,11 +3,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { request as httpRequest } from 'node:http';
-import { desktopCommand, startReceipt } from '../packages/aip/src/desktop-chat-channel.ts';
+import { desktopChannels, desktopOperations, desktopCommand, startReceipt } from '../packages/aip/src/desktop-chat-channel.ts';
 import { createAipOperationRpcHostV1 } from '../packages/aip/src/operation-rpc.ts';
 import { localUiArgumentsSchema, LOCAL_UI_RESULT } from '../packages/mcp/src/local-ui-contract.ts';
 import { desktopRpc } from '../packages/mcp/src/desktop-chat-ipc.ts';
-import { PROPOSAL_OPERATIONS } from '../packages/mcp/src/desktop-chat-proposal-tools.ts';
 import { agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing } from '../packages/agent-client/src/agent-link.ts';
 import { agentPrivateDirectory, defaultAgentCredentialDirectory, readAgentCredential, readAgentRegistration } from '../packages/agent-client/src/credentials.ts';
 import { createLocalUiRuntimeNavigator } from './local-ui-runtime.mjs';
@@ -69,16 +68,15 @@ function readLink(directory) {
 
 export async function runDesktopChat({ argv, fingerprint, child, childExecArgv, childCwd, navigation }) {
     const [mode, hostName, ...rest] = argv;
-    const host = hostName === 'claude_desktop' ? { host: hostName, provider: 'anthropic' }
-        : hostName === 'chatgpt_codex_local' ? { host: hostName, provider: 'openai' } : null;
-    if (Number(process.versions.node.split('.')[0]) !== 24 || !host || !/^[a-f0-9]{64}$/u.test(fingerprint)) throw new Error();
+    const target = desktopChannels.find(item => item.recipient.host === hostName);
+    if (Number(process.versions.node.split('.')[0]) !== 24 || !target || !/^[a-f0-9]{64}$/u.test(fingerprint)) throw new Error();
+    const host = target.recipient;
     const hostDirectory = path.join(process.env.MEDIFLOW_DESKTOP_CREDENTIALS || defaultAgentCredentialDirectory(), host.host);
     const directory = path.join(hostDirectory, fingerprint);
-    const scope = host.provider === 'openai' ? 'chat.codex' : 'chat.claude';
+    const required = desktopOperations(target);
     if (mode === 'collega' && rest.length === 1) {
         const origin = agentOrigin(rest[0]);
-        const pairing = await requestAgentPairing(directory, origin, host.provider === 'openai' ? 'Codex in ChatGPT' : 'Claude Desktop',
-            [scope, 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS]);
+        const pairing = await requestAgentPairing(directory, origin, target.label, required);
         replaceLink(hostDirectory, fingerprint, { agentRef: pairing.requestId, origin });
         process.stdout.write(JSON.stringify(pairing) + '\n');
         return;
@@ -100,7 +98,7 @@ export async function runDesktopChat({ argv, fingerprint, child, childExecArgv, 
             await completeAgentPairing(directory, link.agentRef, signal);
         }
         const { access, modelProvider, allowsClinicalEgress, operations } = await loadAgentVisitContext(directory, link.agentRef, signal, link.origin);
-        if (modelProvider !== host.provider || !allowsClinicalEgress || ![scope, ...PROPOSAL_OPERATIONS].every(operation => operations.includes(operation))) throw new Error();
+        if (modelProvider !== host.provider || !allowsClinicalEgress || !required.every(operation => operations.includes(operation))) throw new Error();
         return access;
     }
     async function execute(input, signal) {

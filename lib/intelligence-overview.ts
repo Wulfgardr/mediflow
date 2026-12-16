@@ -3,17 +3,28 @@ import type { FunctionModelId, FunctionModelPreferences } from './ai-providers/f
 import type { FabricStatusSnapshot } from './ai-providers/fabric/status';
 import type { AgentMandate } from './agent-mandate-contract';
 import type { NetworkOperatingMode } from './api/v1/types';
-import type { AccountState } from './chatgpt-account/account-contract';
+import { z } from 'zod';
+import { isAiLaneEnabledValue } from './ai-lane-kill-switch';
+import { validAgentOperations } from './agent-mandate-contract';
+import { desktopChannelFor, desktopChannels, type DesktopRecipient } from '../packages/aip/src/desktop-chat-channel';
+import { parseOrdinaryBrowserSettings } from './function-models/ordinary-browser';
 
 export type Reading<T> = Readonly<{ kind: 'read'; value: T }> | Readonly<{ kind: 'unread' }>;
 
-export type MandateSummary = Readonly<Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
+export type MandateSummary = Readonly<Pick<AgentMandate, 'provider' | 'operations' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
+export const SWITCHABLE = ['patient_insight', 'document_synthesis', 'smart_import'] as const;
+type Switchable = typeof SWITCHABLE[number];
+export type ChatGptFunctions = readonly Switchable[];
+export function readChatGptFunctions(value: unknown): ChatGptFunctions {
+    const settings = parseOrdinaryBrowserSettings(value);
+    return SWITCHABLE.filter(id => settings.enabled && isAiLaneEnabledValue(settings.lanes[id]));
+}
 
 export type IntelligenceReadings = Readonly<{
     fabric: Reading<FabricStatusSnapshot>;
     mandates: Reading<readonly MandateSummary[]>;
     network: Reading<NetworkOperatingMode>;
-    chatgpt: Reading<AccountState>;
+    chatgpt: Reading<ChatGptFunctions>;
     preferences: Reading<FunctionModelPreferences>;
     now: number;
 }>;
@@ -28,7 +39,7 @@ export const EGRESS_READING_LABELS: Readonly<Record<EgressReading, string>> = {
     chatgpt: 'ChatGPT',
 };
 
-export type EgressPathId = 'fabric' | 'chatgpt' | 'agents' | 'home_base';
+export type EgressPathId = DesktopRecipient['host'] | 'fabric' | 'chatgpt' | 'agents' | 'home_base';
 
 export type EgressPath = Readonly<{
     id: EgressPathId;
@@ -49,7 +60,7 @@ export type Executor = 'fixed_rules' | 'on_mac' | 'external' | 'unavailable';
 export type LeavesMac = Readonly<{ kind: 'no' | 'conditional' | 'unread' | 'not_applicable'; label: string }>;
 
 export type RowStatus =
-    | Readonly<{ kind: 'switch'; functionId: Exclude<FunctionModelId, 'treatment_reasoning'>; enabled: boolean }>
+    | Readonly<{ kind: 'switch'; functionId: Switchable; enabled: boolean }>
     | Readonly<{ kind: 'unread' }>
     | Readonly<{ kind: 'unavailable' }>
     | Readonly<{ kind: 'reading' }>
@@ -94,7 +105,7 @@ export const FIXED_RULE_LABELS: Readonly<Record<DeterministicCapabilityId, strin
     observation_range_classification: 'Classificazione dei valori osservati',
 };
 
-const SWITCH_TITLES: Readonly<Record<Exclude<FunctionModelId, 'treatment_reasoning'>, string>> = {
+const SWITCH_TITLES: Readonly<Record<Switchable, string>> = {
     patient_insight: 'Quadro paziente',
     document_synthesis: 'Sintesi dei documenti',
     smart_import: 'Importazione assistita',
@@ -133,19 +144,25 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
         id: 'fabric', label: 'Registro delle funzioni', when: 'Una funzione dichiara un’uscita verso un servizio esterno.',
         href: '#dettagli-tecnici', action: 'Vedi i dettagli', expiresAt: null,
     });
-    if (read(readings.chatgpt) === 'connected') paths.push({
-        id: 'chatgpt', label: 'Sintesi dei documenti con ChatGPT', when: 'Solo dopo che confermi il singolo invio.',
-        href: '/settings/ai/chatgpt', action: 'Gestisci', expiresAt: null,
+    const remote = read(readings.chatgpt);
+    if (remote?.length) paths.push({
+        id: 'chatgpt', label: 'OpenAI con l’abbonamento ChatGPT',
+        when: remote.map(id => SWITCH_TITLES[id]).join(', ') + '. Scegli OpenAI nella funzione e confermi il testo da inviare.',
+        href: '/settings/ai/chatgpt', action: 'Vedi l’account', expiresAt: null,
     });
-    const mandates = read(readings.mandates);
-    if (mandates) {
-        const sending = activeMandates(mandates, readings.now).filter(mandate => mandate.allowsClinicalEgress);
-        if (sending.length) paths.push({
-            id: 'agents', label: sending.length === 1 ? 'Un assistente collegato' : `${sending.length} assistenti collegati`,
-            when: 'L’autorizzazione attiva consente l’invio di documenti e trascrizioni.',
-            href: '/settings/agenti', action: 'Revoca', expiresAt: latestExpiry(sending),
+    const sending = activeMandates(read(readings.mandates) ?? [], readings.now).filter(grant => grant.allowsClinicalEgress);
+    for (const app of desktopChannels) {
+        const permissions = sending.filter(grant => grant.operations.includes(app.scope));
+        if (permissions.length) paths.push({
+            id: app.recipient.host, label: app.label, when: 'Solo i dati che confermi nell’anteprima della singola richiesta. Audio e PDF restano sul Mac.',
+            href: '/settings/agenti#mandati', action: 'Vedi i mandati', expiresAt: latestExpiry(permissions),
         });
     }
+    const agents = sending.filter(grant => !desktopChannelFor(grant.operations));
+    if (agents.length) paths.push({
+        id: 'agents', label: 'Agenti per le visite', when: 'Il mandato consente il passaggio dei dati per le sole operazioni autorizzate.',
+        href: '/settings/agenti', action: 'Gestisci', expiresAt: latestExpiry(agents),
+    });
     if (read(readings.network) === 'network-home-base') paths.push({
         id: 'home_base', label: 'iPhone e iPad in rete locale', when: 'I dispositivi collegati leggono l’archivio di questo Mac.',
         href: '/settings', action: 'Gestisci', expiresAt: null,
@@ -161,7 +178,7 @@ export function deriveEgressAnswer(readings: IntelligenceReadings): EgressAnswer
     return { kind: 'no', paths: [] };
 }
 
-function switchStatus(preferences: FunctionModelPreferences | null, id: Exclude<FunctionModelId, 'treatment_reasoning'>): RowStatus {
+function switchStatus(preferences: FunctionModelPreferences | null, id: Switchable): RowStatus {
     const row = preferences?.functions.find(entry => entry.id === id);
     return row ? { kind: 'switch', functionId: id, enabled: row.enabled } : { kind: 'unread' };
 }
@@ -172,21 +189,14 @@ function localModelLabel(preferences: FunctionModelPreferences | null, id: Funct
     return row.options.find(option => option.modelOptionId === row.defaultModelOptionId)?.label ?? null;
 }
 
-function synthesisLeavesMac(fabric: FabricStatusSnapshot | null, chatgpt: Reading<AccountState>): LeavesMac {
-    const local = capabilityLeavesMac(fabric, 'document_synthesis');
-    if (local.kind !== 'no') return local;
-    if (chatgpt.kind !== 'read') return UNREAD;
-    return chatgpt.value === 'connected' ? { kind: 'conditional', label: 'Solo se confermi l’invio' } : NO;
-}
-
 function agentsRow(readings: IntelligenceReadings): OverviewRow {
-    const base = { id: 'agents', title: 'Assistenti collegati', executor: 'external', who: 'Servizio esterno', whoDetail: 'con autorizzazione a tempo' } as const;
+    const base = { id: 'agents', title: 'Assistenti collegati', executor: 'external', who: 'Chat e agenti', whoDetail: 'con mandato a tempo' } as const;
     const mandates = read(readings.mandates);
     if (!mandates) return { ...base, leaves: UNREAD, status: { kind: 'unread' } };
     const active = activeMandates(mandates, readings.now);
     const status: RowStatus = { kind: 'mandates', active: active.length, latestExpiry: latestExpiry(active) };
     if (!active.length) return { ...base, leaves: { kind: 'no', label: 'No, nessuna autorizzazione attiva' }, status };
-    if (active.some(mandate => mandate.allowsClinicalEgress)) return { ...base, leaves: { kind: 'conditional', label: 'Sì, l’autorizzazione lo consente' }, status };
+    if (active.some(mandate => mandate.allowsClinicalEgress)) return { ...base, leaves: { kind: 'conditional', label: 'Secondo il mandato' }, status };
     return { ...base, leaves: { kind: 'no', label: 'No, l’autorizzazione non consente invii' }, status };
 }
 
@@ -194,14 +204,18 @@ export function deriveIntelligenceOverview(readings: IntelligenceReadings): Inte
     const fabric = read(readings.fabric);
     const preferences = read(readings.preferences);
     const chatgpt = read(readings.chatgpt);
-    const generative = (id: Exclude<FunctionModelId, 'treatment_reasoning'>, leaves: LeavesMac, whoDetail: string | null): OverviewRow => ({
-        id, title: SWITCH_TITLES[id], executor: 'on_mac', who: 'Modello sul Mac', whoDetail, leaves, status: switchStatus(preferences, id),
-    });
-    const synthesisDetail = chatgpt === 'connected' ? 'oppure ChatGPT, se lo scegli' : localModelLabel(preferences, 'document_synthesis');
+    const generative = (id: Switchable): OverviewRow => {
+        const local = capabilityLeavesMac(fabric, id);
+        const remote = chatgpt?.includes(id);
+        return {
+            id, title: SWITCH_TITLES[id], executor: 'on_mac', who: 'Modello sul Mac',
+            whoDetail: remote ? 'oppure ChatGPT, se lo scegli' : localModelLabel(preferences, id),
+            leaves: remote ? { kind: 'conditional', label: 'Solo se confermi l’invio' } : chatgpt ? local : UNREAD,
+            status: switchStatus(preferences, id),
+        };
+    };
     const rows: OverviewRow[] = [
-        generative('patient_insight', capabilityLeavesMac(fabric, 'patient_insight'), localModelLabel(preferences, 'patient_insight')),
-        generative('document_synthesis', synthesisLeavesMac(fabric, readings.chatgpt), synthesisDetail),
-        generative('smart_import', capabilityLeavesMac(fabric, 'smart_import'), localModelLabel(preferences, 'smart_import')),
+        ...SWITCHABLE.map(generative),
         {
             id: 'treatment_reasoning', title: 'Ragionamento terapeutico', executor: 'unavailable', who: 'Non disponibile in questa versione',
             whoDetail: null, leaves: { kind: 'not_applicable', label: '' }, status: { kind: 'unavailable' },
@@ -213,56 +227,31 @@ export function deriveIntelligenceOverview(readings: IntelligenceReadings): Inte
         agentsRow(readings),
     ];
     const deterministic = fabric?.capabilities.filter(capability => capability.class === 'deterministic') ?? null;
-    const mandates = read(readings.mandates);
-    const external = chatgpt === null || mandates === null ? null
-        : (chatgpt === 'connected' ? 1 : 0) + (activeMandates(mandates, readings.now).some(mandate => mandate.provider !== 'local') ? 1 : 0);
+    const egress = deriveEgressAnswer(readings);
     return {
-        egress: deriveEgressAnswer(readings),
+        egress,
         counts: {
             fixedRules: deterministic?.length ?? null,
             onMac: rows.filter(row => row.executor === 'on_mac').length,
-            external,
+            external: egress.kind === 'unread' ? null : egress.paths.filter(path => path.id !== 'home_base').length,
         },
         rows,
         fixedRules: deterministic?.map(capability => FIXED_RULE_LABELS[capability.id as DeterministicCapabilityId] ?? capability.id) ?? null,
     };
 }
 
-const MANDATE_PROVIDERS: readonly MandateSummary['provider'][] = ['openai', 'anthropic', 'local'];
-
-function parseMandateSummary(entry: unknown): MandateSummary {
-    if (!entry || typeof entry !== 'object') throw new Error('invalid_mandates');
-    const { provider, allowsClinicalEgress, expiresAt, revokedAt } = entry as Record<string, unknown>;
-    if (!MANDATE_PROVIDERS.includes(provider as MandateSummary['provider']) || typeof allowsClinicalEgress !== 'boolean'
-        || !Number.isSafeInteger(expiresAt) || !(revokedAt === null || Number.isSafeInteger(revokedAt))) throw new Error('invalid_mandates');
-    return { provider: provider as MandateSummary['provider'], allowsClinicalEgress, expiresAt: expiresAt as number, revokedAt: revokedAt as number | null };
-}
-
-function parseMandateSummaries(value: unknown): readonly MandateSummary[] {
-    if (!Array.isArray(value)) throw new Error('invalid_mandates');
-    return value.map(parseMandateSummary);
-}
-
-function parseRegisteredAgentMandates(value: unknown): readonly MandateSummary[] {
-    if (!Array.isArray(value)) throw new Error('invalid_registrations');
-    return value.flatMap(entry => {
-        if (!entry || typeof entry !== 'object') throw new Error('invalid_registrations');
-        const { revokedAt, currentMandate } = entry as Record<string, unknown>;
-        if (!(revokedAt === null || Number.isSafeInteger(revokedAt)) || currentMandate === undefined) throw new Error('invalid_registrations');
-        return revokedAt === null && currentMandate !== null ? [parseMandateSummary(currentMandate)] : [];
-    });
-}
+const grants = z.array(z.strictObject({
+    provider: z.enum(['local', 'openai', 'anthropic']), operations: z.custom<AgentMandate['operations']>(validAgentOperations),
+    allowsClinicalEgress: z.boolean(), expiresAt: z.int().positive(), revokedAt: z.null(),
+}));
+const network = z.object({ session: z.object({ operatingMode: z.enum(['local-only', 'network-home-base']) }) });
 
 export async function readSendingAuthorizations(read: (url: string) => Promise<unknown>): Promise<readonly MandateSummary[]> {
-    const [oneOff, registered] = await Promise.all([read('/api/agent-mandates'), read('/api/agent-mandates/registrations')]);
-    return [...parseMandateSummaries(oneOff), ...parseRegisteredAgentMandates(registered)];
+    return grants.parse(await read('/api/agent-mandates/registrations?view=permissions'));
 }
 
 export function parseNetworkOperatingMode(value: unknown): NetworkOperatingMode {
-    const session = value && typeof value === 'object' ? (value as { session?: unknown }).session : null;
-    const mode = session && typeof session === 'object' ? (session as { operatingMode?: unknown }).operatingMode : null;
-    if (mode !== 'local-only' && mode !== 'network-home-base') throw new Error('invalid_network_overview');
-    return mode;
+    return network.parse(value).session.operatingMode;
 }
 
 export function pendingSwitches(current: FunctionModelPreferences | null, proposed: FunctionModelPreferences | null): ReadonlyMap<FunctionModelId, boolean> {

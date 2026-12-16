@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { proposalArguments, proposalReceipt, type DesktopCommand } from '../../aip/src/desktop-chat-channel.ts';
 
-export const PROPOSAL_OPERATIONS = ['visita.proponi.terapia', 'visita.proponi.controllo', 'visita.proponi.diagnosi'] as const;
+export { PROPOSAL_OPERATIONS } from '../../aip/src/desktop-chat-channel.ts';
 type Call = (command: Extract<DesktopCommand, { tool: 'propose' }>, signal: AbortSignal) => Promise<unknown>;
 type Reply = { content: { type: 'text'; text: string }[]; isError?: boolean };
 

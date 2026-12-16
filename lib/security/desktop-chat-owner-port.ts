@@ -9,7 +9,7 @@ import type { CatalogLabel } from '../desktop-chat/proposal-intake';
 import { readDesktopSection, type WebSource } from '../desktop-chat/read-sections';
 import { readVoiceSource } from '../desktop-chat/voice-release';
 import { type CatalogContains, type DesktopRecipient, type DesktopSelection, type ReleaseRequest, type VisitSegment } from '../desktop-chat/release-contract';
-import type { DesktopCommand } from '../../packages/aip/src/desktop-chat-channel';
+import { DESKTOP_CHANNELS, type DesktopCommand } from '../../packages/aip/src/desktop-chat-channel';
 import type { WebSessionProjection } from './web-auth-lifecycle-owner-adapter';
 import { desktopDenied } from './desktop-chat-agent-http';
 
@@ -46,14 +46,11 @@ function releaseReceipt(database: Database.Database, principal: AgentPrincipal, 
             entry.host.provider, JSON.stringify({ flags: ['desktop_chat_release', 'host:' + entry.host.host, 'operation:' + entry.operation] }),
             Math.floor(time / 1000));
 }
-function desktopAgentOperation(host: DesktopRecipient) {
-    return host.host === 'claude_desktop' ? 'chat.claude' as const : 'chat.codex' as const;
-}
 
 export function desktopAgentCall(database: Database.Database, principal: AgentPrincipal, host: DesktopRecipient,
     channel: string, command: DesktopCommand, permitted: () => boolean, disconnected: AbortSignal) {
     if (!database.inTransaction || !principal.allowsClinicalEgress || principal.modelProvider !== host.provider
-        || !principal.operations.includes(desktopAgentOperation(host))) return denied();
+        || !principal.operations.includes(DESKTOP_CHANNELS[host.host].scope)) return denied();
     if (command.tool === 'start') {
         for (const [id, entry] of entries) if (performance.now() >= entry.expires) forget(id);
         if (entries.size >= 64) return denied();
