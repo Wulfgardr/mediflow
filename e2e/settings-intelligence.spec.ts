@@ -85,6 +85,15 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await expect(who).toContainText('11 regole fisse');
         await expect(who).toContainText('0 canali esterni autorizzati');
 
+        const shortcuts = surface.getByRole('navigation', { name: 'Configura i canali' });
+        const links = shortcuts.getByRole('link');
+        await expect(links).toHaveCount(4);
+        const firstLink = await links.nth(0).boundingBox();
+        const secondLink = await links.nth(1).boundingBox();
+        expect(firstLink!.height).toBeGreaterThanOrEqual(44);
+        expect(firstLink!.y).toBe(secondLink!.y);
+        await expect(links.nth(0)).toHaveAttribute('href', '#dettatura');
+        await expect(links.nth(1)).toHaveAttribute('href', '/settings/agenti#mandato-nuovo');
         const table = page.getByTestId('intelligence-who-table');
         await expect(table.getByRole('switch')).toHaveCount(3);
         const treatment = page.getByTestId('intelligence-row-treatment_reasoning');
@@ -100,6 +109,7 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         await expect(voice).toContainText('Per installare il modello');
         await expect(voice).toContainText('Trascrivi un file');
         await expect(voice.getByRole('link', { name: 'Registra o trascrivi una prima visita' })).toHaveAttribute('href', '/patients/new#registrazione');
+        await expect(voice.getByRole('link', { name: 'Cerca un paziente' })).toHaveAttribute('href', '/?area=incarico#ricerca-pazienti');
         await expect(voice.getByRole('button')).toHaveCount(0);
         await page.route('**/api/local-voice/model', route => route.fulfill({ json: { phase: 'done', received: 100, total: 100, reason: null } }));
         await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();
@@ -355,4 +365,13 @@ test('Intelligenza: la pagina legge le autorizzazioni e i canali OpenAI del serv
     await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
     await expect(page.getByTestId('intelligence-egress-answer')).toContainText('Nessun invio abilitato');
     await capture(page, 'installazione-pulita');
+    await page.setViewportSize({ width: 390, height: 840 });
+    const quick = page.getByRole('navigation', { name: 'Configura i canali' });
+    await quick.getByRole('link', { name: 'Registra o trascrivi una visita' }).click();
+    const voice = page.getByRole('region', { name: 'Dettatura', exact: true });
+    await expect(voice).toBeInViewport();
+    await expect(voice.getByRole('link', { name: 'Cerca un paziente' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await voice.getByRole('link', { name: 'Cerca un paziente' }).click();
+    await expect(page.locator('#ricerca-pazienti')).toBeFocused();
 });

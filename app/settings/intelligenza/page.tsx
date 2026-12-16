@@ -197,13 +197,13 @@ function IntelligenceSettings() {
                     {!readings.loading ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
                     {local?.state === 'offline' ? <p role="status">{local.reason === 'target_invalid' ? 'Verifica l’indirizzo di Ollama.' : 'Ollama non risponde.'} <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
                     {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
-                    <nav className={styles.shortcuts} aria-label="Configura i canali">
-                        <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
-                        <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
-                        <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
-                        <a href="#canali">Tutte le impostazioni dei modelli</a>
-                    </nav>
                 </section>
+                <nav className={`${lume.island} ${styles.shortcuts}`} aria-label="Configura i canali">
+                    <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
+                    <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
+                    <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
+                    <a href="#canali">Tutte le impostazioni dei modelli</a>
+                </nav>
             </div>
 
             <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
@@ -231,7 +231,10 @@ function IntelligenceSettings() {
                 {voiceModel.state.reason === 'launcher' ? <p>Per installare il modello, apri MediFlow sul Mac che ospita l’archivio.</p>
                     : <LocalVoiceModelInstallView {...voiceModel} />}
                 <p>Per un paziente già in scheda scegli «Registra la visita». Se hai già l’audio, scegli «Trascrivi un file». MediFlow lo elabora sul Mac.</p>
-                <SettingsSectionLink href="/patients/new#registrazione">Registra o trascrivi una prima visita</SettingsSectionLink>
+                <div className={styles.voiceActions}>
+                    <SettingsSectionLink className="mf-button-text" href="/patients/new#registrazione">Registra o trascrivi una prima visita</SettingsSectionLink>
+                    <SettingsSectionLink className="mf-button-text" href="/?area=incarico#ricerca-pazienti">Cerca un paziente</SettingsSectionLink>
+                </div>
             </section> : null}
 
             <section className={lume.island} id="canali" aria-labelledby="intelligence-places-title">

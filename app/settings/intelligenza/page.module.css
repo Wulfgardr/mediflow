@@ -11,7 +11,12 @@
 .answer[data-answer='yes'] .mark, .answer[data-answer='unread'] .mark { color: var(--lume-signal-warning); }
 .answerCard ul { display: grid; gap: 10px; margin: 0; padding-left: 0; list-style: none; font: var(--type-body); color: var(--lume-ink-secondary); }
 .answerCard ul a { color: var(--lume-ink); text-decoration: underline; text-underline-offset: 2px; }
-.shortcuts { display: grid; border-top: 1px solid var(--lume-rule); }
+.answers .shortcuts {
+    display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--settings-space-island); padding-block: 4px;
+}
+.voiceActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.voiceActions a { min-height: 44px; }
 .shortcuts a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; font: var(--type-body); color: var(--lume-ink-fresh); }
 .shortcuts a::after { content: '→'; }
 .shortcuts a:hover { text-decoration: underline; }
@@ -89,7 +94,7 @@
 .technicalBody { display: grid; gap: 10px; min-width: 0; }
 
 @media (max-width: 720px) {
-    .answers { grid-template-columns: minmax(0, 1fr); }
+    .answers, .answers .shortcuts { grid-template-columns: minmax(0, 1fr); }
     .table thead { display: none; }
     .table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; border-top: 1px solid var(--lume-rule); }
     .table tbody tr:first-child { border-top: 0; }
