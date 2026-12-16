@@ -34,3 +34,10 @@ test('preferences store names and effort only, not transient options, sessions o
     assert.throws(()=>parseOrdinaryStoredSettings(JSON.stringify({...valid,retention:'zero'})));
     assert.throws(()=>parseOrdinaryStoredSettings(JSON.stringify({...valid,preferences:{...valid.preferences,patient_insight:{...valid.preferences.patient_insight,optionId:'ephemeral'}}})));
 });
+
+test('le preferenze salvate sul Mac non convertono valori compositi in nomi o livelli di ragionamento', () => {
+    const config = parseOrdinaryStoredSettings();
+    for (const item of [{ use: ['local'], model: null, effort: null }, { use: 'chatgpt_subscription', model: 'm', effort: ['medium'] }]) {
+        assert.throws(() => parseOrdinaryStoredSettings(JSON.stringify({ ...config, preferences: { ...config.preferences, patient_insight: item } })));
+    }
+});

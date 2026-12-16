@@ -112,7 +112,7 @@ const SWITCH_TITLES: Readonly<Record<Switchable, string>> = {
 };
 
 const UNREAD: LeavesMac = { kind: 'unread', label: 'Non letto' };
-const NO: LeavesMac = { kind: 'no', label: 'No' };
+const NO: LeavesMac = { kind: 'no', label: 'Resta sul Mac' };
 
 function read<T>(reading: Reading<T>): T | null {
     return reading.kind === 'read' ? reading.value : null;
@@ -161,11 +161,11 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
     const agents = sending.filter(grant => !desktopChannelFor(grant.operations));
     if (agents.length) paths.push({
         id: 'agents', label: 'Agenti per le visite', when: 'Il mandato consente il passaggio dei dati per le sole operazioni autorizzate.',
-        href: '/settings/agenti', action: 'Gestisci', expiresAt: latestExpiry(agents),
+        href: '/settings/agenti', action: 'Gestisci gli agenti', expiresAt: latestExpiry(agents),
     });
     if (read(readings.network) === 'network-home-base') paths.push({
         id: 'home_base', label: 'iPhone e iPad in rete locale', when: 'I dispositivi collegati leggono l’archivio di questo Mac.',
-        href: '/settings', action: 'Gestisci', expiresAt: null,
+        href: '/settings', action: 'Gestisci la rete', expiresAt: null,
     });
     return paths;
 }

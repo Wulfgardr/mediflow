@@ -1,7 +1,8 @@
 import { expect, test } from './fixtures/isolated-runtime';
 import Database from 'better-sqlite3';
+import { unzipSync } from 'fflate';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
@@ -28,7 +29,7 @@ window.addEventListener('message', async event => {
 });
 </script></body></html>`;
 
-test('the installed package pairs, renders the ui:// card and deposits from it; a revoked release empties the card', async ({ page, context, isolatedRuntime }, info) => {
+for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test(recipient + ' pairs, renders the ui:// card and deposits from it; a revoked release empties the card', async ({ page, context, isolatedRuntime }, info) => {
     test.setTimeout(240000);
     const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'mediflow-desktop-package-')));
     const data = realpathSync(isolatedRuntime.dataDirectory);
@@ -38,17 +39,29 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
         process.stdout.write(JSON.stringify(await packageDesktopChat(${JSON.stringify(path.join(work, 'delivery'))}, ${JSON.stringify(data)}, { admit: () => ${JSON.stringify(revision)} })));
     `])).stdout);
     const installed = path.join(work, 'installed');
-    cpSync(path.join(delivered.codexMarketplace, 'plugins/mediflow-desktop'), installed, { recursive: true });
+    const claude = recipient === 'claude_desktop';
+    if (claude) {
+        for (const [name, bytes] of Object.entries(unzipSync(readFileSync(delivered.mcpb)))) {
+            const target = path.resolve(installed, name);
+            expect(target.startsWith(installed + path.sep)).toBe(true);
+            mkdirSync(path.dirname(target), { recursive: true });
+            writeFileSync(target, bytes, { flag: 'wx' });
+        }
+    } else cpSync(path.join(delivered.codexMarketplace, 'plugins/mediflow-desktop'), installed, { recursive: true });
     const roster = () => readdirSync(installed, { recursive: true }).map(String).sort();
     const shipped = roster();
     const verify = async () => JSON.parse((await run(process.execPath, [packager, 'verifica', installed])).stdout);
     expect(await verify()).toEqual({ version: delivered.version, revision, fingerprint: delivered.fingerprint });
-    const server = JSON.parse(readFileSync(path.join(installed, '.mcp.json'), 'utf8')).mcpServers['mediflow-desktop'];
-    const launcher = path.join(installed, server.command);
+    const manifest = JSON.parse(readFileSync(path.join(installed, claude ? 'manifest.json' : '.mcp.json'), 'utf8'));
+    const server = claude ? manifest.server.mcp_config : manifest.mcpServers['mediflow-desktop'];
+    const launcher = claude ? server.command : path.join(installed, server.command);
+    const argv = server.args.map((arg: string) => arg.replace('${__dirname}', installed));
+    expect(argv.slice(-2)).toEqual(['stdio', recipient]);
+    const prefix = argv.slice(0, -2);
     const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: path.join(work, 'credentials') };
 
-    await createSyntheticAgentMandate(page, 'pin', false, true);
-    const pairing = JSON.parse((await run(launcher, ['collega', 'chatgpt_codex_local', isolatedRuntime.url], { env })).stdout);
+    await createSyntheticAgentMandate(page, 'pin', false, claude ? 'claude' : true);
+    const pairing = JSON.parse((await run(launcher, [...prefix, 'collega', recipient, isolatedRuntime.url], { env })).stdout);
     await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
     await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
     const id = await page.evaluate(async () => {
@@ -62,19 +75,23 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
     const cassettes = () => database.prepare('SELECT COUNT(*) FROM agent_cassettes').pluck().get();
     const chart = () => JSON.stringify(['entries', 'therapies', 'checkups', 'observations'].map(table => database.prepare(`SELECT * FROM ${table} WHERE patient_id=?`).all(id)));
 
-    const child = spawn(launcher, server.args, { env });
+    const launchAt = performance.now();
+    const child = spawn(launcher, argv, { env });
+    const metrics: Array<{ method: string; ms: number; bytes: number }> = [];
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const exited = new Promise<void>(resolve => child.once('close', () => resolve()));
     const wire: string[] = [], stderr: string[] = [];
     child.stderr.on('data', chunk => stderr.push(String(chunk)));
     let sequence = 0;
     async function send(method: string, params: object) {
+        const at = performance.now();
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method, params }) + '\n');
         const reply = await lines.next();
         expect(reply.done, stderr.join('')).toBe(false);
         wire.push(reply.value!);
         const frame = JSON.parse(reply.value!);
         expect(frame.id).toBe(sequence);
+        metrics.push({ method: (params as { name?: string }).name ?? method, ms: performance.now() - (sequence === 1 ? launchAt : at), bytes: Buffer.byteLength(reply.value!) });
         return frame.result;
     }
     const call = (name: string, args: object) => send('tools/call', { name, arguments: args });
@@ -90,6 +107,10 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
         return params.name === 'mediflow_apri' ? { content: [{ type: 'text', text: 'continue_in_mediflow' }] } : call(params.name, params.arguments);
     });
     await host.setContent(HOST_PAGE);
+    if (claude) {
+        await host.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+        await host.locator('#card').evaluate(node => { node.style.width = '320px'; node.style.height = '620px'; });
+    }
     const card = host.frameLocator('#card');
     const heading = card.getByRole('heading', { level: 1 });
     const status = card.getByRole('status');
@@ -104,6 +125,7 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
         await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
         await dialog.getByRole('checkbox', { name: /131 mm/ }).check();
         await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
+        await expect(dialog).toContainText(claude ? 'Claude Desktop' : 'Codex in ChatGPT');
         const shown = await dialog.locator('pre').textContent();
         await dialog.getByRole('button', { name: 'Autorizza questi dati' }).click();
         await expect(dialog.getByRole('status')).toContainText('codice di consegna');
@@ -130,6 +152,7 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
             await deliver('ui/notifications/tool-input', { arguments: args });
             const result = await call(name, args);
             await deliver('ui/notifications/tool-result', result);
+            await expect.poll(() => card.locator('body').evaluate(body => body.scrollWidth - body.clientWidth)).toBeLessThanOrEqual(1);
             return result;
         }
         const segments = [{ kind: 'candidate', dayOffset: 0, value: { kind: 'measurement', loinc: '8480-6', unit: 'mm[Hg]', value: 131 } }, { kind: 'phone_call' }];
@@ -217,5 +240,6 @@ test('the installed package pairs, renders the ui:// card and deposits from it; 
         expect(stderr).toEqual([]);
         expect((await fetch(isolatedRuntime.url + '/api/auth/check')).status).toBe(200);
         expect(cassettes()).toBe(1);
+        writeFileSync(info.outputPath('misure.json'), JSON.stringify(metrics));
     } finally { database.close(); child.stdin.end(); await exited; rmSync(work, { recursive: true, force: true }); }
 });
