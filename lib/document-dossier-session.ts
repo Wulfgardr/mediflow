@@ -308,6 +308,7 @@ export async function buildDossierInventory(
         assertLive(signal, isCurrent);
         const sha256 = await ports.sha256(bytes);
         const classification = classifyDossierSource({ name: file.name, size: bytes.byteLength, declaredType: file.type, head: bytes.subarray(0, 16) });
+        const declaredClass = file.origin === 'visit-transcript' ? 'visit_transcript' : file.hints?.classification;
         const hinted = file.hints ? { categoryLabel: file.hints.categoryLabel } : {};
         if (imported.has(sha256)) {
             bytes.fill(0);
@@ -315,7 +316,7 @@ export async function buildDossierInventory(
             sources.push({ key, group: groupKeyOf(file.relativePath), relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
                 classification, extraction: { state: 'not_extracted', reason: classification.kind }, text: null, taxCodes: [], patientNames: [],
                 documentDate: named ? { value: named.date, source: named.source } : null,
-                facts: [], classificationResult: file.hints?.classification ?? 'unknown', ...hinted, status: 'already_imported', file });
+                facts: [], classificationResult: declaredClass ?? 'unknown', ...hinted, status: 'already_imported', file });
             options.onProgress?.(index + 1, files.length);
             continue;
         }
@@ -363,8 +364,8 @@ export async function buildDossierInventory(
         const hasPrescriptionRows = prescription?.status === 'recognized';
         const candidates = !hasPrescriptionRows && !cdaBlocked && text && units.length
             ? extractDossierCandidates({ fileName: file.name, text, units, documentDate: date?.date ?? null, exemptionCodes,
-                classification: file.hints?.classification })
-            : { facts: [], classification: file.hints?.classification ?? 'unknown' };
+                classification: declaredClass })
+            : { facts: [], classification: declaredClass ?? 'unknown' };
         const match = duplicateOf || cdaBlocked || hasPrescriptionRows ? undefined : preparedSources.get(sha256);
         let facts = candidates.facts;
         let prepared: DossierDraftSource['prepared'];

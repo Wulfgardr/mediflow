@@ -277,11 +277,14 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
         if (new URL(request.url()).pathname === '/api/patients/document-create') staged.push(request.method());
     });
     await create.getByRole('button', { name: 'Nuova prima visita' }).click();
-    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
-    await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
-    await recorder.getByLabel('Data della visita', { exact: true }).fill('2025-03-04');
-    await recorder.getByTestId('local-voice-take').click();
-    await expect(group.getByTestId('dossier-patient-match')).toBeVisible({ timeout: 30_000 });
+    const importVisit = async (date: string) => {
+        await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+        await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
+        await recorder.getByLabel('Data della visita', { exact: true }).fill(date);
+        await recorder.getByTestId('local-voice-take').click();
+        await expect(group.getByTestId('dossier-patient-match')).toBeVisible({ timeout: 30_000 });
+    };
+    await importVisit('2025-03-04');
     await expect(group.getByTestId('dossier-patient-match')).toContainText('Scheda di destinazione');
     await expect(group.getByTestId('dossier-patient-match')).toContainText(taxCode);
     await expect(group.getByTestId('patient-document-create')).toHaveCount(0);
@@ -297,11 +300,35 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await group.getByRole('checkbox', { name: /trascrizione appartiene/u }).check();
     await attach.click();
     await expect(group.getByTestId('dossier-acquire-outcome')).toContainText('Trascrizione allegata', { timeout: 30_000 });
+    await expect(page.getByText('Rivedi i dati clinici', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('dossier-import')).not.toContainText('Referto specialistico');
+    await expect(page.getByTestId('dossier-import')).not.toContainText('Verifica a chi appartiene la trascrizione');
+    await expect(group.getByTestId('dossier-identity')).toHaveCount(0);
+    await expect(group.getByTestId('dossier-patient-match')).toContainText(`${String(birth.day).padStart(2, '0')}/${String(birth.month).padStart(2, '0')}/${year}`);
     await expect(group.getByRole('link', { name: 'Apri la scheda' })).toHaveAttribute('href', patientRef!);
     await expect(attach).toHaveCount(0);
     expect(await attachments()).toBe(2);
     expect(staged).toEqual([]);
+    const documents = page.getByTestId('dossier-document');
+    await expect(documents).toHaveCount(1);
+    await expect(documents.getByRole('heading').first()).toContainText('Trascrizione della visita');
     await capture(info, page, '10-prima-visita-allegata.png');
+    await page.getByRole('button', { name: 'Nuova prima visita' }).click();
+    await importVisit('2025-03-04');
+    await expect(group.getByTestId('dossier-known')).toContainText('già presente');
+    await expect(attach).toHaveCount(0);
+    expect(await attachments()).toBe(2);
+    await page.getByRole('button', { name: 'Nuova prima visita' }).click();
+    await importVisit('2025-03-05');
+    await group.getByRole('checkbox', { name: /trascrizione appartiene/u }).check();
+    await attach.click();
+    await expect(group.getByTestId('dossier-acquire-outcome')).toContainText('Trascrizione allegata', { timeout: 30_000 });
+    await expect(documents).toHaveCount(1);
+    await expect(documents).toContainText('prima-visita-2025-03-05.pdf');
+    await expect(documents).not.toContainText('prima-visita-2025-03-04.pdf');
+    await expect(page.getByTestId('dossier-bulk-panel')).toHaveCount(0);
+    expect(await attachments()).toBe(3);
+    expect(staged).toEqual([]);
 });
 
 test('servizio assente o modello mancante: la pagina lo dice e non offre di registrare', async ({ page }, info) => {
