@@ -94,7 +94,10 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     }
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
-    if (!values.startDate && (!values.reportSource || !values.reportedOn || values.status !== 'active' || values.endDate)) {
+    if (values.status === 'unverified' && (values.endDate || values.reportedOn || values.reportSource)) {
+        return { status: 400, value: { error: 'Verifica i dati di assunzione.' } };
+    }
+    if (!values.startDate && values.status !== 'unverified' && (!values.reportSource || !values.reportedOn || values.status !== 'active' || values.endDate)) {
         return { status: 400, value: { error: 'Per una terapia in corso senza inizio indica la fonte e la data del riscontro.' } };
     }
     const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate, values.reportedOn);
@@ -107,7 +110,7 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
         subjectType: 'therapy', subjectRef: input.therapyId,
         sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
         redactedMetadata: { changedFields: values === input.values || input.changedFields.includes('endDate')
-            ? input.changedFields : [...input.changedFields, 'endDate'], resourceVersion: 1,
+            ? [...input.changedFields] : [...input.changedFields, 'endDate'], resourceVersion: 1,
             flags: input.mode === 'network' && values !== input.values
                 ? [...input.audit.flags, GENERATED_END_DATE] : input.audit.flags },
     });
@@ -133,21 +136,34 @@ export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdate
     if (existing.version !== input.expectedVersion) return { status: 409,
         value: buildVersionConflictPayload('therapy', input.expectedVersion, input.therapyId, existing) as unknown as Record<string, unknown> };
     // WUL-800: passaggio di stato e data di fine coerenti; gli alias salvati valgono come lo stato canonico.
+    if (input.values.startDate === null && (input.mode !== 'web' || existing.status !== 'suspended' || input.values.status !== 'unverified'
+        || existing.reportedOn || existing.endDate || !input.values.dosage)) {
+        return { status: 400, value: { error: 'Controlla la data di inizio e lo stato della terapia.' } };
+    }
     const plan = planTherapyStatusChange(
         { status: parseTherapyStatus(existing.status) ?? existing.status ?? '', endDate: existing.endDate ?? null },
         { status: input.values.status ?? undefined, endDate: input.values.endDate },
         input.occurredAt ?? new Date());
     if (!plan.ok) return plan.denial;
-    const values = plan.endDate === undefined ? input.values : { ...input.values, endDate: plan.endDate };
-    const startDate = values.startDate ?? existing.startDate;
+    const values = plan.endDate === undefined ? { ...input.values } : { ...input.values, endDate: plan.endDate };
+    const startDate = values.startDate === undefined ? existing.startDate : values.startDate;
     const endDate = values.endDate === undefined ? existing.endDate : values.endDate;
     if (startDate?.getTime() !== existing.startDate?.getTime() || endDate?.getTime() !== existing.endDate?.getTime()) {
         const invalidPeriod = invalidTherapyPeriod(startDate, endDate, existing.reportedOn);
         if (invalidPeriod) return invalidPeriod;
     }
+    if ((values.status ?? existing.status) === 'unverified' && endDate) return { status: 400, value: { error: 'Verifica la data di fine.' } };
     const changedFields = plan.endDate === undefined || input.changedFields.includes('endDate')
-        ? input.changedFields : [...input.changedFields, 'endDate'];
+        ? [...input.changedFields] : [...input.changedFields, 'endDate'];
 
+    if (values.status === 'active' && !startDate && !existing.reportedOn) {
+        if (input.audit.actorType !== 'user' || !input.occurredAt || !input.audit.flags?.includes('auth:web')) {
+            return { status: 400, value: { error: 'Conferma l’assunzione nella scheda della terapia.' } };
+        }
+        values.reportedOn = clinicalDayInRome(input.occurredAt);
+        values.reportSource = 'clinician';
+        changedFields.push('reportedOn', 'reportSource');
+    }
     const changed = tx.update(therapies).set({ ...values, version: input.expectedVersion + 1 })
         .where(and(eq(therapies.id, input.therapyId), eq(therapies.patientId, existing.patientId),
             eq(therapies.version, input.expectedVersion))).run();

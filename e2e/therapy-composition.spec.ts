@@ -337,3 +337,17 @@ test('Farmaco in Grafite mantiene bordo e focus visibile durante la compilazione
     expect(await drug.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
     expect(await drug.evaluate(element => parseFloat(getComputedStyle(element).outlineWidth))).toBeGreaterThanOrEqual(2);
 });
+
+test('assunzione da verificare resta distinta fino alla conferma esplicita', async ({ page }) => {
+    await fixture(page);
+    await draft(page);
+    await section(page).locator('select[name="status"]').selectOption('unverified');
+    await section(page).getByRole('button', { name: 'Salva terapia' }).click();
+    const item = row(page, 'Preparazione sintetica');
+    await expect(item).toContainText('Inizio non noto');
+    await item.getByRole('button', { name: 'Conferma assunzione', exact: true }).click();
+    await page.getByRole('button', { name: 'Conferma assunzione di Preparazione sintetica' }).click();
+    await expect(item).toContainText('Inizio non noto');
+    await expect(item.getByRole('button', { name: 'Conferma assunzione', exact: true })).toHaveCount(0);
+    await expect(item.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
+});

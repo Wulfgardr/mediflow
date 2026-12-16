@@ -205,3 +205,14 @@ test('diagnoses without persisted ids keep unique deterministic Condition ids', 
     assert.equal(new Set(fullUrls).size, 3);
     assert.deepEqual(firstBundle, secondBundle);
 });
+
+test('una terapia da verificare non risulta conclusa e non attesta un periodo di assunzione', () => {
+    const input = readLegacyFixture();
+    const [therapy] = input.therapies;
+    assert.ok(therapy);
+    therapy.status = 'unverified';
+    therapy.startDate = null;
+    const statement = buildFhirBundleFromRecords(input).entry?.map(row => row.resource).find(row => row?.resourceType === 'MedicationStatement');
+    assert.equal(statement?.status, 'unknown');
+    assert.equal(statement?.effectivePeriod, undefined);
+});
