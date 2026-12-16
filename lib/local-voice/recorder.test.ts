@@ -356,3 +356,47 @@ test('in revisione i suggerimenti uniscono motore, dizionario ambulatoriale e ca
         assert.deepEqual(review.suggestions.map((item) => [item.original, item.replacement]), [['Ramipli', 'Ramipril'], ['Nitroglicerna', 'Nitroglicerina']]);
     } finally { fake.state.lines = lines; }
 });
+
+for (const delivered of [false, true]) test('una risposta persa ' + (delivered ? 'dopo' : 'prima di') + ' accettare il blocco non salta né duplica parole', async t => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    const throughBridge = globalThis.fetch;
+    let lost = false;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!lost && String(input).includes('/audio?')) {
+            lost = true;
+            if (delivered) await throughBridge(input, init);
+            throw new TypeError('risposta persa');
+        }
+        return throughBridge(input, init);
+    });
+    microphones.emit(3, 700);
+    await recorder.stop();
+    assert.equal(lost, true);
+    assert.deepEqual(markers(), [700, 701, 702]);
+    assert.equal(recorder.getSnapshot().phase, 'review');
+});
+
+test('prima del passaggio alla scheda, un errore di preparazione o un testo cambiato conservano la revisione', async () => {
+    const recorder = new LocalVoiceRecorder(SUBJECT);
+    await recorder.refresh();
+    await recorder.start('visit', []);
+    await settle(() => recorder.getSnapshot().snapshot?.state === 'preparing', 'preparing');
+    microphones.emit(1, 650);
+    await recorder.stop();
+    let delivered = '';
+    assert.equal(await recorder.take(() => { throw new RangeError('glyph'); }), null);
+    assert.equal(recorder.getSnapshot().notice, 'file-encoding');
+    assert.equal(fake.state.session?.state, 'review');
+    assert.equal(await recorder.take(text => {
+        recorder.edit('Correzione');
+        return () => { delivered = text; };
+    }), null);
+    assert.equal(delivered, '');
+    assert.equal(fake.state.session?.state, 'review');
+    assert.equal(await recorder.take(text => () => { delivered = text; }), 'Correzione');
+    assert.equal(delivered, 'Correzione');
+    assert.equal(fake.state.session, null);
+});

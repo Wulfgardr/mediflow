@@ -22,6 +22,9 @@ function firstVisitDraft(): string {
 /** A first visit recorded on this tab: once reviewed, its text enters the new-sheet engine as one more source. */
 export function FirstVisitRecorder({ onSource }: { onSource: (file: File) => void }) {
     const [draft] = useState(firstVisitDraft);
-    return <LocalVoiceRecorderPanel subject={`prima-visita:${draft}`} vocabulary={buildLocalVoiceVocabulary([])} modes={['visit']} title="Registra la prima visita"
-        takeLabel="Usa per la nuova scheda" onTake={async (text) => onSource(await firstVisitSource(text, new Date()))} />;
+    return <LocalVoiceRecorderPanel subject={`prima-visita:${draft}`} vocabulary={buildLocalVoiceVocabulary([])} title="Registra la prima visita"
+        takeLabel="Usa per la nuova scheda" onTake={async (text, when) => {
+            const source = await firstVisitSource(text, when ? new Date(when) : new Date());
+            return () => onSource(source);
+        }} />;
 }

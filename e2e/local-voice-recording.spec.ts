@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, lockAllTabsAndSignIn, openPatientSection, openUnlockedDocument } from './utils';
-import { liveSyntheticTracks, syntheticMicrophone, syntheticPatient } from './local-voice-utils';
+import { liveSyntheticTracks, syntheticMicrophone, syntheticPatient, wavAudio } from './local-voice-utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
 import { randomSyntheticTaxCode } from '../lib/patient-identity.test-support';
 import { taxCodeBirthDetails } from '../lib/patient-identity';
@@ -358,4 +358,157 @@ test('lascio la nuova voce mentre il microfono si apre: nessun microfono resta a
     expect(service().state.requests.filter((item) => item.path === '/v1/sessions')).toEqual([]);
     expect(service().state.session).toBeNull();
     await capture(info, page, '14-uscita-durante-l-apertura.png');
+});
+
+function toneFile(seconds: number, rate = 44_100, channels = 2) {
+    const sound = Buffer.alloc(rate * seconds * channels * 2);
+    for (let i = 0; i < sound.length / 2; i++) sound.writeInt16LE(Math.round(8000 * Math.sin(2 * Math.PI * TONE_HZ * Math.floor(i / channels) / rate)), i * 2);
+    return wavAudio(sound, rate, channels);
+}
+
+async function withoutMic(page: Page) {
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            document.documentElement.dataset.microphoneRequested = 'yes';
+            throw new DOMException('no microphone', 'NotAllowedError');
+        };
+    });
+}
+
+test('file audio, scheda esistente: riascolto, correggo la dose e conservo data e nota senza microfono', async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await startService('ready', [
+        { speaker: 'doctor', text: 'Pressione 120 su 80.' },
+        { speaker: 'patient', text: 'Non ho capogiri. Prendo Levotiroxina 75 mg.' },
+    ]);
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    const patient = await syntheticPatient(page, 'Differita');
+    await openUnlockedDocument(page, `/patients/${patient}/modules?voce=nuova#registrazione`, pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+    await editor.fill('Nota già iniziata.');
+    const origin = new URL(page.url()).origin;
+    const sent: string[] = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.origin !== origin || request.url().includes('registrazione-privata') || request.postDataBuffer()?.includes('registrazione-privata')) sent.push(url.pathname);
+    });
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(25));
+    const review = recorder.getByTestId('local-voice-review');
+    await expect(review).toHaveValue(/75 mg/u);
+    await expect(page.locator('html')).not.toHaveAttribute('data-microphone-requested', 'yes');
+    expect(service().state.session?.subject).toBe('paziente:' + patient);
+    expect(service().state.blocks.map(block => block.length)).toEqual([384_000, 384_000, 32_000]);
+    expect(Math.round(dominantFrequency(service().samples(), 16_000))).toBe(TONE_HZ);
+    await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+    await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toHaveCount(0);
+    const when = recorder.getByLabel('Data e ora della visita', { exact: true });
+    await when.fill('2099-01-01T10:20');
+    await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+    await when.fill('2025-10-19T10:20');
+    const player = recorder.locator('audio');
+    await expect(player).toHaveAttribute('src', /^blob:/u);
+    await recorder.getByRole('button', { name: '75 mg', exact: true }).click();
+    await expect(review).toBeFocused();
+    expect(await review.evaluate(el => el instanceof HTMLTextAreaElement && el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('75 mg');
+    await expect.poll(() => player.evaluate(el => el instanceof HTMLAudioElement ? el.currentTime : -1)).toBeCloseTo(1, 1);
+    await capture(info, page, 'file-punto-dose.png');
+    await page.keyboard.insertText('75 microgrammi');
+    await expect(review).toHaveValue(/75 microgrammi/u);
+    await browserKeepsNoText(page, ['Levotiroxina', 'registrazione-privata']);
+    await recorder.getByTestId('local-voice-take').click();
+    await expect(editor).toContainText('Nota già iniziata.');
+    await expect(editor).toContainText('75 microgrammi');
+    await expect(editor).not.toContainText('75 mg');
+    await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2025-10-19T10:20');
+    await expect(player).toHaveCount(0);
+    expect(service().state.session).toBeNull();
+    expect(sent).toEqual([]);
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+    await page.getByRole('button', { name: 'Conferma e registra', exact: true }).click();
+    await expect(page.getByText(/^Registrata alle/u)).toBeVisible({ timeout: 30_000 });
+    await capture(info, page, 'file-nota-registrata.png');
+});
+
+test('file audio, prima visita: nessuna data implicita e correzione prima del documento', async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await startService('ready', [{ speaker: 'doctor', text: 'Cognome Zsample. Nome Xone. Nata il 12 marzo 1951. Non assume farmaci.' }]);
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await recorder.getByLabel('Chi parla nel file?').selectOption('dictation');
+    await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
+    const review = recorder.getByTestId('local-voice-review');
+    await expect(review).toHaveValue(/^Cognome Zsample/u);
+    expect(service().state.session?.mode).toBe('dictation');
+    const take = recorder.getByTestId('local-voice-take');
+    await expect(take).toBeDisabled();
+    await recorder.getByLabel('Data della visita', { exact: true }).fill('2025-03-04');
+    const text = await review.inputValue();
+    await review.fill(text + ' 💬');
+    await take.click();
+    await expect(recorder.getByRole('alert')).toContainText('PDF');
+    await expect(review).toHaveValue(text + ' 💬');
+    expect(service().state.session?.state).toBe('review');
+    await review.fill(text);
+    await page.setViewportSize({ width: 412, height: 900 });
+    await capture(info, page, 'file-prima-visita-stretta.png');
+    expect(await recorder.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await take.click();
+    await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 30_000 });
+    expect(service().state.session).toBeNull();
+    await expect(page.locator('html')).not.toHaveAttribute('data-microphone-requested', 'yes');
+});
+
+test('file audio: errore, annullamento durante un blocco e nuovo tentativo non consegnano testo parziale', async ({ page }) => {
+    test.setTimeout(60_000);
+    await startService();
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    const picker = recorder.getByTestId('recorded-audio');
+    await picker.setInputFiles({ name: 'guasto.wav', mimeType: 'audio/wav', buffer: Buffer.from('bad') });
+    await expect(recorder.getByRole('alert')).toContainText('WAV');
+    expect(service().state.session).toBeNull();
+    await picker.setInputFiles(wavAudio(Buffer.alloc(96_000)));
+    await expect(recorder.getByRole('alert')).toContainText('volume');
+    expect(service().state.session).toBeNull();
+    const sample = toneFile(14, 16_000, 1);
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route('**/api/local-voice/*/audio?*', async route => {
+        held.resolve();
+        await release.promise;
+        await route.abort();
+    });
+    await picker.setInputFiles(sample);
+    await held.promise;
+    await expect(page.getByRole('button', { name: 'Compila', exact: true })).toBeDisabled();
+    await recorder.getByRole('button', { name: 'Annulla trascrizione' }).click();
+    release.resolve();
+    await page.unroute('**/api/local-voice/*/audio?*');
+    await expect(recorder).toHaveAttribute('data-phase', 'idle');
+    await expect(recorder.locator('textarea')).toHaveCount(0);
+    expect(service().state.session).toBeNull();
+    await page.route('**/api/local-voice/*/audio?*', async route => {
+        if (new URL(route.request().url()).searchParams.get('seq') === '1') await route.fulfill({ status: 503, json: { error: 'off' } });
+        else await route.continue();
+    });
+    await picker.setInputFiles(sample);
+    await expect(recorder.getByRole('alert')).toContainText('parte dell’audio');
+    expect(service().state.session).toBeNull();
+    await expect(recorder.locator('textarea')).toHaveCount(0);
+    await page.unroute('**/api/local-voice/*/audio?*');
+    await picker.setInputFiles(sample);
+    await expect(recorder.getByTestId('local-voice-review')).toBeVisible();
+    await recorder.getByRole('button', { name: 'Scarta', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Scarta', exact: true }).click();
+    await expect(recorder.locator('audio')).toHaveCount(0);
+    await expect.poll(() => service().state.session).toBeNull();
 });

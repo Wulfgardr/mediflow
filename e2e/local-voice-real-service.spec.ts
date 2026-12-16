@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
-import { syntheticMicrophone, syntheticPatient } from './local-voice-utils';
+import { syntheticMicrophone, syntheticPatient, wavAudio } from './local-voice-utils';
 
 const enabled = process.env.E2E_LOCAL_VOICE_REAL === '1' && process.platform === 'darwin'
     && Boolean(process.env.MEDIFLOW_LOCAL_VOICE_URL && process.env.MEDIFLOW_LOCAL_VOICE_SECRET);
@@ -112,5 +112,39 @@ test('servizio vero: prima visita detta, proposte d’anagrafica dalla trascrizi
         expect(proposals).toContain('Zsample');
         expect(proposals).toContain('Xone');
         await capture(info, page, 'vero-5-proposte.png');
+    }
+});
+
+for (const first of [false, true]) test('servizio vero, registrazione differita per ' + (first ? 'la prima visita' : 'una scheda esistente'), async ({ page }, info) => {
+    test.setTimeout(180_000);
+    const visit = spoken([
+        ['M', 'Buongiorno, come sta oggi? Mi ricorda il suo nome?'],
+        ['P', 'Mi chiamo Xone Zsample. Sono nata il dodici marzo del millenovecentocinquantuno.'],
+        ['M', 'Che farmaci prende? Ha ancora capogiri?'],
+        ['P', 'Non ho più capogiri. Prendo il ramipril da cinque milligrammi al mattino.'],
+        ['M', 'La pressione è centoventi su ottanta. Non cambiamo la terapia.'],
+    ]);
+    await bootstrapUnlockedSession(page, pin);
+    const path = first ? '/patients/new#registrazione' : '/patients/' + await syntheticPatient(page, 'Differita') + '/modules?voce=nuova#registrazione';
+    await openUnlockedDocument(page, path, pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    const started = performance.now();
+    await recorder.getByTestId('recorded-audio').setInputFiles(wavAudio(Buffer.from(visit.pcm16k, 'base64')));
+    const review = recorder.getByTestId('local-voice-review');
+    await expect(review).toBeVisible({ timeout: 120_000 });
+    const text = await review.inputValue();
+    await info.attach('file-locale.json', { body: JSON.stringify({ seconds: visit.seconds, ms: Math.round(performance.now() - started), text }), contentType: 'application/json' });
+    expect(text).toMatch(/Zsample/iu);
+    expect(text).toMatch(/capogir/iu);
+    expect(text).toMatch(/pressione/iu);
+    await recorder.getByLabel(first ? 'Data della visita' : 'Data e ora della visita', { exact: true }).fill(first ? '2025-03-04' : '2025-03-04T15:30');
+    await capture(info, page, 'file-vero.png');
+    await recorder.getByTestId('local-voice-take').click();
+    if (first) {
+        await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 60_000 });
+    } else {
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText(/pressione/iu);
+        await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2025-03-04T15:30');
     }
 });
