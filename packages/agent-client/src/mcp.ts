@@ -1,8 +1,28 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { workflow, type WorkflowStep } from '../../mcp/src/workflow.ts';
+import { workflowText, type WorkflowStep } from '../../mcp/src/workflow.ts';
 import { AGENT_OPERATIONS } from '../../../lib/agent-mandate-contract.ts';
 import { agentCommandFailure, executeAgentCommand, type AgentCommand } from './commands.ts';
+
+const outcomes = new Map<string, WorkflowStep>([
+    ['pending', 'pending'], ['registered', 'registered'], ['approved', 'approved'],
+    ['CF da confermare', 'identity_pending'], ['CF stabilito', 'sources'],
+    ['correzione_salvata', 'corrected'], ['verificato', 'verified'],
+    ['closed', 'deposited'], ['open', 'interrupted'], ['waiting', 'waiting'],
+    ['applied', 'applied'], ['not_applied', 'not_applied'], ['unavailable', 'unavailable'],
+]);
+
+export function visitReply(result: Record<string, unknown>) {
+    const status = result.stato ?? result.status ?? (result.mandateRef ? 'approved' : null);
+    const state = typeof status === 'string' && outcomes.get(status);
+    if (!state) throw new Error('AGENT_STATE_INVALID');
+    return { ...workflowText('visit_agent', state, JSON.stringify(result)), structuredContent: result };
+}
+
+export function visitFailure(failure: { error: string; visitId?: string; status?: number }) {
+    const state = failure.error === 'CF_DA_CONFERMARE' ? 'identity_pending' : failure.visitId ? 'interrupted' : 'denied';
+    return { isError: true as const, ...workflowText('visit_agent', state, JSON.stringify(failure)) };
+}
 
 export function registerAgentMandateTool(server: McpServer, retrieve: (agentRef: string, signal: AbortSignal) => Promise<CallToolResult>) {
     server.registerTool('mediflow_ritira_mandato', {
@@ -17,17 +37,8 @@ export function createAgentVisitMcpServer(directory?: string) {
         instructions: 'Prima collega l’agente e verifica il mandato. Dopo un’interruzione riprendi la stessa visita. Un deposito chiuso attende ancora la decisione del medico in MediFlow.',
     });
     const run = async (command: AgentCommand, signal: AbortSignal) => {
-        try {
-            const result = await executeAgentCommand(command, directory, signal);
-            const state: WorkflowStep = 'status' in result
-                ? result.status === 'closed' ? 'deposited' : result.status === 'open' ? 'interrupted' : result.status
-                : 'approved';
-            return { ...workflow('visit_agent', state), content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-        } catch (error) {
-            const failure = agentCommandFailure(error);
-            return { ...workflow('visit_agent', 'visitId' in failure ? 'interrupted' : 'denied'),
-                isError: true as const, content: [{ type: 'text' as const, text: JSON.stringify(failure) }] };
-        }
+        try { return visitReply(await executeAgentCommand(command, directory, signal)); }
+        catch (error) { return visitFailure(agentCommandFailure(error)); }
     };
     const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
     server.registerTool('mediflow_collega', {

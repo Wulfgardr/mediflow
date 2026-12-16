@@ -12,7 +12,7 @@ import {
 } from './contracts.ts';
 import { OperationClientError, createOperationClient } from './operation-client.ts';
 
-import { workflow, type WorkflowStep } from './workflow.ts';
+import { workflow, workflowText, type WorkflowStep } from './workflow.ts';
 
 const annotations = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 const proposalAnnotations = Object.freeze({ ...annotations, idempotentHint: false });
@@ -23,11 +23,7 @@ const failures = {
 const toolError = (error: unknown) => {
   const code = error instanceof OperationClientError ? error.denialCode ?? error.code : 'operation_unavailable';
   const safe = Object.hasOwn(failures, code) ? code as keyof typeof failures : 'operation_unavailable';
-  const meta = workflow('headless', failures[safe]);
-  return { isError: true as const, ...meta, content: [
-    { type: 'text' as const, text: `MediFlow operation denied: ${safe}.` },
-    { type: 'text' as const, text: meta._meta['mediflow/workflow'].hint },
-  ] };
+  return { isError: true as const, ...workflowText('headless', failures[safe], `MediFlow operation denied: ${safe}.`) };
 };
 
 const read = (output: { items: readonly unknown[]; truncated?: boolean }): WorkflowStep =>
