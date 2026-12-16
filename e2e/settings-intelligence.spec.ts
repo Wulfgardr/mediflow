@@ -96,6 +96,15 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         for (const href of ['/settings/ai/modelli', '/settings/ai/chatgpt', '/settings/agenti#mandato-nuovo', '/settings/agenti#codex-ambulatorio', '/settings/ai/funzioni', '/settings/ai/provider-esterni']) {
             await expect(surface.getByRole('region', { name: 'Dove lavorare' }).locator(`a[href="${href}"]`)).toHaveCount(1);
         }
+        const voice = page.getByRole('region', { name: 'Dettatura', exact: true });
+        await expect(voice).toContainText('Per installare il modello');
+        await expect(voice).toContainText('Trascrivi un file');
+        await expect(voice.getByRole('link', { name: 'Registra o trascrivi una prima visita' })).toHaveAttribute('href', '/patients/new#registrazione');
+        await expect(voice.getByRole('button')).toHaveCount(0);
+        await page.route('**/api/local-voice/model', route => route.fulfill({ json: { phase: 'done', received: 100, total: 100, reason: null } }));
+        await page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click();
+        await expect(voice).toContainText('Modello della voce installato.');
+        await expect(voice).not.toContainText('Per installare il modello');
         await capture(page, 'tutto-locale');
 
         const insight = table.getByRole('switch', { name: 'Quadro paziente', exact: true });
@@ -127,6 +136,43 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         expect(mock.preferenceWrites).toHaveLength(1);
         expect(mock.settingsWrites).toEqual([]);
         expect(mock.blocked).toEqual([]);
+    } finally { await mock.close(); }
+});
+
+test('Dettatura: una risposta persa resta visibile e la rilettura non ripete l’installazione', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    const mock = await installFunctionsMocks(page, baseURL, 'configured');
+    await installReadings(page, { current: ALL_LOCAL });
+    let count = 0;
+    let mode: 'invalid' | 'idle' | 'running' | 'done' = 'invalid';
+    await page.route('**/api/local-voice/model', route => {
+        if (route.request().method() === 'POST') {
+            expect(route.request().postDataJSON()).toEqual({ command: 'start' });
+            count++;
+            return route.abort();
+        }
+        if (mode === 'invalid') return route.fulfill({ json: { phase: 'done' } });
+        return route.fulfill({ json: { phase: mode, reason: null, received: mode === 'running' ? 45 : 0, total: 100,
+            plan: { status: 'missing', source: 'archivio di prova', total: 100 } } });
+    });
+    try {
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        await openUnlockedDocument(page, '/settings/intelligenza#dettatura');
+        const voice = page.getByRole('region', { name: 'Dettatura', exact: true });
+        await expect(voice.getByRole('alert')).toContainText('Non riesco a verificare');
+        await expect(voice).not.toContainText('installato');
+        mode = 'idle';
+        await voice.getByRole('button', { name: 'Verifica il modello' }).click();
+        await voice.getByRole('button', { name: 'Installa il modello' }).click();
+        await expect(voice.getByRole('alert')).toContainText('Il Mac non ha confermato');
+        await expect(voice.getByRole('button', { name: 'Installa il modello' })).toHaveCount(0);
+        mode = 'running';
+        await voice.getByRole('button', { name: 'Verifica il modello' }).click();
+        await expect(voice.getByRole('progressbar')).toHaveAttribute('value', '45');
+        mode = 'done';
+        await expect(voice.getByRole('status')).toContainText('installato');
+        await expect(voice.getByRole('alert')).toHaveCount(0);
+        expect(count).toBe(1);
     } finally { await mock.close(); }
 });
 
