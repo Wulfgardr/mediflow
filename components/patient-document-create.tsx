@@ -442,8 +442,11 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                         {dossier.proposals.length > 1 && <button type="button" className="mf-button-secondary" onClick={() => applyAllProposals(dossier.proposals)}>Usa tutte le proposte</button>}
                                     </div>
                                     <ul className="space-y-2">{dossier.proposals.map((proposal) => (
-                                        <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center gap-2 text-sm">
-                                            <span>{proposal.excerpt} {!dossier.returnToVoice && <span className="text-[color:var(--lume-ink-muted)]">({proposal.sourceName})</span>}</span>
+                                        <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                                            <span className="min-w-0 flex-1 break-words">
+                                                <strong className="block">{proposal.field === 'birthDate' ? proposal.value.split('-').reverse().join('/') : proposal.value}</strong>
+                                                <span className="mf-field-helper">{proposal.excerpt}{!dossier.returnToVoice && ` (${proposal.sourceName})`}</span>
+                                            </span>
                                             <button type="button" className="mf-button-secondary" onClick={() => changeFields(proposalChanges(proposal.field, proposal.value))}>
                                                 Usa per {FIELD_NAMES[proposal.field]}
                                             </button>

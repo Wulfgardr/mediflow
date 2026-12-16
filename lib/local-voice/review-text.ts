@@ -129,7 +129,7 @@ export function reviewCues(text: string, lines: readonly { text: string; startMs
     });
 }
 
-const DATE = /\d{1,2}(?:[\/.-]\d{1,2}[\/.-]|[ \t]+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)[ \t]+)\d{4}/u;
+const DATE = /\d{1,2}(?:[\/.-]\d{1,2}[\/.-]|°?[ \t]+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)[ \t]+(?:del[ \t]+)?)\d{4}/u;
 const COUNT = /(?:\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+)?|zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|mille|mezz[oa])/u;
 const UNIT = /(?:mcg|[µμu]g|mg|ml|ui|kg|g|%|(?:mill?i|micro|chilo)?gramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae]|capsul[ae]|volt[ae])/u;
 const NEGATION = /(?:non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie])/u;

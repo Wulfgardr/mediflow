@@ -264,6 +264,21 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await expect(create.getByRole('link', { name: 'Apri la scheda' })).toBeVisible();
     await expect(page.getByText('Salva 1 originale nella scheda')).toHaveCount(0);
     await capture(info, page, '8-scheda-creata.png');
+    const staged: string[] = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/patients/document-create') staged.push(request.method());
+    });
+    await create.getByRole('button', { name: 'Nuova prima visita' }).click();
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
+    await recorder.getByLabel('Data della visita', { exact: true }).fill('2025-03-04');
+    await recorder.getByTestId('local-voice-take').click();
+    await expect(group.getByLabel('Scheda di destinazione')).toBeVisible({ timeout: 30_000 });
+    await expect(group.getByLabel('Scheda di destinazione')).not.toHaveValue('');
+    await expect(group.getByTestId('patient-document-create')).toHaveCount(0);
+    await expect(group.getByTestId('dossier-source')).toContainText(taxCode);
+    expect(staged).toEqual([]);
+    await capture(info, page, '9-paziente-gia-presente.png');
 });
 
 test('servizio assente o modello mancante: la pagina lo dice e non offre di registrare', async ({ page }, info) => {
@@ -474,12 +489,21 @@ test('file audio, prima visita: nessuna data implicita e correzione prima del do
     await page.setViewportSize({ width: 412, height: 900 });
     await capture(info, page, 'file-prima-visita-stretta.png');
     expect(await recorder.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const extraction = '**/api/documents/dossier-extraction';
+    await page.route(extraction, route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    await take.click();
+    await expect(recorder.getByRole('alert')).toContainText('Il testo è ancora qui');
+    await expect(review).toHaveValue(text);
+    expect(service().state.session?.state).toBe('review');
+    await expect(recorder.getByLabel('Data della visita', { exact: true })).toHaveValue('2025-03-04');
+    await page.unroute(extraction);
     await take.click();
     const group = page.getByTestId('dossier-group');
     await expect(group.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 30_000 });
     const creation = group.getByTestId('patient-document-create');
     await expect(creation.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 10_000 });
     await expect(creation.getByTestId('patient-document-dossier-proposals')).toContainText('Bianchi');
+    await expect(creation.getByTestId('patient-document-dossier-proposals').getByText('12/03/1951', { exact: true })).toBeVisible();
     await expect(group.getByRole('table')).toHaveCount(0);
     await expect(group.getByText('Chiudi la creazione')).toHaveCount(0);
     await expect(creation.getByLabel('Cognome', { exact: true })).toHaveValue('');

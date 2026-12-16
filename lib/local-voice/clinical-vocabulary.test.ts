@@ -102,6 +102,7 @@ test('un nome spezzato compare tra i suggerimenti solo se il vocabolario lo conf
 });
 
 test('numeri e forme estese restano un singolo punto di controllo con la loro unità', () => {
+    assert.deepEqual(reviewChecks('nata il 12 marzo del 1951 e il 1° aprile 2020').map(s => s.value), ['12 marzo del 1951', '1° aprile 2020']);
     assert.deepEqual(reviewChecks('5.000 grammi, 2,5 millilitri. Nega febbre, sospeso ieri. 0,5 g. 1 grammo.').map(s => s.value),
         ['5.000 grammi', '2,5 millilitri', 'Nega', 'sospeso', '0,5 g', '1 grammo']);
 });

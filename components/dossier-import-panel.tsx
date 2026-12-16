@@ -233,7 +233,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const [outcomes, setOutcomes] = useState<Record<string, DossierAcquireOutcome>>({});
     const [known, setKnown] = useState<Record<string, ReadonlySet<string>>>({});
     // Creazione di una scheda da un documento del gruppo: una sola alla volta, nessun dato nell'URL o nello storage.
-    const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string; firstVisit?: boolean } | null>(null);
+    const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string } | null>(null);
     const [dossierPatientId, setDossierPatientId] = useState(initialPatientId ?? '');
     const [view, setView] = useState<PatientDossier | null>(null);
     // Estrazione preparata (ADR 0176): solo in memoria, mai nello storage del browser.
@@ -301,6 +301,39 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         if (lastSelection.current) await readFiles(lastSelection.current, parsed.value, lastOrigin.current);
     };
 
+    const prepareDestinations = useCallback(async (next: DossierDraftGroup[], op: ReturnType<typeof operation>, origin?: FolderOrigin) => {
+        const listed = await ports.listPatients(op.signal);
+        const destinations = new Set(next.map((group) => origin?.patientId ?? dossierGroupDestination(group, listed, undefined)).filter(Boolean));
+        const learned = await Promise.all([...destinations].map(async (id) => [id, await dossierImportedShas(ports, id, op.signal)] as const));
+        if (!op.isCurrent()) throw new DossierAbortedError();
+        const start = newPatient && newPatientDossierStart(next, listed);
+        return () => {
+            if (!op.isCurrent()) return;
+            setPatients(listed); setKnown(Object.fromEntries(learned));
+            if (newPatient && start) {
+                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey } : null);
+                newPatient.onActiveChange(start.kind === 'create' || newPatient.source === 'voice');
+            }
+        };
+    }, [newPatient, ports]);
+
+    const prepareFirstVisit = async (file: File) => {
+        const op = operation();
+        const files: DossierInputFile[] = [{ ...inputFile(file), origin: 'visit-transcript' }];
+        const next = await buildDossierInventory(ports, files, op);
+        const source = next[0]?.sources[0];
+        if (source?.status !== 'ready' || !source.text?.trim()) throw new Error('visit-transcript');
+        const accept = await prepareDestinations(next, op);
+        return () => {
+            if (!op.isCurrent()) return;
+            lastSelection.current = files;
+            lastOrigin.current = undefined;
+            setNotice(null); setGroups(next); setBackupChoice({ kind: 'pending' });
+            setFolderUnread(0); setLinks({}); setBatchSelection(current => current + 1);
+            accept();
+        };
+    };
+
     const readFiles = useCallback(async (files: readonly DossierInputFile[], extraction: PreparedExtraction | null, origin?: FolderOrigin): Promise<boolean> => {
         setBatchSelection(current => current + 1);
         lastSelection.current = files;
@@ -320,23 +353,15 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             setLinks(origin?.patientId ? Object.fromEntries(next.map((group) => [group.key, origin.patientId!])) : {});
             setFolderUnread(origin?.unread ?? 0);
             if (origin?.unread) setNotice(fseUnreadNotice(origin.unread));
-            const listed = await ports.listPatients(op.signal);
-            const destinations = new Set(next.map((group) => origin?.patientId ?? dossierGroupDestination(group, listed, undefined)).filter(Boolean));
-            const learned = await Promise.all([...destinations].map(async (id) => [id, await dossierImportedShas(ports, id, op.signal)] as const));
+            const accept = await prepareDestinations(next, op, origin);
             if (!op.isCurrent()) return false;
-            setPatients(listed); setKnown(Object.fromEntries(learned));
-            if (newPatient) {
-                const start = newPatientDossierStart(next, listed);
-                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey,
-                    firstVisit: files.length === 1 && files[0]?.origin === 'visit-transcript' && newPatient.source === 'voice' } : null);
-                newPatient.onActiveChange(start.kind === 'create');
-            }
+            accept();
             return true;
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAbortedError ? error.message : 'Lettura della cartella non riuscita.');
             return false;
         } finally { if (op.isCurrent()) setBusy(null); }
-    }, [newPatient, operation, ports]);
+    }, [newPatient, operation, ports, prepareDestinations]);
 
     const readFseFolder = (reading: FseFolderReady, patientId: string | null) => {
         setBackupChoice({ kind: 'pending' });
@@ -453,8 +478,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const deletionAdvice = groups.some((group) => group.declaredTaxCode)
         ? dossierFolderDeletionAdvice(dossierFolderSettlement(groups, outcomes, folderUnread)) : null;
     const fsePatient = patients.find((patient) => patient.id === initialPatientId) ?? null;
-    if (newPatient?.source === 'voice' && busy && !creating) return <p role="status">Preparo i dati della prima visita…</p>;
-    const first = newPatient?.source === 'voice' && groups.length === 1 && creating?.firstVisit && !backupProposed ? groups[0] : null;
+    const first = newPatient?.source === 'voice' && groups.length === 1 && !backupProposed ? groups[0] : null;
     if (first && creating && first.key === creating.groupKey && first.sources.length === 1) {
         const source = first.sources[0];
         const identity = evaluateDraftGroupIdentity(first, patients, null);
@@ -463,7 +487,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             return <div className={styles.embeddedPanel} data-testid="dossier-import">
                 <article className={styles.section} data-testid="dossier-group" data-group={first.key} data-identity={identity.status}>
                     <p className="mf-field-helper" data-testid="dossier-source">Prima visita · {source.fileName}</p>
-                    <ReviewDossierSource group={first} source={source} onCancel={clearSelection} />
+                    <ReviewDossierSource group={first} source={source} onCancel={clearSelection} firstVisit />
                 </article>
             </div>;
         }
@@ -471,7 +495,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const content = (
             <div className={newPatient ? styles.embeddedPanel : styles.panel} data-testid="dossier-import" aria-busy={busy ? 'true' : 'false'}>
                 {newPatient ? groups.length ? <div className={styles.actions}>
-                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>Scegli altri documenti</button>
+                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
                 </div> : <>
                     <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
                         <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
@@ -485,11 +509,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                         </div> : null}
                     </div>
                     {newPatient.source === 'voice' ? <div data-new-patient-source="voice">
-                        <FirstVisitRecorder onSource={(file) => {
-                            setBackupChoice({ kind: 'pending' });
-                            newPatient.onActiveChange(true);
-                            void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
-                        }} />
+                        <FirstVisitRecorder onSource={prepareFirstVisit} />
                     </div> : null}
                 </>
                 : <section className={styles.section} aria-labelledby={`${ids}-pick`}>
@@ -1037,8 +1057,8 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
 }
 
 function ReviewDossierSource({ group, source, onCancel, onCreated }: {
-    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void; onCreated?: (patientId: string) => Promise<void>;
-}) {
+    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void;
+} & ({ firstVisit: true; onCreated?: never } | { firstVisit?: false; onCreated: (patientId: string) => Promise<void> })) {
     const [prepared, setPrepared] = useState<{ key: string; file: File } | { key: string; error: string } | null>(null);
     const preparation = prepared?.key === source.key ? prepared : null;
     const file = preparation && 'file' in preparation ? preparation.file : null;
