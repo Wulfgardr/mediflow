@@ -155,17 +155,19 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
     await recorder.getByTestId('local-voice-take').click();
     if (first) {
         await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 60_000 });
-        const proposals = page.getByTestId('patient-document-dossier-proposals');
+        const create = page.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
+        await expect(create.locator('pre')).toContainText(/\n\nPaziente: Mi chiamo/u);
+        const proposals = create.getByTestId('patient-document-dossier-proposals');
         await expect(proposals).toContainText('Bianchi', { timeout: 30_000 });
         await expect(proposals).toContainText('Anna');
         await expect(proposals.getByText('12/03/1951', { exact: true })).toBeVisible();
         await expect(proposals.getByText('Bianchi', { exact: true })).toBeVisible();
-        await expect(page.getByLabel('Cognome', { exact: true })).toHaveValue('');
+        await expect(create.getByLabel('Cognome', { exact: true })).toHaveValue('');
         await capture(info, page, 'file-proposte.png');
         await proposals.getByRole('button', { name: 'Usa tutte le proposte' }).click();
-        await expect(page.getByLabel('Cognome', { exact: true })).toHaveValue('Bianchi');
-        await expect(page.getByLabel('Nome', { exact: true })).toHaveValue('Anna');
-        await expect(page.getByLabel('Data di nascita', { exact: true })).toHaveValue('1951-03-12');
+        await expect(create.getByLabel('Cognome', { exact: true })).toHaveValue('Bianchi');
+        await expect(create.getByLabel('Nome', { exact: true })).toHaveValue('Anna');
+        await expect(create.getByLabel('Data di nascita', { exact: true })).toHaveValue('1951-03-12');
     } else {
         await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText(/pressione/iu);
         await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2025-03-04T15:30');

@@ -406,14 +406,14 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     if (phase.kind === 'confirm') { void submit(phase); return; }
                     setPhase({ ...phase, kind: 'confirm' });
                 }}>
-                    <div className="mf-alert mf-alert-warning">
+                    <div className={dossier?.returnToVoice && phase.kind === 'review' ? 'space-y-1' : 'mf-alert mf-alert-warning'}>
                         <h3 ref={heading} tabIndex={-1} className="font-semibold">{phase.kind === 'review' ? 'Revisione dei dati' : 'Conferma della creazione'}</h3>
                         <p className="text-sm">{dossier?.returnToVoice
                             ? 'Confronta i dati con la trascrizione e scegli quali usare. Il PIN crea la scheda e allega il testo rivisto.'
                             : dossier
                             ? 'Le proposte entrano nei campi solo con un tuo gesto: confronta ogni campo con la sua fonte.'
                             : 'MediFlow non compila i dati dal documento: leggi il testo estratto e scrivi tu ogni campo.'}</p>
-                        <p className="mt-1 text-xs">Fonte: {sourceLine(phase.source)}</p>
+                        <p className="mf-field-helper" data-testid={dossier?.returnToVoice ? 'dossier-source' : undefined}>Fonte: {sourceLine(phase.source)}</p>
                     </div>
                     {!phase.markerKept && (
                         <div className="mf-alert mf-alert-critical" role="alert">
@@ -430,7 +430,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                         <section aria-labelledby="patient-document-create-text" className="space-y-2 min-w-0">
                             <h4 id="patient-document-create-text" className="mf-eyebrow">{dossier?.returnToVoice ? 'Trascrizione della visita' : 'Testo estratto'}</h4>
                             <pre className="mf-input max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed" tabIndex={0}>
-                                {phase.view.text.trim() || 'Il documento non contiene testo leggibile.'}
+                                {(dossier?.returnToVoice ? phase.view.text.replace(/\s+(?=(?:Medico|Paziente):\s)/gu, '\n\n') : phase.view.text).trim() || 'Il documento non contiene testo leggibile.'}
                             </pre>
                         </section>
                         <fieldset className="space-y-4 min-w-0" disabled={phase.kind === 'confirm'}>
