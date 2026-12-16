@@ -839,6 +839,10 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private async encryptItem(item: any, isPartial = false): Promise<any> {
         if (!item) return item;
 
+        if (this.tableName === 'therapies' && /^(?:suspended|paused)$/iu.test(String(item.status).trim()) && typeof item.dosage === 'string'
+            && /\bsospes[ao]\s+(?:in\s+\w+\s+)?(?:in attesa di (?:chiarimento|verifica(?:re)?|conferma)|per (?:riconciliazione|posologia incompleta))\b/iu.test(item.dosage)) {
+            throw new Error('Assunzione incerta. Inserisci la terapia tra quelle da verificare.');
+        }
         const fields = ENCRYPTED_FIELDS[this.tableName];
         if (!fields) return item;
 
@@ -1565,7 +1569,7 @@ export interface Therapy {
     motivation?: string;
     diagnosisCode?: string;
     diagnosisName?: string;
-    status: 'active' | 'suspended' | 'completed';
+    status: 'active' | 'unverified' | 'suspended' | 'completed';
     startDate: Date | null;
     reportedOn?: string | null;
     reportSource?: string | null;

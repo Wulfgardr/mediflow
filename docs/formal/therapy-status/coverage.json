@@ -31,11 +31,11 @@
     "clientSymmetry": true
   },
   "files": {
-    "lib/therapy-status-confirmation.ts": "33eebc3197e988f3f1c134f1ac8499da1de95171e21d0ac7e3396c2a202c6486",
-    "components/therapy-manager.tsx": "01730623d1ee9fdb2f48a74d25caa3fc50fc66b588302227125a84635d2bdc3e",
-    "lib/db.ts": "c0ee50c931b70e6e2d1660dfd95ead662d485795f8f244d952afb3dd3aa4debd",
+    "lib/therapy-status-confirmation.ts": "84864200784abb1c15182be4eed7e213bb58676145823762dbb01c1d2527f8f3",
+    "components/therapy-manager.tsx": "f3d7491f1f3b40591ce8888f568720fd7288e23dd9603bc7ac415561b094be6b",
+    "lib/db.ts": "c2a8a255a0c1203ee4145c905959dc28458e17358cf7643a69bb7d2c8724d639",
     "lib/security/client-auth-api.ts": "e7242efb204b86bbd0d32f3d17f840a4d31643c42d7514d0f83bd6ae0449efc9",
-    "lib/therapy-write-operation.ts": "e8909c73076f309662dc04792da605a026af42822ad48d79ad9f4ccb83473d84",
+    "lib/therapy-write-operation.ts": "fd9ffee5968b747f79ec0b55b32af03bd735977086905ae56e80eca794426478",
     "app/api/therapies/[id]/route.ts": "699bdddb852f787b396b99d400e058cdaf5e86fa2e8ed71fd1ee901078a366b8",
     "app/api/therapies/route.ts": "a6fc92156092bd7755903f67563f23a3c9b76b47e812ddad5be0cf2e82482423",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
@@ -55,9 +55,9 @@
     "lib/sqlite-schema-open.ts": "6e70e5e1941d5189a739e28daba5a71ff40ace4865d9796502ae38548e2fe46b",
     "lib/backup-restore-executor.ts": "a259c2c1908ea671826a0b7295648c211c507d24317da3f69f8e894269c753a8",
     "lib/security/archive-maintenance-owner.ts": "37b3bfdf933d684e95300bd3a4abc686353ae9e171861b5a14af74f280bad1d9",
-    "lib/clinical-status-transitions.ts": "787915f339911dd4846d29d1fe3232be373242287390989d6a97d7a5dcea460f",
-    "lib/status-normalization.ts": "fa2bbdeef55384ed1bf4a851f09a5d899d56e6331cde018f68f3d8a74d3a4e51",
-    "docs/domain/clinical-status-transitions.json": "70233eaac55960b999f25768bb9f8897dcce27197ed99c1a692a2d98a0582f04",
+    "lib/clinical-status-transitions.ts": "8a0d164a17d0c506f02735108da1cc018bcf0fb87cb5480d3d611abdbb106247",
+    "lib/status-normalization.ts": "2326b3c5331fa507186c3e0c186a0a7774264101bc84e818cd2d2054f070cd0a",
+    "docs/domain/clinical-status-transitions.json": "c6347a4e9d843e00beac533958d309253183597acc90c2054c4678a8e43346ab",
     "lib/recovery-backup-server.ts": "049165fda2f4ed3eb17df71cddbb5caef14a67dbc85bd0f217932fe71dc6f10e",
     "lib/schema.ts": "35e9280bbf9384679baabc20460fc80878e9add18cc407ac8cd6621d167408d8",
     "lib/backup-artifact.ts": "e8e2d04c68872227e400d9eafe2dd9696160c597c8e19d82d1340011418cf5f6",
@@ -160,5 +160,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "f14d0d332e904960279c1aca5798ca951891a4ab53ee227c571290f8996f8f50"
+  "filesSha256": "fd24148f19cc1de9f703011be7cf532723fb72a77ed51a34e8345be7fa10337f"
 }

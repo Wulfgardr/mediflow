@@ -50,7 +50,7 @@ function ChangeRow({ name, detail, status, tone, children }: {
     </details>;
 }
 
-const therapyStateLabels: Record<Therapy['status'], string> = { active: 'Attiva', suspended: 'Sospesa', completed: 'Conclusa' };
+const therapyStateLabels: Record<Therapy['status'], string> = { active: 'Attiva', unverified: 'Da verificare', suspended: 'Sospesa', completed: 'Conclusa' };
 
 function TherapyDetails({ update, entries, openDiary, grouped, started }: {
     update: TherapyUpdate; entries: readonly ClinicalEntry[]; openDiary: (entryId: string) => void; grouped?: boolean; started?: Date | undefined;
