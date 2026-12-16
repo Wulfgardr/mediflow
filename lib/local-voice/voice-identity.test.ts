@@ -19,3 +19,14 @@ test('un dato coincidente non copre il conflitto successivo e non si usano i dat
     assert.equal(voiceIdentityConflict(transcript + '\nPaziente: Mi chiamo Sara Corsi.', chart)?.phrase, 'Mi chiamo Sara Corsi');
     assert.equal(voiceIdentityConflict('Nessuna presentazione. Pressione 120 su 80.', chart), null);
 });
+
+test('la data con apostrofo resta attribuita a chi la pronuncia, anche quando si scambiano le voci', () => {
+    const phrase = "Buongiorno, sono Lucia Colombo, sono nata l'8 aprile del 1964, non ho allergie.";
+    const transcript = 'Paziente: ' + phrase;
+    assert.equal(voiceIdentityConflict('Medico: ' + phrase, chart), null);
+    assert.equal(voiceIdentityConflict(transcript, chart)?.phrase, 'sono Lucia Colombo');
+    const patient = { ...chart, firstName: 'Lucia', lastName: 'Colombo' };
+    assert.equal(voiceIdentityConflict(transcript, patient)?.phrase, "nata l'8 aprile del 1964");
+    assert.equal(voiceIdentityConflict('Paziente: Sono nata l’8/4/1964.', patient)?.phrase, 'nata l’8/4/1964');
+    assert.equal(voiceIdentityConflict(transcript, { ...patient, birthDate: new Date('1964-04-08') }), null);
+});

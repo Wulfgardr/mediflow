@@ -38,12 +38,19 @@ async function* frames(response: Response): AsyncGenerator<unknown> {
     } finally { await reader.cancel().catch(() => {}); }
 }
 
+function showChatStep(element: HTMLElement | null) {
+    if (!element || document.activeElement !== document.body) return;
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'center', behavior: 'instant' });
+}
+
 export function DesktopChatConsent({ patient, documents, paged = true }: { patient: Patient; documents: readonly { id: string; name: string }[]; paged?: boolean }) {
     const [code, setCode] = useState('');
     const [page, setPage] = useState(1);
     const [doc, setDoc] = useState('');
     const [approved, setApproved] = useState<number[]>([]);
     const [step, setStep] = useState<Step>({ phase: 'enter' });
+    const choice = step.phase === 'choose' ? step.info : null;
     const live = useRef<AbortController | null>(null);
     const confirmed = useRef(false);
     const tab = useRef('');
@@ -69,8 +76,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         setApproved([]); setDoc(''); setPage(1); setCode(value.trim());
     }
     async function prepare() {
-        const previous = step.phase === 'choose' ? step.info : null;
-        if (live.current && !previous) return;
+        if (live.current && !choice) return;
         const owner = live.current ?? new AbortController();
         live.current = owner;
         tab.current ||= crypto.randomUUID();
@@ -79,7 +85,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         signal.addEventListener('abort', close, { once: true });
         setStep({ phase: 'loading' });
         try {
-            let info = previous;
+            let info = choice;
             if (!info) {
                 const inspect = await post({ action: 'inspect', patient: patient.id }, signal);
                 if (!inspect.ok) throw new Error();
@@ -97,7 +103,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 code: d.system === 'ICD-11' ? d.code : '', day: d.date ? Math.floor(new Date(d.date).getTime() / 86400000) : null,
             })) : null;
             const response = await post({ action: 'preview', expectedEpoch: selectionEpoch, source: {
-                patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: previous ? 0 : page - 1, documentId: doc || null,
+                patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: choice ? 0 : page - 1, documentId: doc || null,
             } }, signal);
             const stream = frames(response);
             const preview = packet.parse((await stream.next()).value);
@@ -137,15 +143,15 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             setStep(current => current.phase === 'confirming' ? { phase: 'delivery', code: token, app: DESKTOP_CHANNELS[current.preview.recipient.host].label } : current);
         } catch { owner.abort(); }
     }
-    const choice = step.phase === 'choose' ? step.info : null;
-    const count = choice?.segments.filter(s => s.kind === 'candidate').length;
     const invalid = !alias.safeParse(code).success;
     const review = 'preview' in step ? step : null;
     const info = review?.preview ?? choice;
     const disabled = invalid || (choice ? choice.operation === 'document' ? !doc : !approved.length
         : !Number.isInteger(page) || page < 1 || page > 1001);
     return <div ref={lifetime} className={styles.consent}>
-        {info && <strong>{DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}</strong>}
+        {info && <strong ref={paged ? null : showChatStep} tabIndex={-1} key={choice ? 'choose' : 'preview'}>
+            {DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}
+        </strong>}
         {['enter', 'closed', 'choose'].includes(step.phase) && <>
             {step.phase === 'enter' && <p>Chiedi alla chat {paged ? '«Mostrami le terapie con MediFlow». Scegli il paziente solo qui.' : '«Apri la visita registrata con MediFlow».'}</p>}
             <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
@@ -171,7 +177,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                         onChange={event => setApproved(event.target.checked ? [...approved, index] : approved.filter(i => i !== index))} />
                         {describeFact(item.value)} · {describeDay(item.dayOffset)}</label>
                     : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}
-                <p>{approved.length} di {count} selezionati</p>
+                <p>{approved.length} di {choice.segments.filter(s => s.kind === 'candidate').length} selezionati</p>
             </fieldset>}
             <Button variant="secondary" disabled={disabled} onClick={prepare}>Mostra anteprima</Button>
         </>}
@@ -183,7 +189,8 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             {step.phase === 'preview' && <p>Tempo per autorizzare · <span role="timer">{step.seconds} s</span>. La scheda resta invariata.</p>}
             <Button disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati</Button>
         </>}
-        <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
+        <div role="status" tabIndex={-1} ref={!paged && step.phase === 'delivery' ? showChatStep : null}>
+            {step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
             <code ref={delivery}>{step.code}</code></> : step.phase === 'read'
                 ? <>{step.app} ha ricevuto i dati. Lascia aperta la scheda per ricevere la proposta.</> : messages[step.phase]}</div>
         {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Rivedi la proposta</Link>}

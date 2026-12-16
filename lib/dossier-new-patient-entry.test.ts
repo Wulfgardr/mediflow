@@ -200,6 +200,25 @@ test('nascita nella visita differita, il passaggio conserva anche «del» e la d
     assert.deepEqual(spokenIdentity('Paziente: Sono nata il 4 marzo del 19512.'), []);
 });
 
+test('la presentazione del paziente con la data di nascita fornisce tre proposte separate', () => {
+    for (const phrase of ["Buongiorno, sono Lucia Colombo, sono nata l'8 aprile del 1964, non ho allergie.",
+        'Buongiorno. Sono Lucia Colombo. Sono nata l’8 aprile 1964.']) {
+        assert.deepEqual(spokenIdentity('Paziente: ' + phrase), [['lastName', 'Colombo'], ['firstName', 'Lucia'], ['birthDate', '1964-04-08']]);
+        assert.deepEqual(spokenIdentity('Medico: ' + phrase), []);
+    }
+    const document = group(source('origine.pdf', { text: 'Sono Lucia Colombo. Sono nata l’8 aprile 1964. Data di nascita 02/05/1950.' }));
+    assert.deepEqual(groupIdentityProposals(document, 'origine.pdf').map(item => item.value), ['1950-05-02']);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata l’11/2/1964.'), [['birthDate', '1964-02-11']]);
+    assert.deepEqual(spokenIdentity('Paziente: Mia madre è nata l’11/2/1964.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata l’31 aprile 1964.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Metformina Teva. Ne prendo due.'), []);
+    assert.deepEqual(spokenNames('Paziente: Le pastiglie sono Metformina Teva. Sono nata il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Dottor Verdi, sono nato il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Lucia Colombo. Medico: Sono nato il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Lucia Colombo. Mia madre è nata il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Anna Maria Colombo. Sono nata il 10 marzo 1983.'), []);
+});
+
 test('due date discordanti nella trascrizione richiedono una scelta', () => {
     const text = 'Paziente: Sono nata il 12 marzo 1951. Anzi, sono nata il 13 marzo 1951.';
     const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');

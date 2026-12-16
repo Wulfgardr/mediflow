@@ -178,6 +178,13 @@ async function share(page: Page) {
     return region;
 }
 
+async function unobscured(target: Locator, message: string) {
+    await expect.poll(() => target.evaluate(element => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }), { timeout: 1_800, message }).toBe(true);
+}
+
 async function authorize(page: Page, request: string, approve: RegExp[], evidence?: { info: TestInfo; name: string }) {
     const dialog = page.getByTestId('local-voice-recorder').getByRole('region', { name: 'Collega questa chat' });
     await dialog.getByLabel('Codice mostrato nella chat').fill(request);
@@ -185,11 +192,24 @@ async function authorize(page: Page, request: string, approve: RegExp[], evidenc
     await expect(dialog.getByRole('group', { name: 'Fatti dal testo rivisto' })).toBeVisible();
     for (const label of approve) await dialog.getByRole('checkbox', { name: label }).check();
     await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
-    await expect(dialog.getByText('Visita registrata per Codex in ChatGPT')).toBeVisible();
+    const recipient = dialog.getByText('Visita registrata per Codex in ChatGPT');
+    await expect(recipient).toBeVisible();
+    if (evidence) {
+        await capture(evidence.info, page, 'pagina-' + evidence.name);
+        await unobscured(recipient, 'Il destinatario deve essere leggibile sotto la testata della scheda');
+        await unobscured(dialog.getByRole('listitem').first(), 'Il primo dato scelto deve essere leggibile prima di autorizzare');
+        await expect(recipient).toBeFocused();
+        const details = dialog.locator('summary');
+        const timer = dialog.getByRole('timer');
+        await details.focus();
+        await expect(timer).not.toHaveText((await timer.innerText()).trim());
+        await expect(details).toBeFocused();
+    }
     const shown = (await dialog.locator('pre').textContent())!;
     if (evidence) await capture(evidence.info, dialog, evidence.name);
     await dialog.getByRole('button', { name: 'Autorizza questi dati' }).click();
     await expect(dialog.getByRole('status')).toContainText('codice di consegna');
+    if (evidence) await unobscured(dialog.getByRole('status').locator('code'), 'Il codice di consegna deve essere visibile');
     const delivery = (await dialog.getByRole('status').innerText()).match(/[a-f0-9]{32}$/u)![0];
     return { dialog, shown, delivery };
 }
@@ -319,15 +339,17 @@ test('file differito, la chat riceve solo le misure scelte e il giorno relativo 
         const ago = (days: number) => new Date(Date.parse(clinicalDayInRome()) - days * 86_400_000).toISOString().slice(0, 10);
         await when.fill(ago(1) + 'T09:30');
         await expect(prepare).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
         await share(page);
         const stale = await chat.ask();
-        const first = await authorize(page, stale, [/135 mm.*ieri/u]);
+        const first = await authorize(page, stale, [/135 mm.*ieri/u], { info, name: 'file-telefono.png' });
         const withdrawn = page.waitForResponse(r => r.url().endsWith('/reviewed-visit') && r.request().postDataJSON().text === null);
         await when.fill(ago(3) + 'T10:20');
         await expect(first.dialog).toHaveCount(0);
         expect((await withdrawn).status()).toBe(204);
         expect((await chat.call('mediflow_leggi', { request: stale, delivery: first.delivery })).isError).toBe(true);
 
+        await page.setViewportSize({ width: 1280, height: 720 });
         await share(page);
         const request = await chat.ask();
         const fresh = await authorize(page, request, [/135 mm.*3 giorni fa/u], { info, name: 'file-anteprima.png' });
