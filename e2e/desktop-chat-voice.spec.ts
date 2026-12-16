@@ -1,7 +1,7 @@
 import type { BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -116,10 +116,10 @@ async function connectChat(page: Page, origin: string, dataDirectory: string, ho
 async function syntheticChart(page: Page, dataDirectory: string, lastName: string) {
     const db = new Database(path.join(dataDirectory, 'medical.db'), { fileMustExist: true });
     try { db.prepare("INSERT OR IGNORE INTO drugs(aic,name,atc) VALUES ('000000977','RAMIPRIL SINTETICO','C09AA05')").run(); } finally { db.close(); }
-    const taxCode = 'VCE' + randomBytes(7).toString('hex').toUpperCase().slice(0, 13);
+    const taxCode = 'STP' + String(randomInt(10 ** 13)).padStart(13, '0');
     const id = await page.evaluate(async ({ surname, code }) => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Elvira', lastName: surname, taxCode: code, birthDate: '1955-01-01', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Elvira', lastName: surname, identifierType: 'stp', taxCode: code, birthDate: '1955-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         const patientId = (await response.json()).id as string;
         const therapy = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -341,7 +341,8 @@ for (const host of [HOST, 'claude_desktop'] as const) test('file differito, ' + 
         await when.fill(ago(1) + 'T09:30');
         await expect(prepare).toBeVisible();
         await page.setViewportSize({ width: 390, height: 844 });
-        await share(page);
+        const sharing = await share(page);
+        await expect(sharing.getByText(/codice fiscale valido/u)).toBeVisible();
         const stale = await chat.ask();
         const first = await authorize(page, stale, [/135 mm.*ieri/u], { info, host, name: 'file-telefono.png' });
         const withdrawn = page.waitForResponse(r => r.url().endsWith('/reviewed-visit') && r.request().postDataJSON().text === null);
@@ -373,6 +374,8 @@ for (const host of [HOST, 'claude_desktop'] as const) test('file differito, ' + 
         }
         await expect(review).toHaveValue(/Ottavio Inventato/u);
         await expect(when).toHaveValue(ago(3) + 'T10:20');
+        await expect(fresh.dialog.getByRole('status')).toContainText('Leggi la risposta nella chat');
+        await expect(fresh.dialog).not.toContainText('Lascia aperta la scheda per ricevere la proposta');
         await expect(recorder.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
         await page.route('**/reviewed-visit', route => route.fulfill({ status: 503 }), { times: 1 });
         await recorder.getByRole('button', { name: 'Chiudi il collegamento' }).click();
