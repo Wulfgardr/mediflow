@@ -176,12 +176,12 @@ test.describe('Qualifica Q-8', () => {
       await waitForShell(page);
     }
 
-    async function selectVariant(page: Page, label: string, design: string, composition?: string) {
+    async function selectVariant(page: Page, label: string, composition: string) {
       const control = variant(page, label);
       await control.click();
       await expect(control).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', design);
-      if (composition) await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
+      await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
+      await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
     }
 
     async function savedProfile(page: Page, value: string) {
@@ -207,10 +207,11 @@ test.describe('Qualifica Q-8', () => {
             const original = await name.inputValue();
             const draft = 'Medico sintetico WUL-865';
             await name.fill(draft);
-            await test.step('Originale e A conservano il campo compilato', async () => {
-              await selectVariant(page, 'Originale', 'original');
+            await test.step('B e A conservano il campo compilato', async () => {
+              await expect(variant(page, 'Originale')).toHaveCount(0);
+              await selectVariant(page, 'B · Diario', 'stream');
               await expect(name).toHaveValue(draft);
-              await selectVariant(page, 'A · Postazione', 'proposal', 'workbench');
+              await selectVariant(page, 'A · Postazione', 'workbench');
               await expect(name).toHaveValue(draft);
             });
             await test.step('Salva, rileggi dal server, ricarica e ripristina il valore sintetico', async () => {

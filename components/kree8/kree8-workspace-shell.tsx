@@ -1,14 +1,12 @@
 'use client';
 
-
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, type LucideIcon } from 'lucide-react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 
 // WUL-297: Privacy Mode is always reachable from the workspace header.
 import PrivacyBlur from '@/components/privacy-blur';
-import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
 import { RuntimeTwinFolderContext, useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import styles from './kree8-workspace-shell.module.css';
 import { RuntimeTwinPatientNavigation, useRecordCrumb, useWorkspaceCrumb } from '@/components/runtime-twin-workspace';
@@ -74,7 +72,6 @@ function samePageLinkHash(event: MouseEvent): string | null {
 export function Kree8WorkspaceShell({
   variant = 'default',
   writing = false,
-  eyebrow,
   title,
   parent,
   patientLabel,
@@ -108,17 +105,14 @@ export function Kree8WorkspaceShell({
   const renderedNavItems = navGroups ? navGroups.flatMap((group) => group.items) : navItems;
   const navKey = renderedNavItems.map((item) => item.href).join('|');
   const PrimaryActionIcon = primaryAction?.icon;
-  const { proposal, composition, pendingForms } = useRuntimeTwinDesign();
+  const { composition, pendingForms } = useRuntimeTwinDesign();
   /* analysis/catalog navigation tracks position without reshaping data. */
-  const overviewMode = variant === 'overview' && proposal;
+  const overviewMode = variant === 'overview';
   const [folderSection, setFolderSection] = useState('quadro');
-  const [folderNavOpen, setFolderNavOpen] = useState(false);
-  const folderToggleRef = useRef<HTMLButtonElement>(null);
-  const folderMode = isClinical && proposal;
-  const visibleFolder = folderMode ? (writing ? 'quadro' : folderSection) : undefined;
+  const visibleFolder = isClinical ? (writing ? 'quadro' : folderSection) : undefined;
   const visit = recordVisit?.reference;
   const titledRecordId = !isClinical && patientLabel ? openPatientRecordId(pathname) ?? undefined : undefined;
-  useRecordCrumb(folderMode ? recordVisit?.id : titledRecordId, folderMode ? recordVisit?.proposals : undefined);
+  useRecordCrumb(isClinical ? recordVisit?.id : titledRecordId, isClinical ? recordVisit?.proposals : undefined);
   useWorkspaceCrumb(isClinical ? undefined : parent?.href, parent?.label);
 
   /* a patient route may unmount the invoking control before the title
@@ -145,12 +139,14 @@ export function Kree8WorkspaceShell({
     const sections = navKey.split('|').filter(Boolean);
     let frame = 0;
     let deferredArrival: MutationObserver | null = null;
-    const reveal = (target: HTMLElement, initiatingFocus: Element | null) => {
+    const reveal = (target: HTMLElement, initiatingFocus: Element | null, newTherapy = false) => {
       frame = requestAnimationFrame(() => {
         if (!target.isConnected) return;
         // In the original scrolling layout, a containing section may be folded.
         const pane = target.closest<HTMLElement>('[data-folder-pane]');
-        const toggle = pane?.querySelector<HTMLButtonElement>(':scope > h3 > button[aria-expanded="false"]');
+        const toggle = pane?.querySelector<HTMLButtonElement>(newTherapy
+          ? ':scope > [data-section-header] > h3 > button[aria-expanded="false"]'
+          : ':scope > h3 > button[aria-expanded="false"]');
         toggle?.click();
         for (let node: HTMLElement | null = target; node && node !== root; node = node.parentElement) {
           if (node instanceof HTMLDetailsElement) node.open = true;
@@ -174,30 +170,29 @@ export function Kree8WorkspaceShell({
             : target instanceof HTMLDetailsElement
             ? target.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])') ?? target.querySelector<HTMLElement>('summary')
             : target.querySelector<HTMLElement>('h2, h3');
-          const focusTarget = control ?? target;
+          const action = newTherapy ? target.querySelector<HTMLButtonElement>('#nuova-terapia:enabled') : null;
+          const focusTarget = action ?? control ?? target;
           if (!focusTarget.matches('button, a, input, summary, [tabindex]')) focusTarget.tabIndex = -1;
           focusTarget.focus({ preventScroll: true });
-          target.scrollIntoView({ block: 'nearest' });
+          (action ?? target).scrollIntoView({ block: 'nearest' });
         });
       });
     };
     const select = (href: string) => {
       cancelAnimationFrame(frame);
       deferredArrival?.disconnect();
-      const anchor = href.startsWith('#') && href.length > 1 ? href.slice(1) : null;
+      const newTherapy = href === '#nuova-terapia';
+      const anchor = newTherapy ? 'terapie' : href.startsWith('#') && href.length > 1 ? href.slice(1) : null;
       const findTarget = () => anchor ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`) : null;
       const target = findTarget();
       const deferred = target || !anchor ? null : root.querySelector<HTMLElement>(`[data-deferred-anchors~="${CSS.escape(anchor)}"]`);
       const section = sections.includes(href) ? href.slice(1)
         : (target ?? deferred)?.closest<HTMLElement>(sections.map((item) => `#${CSS.escape(item.slice(1))}`).join(','))?.id;
-      if (folderMode) {
-        setFolderSection(section ?? 'quadro');
-        setFolderNavOpen(false);
-      }
+      setFolderSection(section ?? 'quadro');
       if (!section) return;
       const initiatingFocus = document.activeElement;
       if (target) {
-        reveal(target, initiatingFocus);
+        reveal(target, initiatingFocus, newTherapy);
         return;
       }
       if (!deferred) return;
@@ -227,7 +222,7 @@ export function Kree8WorkspaceShell({
       window.removeEventListener('hashchange', selectFromHash);
       root.removeEventListener('click', selectFromLink);
     };
-  }, [isClinical, folderMode, navKey, composition, pathname, writing]);
+  }, [isClinical, navKey, composition, pathname, writing]);
 
   /* Lume focal locus + scrollspy (WUL-55, F2c). Un solo effetto governa la vita
      dei bersagli: li scopre nel DOM dentro QUESTO guscio (querySelector sul ref,
@@ -436,94 +431,48 @@ export function Kree8WorkspaceShell({
 
   return (
     <RuntimeTwinFolderContext.Provider value={visibleFolder ?? null}>
-    <div className={`${sectionRecipe.sections} ${folderMode ? twin.patientShell : `${styles.shell} ${isClinical ? styles.clinicalShell : ''} ${overviewMode ? styles.overviewShell : ''}`}`} ref={rootRef}>
-      <main className={`${layout.container} ${folderMode ? twin.patientCanvas : `${styles.canvas} ${isClinical ? styles.clinicalCanvas : ''}`}`} data-writing={writing} data-folder-section={visibleFolder} data-record-page={proposal ? '' : undefined} data-testid={isClinical ? 'lume-scheda-scroll' : undefined}>
+    <div className={`${sectionRecipe.sections} ${isClinical ? twin.patientShell : `${styles.shell} ${overviewMode ? styles.overviewShell : ''}`}`} ref={rootRef}>
+      <main className={`${layout.container} ${isClinical ? twin.patientCanvas : styles.canvas}`} data-writing={writing} data-folder-section={visibleFolder} data-record-page="" data-testid={isClinical ? 'lume-scheda-scroll' : undefined}>
         {isClinical ? <header
-          className={`${layout.plane} ${folderMode ? twin.patientHeader : `${styles.chrome} ${styles.clinicalChrome}`}`}
+          className={`${layout.plane} ${twin.patientHeader}`}
           data-testid="lume-scheda-header"
         >
-          {folderMode ? <>
-            {patientDetails ? <PatientHeaderIdentity name={title} details={patientDetails} titleRef={patientTitleRef} /> : <div className={twin.identity}>
-              <h1 ref={patientTitleRef} tabIndex={-1} className="type-person"><PrivacyBlur>{title}</PrivacyBlur></h1>
-              <p>{patientAtoms.slice(0, 2).map((atom, index) => <span key={atom}>{index > 0 ? ' · ' : ''}<PrivacyBlur>{atom}</PrivacyBlur></span>)}</p>
-            </div>}
-            <RecordToolbar label="Comandi della scheda" className={twin.actions}>
-              {prescriptionAction}
-              {primaryAction && PrimaryActionIcon ? <Link href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}><PrimaryActionIcon size={16} aria-hidden />{primaryAction.label}</Link> : null}
-              {headerActions}
-            </RecordToolbar>
-          </> : <>
-          <div className={styles.chromeTopRow}>
-            {parent ? <Link href={parent.href} className={styles.backButton} aria-label={parent.label} title={parent.label}>
-              <ArrowLeft size={13} aria-hidden />
-              <span className={styles.backButtonLabel}>{parent.label}</span>
-            </Link> : null}
-            <div className={styles.headerActionCluster} data-command-bar="testata">
-              {!proposal ? <PrivacyModeToggle showLabel /> : null}
-              {primaryAction && PrimaryActionIcon ? (
-                <Link href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}>
-                  <PrimaryActionIcon size={14} aria-hidden="true" />
-                  {primaryAction.label}
-                </Link>
-              ) : null}
-              {headerActions}
-            </div>
-          </div>
-          <div className={styles.clinicalIdentity}>
-            <p className={styles.clinicalLabel}>{eyebrow}</p>
-            <h1 ref={patientTitleRef} tabIndex={-1} className={`${styles.clinicalName} type-person`}><PrivacyBlur>{title}</PrivacyBlur></h1>
-            <p className={`${styles.clinicalAtoms} lume-registro`} data-testid="lume-scheda-atoms">
-              {patientAtoms.map((atom, index) => (
-                <span key={`${atom}-${index}`} className={styles.clinicalAtomGroup}>
-                  {index > 0 ? <span className={styles.clinicalDot} aria-hidden="true">·</span> : null}
-                  <PrivacyBlur><span data-testid="lume-register-value">{atom}</span></PrivacyBlur>
-                </span>
-              ))}
-            </p>
-            {patientDetails ? <PatientHeaderAllergies details={patientDetails} /> : null}
-          </div>
-          </>}
+          {patientDetails ? <PatientHeaderIdentity name={title} details={patientDetails} titleRef={patientTitleRef} /> : <div className={twin.identity}>
+            <h1 ref={patientTitleRef} tabIndex={-1} className="type-person"><PrivacyBlur>{title}</PrivacyBlur></h1>
+            <p>{patientAtoms.slice(0, 2).map((atom, index) => <span key={atom}>{index > 0 ? ' · ' : ''}<PrivacyBlur>{atom}</PrivacyBlur></span>)}</p>
+          </div>}
+          <RecordToolbar label="Comandi della scheda" className={twin.actions}>
+            {prescriptionAction}
+            {primaryAction && PrimaryActionIcon ? <Link href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}><PrimaryActionIcon size={16} aria-hidden />{primaryAction.label}</Link> : null}
+            {headerActions}
+          </RecordToolbar>
         </header> : <div className={`${layout.plane} ${styles.pageChrome}`}>
           <PageHeader
             title={title}
             meta={patientLabel ? <span data-testid="lume-workspace-patient-label"><PrivacyBlur>{patientLabel}</PrivacyBlur></span> : undefined}
             details={patientDetails ? <PatientHeaderAllergies details={patientDetails} /> : undefined}
-            actions={primaryAction || headerActions || !proposal ? <>
-              {!proposal ? <PrivacyModeToggle showLabel /> : null}
+            actions={primaryAction || headerActions ? <>
               {primaryAction && PrimaryActionIcon ? <Link href={primaryAction.href} className="mf-button-primary"><PrimaryActionIcon size={14} aria-hidden="true" />{primaryAction.label}</Link> : null}
               {headerActions}
             </> : undefined}
           />
         </div>}
 
-        {folderMode ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > 0 ? (
+        {isClinical ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > 0 ? (
           <nav
             id={`${railId}-nav`}
             className={`${layout.plane} ${styles.sectionRail} ${navGroups ? styles.groupedSectionRail : ''} ${navigationClassName ?? ''}`}
             aria-label="Sezioni della vista"
             data-rail-mode={navGroups ? 'grouped' : 'unmapped'}
-            data-folder-nav-open={folderNavOpen}
-            onClick={(event) => {
-              if (folderMode && folderNavOpen && (event.target as HTMLElement).closest('a')) {
-                setFolderNavOpen(false);
-                requestAnimationFrame(() => folderToggleRef.current?.focus());
-              }
-            }}
-            onKeyDown={(event) => {
-              if (folderMode && folderNavOpen && event.key === 'Escape') {
-                setFolderNavOpen(false);
-                requestAnimationFrame(() => folderToggleRef.current?.focus());
-              }
-            }}
           >
             {overviewMode ? <span className={styles.indexLabel}>In questa pagina</span> : null}
             {navGroups ? navGroups.map((group) => {
               const activeItem = group.items.find((item) => item.href === activeHref);
-              const expanded = folderMode || openGroups[group.id] === true;
+              const expanded = openGroups[group.id] === true;
               const panelId = `${railId}-${group.id}`;
               return (
                 <div className={styles.sectionGroup} key={group.id}>
-                  {folderMode ? <div className={styles.folderGroupLabel}>{group.label}</div> : <button
+                  <button
                     type="button"
                     className={styles.sectionGroupButton}
                     aria-controls={panelId}
@@ -532,14 +481,14 @@ export function Kree8WorkspaceShell({
                   >
                     <span>{group.label}</span>
                     <ChevronRight className={styles.sectionGroupChevron} size={14} aria-hidden="true" />
-                  </button>}
+                  </button>
                   <ul id={panelId} className={styles.sectionGroupItems} hidden={!expanded}>
                     {group.items.map((item) => (
                       <li key={item.href}>
                         <a
                           href={item.href}
                           className={styles.sectionLink}
-                          aria-current={expanded && item.href === (folderMode ? `#${folderSection}` : activeHref) ? 'location' : undefined}
+                          aria-current={expanded && item.href === activeHref ? 'location' : undefined}
                         >
                           <span>{item.label}</span>
                           {item.meta ? <small>{item.meta}</small> : null}
@@ -569,12 +518,11 @@ export function Kree8WorkspaceShell({
           </nav>
         ) : null}
 
-        <div key="workspace-body" className={`${layout.plane} ${folderMode ? twin.patientBody : `${styles.workspaceBody} ${isClinical ? styles.clinicalBody : ''}`}`} data-folder-section={visibleFolder}>
+        <div key="workspace-body" className={`${layout.plane} ${isClinical ? twin.patientBody : styles.workspaceBody}`} data-folder-section={visibleFolder}>
           {isClinical ? (
             <article
-              className={folderMode ? twin.readingPane : styles.clinicalSurface}
+              className={twin.readingPane}
               data-testid="lume-scheda-surface"
-              data-lume-elevation={folderMode ? undefined : "focal"}
             >
               {children}
             </article>

@@ -1,3 +1,4 @@
+import { addCatalogTherapy, createFromEmptySearch, readCatalogTherapy, readCreatedPatient, seedCatalogDrug } from '../e2e/fixtures/clinical-gestures.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -295,7 +296,7 @@ async function adoptPassphrase(page: Page, pin: string) {
   await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
   await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).waitFor({ timeout });
   await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-  await page.getByRole('link', { name: 'Accesso', exact: true }).click();
+  await page.getByRole('link', { name: 'Accesso e dispositivi', exact: true }).click();
   const form = page.getByTestId('settings-access-adopt');
   await form.getByLabel('PIN attuale', { exact: true }).fill(pin);
   await form.getByLabel('Nuova passphrase', { exact: true }).fill(passphrase);
@@ -392,9 +393,9 @@ async function webGestures(browser: Browser, origin: string, requests: ServerReq
     await armSearch();
     save('search', await search());
     save('openPatient', await measure('click', () => page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click(), () =>
-      waitDom(page, [sheet, target.firstName], [sheet + ' a[href$="?voce=nuova"]', 'Nuova voce'])));
+      waitDom(page, [sheet, target.firstName], ['[data-testid="entry-surface-rest"] textarea[aria-label="Scrivi la visita"]'])));
 
-    await page.getByRole('link', { name: 'Nuova voce', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).click();
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill(noteText);
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const note = page.waitForResponse(response => response.request().method() === 'POST' && pathOf(response.url()) === '/api/entries');
@@ -551,7 +552,7 @@ async function pairAgent(browser: Browser, origin: string, pin: string) {
     await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
     await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).waitFor();
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+    await page.getByTestId('settings-nav-toggle-intelligenza').click(); await page.getByTestId('settings-nav-agenti').click();
     await page.locator('#mandato-nuovo select').selectOption('local');
     const checkboxes = await page.locator('#mandato-nuovo fieldset').getByRole('checkbox').all();
     for (const checkbox of checkboxes) {
@@ -630,6 +631,28 @@ function verifyAudit(data: string) {
     for (const [event, n] of Object.entries(expected)) assert.equal((count.get(event) as { n: number }).n, n, event);
     return expected;
   } finally { database.close(); }
+}
+
+async function verifyClinicalGestures(data: string) {
+  seedCatalogDrug(data);
+  await withServer(data, async origin => {
+    const browser = await chromium.launch(isolatedChromeLaunch(origin));
+    try {
+      const page = await browser.newPage({ baseURL: origin, viewport: { width: 1440, height: 960 } });
+      await lockedPage(page);
+      await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
+      await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+      const lastName = 'Nuovosintetico';
+      await page.locator(searchSelector).fill(lastName);
+      await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
+      const url = await createFromEmptySearch(page, lastName, 'tastiera');
+      const patientId = await readCreatedPatient(page, url, lastName);
+      await addCatalogTherapy(page, 'tastiera');
+      await readCatalogTherapy(page, patientId);
+    } finally {
+      await browser.close();
+    }
+  });
 }
 
 async function coldStarts(data: string, cohort: Cohort, credential: string) {
@@ -732,6 +755,7 @@ try {
     });
     cohort.audit = verifyAudit(data);
     await coldStarts(data, cohort, credential);
+    await verifyClinicalGestures(data);
     console.error(`${count}: completed ${runs} independent cold starts per surface`);
   }
   report.finishedAt = new Date().toISOString();

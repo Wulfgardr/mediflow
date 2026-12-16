@@ -34,9 +34,12 @@ test.describe('Copertura estesa del gemello', () => {
       await editor.fill(draft);
       await page.locator('summary').filter({ hasText: 'Bozza locale e sessione' }).click();
       await expect(editor).toContainText(draft);
+      await page.getByTestId('entry-surface').locator('input[type="file"]').setInputFiles({
+        name: 'allegato-sintetico.txt', mimeType: 'text/plain', buffer: Buffer.from('Solo dati sintetici.'),
+      });
       await choose('B · Diario'); await expect(editor).toContainText(draft);
-      await choose('Originale'); await expect(editor).toContainText(draft);
       await choose('A · Postazione'); await expect(editor).toContainText(draft);
+      await expect(page.getByRole('button', { name: 'Rimuovi allegato allegato-sintetico.txt' })).toBeVisible();
       await page.getByRole('navigation', { name: 'Navigazione principale' }).getByRole('link', { name: 'Pazienti', exact: true }).click();
       const leaveDialog = page.getByRole('dialog', { name: 'Lasciare la compilazione?' });
       await expect(leaveDialog).toBeVisible();
@@ -133,7 +136,7 @@ test.describe('Qualifica Q-8', () => {
           workspace: number;
           textInset: number[];
         }> = [];
-        for (const [width, height] of [[1440, 960], [390, 844], [320, 760], [900, 620]]) {
+        for (const [width, height] of [[1440, 960], [390, 844], [320, 760], [900, 620]] satisfies [number, number][]) {
           await page.setViewportSize({ width, height });
           for (const [label, value] of [['Barra laterale', 'workbench'], ['Barra superiore', 'stream']]) {
             await test.step(`${width}×${height}, ${label}`, async () => {
@@ -214,13 +217,13 @@ test.describe('Qualifica Q-8', () => {
         await expect(field).toHaveValue(draft);
         const toolbar = page.getByTestId('runtime-twin-toolbar');
         for (const [label, design, composition] of [
-          ['B · Diario', 'proposal', 'stream'], ['Originale', 'original'], ['A · Postazione', 'proposal', 'workbench'],
+          ['B · Diario', 'proposal', 'stream'], ['A · Postazione', 'proposal', 'workbench'],
         ]) {
           const control = toolbar.getByRole('button', { name: label, exact: true });
           await control.click();
           await expect(control).toHaveAttribute('aria-pressed', 'true');
           await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', design);
-          if (composition) await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
+          await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
           await expect(field).toHaveValue(draft);
         }
         const tabs = page.getByRole('navigation', { name: 'Cartelle aperte', exact: true });

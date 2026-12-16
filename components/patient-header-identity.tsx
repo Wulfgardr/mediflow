@@ -3,6 +3,8 @@
 import {useRef, useState, type RefObject} from 'react';
 import {Check, Copy} from 'lucide-react';
 import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import styles from './patient-header.module.css';
 import { IDENTIFIER_LABELS } from '@/lib/patient-identity';
 
@@ -46,6 +48,7 @@ type CopyOutcome = 'idle' | 'copied' | 'failed';
 const copyFeedback: Record<CopyOutcome, string> = { idle: '', copied: 'Copiato', failed: 'Copia non riuscita' };
 
 function CopyableIdentifier({label, value}: {label: string; value: string}) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
     const [outcome, setOutcome] = useState<CopyOutcome>('idle');
     const reset = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const spoken = label === 'CF' ? 'codice fiscale' : label;
@@ -57,8 +60,10 @@ function CopyableIdentifier({label, value}: {label: string; value: string}) {
     };
     const Icon = outcome === 'copied' ? Check : Copy;
     return <span className={styles.identifierGroup}>
-        <button type="button" className={styles.identifier} data-copied={outcome === 'copied' || undefined} onClick={copy} aria-label={`Copia ${spoken} ${value}`} title={`Copia ${spoken}`}>
-            <abbr title={label === 'CF' ? 'Codice fiscale' : undefined} className={styles.identifierLabel}>{label}</abbr>
+        <button type="button" className={styles.identifier} data-copied={outcome === 'copied' || undefined} onClick={copy}
+            aria-label={isPrivacyMode ? `Copia ${spoken}` : `Copia ${spoken} ${value}`}
+            {...tooltipProps(outcome === 'copied' ? `${spoken.charAt(0).toUpperCase()}${spoken.slice(1)} copiato` : `Copia ${spoken} negli appunti`)}>
+            <abbr className={styles.identifierLabel}>{label}</abbr>
             <PrivacyBlur className="type-code">{value}</PrivacyBlur>
             <Icon size={13} aria-hidden="true" className={styles.identifierIcon} />
         </button>

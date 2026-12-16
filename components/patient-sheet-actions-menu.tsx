@@ -5,6 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { RefObject } from 'react';
 import { PatientSheetMenu } from './patient-sheet-menu';
 import { Button } from '@/components/ui/button';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type PatientSheetActionsMenuProps = {
     editHref: string;
@@ -21,14 +22,14 @@ type PatientSheetActionsMenuProps = {
 export function PatientSheetActionsMenu({ editHref, canShareFhirFile, onExportFhir, onShareFhir,
     onReportPdf, onSendToCodex, leadingActions = [], triggerRef: suppliedRef, onOpen }: PatientSheetActionsMenuProps) {
     return <PatientSheetMenu label="Azioni scheda" triggerRef={suppliedRef} onOpen={onOpen}
-        trigger={props => <Button {...props} variant="secondary" aria-label="Azioni" title="Azioni della scheda"><MoreHorizontal size={16} aria-hidden="true" /></Button>}>
+        trigger={props => <Button {...props} variant="secondary" aria-label="Azioni" {...tooltipProps('Altre azioni della scheda: modifica, esporta, controlli o archivia')}><MoreHorizontal size={16} aria-hidden="true" /></Button>}>
         {leadingActions.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
                 className="mf-popover-row" onClick={action.onSelect}>{action.label}</button>)}
-        <Link href={editHref} role="menuitem" tabIndex={-1} className="mf-popover-row">Modifica</Link>
-        <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onExportFhir}>Esporta FHIR</button>
-        {canShareFhirFile ? <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onShareFhir}>Condividi FHIR</button> : null}
-        <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onReportPdf}>Report PDF</button>
-        {onSendToCodex ? <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onSendToCodex}>Invia a Codex</button> : null}
-        <Link href={editHref} role="menuitem" tabIndex={-1} className="mf-popover-row">Archivia</Link>
+        <Link href={editHref} role="menuitem" tabIndex={-1} className="mf-popover-row" {...tooltipProps('Modifica anagrafica, recapiti, allergie e diagnosi')}>Modifica</Link>
+        <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onExportFhir} {...tooltipProps('Scarica la scheda in formato clinico standard FHIR')}>Esporta FHIR</button>
+        {canShareFhirFile ? <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onShareFhir} {...tooltipProps('Condividi il file FHIR tramite il sistema')}>Condividi FHIR</button> : null}
+        <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onReportPdf} {...tooltipProps('Genera il riepilogo clinico stampabile in PDF')}>Report PDF</button>
+        {onSendToCodex ? <button type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" onClick={onSendToCodex} {...tooltipProps('Invia questa scheda a una visita assistita')}>Invia a Codex</button> : null}
+        <Link href={`${editHref}#azioni`} role="menuitem" tabIndex={-1} className="mf-popover-row border-t border-[color:var(--lume-rule)] text-[color:var(--lume-signal-critical)]" {...tooltipProps('Apri la sezione di archiviazione in fondo alla scheda')}>Archivia</Link>
     </PatientSheetMenu>;
 }

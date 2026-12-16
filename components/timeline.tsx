@@ -10,8 +10,6 @@ import sectionRecipe from '@/components/ink-section.module.css';
 import { TimelineEntryCard, TimelineEntryData } from './timeline-entry-card';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
-import { LumeFilo } from '@/components/ui/lume-filo';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import twin from './twin-diary.module.css';
 import dynamic from 'next/dynamic';
 import { useSheetDiaryReading } from './sheet-diary-reading';
@@ -45,7 +43,6 @@ export default function Timeline({
     readFailed = false,
     onRetry,
 }: TimelineProps) {
-    const { proposal } = useRuntimeTwinDesign();
     const reading = useSheetDiaryReading(section?.id) && patientDiary && !composer;
     const [showDeleted, setShowDeleted] = useState(false);
     const [viewingFile, setViewingFile] = useState<Attachment | null>(null);
@@ -122,7 +119,7 @@ export default function Timeline({
         ? activeEntryId
         : visibleEntries[0]?.id;
 
-    const auditToggle = patientDiary && proposal ? (
+    const auditToggle = patientDiary ? (
         <Button variant="text" className={twin.quietAction} aria-pressed={showDeleted} onClick={() => setShowDeleted(value => !value)}>
             {showDeleted ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
             {showDeleted ? 'Nascondi voci eliminate' : 'Mostra voci eliminate'}
@@ -159,18 +156,12 @@ export default function Timeline({
 
     return withHeader(<>
         {refreshFailed}
-        <div className={patientDiary && proposal ? twin.patientDiary : "space-y-6"}>
+        <div className={patientDiary ? twin.patientDiary : "space-y-6"}>
             <div
-                className={proposal ? `${twin.diary} ${reading ? twin.readingDiary : ''}` : 'relative ml-3 space-y-3 pb-8'}
+                className={`${twin.diary} ${reading ? twin.readingDiary : ''}`}
                 role="feed"
                 aria-label={label}
             >
-                {!proposal && <LumeFilo
-                    variant="spina"
-                    nodeCount={visibleEntries.length}
-                    anchorSelector="[data-lume-timeline-node]"
-                    className="absolute left-[-0.5px] w-px"
-                />}
                 {visibleEntries.map((entry, index) => (
                     <TimelineEntryCard
                         key={entry.id}

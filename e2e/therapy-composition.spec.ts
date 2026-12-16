@@ -69,8 +69,7 @@ test('creazione testuale accanto al titolo anche nel vuoto', async ({ page }) =>
 
 test('Nuova terapia apre la sezione chiusa e mostra subito la bozza', async ({ page }) => {
     await fixture(page);
-    const toolbar = page.getByTestId('runtime-twin-toolbar');
-    if (await toolbar.count()) await toolbar.getByRole('button', { name: 'Originale', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
     const toggle = section(page).getByRole('button', { name: /Terapie farmacologiche/ });
     if (await toggle.count()) {
         await toggle.click();

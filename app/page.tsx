@@ -29,7 +29,6 @@ function HomeCockpit() {
 
   return (
     <Kree8ClinicalCockpit
-      surface="live"
       operatorName={user?.displayName}
       initialArea={initialArea}
       initialPatientId={initialPatientId}

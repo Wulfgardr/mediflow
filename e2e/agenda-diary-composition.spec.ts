@@ -165,8 +165,8 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
       expect(reads.every(call => new URLSearchParams(call.search).get('limit') === '50')).toBe(true);
       const search = page.getByRole('searchbox', { name: 'Cerca nel diario' });
       await search.fill('nessuna corrispondenza inventata');
-      if (!baseline) await expect(surface).toContainText('Nessuna voce clinica con questo filtro.');
-      await shot('filter-empty', targetSurface.getByText(baseline ? emptyText : 'Nessuna voce clinica con questo filtro.', { exact: true }));
+      if (!baseline) await expect(surface).toContainText('Nessun risultato nelle voci recenti.');
+      await shot('filter-empty', targetSurface.getByText(baseline ? emptyText : 'Nessun risultato nelle voci recenti.', { exact: true }));
       await search.clear();
       await first.getByRole('button', { name: 'Apri quadro', exact: true }).focus(); await page.keyboard.press('Tab');
       if (baseline) await expect(first.getByRole('link', { name: 'Nuova voce', exact: true })).toBeFocused();
@@ -179,11 +179,11 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
         await shot('row-menu', link); await page.keyboard.press('Escape'); await expect(actions).toBeFocused();
       }
     } else {
-      await targetSurface.getByRole('button', { name: 'Inseriti a mano', exact: true }).click();
+      await targetSurface.getByRole('group', { name: 'Filtri agenda', exact: true }).getByRole('button', { name: 'Prossimi', exact: true }).click();
       const seventhVisible = await targetSurface.getByText('Settimo controllo inventato', { exact: true }).isVisible();
       observations.push({ seventhVisible }); if (!baseline) expect(seventhVisible).toBe(true);
-      await shot('manual-seventh', targetSurface.locator('section').first());
-      await targetSurface.getByRole('button', { name: 'Proposti', exact: true }).click();
+      await shot('upcoming-seventh', targetSurface.locator('section').first());
+      await targetSurface.getByRole('group', { name: 'Filtri agenda', exact: true }).getByRole('button', { name: 'Scaduti', exact: true }).click();
       await expect(targetSurface).toContainText('Nessun appuntamento con questo filtro.');
       await targetSurface.getByRole('button', { name: 'Tutti', exact: true }).click();
     }
@@ -227,10 +227,7 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
     await expect(surface.getByRole('alert')).toContainText(errorText); await expect(surface.getByText(content, { exact: true })).toHaveCount(0);
     await expect(surface).not.toContainText('Inventata Agenda');
     if (area === 'turno') {
-      const decisions = surface.getByRole('region', { name: 'Da fare oggi', exact: true });
-      await expect(decisions).toContainText('Impossibile aggiornare i dati dei pazienti per l’agenda.');
-      await expect(decisions.getByText('Agenda non disponibile.', { exact: true })).toBeVisible();
-      await expect(decisions).not.toContainText('Preparazione della lista pazienti.');
+      await expect(surface).not.toContainText('Preparazione della lista pazienti.');
     }
     await shot('scope-changed', surface.getByRole('alert'));
     await retry.click(); await ready();

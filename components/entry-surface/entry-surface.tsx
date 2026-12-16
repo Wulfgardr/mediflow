@@ -63,12 +63,14 @@ export function EntrySurface({ writing, hasDraft, opening, onOpen, focusRef, sou
 }) {
     const [seed, setSeed] = useState('');
     const [generation, setGeneration] = useState(0);
+    const [ready, setReady] = useState(false);
     const loaded = useComposer();
     if (writing && loaded.status === 'idle') loadComposer();
     const Composer = writing && loaded.status === 'ready' ? loaded.component : null;
+    if (!Composer && ready) setReady(false);
     return <div className={styles.surface} id="nuova-voce" data-testid="entry-surface">
         {Composer ? <Composer key={generation} focusRef={focusRef} seed={seed} initialFinder={generation ? undefined : opening?.finder} sheetSource={sources} sheetEntries={entries}
-            chat={chat} onDiscarded={() => { setSeed(''); setGeneration(value => value + 1); }} />
-            : <RestSurface seed={seed} onSeed={setSeed} onOpen={onOpen} opening={writing && loaded.status === 'failed' ? 'failed' : writing} hasDraft={hasDraft} />}
+            chat={chat} onReady={() => setReady(true)} onDiscarded={() => { setSeed(''); setReady(false); setGeneration(value => value + 1); }} /> : null}
+        {Composer && ready ? null : <RestSurface seed={seed} onSeed={setSeed} onOpen={onOpen} opening={writing && loaded.status === 'failed' ? 'failed' : writing} hasDraft={hasDraft} />}
     </div>;
 }

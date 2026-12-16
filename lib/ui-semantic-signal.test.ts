@@ -46,9 +46,9 @@ test('mantiene gli alias legacy senza neutralizzare i segnali', () => {
 });
 
 test('filtra l agenda per categoria operativa e non per tono visivo', () => {
-  assert.equal(agendaFilterMatches('urgent', 'urgent'), true);
-  assert.equal(agendaFilterMatches('urgent', 'manual'), false);
-  assert.equal(agendaFilterMatches('ai', 'ai'), true);
-  assert.equal(agendaFilterMatches('manual', 'manual'), true);
-  assert.equal(agendaFilterMatches('all', 'ai'), true);
+  assert.equal(agendaFilterMatches('overdue', 'overdue'), true);
+  assert.equal(agendaFilterMatches('overdue', 'upcoming'), false);
+  assert.equal(agendaFilterMatches('today', 'today'), true);
+  assert.equal(agendaFilterMatches('upcoming', 'upcoming'), true);
+  assert.equal(agendaFilterMatches('all', 'today'), true);
 });
