@@ -16,12 +16,18 @@ import { workflow, type WorkflowStep } from './workflow.ts';
 
 const annotations = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 const proposalAnnotations = Object.freeze({ ...annotations, idempotentHint: false });
+const failures = {
+  host_unbound: 'host_unbound', protocol_invalid: 'protocol_invalid', operation_denied: 'denied',
+  cancelled: 'cancelled', timeout: 'timeout', service_failed: 'unavailable', operation_unavailable: 'unavailable',
+} as const;
 const toolError = (error: unknown) => {
   const code = error instanceof OperationClientError ? error.denialCode ?? error.code : 'operation_unavailable';
-  const safe = /^(?:host_unbound|protocol_invalid|operation_denied|cancelled|timeout|service_failed)$/u.test(code)
-    ? code : 'operation_unavailable';
-  return { isError: true as const, ...workflow('headless', safe === 'host_unbound' ? 'host_unbound' : 'denied'),
-    content: [{ type: 'text' as const, text: `MediFlow operation denied: ${safe}.` }] };
+  const safe = Object.hasOwn(failures, code) ? code as keyof typeof failures : 'operation_unavailable';
+  const meta = workflow('headless', failures[safe]);
+  return { isError: true as const, ...meta, content: [
+    { type: 'text' as const, text: `MediFlow operation denied: ${safe}.` },
+    { type: 'text' as const, text: meta._meta['mediflow/workflow'].hint },
+  ] };
 };
 
 const read = (output: { items: readonly unknown[]; truncated?: boolean }): WorkflowStep =>
@@ -62,8 +68,9 @@ export async function createUsefulMcpServer() {
     title: 'Cosa resta da seguire', description: 'Leggi attività aperte e scadenze del paziente selezionato in MediFlow.',
     inputSchema: openLoopsArgumentsSchema, outputSchema: openLoopsOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': OPEN_LOOPS_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
-  }, (_, ctx) => run(c => c.readOpenLoops(ctx.mcpReq.signal), out => [read(out), out.items.length
-    ? `Attività aperte · ${out.items.length}${out.truncated ? ' (elenco parziale)' : ''}` : 'Nessuna attività aperta nella selezione.']));
+  }, (_, ctx) => run(c => c.readOpenLoops(ctx.mcpReq.signal), out => [read(out), out.truncated
+    ? `Attività aperte · ${out.items.length} (elenco parziale). Controlla la scheda completa in MediFlow.`
+    : out.items.length ? `Attività aperte · ${out.items.length}` : 'Nessuna attività aperta nella selezione.']));
   server.registerTool(FOLLOW_UP_PROPOSAL_OPERATION_ID, {
     title: 'Prepara il riesame delle attività aperte', description: 'Prepara proposte per il medico. La scheda resta invariata.',
     inputSchema: followUpProposalArgumentsSchema, outputSchema: followUpProposalOutputSchema, annotations: proposalAnnotations,
@@ -94,7 +101,10 @@ export async function createUsefulMcpServer() {
     title: 'Leggi il profilo o le note', description: 'Usa solo la selezione e la parte di scheda autorizzate. Indica il paziente con patientAlias.',
     inputSchema: patientProfileQueryArgumentsSchema, outputSchema: patientProfileQueryOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': PATIENT_PROFILE_QUERY_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
-  }, (args, ctx) => run(c => c.readPatientProfile(args, ctx.mcpReq.signal), out => ['read',
-    out.patientAlias ? `Paziente · ${out.patientAlias}` : 'Lettura completata per la selezione autorizzata.']));
+  }, (args, ctx) => run(c => c.readPatientProfile(args, ctx.mcpReq.signal), out => {
+    const empty = out.projection === 'notes' && !out.profile.notes?.trim();
+    const label = empty ? 'Nessuna nota nella selezione.' : out.projection === 'notes' ? 'Note lette.' : 'Profilo letto.';
+    return [empty ? 'empty' : 'read', out.patientAlias ? `${out.patientAlias} · ${label}` : label];
+  }));
   return Object.freeze({ server, close: () => client?.close() });
 }

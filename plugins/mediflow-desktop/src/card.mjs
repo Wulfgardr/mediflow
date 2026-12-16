@@ -216,7 +216,10 @@ export function mount(view, host) {
     const list = element('ul');
     const nodes = [], selects = [];
     if (value.coverage === 'partial') nodes.push(element('p', 'Lettura parziale. Apri la scheda per controllare gli altri dati della fonte.', 'notice'));
-    if (!routings.length) return close(OPERATIONS[value.operation], 'Nessun fatto disponibile in questa selezione.');
+    if (!routings.length) {
+      accepting = false; forget();
+      return show(OPERATIONS[value.operation], 'Nessun fatto disponibile in questa selezione.', [...nodes, openMediFlow()]);
+    }
     if (value.returnType !== 'visit_note') request = null;
     if (request) nodes.push(element('p', 'Scegli la sezione per ogni fatto. Escludi telefonate, interruzioni e dati di altre persone.', 'guide'));
     for (const [index, item] of value.facts.entries()) {
