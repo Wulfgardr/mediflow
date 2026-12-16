@@ -2156,9 +2156,6 @@
   "lib/ai-providers/fabric/patient-summary-synthesis-operation.ts": {
     "catch-discards-error": 1
   },
-  "lib/ai-providers/fabric/provider-disclosure.test.ts": {
-    "no-unchecked-indexed-access": 5
-  },
   "lib/ai-providers/fabric/provider-disclosure.ts": {
     "catch-discards-error": 2
   },
