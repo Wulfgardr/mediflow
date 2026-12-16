@@ -60,12 +60,23 @@ export async function POST(request: Request) {
         const title = (system: 'ATC' | 'ICD-11', code: string) => system === 'ATC'
             ? db.prepare("SELECT coalesce(nullif(trim(active_principle),''),name) FROM drugs WHERE atc=? ORDER BY aic LIMIT 1").pluck().get(code) as string | undefined ?? null
             : whoCatalogEnabled() ? getWhoCatalogStore().findCode(code)?.title ?? null : null;
+        let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+        let deposited = false;
+        const write = (message: unknown) => output?.enqueue(new TextEncoder().encode(JSON.stringify(message) + '\n'));
         const preview = await previewDesktopRequest(body.request, session, generation, body.tab, signal, body.source, db,
             selection, (system, code) => system === 'ATC' ? Boolean(db.prepare('SELECT 1 FROM drugs WHERE atc=? LIMIT 1').get(code))
-                : whoCatalogEnabled() && Boolean(getWhoCatalogStore().findCode(code)), title);
+                : whoCatalogEnabled() && Boolean(getWhoCatalogStore().findCode(code)), title, event => {
+                    if (event === 'closed') lifetime.abort();
+                    else if (!signal.aborted && !deposited) {
+                        try { write(event); } catch { lifetime.abort(); }
+                        deposited = event === 'deposited';
+                    }
+                });
         const stream = new ReadableStream<Uint8Array>({
             start(controller) {
-                controller.enqueue(new TextEncoder().encode(JSON.stringify(preview) + '\n'));
+                signal.throwIfAborted();
+                output = controller;
+                write(preview);
                 signal.addEventListener('abort', () => { try { controller.close(); } catch {} }, { once: true });
             },
             cancel() { lifetime.abort(); },

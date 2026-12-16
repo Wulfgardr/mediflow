@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+export const CONFIRMATION_MS = 30_000;
 export const MAX_FACTS = 100;
 export const MAX_REPORTERS = 4;
 export const MAX_REFINEMENTS = 32;

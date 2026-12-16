@@ -1,28 +1,52 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { z } from 'zod';
 import { Button } from './ui/button';
 import { db, type Patient } from '@/lib/db';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
-import { clinicalProjection, DESKTOP_CHANNELS, DESKTOP_SECTIONS, recipient, visitSegment, type VisitSegment } from '@/packages/aip/src/desktop-chat-channel';
-import { z } from 'zod';
+import { alias, clinicalProjection, CONFIRMATION_MS, DESKTOP_CHANNELS, DESKTOP_SECTIONS, operation, recipient, visitSegment } from '@/packages/aip/src/desktop-chat-channel';
 import { describeFact, describeDay } from '@/lib/desktop-chat/fact-label';
+import styles from './desktop-chat-consent.module.css';
 
-const view = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u),
-    recipient, operation: clinicalProjection.shape.operation, requestId: z.string() });
-type Preview = z.infer<typeof view>;
+const inspection = z.strictObject({ operation, recipient, segments: z.array(visitSegment).max(32) });
+const packet = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u), recipient, operation, requestId: alias });
+type Choice = z.infer<typeof inspection>;
+type Step = { phase: 'enter' | 'closed' | 'loading' | 'read' | 'deposited' }
+    | { phase: 'choose'; info: Choice }
+    | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection> }
+    | { phase: 'delivery'; code: string };
+const messages = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
+    read: 'Dati ritirati dalla chat. Lascia aperta la scheda per ricevere la proposta.',
+    deposited: 'Proposta ricevuta. Apri «Da decidere» per rivederla. Puoi chiudere il collegamento.' };
+
+async function* frames(response: Response) {
+    if (!response.ok || !response.body) throw new Error();
+    const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader();
+    let buffer = '';
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return;
+            buffer += value;
+            if (buffer.length > 100_000) throw new Error();
+            const lines = buffer.split('\n');
+            buffer = lines.pop()!;
+            for (const line of lines) yield JSON.parse(line) as unknown;
+        }
+    } finally { await reader.cancel().catch(() => {}); }
+}
 
 export function DesktopChatConsent({ patient, documents, paged = true }: { patient: Patient; documents: readonly { id: string; name: string }[]; paged?: boolean }) {
     const [code, setCode] = useState('');
     const [page, setPage] = useState(1);
     const [doc, setDoc] = useState('');
-    const [candidates, setCandidates] = useState<{ recorded: boolean; segments: VisitSegment[] } | null>(null);
     const [approved, setApproved] = useState<number[]>([]);
-    const [preview, setPreview] = useState<Preview | null>(null);
-    const [status, setStatus] = useState('');
-    const shown = preview && clinicalProjection.parse(JSON.parse(preview.json));
+    const [step, setStep] = useState<Step>({ phase: 'enter' });
     const live = useRef<AbortController | null>(null);
+    const confirmed = useRef(false);
     const tab = useRef('');
+    const delivery = useRef<HTMLElement>(null);
     const lifetime = useCallback((element: HTMLDivElement | null) => {
         if (!element) return;
         const stop = () => live.current?.abort();
@@ -30,89 +54,122 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         return () => { window.removeEventListener('pagehide', stop); stop(); };
     }, []);
     const post = (body: object, signal: AbortSignal) => fetch('/api/agent-mandates/desktop-chat', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal, redirect: 'error',
         headers: { 'Content-Type': 'application/json', 'x-mediflow-archive-generation': clientArchiveGeneration() },
         body: JSON.stringify({ ...body, request: code, tab: tab.current }),
     });
+    function reset(value: string, closed = false) {
+        const owner = live.current;
+        live.current = null;
+        confirmed.current = false;
+        owner?.abort();
+        setStep(current => closed && current.phase === 'deposited' ? current : { phase: closed ? 'closed' : 'enter' });
+        setApproved([]); setDoc(''); setPage(1); setCode(value.trim());
+    }
     async function prepare() {
-        live.current?.abort();
-        const controller = new AbortController();
-        live.current = controller;
+        const previous = step.phase === 'choose' ? step.info : null;
+        if (live.current && !previous) return;
+        const owner = live.current ?? new AbortController();
+        live.current = owner;
         tab.current ||= crypto.randomUUID();
-        const signal = AbortSignal.any([controller.signal, db.getSessionReadSignal()]);
-        setPreview(null); setStatus('Preparazione in corso…');
+        const signal = AbortSignal.any([owner.signal, db.getSessionReadSignal()]);
+        const close = () => { if (live.current === owner) reset('', true); };
+        signal.addEventListener('abort', close, { once: true });
+        setStep({ phase: 'loading' });
         try {
-            if (!candidates) {
+            let info = previous;
+            if (!info) {
                 const inspect = await post({ action: 'inspect', patient: patient.id }, signal);
                 if (!inspect.ok) throw new Error();
-                const info = z.strictObject({ operation: clinicalProjection.shape.operation, segments: z.array(visitSegment).max(32) }).parse(await inspect.json());
-                if (info.operation === 'reviewed_visit' || info.operation === 'recorded_visit') {
-                    signal.throwIfAborted();
-                    setCandidates({ recorded: info.operation === 'recorded_visit', segments: info.segments });
-                    setStatus('Seleziona i fatti che hai verificato per questo paziente.'); return;
+                info = inspection.parse(await inspect.json());
+                signal.throwIfAborted();
+                if (['document', 'reviewed_visit', 'recorded_visit'].includes(info.operation)) {
+                    setStep({ phase: 'choose', info }); return;
                 }
             }
             const epoch = await fetch('/api/patient-profile/selection-epoch', { signal, cache: 'no-store',
                 headers: { 'x-mediflow-archive-generation': clientArchiveGeneration() } });
             if (!epoch.ok) throw new Error();
             const { selectionEpoch } = await epoch.json();
-            const diagnoses = Array.isArray(patient.diagnoses) ? patient.diagnoses.map(d => ({
+            const diagnoses = ['history', 'diagnoses'].includes(info.operation) && Array.isArray(patient.diagnoses) ? patient.diagnoses.map(d => ({
                 code: d.system === 'ICD-11' ? d.code : '', day: d.date ? Math.floor(new Date(d.date).getTime() / 86400000) : null,
             })) : null;
             const response = await post({ action: 'preview', expectedEpoch: selectionEpoch, source: {
-                patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: page - 1, documentId: doc || null,
+                patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: previous ? 0 : page - 1, documentId: doc || null,
             } }, signal);
-            if (!response.ok || !response.body) throw new Error();
-            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-            let line = '';
-            while (!line.endsWith('\n')) {
-                const { done, value } = await reader.read();
-                if (done || line.length + value.length > 100000) throw new Error();
-                line += value;
-            }
-            const result = view.parse(JSON.parse(line));
-            if (result.requestId !== code || !clinicalProjection.safeParse(JSON.parse(result.json)).success) throw new Error();
+            const stream = frames(response);
+            const preview = packet.parse((await stream.next()).value);
+            const shown = clinicalProjection.parse(JSON.parse(preview.json));
+            if (preview.requestId !== code || preview.operation !== info.operation || shown.operation !== info.operation
+                || shown.returnType !== 'visit_note' || preview.recipient.host !== info.recipient.host) throw new Error();
             signal.throwIfAborted();
-            setCandidates(null); setPreview(result); setStatus('');
-            await reader.read();
-        } catch { }
-        if (live.current === controller) {
-            controller.abort(); setPreview(null); setStatus('Richiesta chiusa o scaduta. Richiedi una nuova anteprima.');
-        }
+            setStep({ phase: 'preview', preview, shown });
+            const timer = window.setTimeout(() => { if (!confirmed.current) close(); }, CONFIRMATION_MS);
+            signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
+            for await (const phase of stream) {
+                signal.throwIfAborted();
+                if (phase !== 'read' && phase !== 'deposited') throw new Error();
+                setStep({ phase });
+            }
+        } catch {}
+        close();
     }
     async function confirm() {
         const owner = live.current;
-        if (!preview || !owner) return;
+        if (step.phase !== 'preview' || !owner || confirmed.current) return;
+        confirmed.current = true;
+        setStep({ ...step, phase: 'confirming' });
         try {
-            const response = await post({ action: 'confirm', digest: preview.sha256 }, owner.signal);
+            const response = await post({ action: 'confirm', digest: step.preview.sha256 }, owner.signal);
             if (!response.ok) throw new Error();
-            const { delivery } = await response.json();
-            if (live.current === owner) {
-                setPreview(null);
-                setStatus('Incolla questo codice di consegna nella conversazione scelta e lascia aperta la scheda: ' + delivery);
-            }
-        } catch { if (live.current === owner) { owner.abort(); setPreview(null); setStatus('Consenso scaduto.'); } }
+            const token = alias.parse((await response.json()).delivery);
+            owner.signal.throwIfAborted();
+            setStep(current => current.phase === 'confirming' ? { phase: 'delivery', code: token } : current);
+        } catch { owner.abort(); }
     }
-    return <div ref={lifetime} className="space-y-2">
-        {!preview && <>
-        <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" maxLength={32}
-            onChange={event => { live.current?.abort(); setPreview(null); setCandidates(null); setApproved([]); setStatus(''); setCode(event.target.value.trim()); }} /></label>
-        {paged && <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
-            onChange={event => { setPreview(null); live.current?.abort(); setPage(Number(event.target.value)); }} /></label>}
-        {documents.length > 0 && <label>Fonte per le richieste di documento<select className="mf-input" value={doc}
-            onChange={event => { setPreview(null); live.current?.abort(); setDoc(event.target.value); }}>
-            <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
-        {candidates && <fieldset><legend>{candidates.recorded ? 'Fatti dal testo rivisto' : 'Fatti raccolti in chat'}</legend>{candidates.segments.map((item, index) => item.kind === 'candidate'
-            ? <label key={index} className="block"><input type="checkbox" checked={approved.includes(index)}
-                onChange={event => setApproved(event.target.checked ? [...approved, index] : approved.filter(i => i !== index))} />
-                {' '}{describeFact(item.value)} · {describeDay(item.dayOffset)}</label>
-            : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}</fieldset>}
-        <Button variant="secondary" disabled={!/^[a-f0-9]{32}$/u.test(code) || (candidates !== null && !approved.length)} onClick={prepare}>Mostra anteprima</Button></>}
-        {preview && shown && <><p>{DESKTOP_SECTIONS[preview.operation]} per {DESKTOP_CHANNELS[preview.recipient.host].label}</p>
-            <ul>{shown.facts.map(f => <li key={f.fact}>{describeFact(f.value)} · {describeDay(f.dayOffset)}</li>)}</ul>
-            <details><summary>Dati esatti inviati alla chat</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{preview.json}</pre></details>
-            {shown.coverage === 'partial' && <p>La fonte contiene dati ulteriori che la chat non riceverà.</p>}
-            <Button onClick={confirm}>Autorizza questi dati</Button></>}
-        <p role="status">{status}</p>
+    const choice = step.phase === 'choose' ? step.info : null;
+    const count = choice?.segments.filter(s => s.kind === 'candidate').length;
+    const invalid = !alias.safeParse(code).success;
+    const review = 'preview' in step ? step : null;
+    const info = review?.preview ?? choice;
+    return <div ref={lifetime} className={styles.consent}>
+        {info && <strong>{DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}</strong>}
+        {['enter', 'closed', 'choose'].includes(step.phase) && <>
+            <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
+                aria-invalid={!!code && invalid} onChange={event => reset(event.target.value)} /></label>
+            {code && invalid && <p>Incolla solo il codice di 32 caratteri.</p>}
+            {paged && !choice && <details><summary>Altre pagine</summary>
+                <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
+                    onChange={event => setPage(Number(event.target.value))} /></label>
+            </details>}
+            {choice?.operation === 'document' ? documents.length ? <label>Documento di riferimento<select className="mf-input" value={doc}
+                onChange={event => setDoc(event.target.value)}>
+                <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                : <p>Questa scheda non ha documenti da scegliere.</p>
+            : choice && <fieldset><legend>{choice.operation === 'recorded_visit' ? 'Fatti dal testo rivisto' : 'Fatti raccolti in chat'}</legend>
+                <p>Seleziona solo i fatti che hai verificato per questo paziente.</p>
+                {choice.segments.map((item, index) => item.kind === 'candidate'
+                    ? <label key={index}><input type="checkbox" checked={approved.includes(index)}
+                        onChange={event => setApproved(event.target.checked ? [...approved, index] : approved.filter(i => i !== index))} />
+                        {describeFact(item.value)} · {describeDay(item.dayOffset)}</label>
+                    : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}
+                <p>{approved.length} di {count} selezionati</p>
+            </fieldset>}
+            <Button variant="secondary" disabled={invalid || (choice ? choice.operation === 'document' ? !doc : !approved.length
+                : !Number.isInteger(page) || page < 1 || page > 1001)} onClick={prepare}>Mostra anteprima</Button>
+        </>}
+        {review && <>
+            <ul>{review.shown.facts.map(f => <li key={f.fact}>{describeFact(f.value)} · {describeDay(f.dayOffset)}</li>)}</ul>
+            {review.shown.operation === 'document' ? <p>La chat riceverà solo il riferimento al documento. Testo e immagini restano qui.</p>
+                : review.shown.coverage === 'partial' && <p>La fonte contiene dati ulteriori che la chat non riceverà.</p>}
+            <details><summary>Dati esatti inviati alla chat</summary><pre>{review.preview.json}</pre></details>
+            <p>Hai 30 secondi per autorizzare. La scheda resta invariata.</p>
+            <Button disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati</Button>
+        </>}
+        <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat e lascia aperta la scheda.
+            <code ref={delivery}>{step.code}</code></> : step.phase in messages && messages[step.phase as keyof typeof messages]}</div>
+        {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
+            if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
+        }}>Seleziona il codice</Button>}
     </div>;
 }
