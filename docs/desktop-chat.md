@@ -66,19 +66,23 @@ La carta riceve gli stessi dati autorizzati che riceve la chat e non contatta la
 
 ## Richiedere i dati e depositare una visita
 
-Chiedi in chat una sezione della scheda. Copia il codice monouso della richiesta entro 60 secondi. In MediFlow scegli il paziente, apri **Azioni → Collega questa chat** ed incolla il codice. Per un documento seleziona anche l’allegato locale. La scheda mostra i fatti, i giorni relativi ad oggi, il destinatario ed i byte esatti da autorizzare. Hai 30 secondi per confermare. Porta il codice di consegna nella conversazione scelta e lascia la scheda aperta. Il codice serve per una sola lettura.
+Chiedi in chat una sezione della scheda, per esempio «Mostrami le terapie con MediFlow». Scegli il paziente in MediFlow. In **Azioni → Collega questa chat** incolla il codice della richiesta entro 60 secondi. Per un documento seleziona anche l’allegato locale.
+
+La scheda mostra il destinatario, i dati scelti e quanti giorni sono passati dalla visita. Puoi aprire **Dati esatti inviati alla chat** per vedere il contenuto completo. Hai 30 secondi per autorizzarlo. Riporta il codice di consegna nella stessa conversazione e lascia la scheda aperta. Il codice serve per una sola lettura.
 
 La storia comprende diagnosi, terapie, controlli e misure rappresentabili. Una pagina considera fino a 99 elementi della fonte. Una proiezione parziale indica che ci sono altri elementi o che parte della fonte richiede lettura nel Web. Per i documenti la chat riceve un riferimento alla revisione scelta e l’indicazione di copertura parziale. Testo, immagini ed OCR restano nella scheda.
 
 Puoi raccogliere o correggere fatti codificati nella conversazione. Chiedi la revisione della visita e seleziona nel Web i singoli fatti che hai verificato per quel paziente. Telefonate, interruzioni, altre persone e digressioni hanno una categoria separata. Puoi spostare i fatti ammessi tra anamnesi, reperti, valutazione e piano oppure scartarli. Per autorizzare valori nuovi o corretti richiedi una nuova anteprima nella stessa chat. Se cambi la registrazione o la revisione, richiedi una nuova anteprima.
 
-Se hai [registrato o trascritto una visita nella scheda](./visita-a-voce.md), rivedi il testo e scegli **Prepara per la chat**. Nella chat chiedi la visita registrata. Incolla il codice nel riquadro **Collega questa chat** sotto il testo.
+Se hai [registrato o trascritto una visita nella scheda](./visita-a-voce.md), rivedi il testo e scegli **Prepara per la chat**. Per un file audio indica prima la data e l’ora della visita. Nella chat chiedi «Apri la visita registrata con MediFlow». Incolla il codice nel riquadro **Collega questa chat** sotto il testo.
 
 MediFlow cerca sul Mac i farmaci della scheda con dose ed unità di misura e le sei misure ammesse. Se hai corretto una dose a voce, considera l’ultima pronunciata. Verifica i dati proposti e seleziona quelli da inviare. Se una parte della visita rimane fuori dalla selezione, la chat riceve una lettura parziale.
 
-Se correggi il testo, ripeti la preparazione e verifica la nuova anteprima. La chat non riceve l’audio, il testo in diretta o la trascrizione rivista. **Porta nella nota** chiude la registrazione senza inviare nulla alla chat.
+Se correggi il testo o la data, ripeti la preparazione e verifica la nuova anteprima. Il codice precedente non è più valido. La chiusura non ritira dalla chat i dati che ha già letto. Restano sul Mac l’audio, il nome del file, la trascrizione, la data e l’ora esatte. Con **Porta nella nota** puoi usare il testo direttamente in MediFlow.
 
-Alla chiusura, MediFlow cifra la nota e la mette in **Da decidere** per la revisione del medico. Il deposito usa una scheda attiva con codice fiscale valido, come previsto dall’attuale revisione delle cassette. La chiusura del pannello o del collegamento, il blocco del Web, il cambio di selezione e la revoca del mandato ritirano il rilascio corrente.
+Quando la chat deposita la proposta, MediFlow cifra la nota e la mette in **Da decidere**. Dal menu della scheda puoi scegliere **Rivedi la proposta**. Se stai ancora correggendo una trascrizione, completa prima il lavoro nella nota.
+
+Per il deposito serve una scheda attiva con codice fiscale valido. La chat perde l’accesso se chiudi il pannello o il collegamento, blocchi MediFlow, cambi paziente o revochi il mandato.
 
 ## Proporre terapia, controllo e diagnosi
 

@@ -28,7 +28,8 @@ test('the card ships one inline style and one inline script behind a hash-only p
     const html = readDesktopCard();
     const policy = html.match(/<head><meta http-equiv="Content-Security-Policy" content="([^"]+)">/u)?.[1];
     assert.ok(policy);
-    const script = html.match(/<script type="module">([\s\S]*)<\/script>/u)![1], style = html.match(/<style>([\s\S]*)<\/style>/u)![1];
+    const script = html.match(/<script type="module">([\s\S]*)<\/script>/u)?.[1], style = html.match(/<style>([\s\S]*)<\/style>/u)?.[1];
+    assert.ok(script && style);
     const hash = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
     assert.equal(policy, `default-src 'none'; script-src ${hash(script)}; style-src ${hash(style)}; img-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`);
     assert.equal(script, source('card.mjs'));
@@ -45,11 +46,13 @@ test('the card palette is the Lume register for day and graphite', () => {
     const css = source('card.html');
     const declared = (block: string) => Object.fromEntries([...block.matchAll(/--lume-([a-z]+)-([a-z]+): (#[0-9a-f]{6});/gu)].map(([, group, name, value]) => [group + '.' + name, value]));
     const [day, graphite] = [css.slice(css.indexOf(':root {'), css.indexOf('[data-theme="grafite"]')), css.slice(css.indexOf('[data-theme="grafite"]'), css.indexOf('* {'))].map(declared);
+    assert.ok(day && graphite);
     assert.equal(Object.keys(day).length, 8);
     assert.deepEqual(Object.keys(graphite), Object.keys(day));
     for (const [theme, colors] of [['giorno', day], ['grafite', graphite]] as const) {
         for (const [token, value] of Object.entries(colors)) {
             const [group, name] = token.split('.');
+            assert.ok(group && name);
             assert.equal(value, tokens[theme][group][name].$value, `${theme} ${token}`);
         }
     }
@@ -65,6 +68,7 @@ test('the card renders only the closed tool results of the desktop chat contract
     assert.deepEqual(parseResult(result(draftReceipt.parse({ draftRevision: 1, status: 'refined' }))), { kind: 'receipt', draftRevision: 1, status: 'refined', items: null });
     assert.deepEqual(parseResult(result(proposalReceipt.parse({ draftRevision: 2, status: 'deposited', items: 4 }))), { kind: 'receipt', draftRevision: 2, status: 'deposited', items: 4 });
     const markup = '<img src=x onerror=alert(1)>';
+    assert.ok(released.facts[0] && released.facts[2]);
     for (const refused of [
         null, 'text', { ...result(start), isError: true }, { content: [...result(start).content, ...result(start).content] },
         result('not json'), result(markup), result({ ...start, note: markup }), result({ ...start, request: markup }), result({ status: 'continue_in_mediflow' }),
@@ -134,10 +138,21 @@ function card() {
     mount(view, host);
     const notify = (method: string, params: unknown = {}) => listeners.get('message')!({ source: host, data: { jsonrpc: '2.0', method, params } });
     const pending = () => [...timers.keys()].filter(id => id !== 1);
-    return { elements, notify, pending, expire: () => timers.get(pending()[0])!(), hide: () => listeners.get('pagehide')!({}) };
+    const expire = () => {
+        const [id] = pending();
+        assert.ok(id);
+        const timer = timers.get(id);
+        assert.ok(timer);
+        timer();
+    };
+    return { elements, notify, pending, expire, hide: () => listeners.get('pagehide')!({}) };
 }
 
-const facts = (shown: ReturnType<typeof card>) => shown.elements.content.text.includes(cardFact(released.facts[0].value));
+const facts = (shown: ReturnType<typeof card>) => {
+    const [item] = released.facts;
+    assert.ok(item);
+    return shown.elements.content.text.includes(cardFact(item.value));
+};
 
 test('the card shows the facts of a tool result that follows its tool input', () => {
     const shown = card();
@@ -240,6 +255,7 @@ test('il codice e i dati spariscono alla scadenza anche se la chat rinvia lo ste
     const code = result(startReceipt.parse({ request: alias(9), status: 'awaiting_web_consent' }));
     shown.notify('ui/notifications/tool-result', code);
     assert.equal(shown.elements.title.text, 'Codice per MediFlow');
+    assert.match(shown.elements.status.text, /Collega questa chat.*trascrizione/u);
     assert.equal(shown.pending().length, 1);
     shown.expire();
     shown.notify('ui/notifications/tool-result', code);
@@ -255,7 +271,7 @@ test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condi
         { ...pressure.value, loinc: ['8480-6'] }, { ...diagnosis.value, status: ['present'] },
         { ...treatment.value, dose: 0 }, { ...treatment.value, dose: 0.0001 },
     ]) {
-        const projection = { ...released, facts: [{ ...diagnosis, value: entry }] };
+        const projection: unknown = { ...released, facts: [{ ...diagnosis, value: entry }] };
         assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
         assert.equal(clinicalProjection.safeParse(projection).success, false);
     }

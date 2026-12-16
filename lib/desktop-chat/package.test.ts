@@ -81,17 +81,23 @@ test('the package is reproducible, verifies its own bytes and carries no key, id
     const codex = path.join(first.codexMarketplace, 'plugins/mediflow-desktop');
     assert.deepEqual(tree(first.codexMarketplace), ['.agents/plugins/marketplace.json', ...['.codex-plugin/plugin.json', '.mcp.json', 'bin/mediflow-desktop',
         ...server.map(file => 'server/' + file)].map(file => 'plugins/mediflow-desktop/' + file)].sort());
-    for (const file of server) assert.deepEqual(readFileSync(path.join(codex, 'server', file)), Buffer.from(archive['server/' + file]), file);
+    const entry = (file: string) => {
+        const bytes = archive[file];
+        assert.ok(bytes, file);
+        return Buffer.from(bytes);
+    };
+    for (const file of server) assert.deepEqual(readFileSync(path.join(codex, 'server', file)), entry('server/' + file), file);
     assert.equal(statSync(path.join(codex, 'bin/mediflow-desktop')).mode & 0o777, 0o755);
-    const manifest = JSON.parse(Buffer.from(archive['manifest.json']).toString()), template = plugin('claude/manifest.json');
+    const manifest = JSON.parse(entry('manifest.json').toString()), template = plugin('claude/manifest.json');
     template.server.mcp_config.command = realpathSync(process.execPath);
     assert.deepEqual(manifest, template);
-    assert.deepEqual(JSON.parse(Buffer.from(archive['server/runtime.json']).toString()),
+    assert.deepEqual(JSON.parse(entry('server/runtime.json').toString()),
         { schemaVersion: 1, nodePath: realpathSync(process.execPath), sourceRoot: realpathSync('.'), revision: revisions.first, dataDir: data });
     assert.equal(JSON.parse(readFileSync(path.join(codex, '.codex-plugin/plugin.json'), 'utf8')).mcpServers, './.mcp.json');
 
     for (const [file, bytes] of Object.entries(archive)) {
         const text = Buffer.from(bytes).toString();
+        assert.doesNotMatch(text, /identity_pending|review_sources|prepare_visit|approve_pairing|retrieve_mandate/u, file);
         assert.doesNotMatch(text, /mf[ar]_[A-Za-z0-9_-]{43}|-----BEGIN|fiscalCode|taxCode|tax_code|codice_fiscale|dossier|mediflow_(?:acquisisci|deposita|collega)|\.registration\.json"/iu, file);
         if (!['manifest.json', 'server/runtime.json'].includes(file)) for (const local of [homedir(), work, realpathSync('.')]) assert.equal(text.includes(local), false, file);
     }
@@ -133,7 +139,9 @@ test('an installed package starts without keys, pairs one registration per host,
         await chat.close();
         return names;
     };
-    const run = (...args: string[]) => promisify(execFile)(launch.command, [launch.args[0], ...args], { env }).then(result => JSON.parse(result.stdout));
+    const [launcher] = launch.args;
+    assert.ok(launcher);
+    const run = (...args: string[]) => promisify(execFile)(launch.command, [launcher, ...args], { env }).then(result => JSON.parse(result.stdout));
     const pair = async () => {
         const pairing = await run('collega', 'claude_desktop', fixture.origin);
         return fixture.approve('anthropic', pairing.requestId, pairing.code);

@@ -46,10 +46,20 @@ e manca la conferma, scegli **Rileggi esito** prima di tentare un’altra creazi
 
 ## Se lavori anche con una chat
 
-Per trascrivere non serve un account esterno. Per condividere una selezione
-con [Claude Desktop o Codex in ChatGPT](./desktop-chat.md), apri la richiesta
-nella scheda, verifica destinatario e contenuto dell’anteprima ed autorizza
-solo i dati che hai scelto. La chat non riceve il file audio.
+Per trascrivere non serve un account esterno. Se vuoi usare anche
+[Claude Desktop o Codex in ChatGPT](./desktop-chat.md), parti dalla scheda
+del paziente. Per un file indica prima la data e l’ora della visita.
+
+1. Rileggi il testo e scegli **Prepara per la chat**.
+2. Scrivi nella chat «Apri la visita registrata con MediFlow». Lascia il nome
+   del paziente in MediFlow. Incolla il codice sotto la trascrizione.
+3. Seleziona le misure e le terapie che hai verificato. Controlla il destinatario
+   e l’anteprima. Se autorizzi l’invio, riporta il codice di consegna nella stessa chat.
+
+La chat riceve solo i dati scelti con il giorno relativo della visita, per esempio
+«3 giorni fa». Audio, nome del file e trascrizione restano sul Mac. Se correggi
+la data o il testo, ripeti la preparazione. Se manca la conferma della chiusura,
+scegli **Riprova a chiudere**.
 
 Se invece un agente ti ha già preparato una visita, segui la procedura di
 [deposito e revisione della visita](./agent-visit.md).

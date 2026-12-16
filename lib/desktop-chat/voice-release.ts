@@ -23,11 +23,6 @@ function retire(webSession: string, entry: Entry) {
     if (sources.get(webSession) === entry) sources.delete(webSession);
 }
 
-export function withdrawVoiceSource(webSession: string, voiceId: string) {
-    const entry = sources.get(webSession);
-    if (entry?.voiceId === voiceId) retire(webSession, entry);
-}
-
 export function readVoiceSource(webSession: string): VoiceSource | null {
     const entry = sources.get(webSession);
     return entry?.referenceDay === desktopToday() && !entry.retired ? entry : null;
@@ -51,13 +46,11 @@ export async function shareVoiceSource(db: Database.Database, bridge: LocalVoice
     const patientId = subject ? PATIENT.exec(subject)?.[1] : undefined;
     if (!parsed.success || !subject) return { status: 400, body: { error: 'request' } };
     if (!patientId) return { status: 409, body: { error: 'subject-mismatch' } };
-    if (parsed.data.text === null) {
-        withdrawVoiceSource(caller.session, voiceId);
-        return { status: 204, body: null };
-    }
+    const active = sources.get(caller.session);
+    if (active?.voiceId === voiceId) retire(caller.session, active);
+    if (parsed.data.text === null) return { status: 204, body: null };
     const patient = db.prepare('SELECT 1 FROM patients WHERE id=? AND deleted_at IS NULL AND NOT is_archived').get(patientId);
     if (!patient) return { status: 409, body: { error: 'subject-mismatch' } };
-    withdrawVoiceSource(caller.session, voiceId);
     const referenceDay = desktopToday();
     const offset = recordedOffset.safeParse(parsed.data.day ? Date.parse(parsed.data.day) / 86_400_000 - referenceDay : 0);
     if (!offset.success) return { status: 422, body: { error: 'voice-day' } };
