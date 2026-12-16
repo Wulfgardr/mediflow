@@ -15,8 +15,8 @@ export type SummaryConflict = Readonly<{
 const COMPARABLE = new Set<DocumentFactView['decision']>(['pending', 'accepted', 'already_present']);
 const code = (value: string | null | undefined) => value?.replace(/\s+/gu, '').toUpperCase() || null;
 const dose = (value: string | null | undefined) => value?.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase() || null;
-const THERAPY_STATUS: Readonly<Record<string, Therapy['status']>> = { active: 'active', suspended: 'suspended', completed: 'completed' };
-const STATUS_TEXT: Readonly<Record<Therapy['status'], string>> = { active: 'in corso', suspended: 'sospesa', completed: 'conclusa' };
+const THERAPY_STATUS: Readonly<Record<string, Therapy['status']>> = { active: 'active', unverified: 'unverified', suspended: 'suspended', completed: 'completed' };
+const STATUS_TEXT: Readonly<Record<Therapy['status'], string>> = { active: 'in corso', unverified: 'da verificare', suspended: 'sospesa', completed: 'conclusa' };
 
 function sameTherapy(fact: DocumentFactView, therapy: Therapy): boolean {
     const atc = code(fact.values.atc);
