@@ -124,7 +124,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         const timer = timers.current[id];
         if (!timer?.handle) return;
         clearTimeout(timer.handle);
-        timer.handle = undefined;
+        delete timer.handle;
         timer.remaining -= Date.now() - timer.startedAt;
     }, []);
 

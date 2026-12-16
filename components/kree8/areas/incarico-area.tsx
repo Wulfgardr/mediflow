@@ -123,7 +123,7 @@ function IncaricoArea({
   const { visible, otherCount } = useMemo(() => {
     const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
     const matches = (value: string, name: string) => tokens.every(token => tokens.length < 2 || token.length > 2 ? value.includes(token) : ` ${name}`.includes(` ${token}`));
-    const buckets: Kree8Patient[][] = [[], [], []];
+    const buckets: [Kree8Patient[], Kree8Patient[], Kree8Patient[]] = [[], [], []];
     let otherCount = 0;
     for (const { p, text, name, codes } of searchIndex) {
       if (!matches(text, name)) continue;
@@ -375,6 +375,7 @@ function IncaricoArea({
                 >
                   {patientRowVirtualizer.getVirtualItems().map((virtualRow) => {
                     const p = visible[virtualRow.index];
+                    if (!p) return null;
                     const birth = effectiveBirthDatePrecision(p.raw) === 'exact' && p.raw.birthDate
                       ? new Date(p.raw.birthDate).toLocaleDateString('it-IT') : p.raw.birthYear;
                     const isSelected = p.id === selected?.id;

@@ -44,17 +44,20 @@ test("l'identificatore della riga e quello del controllo, non un indice", () => 
         [checkup('checkup-xyz', 'p1', inTwoHours())],
         [patient('p1', 'Xone Zcase')],
     );
-    assert.equal(rows[0].id, 'checkup-xyz');
+    assert.equal(rows[0]?.id, 'checkup-xyz');
 });
 
 test('la conferma richiede un controllo aperto, invariato e con versione verificata', () => {
     const date = new Date(2032, 11, 17, 9);
-    const current = { id: 'c', patientId: 'p', title: 'Controllo', date, createdAt: date, version: 3, status: 'pending' as const };
+    const unversioned = { id: 'c', patientId: 'p', title: 'Controllo', date, createdAt: date, status: 'pending' as const };
+    const current = { ...unversioned, version: 3 };
     const [row] = mapCheckupsForKree8([current], []).rows;
+    assert.ok(row);
+    assert.equal(matchesOpenCheckup(row, unversioned), false);
     assert.ok(matchesOpenCheckup(row, current));
     assert.ok(matchesOpenCheckup({ ...row, checkupVersion: undefined }, current));
     for (const change of [{ id: 'x' }, { patientId: 'x' }, { title: 'Altro' }, { date: new Date(0) },
-        { status: 'completed' as const }, { status: 'cancelled' as const }, { version: undefined }, { version: 4 }]) {
+        { status: 'completed' as const }, { status: 'cancelled' as const }, { version: 4 }]) {
         assert.equal(matchesOpenCheckup(row, { ...current, ...change }), false);
     }
 });
@@ -66,12 +69,13 @@ test('l’agenda conserva scaduti, oggi e prossimi rispetto al giorno richiesto'
     const { rows, todayCount, plannedCount } = mapCheckupsForKree8(input, [patient('p1', 'Persona inventata')], new Date(2032, 11, 17).getTime());
     assert.deepEqual([rows.length, todayCount, plannedCount], [14, 9, 14]);
     assert.deepEqual(rows.map(row => row.filterCategory), [...Array(2).fill('overdue'), ...Array(9).fill('today'), ...Array(3).fill('upcoming')]);
+    assert.ok(rows[0] && rows[1] && rows[2] && rows[11]);
     assert.deepEqual([rows[0].pill, rows[0].pillLabel, rows[2].pillLabel], ['critical', 'Scaduto', 'Oggi']);
     assert.deepEqual([rows[0].dateLabel, rows[2].dateLabel, rows[11].dateLabel], ['16 dic', undefined, '18 dic']);
     assert.equal(rows[1].patientHref, undefined);
     assert.equal(rows[0].patientHref, '/patients/p1/modules#follow-up');
     assert.equal(rows[0].checkupVersion, 3);
-    assert.equal(input[0].id, '13');
+    assert.equal(input[0]?.id, '13');
 });
 
 test('una scheda con diagnosi o sintesi illeggibili lo dice invece di contarle come assenti', async () => {

@@ -73,9 +73,9 @@ export type Kree8AgendaRow = {
      detail. */
   id: string;
   patientId?: string;
-  patientHref?: string;
-  checkupVersion?: number;
-  dateLabel?: string;
+  patientHref?: string | undefined;
+  checkupVersion?: number | undefined;
+  dateLabel?: string | undefined;
   rawDate?: string;
   time: string;
   title: string;

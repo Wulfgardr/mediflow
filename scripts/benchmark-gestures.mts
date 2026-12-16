@@ -646,9 +646,9 @@ async function verifyClinicalGestures(data: string) {
       await page.locator(searchSelector).fill(lastName);
       await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
       const url = await createFromEmptySearch(page, lastName, 'tastiera');
-      await readCreatedPatient(page, url, lastName);
+      const patientId = await readCreatedPatient(page, url, lastName);
       await addCatalogTherapy(page, 'tastiera');
-      await readCatalogTherapy(page, new URL(url).pathname.split('/')[2]);
+      await readCatalogTherapy(page, patientId);
     } finally {
       await browser.close();
     }

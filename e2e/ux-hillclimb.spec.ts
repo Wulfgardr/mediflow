@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './fixtures/isolated-runtime';
@@ -26,12 +26,9 @@ const expectedWave2Checks = [
 ] as const;
 
 function currentHeadRevision(): string | null {
-  try {
-    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
-  } catch {
-    return null;
-  }
+  const result = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const sha = result.status === 0 ? result.stdout.trim() : '';
+  return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
 function installUxProbe() {
@@ -115,15 +112,23 @@ async function audit(page: Page, names: string[]) {
     }).map(element => `${element.tagName.toLowerCase()} title="${element.getAttribute('title')}"`);
     const tooltips = [...document.querySelectorAll('[data-tooltip]')].filter(visible).length;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-    const rgba = (color: string) => {
+    type Color = [number, number, number, number];
+    const rgba = (color: string): Color => {
       context.clearRect(0, 0, 1, 1); context.fillStyle = 'rgba(0,0,0,0)'; context.fillStyle = color; context.fillRect(0, 0, 1, 1);
-      const data = context.getImageData(0, 0, 1, 1).data; return [data[0], data[1], data[2], data[3] / 255];
+      const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
     };
-    const luminance = ([r, g, b]: number[]) => [r, g, b].map(value => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
-      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-    const blend = (top: number[], bottom: number[]) => [0, 1, 2].map(index => top[index] * top[3] + bottom[index] * (1 - top[3])).concat(1);
-    const background = (element: Element): number[] | null => {
-      const layers: number[][] = [];
+    const linear = (value: number) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = ([r, g, b]: Color) => linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722;
+    const blend = (top: Color, bottom: Color): Color => {
+      const channel = (i: 0 | 1 | 2) => top[i] * top[3] + bottom[i] * (1 - top[3]);
+      return [channel(0), channel(1), channel(2), 1];
+    };
+    const background = (element: Element): Color | null => {
+      const layers: Color[] = [];
       for (let node: Element | null = element; node; node = node.parentElement) {
         const style = getComputedStyle(node);
         if (style.backgroundImage !== 'none' && !style.backgroundImage.startsWith('url(')) return null;
@@ -145,8 +150,8 @@ async function audit(page: Page, names: string[]) {
       const under = background(element);
       if (!under) continue;
       const fg = blend(rgba(style.color), under);
-      const [light, dark] = [luminance(fg), luminance(under)].sort((a, b) => b - a);
-      const ratio = (light + 0.05) / (dark + 0.05);
+      const front = luminance(fg), back = luminance(under);
+      const ratio = (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
       const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
       if (ratio < (large ? 3 : 4.5)) contrastFails.push(`${ratio.toFixed(2)} ${size}px «${(element instanceof HTMLElement ? element.innerText : element.textContent ?? '').trim().slice(0, 40)}»`);
     }
@@ -208,7 +213,7 @@ async function setTheme(page: Page, theme: 'giorno' | 'grafite') {
 }
 
 async function timed(page: Page, kind: string, arg: string, act: () => Promise<void>) {
-  await page.evaluate(([k, a]) => window.uxProbe.arm(k, a), [kind, arg]);
+  await page.evaluate(({ k, a }) => window.uxProbe.arm(k, a), { k: kind, a: arg });
   await act();
   await expect.poll(() => page.evaluate(() => Boolean(window.uxProbe.peek()?.result)), { timeout: 20_000, intervals: [25] }).toBe(true);
   const probe = await page.evaluate(() => window.uxProbe.take());
@@ -246,14 +251,14 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   seedCatalogDrug(isolatedRuntime.dataDirectory);
   await bootstrapUnlockedSession(page, pin);
   const suffix = Array.from({ length: 5 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
-  const people = [
+  const people = ([
     ['Qax', 'Casoqar'], ['Nomeg', 'Znode'], ['Xloga', 'Zmock'], ['Nomel', 'Zrecord'], ['Xline', 'Casot'], ['Nomev', 'Zkey'],
     ['Xinput', 'Casob'], ['Qav', 'Casoqaw'], ['Qaw', 'Casoqazz'], ['Xlist', 'Casoqaj'], ['Nomej', 'Casoww'], ['Nomew', 'Casov'],
     ['Nomez', 'Casobb'], ['Qaff', 'Casoj'], ['Qaqq', 'Casodemoyy'], ['Qazz', 'Casoqq'], ['Qai', 'Qexx'], ['Qajj', 'Casow'],
     ['Qayy', 'Casoqbk'], ['Xtab', 'Casoqah'], ['Qass', 'Casogg'], ['Qagg', 'Casokk'],
-  ].map(([firstName, lastName], index) => ({ firstName, lastName: lastName + suffix, birthDate: `${1940 + index * 2}-0${1 + (index % 9)}-1${index % 9}T00:00:00.000Z` }));
+  ] satisfies [string, string][]).map(([firstName, lastName], index) => ({ firstName, lastName: lastName + suffix, birthDate: `${1940 + index * 2}-0${1 + (index % 9)}-1${index % 9}T00:00:00.000Z` }));
   const focusPerson = { taxCode: syntheticTaxCode(suffix), firstName: 'Nomexx', lastName: 'Agenda' + suffix, birthDate: '1949-06-15T00:00:00.000Z' };
-  const twins = [{ firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1958-03-02T00:00:00.000Z' }, { firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1987-09-20T00:00:00.000Z' }];
+  const twins: [typeof people[number], typeof people[number]] = [{ firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1958-03-02T00:00:00.000Z' }, { firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1987-09-20T00:00:00.000Z' }];
   const archivedPerson = { firstName: 'Nomeqav', lastName: 'Archiviata' + suffix, birthDate: '1966-11-05T00:00:00.000Z' };
   const created = await page.evaluate(async list => {
     const out: Seeded[] = [];
@@ -265,6 +270,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     return out;
   }, [...people, focusPerson, ...twins, archivedPerson]);
   const focus = created[people.length], archived = created[created.length - 1];
+  if (!focus || !archived) throw new Error('Pazienti sintetici mancanti');
   const names = [...new Set(created.map(person => person.lastName))];
   seed.pazienti = { visibili: created.length - 1, omonimi: 2, archiviati: 1, suffisso: suffix };
   seed.archiviazione = await page.evaluate(async id => {
@@ -300,7 +306,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   }, focus.id);
   let entryId = '';
   const entryStatuses: number[] = [];
-  for (const [date, title] of [['2026-11-20', 'Visita sintetica di controllo'], ['2026-12-01', 'Telefonata sintetica']]) {
+  for (const [date, title] of [['2026-11-20', 'Visita sintetica di controllo'], ['2026-12-01', 'Telefonata sintetica']] satisfies [string, string][]) {
     const sealed = await sealDiaryEntry(page, { patientId: focus.id, type: 'note', date, title, metadata: { authorName: 'Autore sintetico' }, content: `${title}: testo inventato per la sonda.` });
     const result = await page.evaluate(async body => {
       const response = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -371,7 +377,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
           fits: [name, birth, name?.parentElement].every(el => el && el.scrollHeight <= el.clientHeight + 2 &&
             el.getBoundingClientRect().top >= rect.top - 1 && el.getBoundingClientRect().bottom <= rect.bottom + 1) };
       }));
-      check('ondata2', 'omonimi-interi', geometry.length === 2 && geometry[0].bottom <= geometry[1].top + 1 &&
+      check('ondata2', 'omonimi-interi', geometry.length === 2 && !!geometry[0] && !!geometry[1] && geometry[0].bottom <= geometry[1].top + 1 &&
         geometry.every(item => item.fits && item.name?.includes('Nomehh')) &&
         twins.every(twin => geometry.some(item => item.birth === new Date(twin.birthDate).toLocaleDateString('it-IT'))), geometry);
       const help = await page.getByRole('button', { name: /Aiuto e scorciatoie|Apri comandi e aiuto tastiera/i }).filter({ visible: true }).count();
@@ -542,7 +548,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       surfaces.scheda390 = await auditVerified(page, names);
       await page.setViewportSize({ width: 320, height: 760 });
       const overflow320: Record<string, number> = {};
-      for (const [label, url] of [['lista', '/?area=incarico'], ['agenda', '/?area=turno'], ['scheda', scheda]]) {
+      for (const [label, url] of [['lista', '/?area=incarico'], ['agenda', '/?area=turno'], ['scheda', scheda]] satisfies [string, string][]) {
         await open(page, url);
         await page.waitForTimeout(500);
         overflow320[label] = (await audit(page, names)).overflowX;
@@ -602,9 +608,10 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       await expect(page.getByRole('heading', { level: 1 })).toContainText(focus.lastName);
       await page.waitForLoadState('networkidle');
       const nav = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
-      const per: Record<string, Array<{ ms: number; domMs: number }>> = { terapie: [], documenti: [], quadro: [] };
+      const sections: ('terapie' | 'documenti' | 'quadro')[] = ['terapie', 'documenti', 'quadro'];
+      const per: Record<typeof sections[number], Array<{ ms: number; domMs: number }>> = { terapie: [], documenti: [], quadro: [] };
       const focusable: Record<string, boolean> = {};
-      for (let round = 0; round < 4; round++) for (const section of ['terapie', 'documenti', 'quadro']) {
+      for (let round = 0; round < 4; round++) for (const section of sections) {
         const link = nav.locator(`a[href="#${section}"]`).first();
         if (!(await link.isVisible())) {
           const more = nav.getByRole('button', { name: /^(Altro|Altre sezioni)/u });
@@ -615,7 +622,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
         focusable[section] = await page.locator(`#${section}`).evaluate(element => element.matches('[tabindex]') || Boolean(element.querySelector('[tabindex="-1"], h2[tabindex], h3[tabindex]')) || element.contains(document.activeElement));
         if (round) per[section].push(result);
       }
-      for (const section of Object.keys(per)) record(`c_sezione_${section}`, per[section]);
+      for (const section of sections) record(`c_sezione_${section}`, per[section]);
       check('tempi', 'sezioni-focalizzabili', Object.values(focusable).every(Boolean), focusable);
     });
 

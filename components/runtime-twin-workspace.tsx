@@ -64,7 +64,7 @@ export function useRuntimeWorkspaceCommand(handler: CommandHandler) {
   return publish !== null && handler !== null;
 }
 
-type RecordCrumb = { id: string; proposals?: number };
+type RecordCrumb = { id: string; proposals: number | undefined };
 const RecordCrumbContext = createContext<((value: RecordCrumb | null) => void) | null>(null);
 export function useRecordCrumb(id: string | undefined, proposals?: number) {
   const crumb = useMemo(() => id ? { id, proposals } : null, [id, proposals]);

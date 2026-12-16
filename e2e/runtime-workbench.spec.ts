@@ -136,7 +136,7 @@ test.describe('Qualifica Q-8', () => {
           workspace: number;
           textInset: number[];
         }> = [];
-        for (const [width, height] of [[1440, 960], [390, 844], [320, 760], [900, 620]]) {
+        for (const [width, height] of [[1440, 960], [390, 844], [320, 760], [900, 620]] satisfies [number, number][]) {
           await page.setViewportSize({ width, height });
           for (const [label, value] of [['Barra laterale', 'workbench'], ['Barra superiore', 'stream']]) {
             await test.step(`${width}×${height}, ${label}`, async () => {
