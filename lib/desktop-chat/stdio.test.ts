@@ -93,6 +93,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         assert.ok(!JSON.stringify(read._meta).includes(JSON.parse(preview.json).patient));
         const profile: ClinicalProjection = JSON.parse(preview.json);
         assert.equal(profile.facts.length, 2);
+        assert.ok(profile.facts.some(({ value }) => value.kind === 'measurement' && value.value === 125 && value.unit === 'mm[Hg]'));
         assert.equal((await chat.call('mediflow_leggi', { request, delivery })).isError, true);
         const proposal = { version: 1, type: 'visit_note', action: 'refine', draftRevision: 0, patient: profile.patient,
             source: profile.source, revision: profile.revision, items: profile.facts.map(({ fact, reporters }, index) => ({
@@ -110,7 +111,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         assert.equal(rows.length, 1);
         const [item] = JSON.parse(rows[0].items_ciphertext);
         const note = JSON.parse(openAgentItemNode(privateKey, { mandateRef: mandate.id, visitId: rows[0].id, itemId: item.id, kind: 'note' }, item.envelope).toString());
-        assert.match(note.text, /125 mm\[Hg\]/);
+        assert.match(note.text, /125 mmHg/);
         assert.doesNotMatch(JSON.stringify(note), /130|PrivatePhoneCall|"two"/);
         assert.equal(database.prepare('SELECT COUNT(*) FROM entries').pluck().get(), 0);
         const segments = [{ kind: 'candidate', dayOffset: 0, value: { kind: 'checkup', status: 'planned' } },
@@ -157,7 +158,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         const today = new Date(day * 86_400_000).toISOString().slice(0, 10);
         assert.deepEqual(opened[1][1].values, { drugName: 'LocalDrugName', atc: 'A10BA02', dosage: '500 mg', status: 'active', startDate: today });
         assert.equal(opened[1][1].origin.basis, 'chart');
-        assert.match(opened[1][1].origin.evidence[0], /mm\[Hg\] · \d{4}-\d{2}-\d{2}$/u);
+        assert.match(opened[1][1].origin.evidence[0], /mmHg · \d{4}-\d{2}-\d{2}$/u);
         assert.deepEqual(opened[2][1].values, { title: 'Controllo', date: new Date((day + 30) * 86_400_000).toISOString().slice(0, 10) });
         assert.deepEqual(opened[2][1].origin.evidence, []);
         assert.equal(opened[2][1].origin.basis, 'model');
