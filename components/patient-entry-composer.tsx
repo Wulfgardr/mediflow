@@ -3,12 +3,13 @@
 import { patientDisplayName } from '@/lib/patient-identity';
 import { restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
+import { formatVisitDraftAsClinicalHtml, seedDraft } from '@/components/entry-surface/seed';
 import { useCallback, useImperativeHandle, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useDropzone } from 'react-dropzone';
 import { v4 as uuidv4 } from 'uuid';
-import { AlertTriangle, Building2, Calendar, CheckCircle2, ChevronDown, ClipboardList, Clock, FileCheck2, FileText, Home, Loader2, Mic, MicOff, Paperclip, Pause, Play, RotateCcw, Save, Square, Stethoscope, Upload, Video, Wand2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ClipboardList, FileCheck2, FileText, Loader2, Paperclip, Pause, Play, RotateCcw, Save, Square, Stethoscope, Video, Wand2, X } from 'lucide-react';
 
 import { InkState } from '@/components/ui/ink-state';
 import { ClinicalRichTextEditor, type ClinicalEditorFocus, type ClinicalSelectionExcerpt } from '@/components/clinical-rich-text-editor';
@@ -48,25 +49,6 @@ const VISIT_DRAFT_PLACEHOLDER = [
 ].join('\n');
 
 /* WUL-420 */
-function escapeClinicalDraftText(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-/* WUL-420 */
-function formatVisitDraftAsClinicalHtml(value: string): string {
-    return value
-        .trim()
-        .split(/\n{2,}/)
-        .map((block) => `<p>${escapeClinicalDraftText(block.trim()).replace(/\n/g, '<br>')}</p>`)
-        .join('');
-}
-
-/* WUL-420 */
 function formatEntryDate(value: Date | string | number | null | undefined): string {
     if (!value) return 'data non disponibile';
     const date = value instanceof Date ? value : new Date(value);
@@ -89,21 +71,22 @@ const ENTRY_TITLES: Record<'visit' | 'remote' | 'note', string> = {
 };
 type CommitFailure = 'conflict' | 'rejected' | 'uncertain';
 
-export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded, sheetSource, sheetEntries }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void; sheetSource?: SheetSourceSelection; sheetEntries?: ClinicalEntry[] }) {
+export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat, onDiscarded, onReady, sheetSource, sheetEntries }: { focusRef?: Ref<ClinicalEditorFocus>; seed?: string; initialFinder?: FinderKind; chat?: ReactNode; onDiscarded?: () => void; onReady?: () => void; sheetSource?: SheetSourceSelection; sheetEntries?: ClinicalEntry[] }) {
     const params = useParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
-    const { proposal, pendingVoice } = useRuntimeTwinDesign();
+    const { pendingVoice } = useRuntimeTwinDesign();
     const id = params.id as string;
 
     const now = new Date();
     const defaultDate = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
 
     const [type, setType] = useState<'visit' | 'remote' | 'note'>('visit');
-    const [content, setContent] = useState(() => seed.trim() ? formatVisitDraftAsClinicalHtml(seed) : '');
+    const [seeded, setSeeded] = useState(seed);
+    const [content, setContent] = useState(() => seedDraft(seed).content);
     const [setting, setSetting] = useState<'ambulatory' | 'home'>('ambulatory');
     const [entryDate, setEntryDate] = useState(defaultDate);
-    const [editState, setEditState] = useState<EntryLocalDraft['editState']>(seed.trim() ? 'dirty' : 'pristine');
+    const [editState, setEditState] = useState<EntryLocalDraft['editState']>(() => seedDraft(seed).editState);
     const [dateSource, setDateSource] = useState<EntryLocalDraft['dateSource']>('default');
     const [files, setFiles] = useState<File[]>([]);
     // Files the server already stored in an earlier attempt of this entry: a retry reuses their ids.
@@ -119,7 +102,6 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [visitSessionEvents, setVisitSessionEvents] = useState<VisitSessionEvent[]>([]);
     const [visitDraftError, setVisitDraftError] = useState('');
     const [visitMedicationCandidates, setVisitMedicationCandidates] = useState<VisitMedicationCandidate[]>([]);
-    const [isContextOpen, setIsContextOpen] = useState(false);
     const editorFocus = useRef<ClinicalEditorFocus>(null);
     const [elements, dispatchElements] = useReducer(draftItemsReducer, NO_ELEMENTS);
     const editElements = useCallback((action: DraftItemsAction) => {
@@ -134,8 +116,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const focusEditorOnOpen = useCallback((form: HTMLFormElement | null) => {
         if (!form || focusedOnOpen.current) return;
         focusedOnOpen.current = true;
-        requestAnimationFrame(() => { if (!form.querySelector('[data-review-heading]')) editorFocus.current?.resume(); });
-    }, []);
+        if (!form.contains(document.activeElement)) editorFocus.current?.resume();
+        onReady?.();
+    }, [onReady]);
     const reviewHeading = useRef<HTMLHeadingElement>(null);
     const focusReviewHeading = useCallback((heading: HTMLHeadingElement | null) => {
         reviewHeading.current = heading;
@@ -153,23 +136,27 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [readbackFailed, setReadbackFailed] = useState(false);
     const [writeFailed, setWriteFailed] = useState(false);
     const [entryAttempt, setEntryAttempt] = useState<string>();
-    const inlineSheet = proposal;
-    const mayResumeReview = inlineSheet && reviewing && files.length === 0 && visitSessionEvents.length === 0;
+    const mayResumeReview = reviewing && files.length === 0 && visitSessionEvents.length === 0;
     const draftValue = useMemo<EntryLocalDraft>(() => ({ editState, dateSource, type, content, setting, entryDate, dictatedDraft,
         sheetStep: mayResumeReview ? 'review' : undefined, entryAttempt,
-        ...(inlineSheet && (elements.items.length || elements.dismissed.length) ? { items: elements.items, dismissed: elements.dismissed } : {}) }),
-        [editState, dateSource, type, content, setting, entryDate, dictatedDraft, mayResumeReview, entryAttempt, inlineSheet, elements]);
+        ...((elements.items.length || elements.dismissed.length) ? { items: elements.items, dismissed: elements.dismissed } : {}) }),
+        [editState, dateSource, type, content, setting, entryDate, dictatedDraft, mayResumeReview, entryAttempt, elements]);
     const localDraft = useEntryLocalDraft(id, draftValue, draft => {
         setType(draft.type); setContent(draft.content); setSetting(draft.setting);
         setEditState('dirty'); setDateSource(draft.dateSource);
         setEntryDate(restoreEntryDraftDate(draft, defaultDate)); setDictatedDraft(draft.dictatedDraft); setIsDictatedDraftReviewed(false);
-        if (inlineSheet && draft.entryAttempt && /^[a-f0-9-]{36}$/iu.test(draft.entryAttempt)) {
+        if (draft.entryAttempt && /^[a-f0-9-]{36}$/iu.test(draft.entryAttempt)) {
             setEntryAttempt(draft.entryAttempt);
             setWriteFailed(true);
         }
-        if (inlineSheet && draft.sheetStep === 'review' && !isClinicalRichTextBlank(draft.content)) setReviewing(true);
-        if (inlineSheet) dispatchElements({ type: 'restore', state: { items: draft.items ?? [], dismissed: draft.dismissed ?? [] } });
+        if (draft.sheetStep === 'review' && !isClinicalRichTextBlank(draft.content)) setReviewing(true);
+        dispatchElements({ type: 'restore', state: { items: draft.items ?? [], dismissed: draft.dismissed ?? [] } });
     });
+    if (localDraft.state === 'loading' && seed !== seeded) {
+        setSeeded(seed);
+        setContent(seedDraft(seed).content);
+        setEditState(seedDraft(seed).editState);
+    }
     const readSavedEntry = async (entryId: string) => {
         const entries = await db.entries.query({ patientId: id, entryId }).toArray({ rejectAuthUnavailable: true });
         return entries.find(value => value.id === entryId && value.patientId === id && !value.deletedAt);
@@ -228,7 +215,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         || visitSessionEvents.length > 0;
 
     /* WUL-676: keep the workspace guard active during pending saves. */
-    const recoverable = inlineSheet && localDraft.saved && files.length === 0 && visitSessionEvents.length === 0;
+    const recoverable = localDraft.saved && files.length === 0 && visitSessionEvents.length === 0;
     useRuntimeTwinPendingForm(!savedId && (isSubmitting || (hasUnsavedChanges && !recoverable)), localDraft.clear);
     const discardDraft = async () => {
         const answer = await confirm({ title: 'Svuotare la bozza?',
@@ -255,11 +242,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const patientAttachments = attachmentsRead.data ?? [];
 
     const activeTherapies = useLiveQueryState<Therapy[]>(
-        async () => proposal
-            ? (await db.therapies.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }))
-                .filter((therapy) => therapy.status === 'active' && !therapy.deletedAt)
-            : [],
-        [id, proposal],
+        async () => (await db.therapies.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }))
+                .filter((therapy) => therapy.status === 'active' && !therapy.deletedAt),
+        [id],
         undefined,
         ['therapies'],
     );
@@ -428,13 +413,13 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             return;
         }
 
-        if (inlineSheet && !reviewing) {
+        if (!reviewing) {
             openReview();
             return;
         }
         setWriteFailed(false);
         setCommitFailure(null);
-        const structured = inlineSheet && chosenItems.length > 0;
+        const structured = chosenItems.length > 0;
 
         // New files join the documents listed in this page: a list not yet read cannot be the precondition.
         let attachmentCollection: AttachmentCollectionView | undefined;
@@ -481,9 +466,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
             setUploadProgress('Salvataggio voce diario...');
 
-            const entryId = (inlineSheet && entryAttempt) || uuidv4();
+            const entryId = entryAttempt || uuidv4();
             postedEntryId = entryId;
-            if (inlineSheet && !entryAttempt) {
+            if (!entryAttempt) {
                 setEntryAttempt(entryId);
                 await localDraft.preserveAttempt(entryId);
             }
@@ -508,14 +493,12 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
             /* WUL-676: successful programmatic navigation is not
                intercepted by the workspace's link guard. */
-            if (inlineSheet) setSavedId(entryId);
+            setSavedId(entryId);
             await clearAfterCommit();
-            if (inlineSheet) {
-                await readBack(entryId, committedReceipt.current);
-            } else window.history.replaceState(null, '', `/patients/${id}/modules#diario`);
+            await readBack(entryId, committedReceipt.current);
         } catch (error) {
-            if (inlineSheet && postedEntryId && await verifyAttempt(postedEntryId)) return;
-            if (inlineSheet) setWriteFailed(true);
+            if (postedEntryId && await verifyAttempt(postedEntryId)) return;
+            setWriteFailed(true);
             if (error instanceof AttachmentCollectionChangedError) {
                 attachmentsRead.refresh();
                 showToast({ tone: 'warning', title: 'Documenti in cartella cambiati', description: confirmedUploads.current.size
@@ -542,10 +525,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const acceptedNoteHasContent = !isClinicalRichTextBlank(content);
     /* WUL-421 */
     const visitSessionStatusLabel: Record<VisitSessionUiState, string> = {
-        idle: proposal ? 'Da avviare' : 'Pronta locale',
-        recording: proposal ? 'Sessione avviata' : 'In registrazione',
+        idle: 'Da avviare',
+        recording: 'Sessione avviata',
         paused: 'In pausa',
-        stopped: proposal ? 'Sessione terminata' : 'Fermata',
+        stopped: 'Sessione terminata',
         processing: 'Elaborazione',
         processed: 'Bozza pronta',
     };
@@ -556,7 +539,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     /* WUL-676: reuse each field/editor/tool and its handlers. The
        comparison changes wrappers/order, never creates another form state. */
-    const metadataFields = proposal ? (
+    const metadataFields = (
         <div id="dati" className={composerStyles.metadata}>
             <label className={composerStyles.metadataField}>
                 <span>Tipo</span>
@@ -582,148 +565,32 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 />
             </label>
         </div>
-    ) : (
-        <>
-            <div id="dati" className="grid gap-6 pb-7 md:grid-cols-[220px_minmax(0,1fr)]">
-                <div className="space-y-2">
-                    <label className="section-kicker flex items-center gap-2">
-                        <Calendar className="h-3.5 w-3.5" />
-                        Data e ora
-                    </label>
-                    <div className="relative">
-                        <Clock className="pointer-events-none absolute left-4 top-3.5 h-5 w-5 text-[color:var(--lume-ink-muted)]" />
-                        <input
-                            type="datetime-local"
-                            value={entryDate}
-                            onChange={(e) => { setEditState('dirty'); setDateSource('user'); setEntryDate(e.target.value); }}
-                            className="w-full rounded-[18px] border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] py-3 pl-12 pr-4 text-sm font-medium text-[color:var(--lume-ink)] outline-none transition-colors focus:border-[color:color-mix(in_srgb,var(--lume-accent)_30%,transparent)] focus:shadow-[var(--lume-focus-ring)] dark:[color-scheme:dark]"
-                            aria-label="Data e ora della voce clinica"
-                            required
-                        />
-                    </div>
-                </div>
-
-                <div className="space-y-2">
-                    <p id="entry-setting-label" className="section-kicker">Luogo</p>
-                    <div className="grid grid-cols-2 gap-3" role="group" aria-labelledby="entry-setting-label">
-                        <button
-                            type="button"
-                            onClick={() => { setEditState('dirty'); setSetting('ambulatory'); }}
-                            aria-pressed={setting === 'ambulatory'}
-                            className={cn(
-                                'lume-press flex h-[56px] items-center justify-center gap-3 rounded-[var(--lume-radius-control)] border px-4 text-sm font-semibold transition-[border-color,background-color,color] duration-[var(--lume-dur-fuoco)] ease-[var(--lume-ease)]',
-                                setting === 'ambulatory'
-                                    ? 'lume-focal border-[color:color-mix(in_srgb,var(--lume-ink)_24%,transparent)] bg-[color:var(--lume-surface-focal)] text-[color:var(--lume-ink)]'
-                                    : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-ink-muted)] hover:bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))]'
-                            )}
-                        >
-                            <Building2 className="h-4 w-4" />
-                            <span>Ambulatorio</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => { setEditState('dirty'); setSetting('home'); }}
-                            aria-pressed={setting === 'home'}
-                            className={cn(
-                                'lume-press flex h-[56px] items-center justify-center gap-3 rounded-[var(--lume-radius-control)] border px-4 text-sm font-semibold transition-[border-color,background-color,color] duration-[var(--lume-dur-fuoco)] ease-[var(--lume-ease)]',
-                                setting === 'home'
-                                    ? 'lume-focal border-[color:color-mix(in_srgb,var(--lume-ink)_24%,transparent)] bg-[color:var(--lume-surface-focal)] text-[color:var(--lume-ink)]'
-                                    : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-ink-muted)] hover:bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))]'
-                            )}
-                        >
-                            <Home className="h-4 w-4" />
-                            <span>Domicilio</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className="space-y-2 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-7">
-                <p id="entry-type-label" className="section-kicker">Tipo di voce</p>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3" role="group" aria-labelledby="entry-type-label">
-                    {types.map((currentType) => {
-                        const Icon = currentType.icon;
-                        const isSelected = type === currentType.id;
-
-                        return (
-                            <button
-                                key={currentType.id}
-                                type="button"
-                                onClick={() => { setEditState('dirty'); setType(currentType.id as 'visit' | 'remote' | 'note'); }}
-                                aria-pressed={isSelected}
-                                className={cn(
-                                    'lume-press flex items-center gap-3 rounded-[var(--lume-radius-card)] border px-4 py-4 text-left transition-[border-color,background-color,color] duration-[var(--lume-dur-fuoco)] ease-[var(--lume-ease)]',
-                                    isSelected
-                                        ? 'lume-focal border-[color:color-mix(in_srgb,var(--lume-ink)_24%,transparent)] bg-[color:var(--lume-surface-focal)] text-[color:var(--lume-ink)]'
-                                        : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-ink-muted)] hover:bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))]'
-                                )}
-                            >
-                                <div className={cn(
-                                    'flex h-11 w-11 items-center justify-center rounded-[16px] border',
-                                    isSelected
-                                        ? 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-ink)]'
-                                        : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-ink-muted)]',
-                                )}>
-                                    <Icon className="h-5 w-5" />
-                                </div>
-                                <div>
-                                    <p className="text-sm font-semibold text-[color:var(--lume-ink)]">{currentType.label}</p>
-                                    <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
-                                        {currentType.id === 'visit'
-                                            ? 'In presenza, con esame obiettivo e piano.'
-                                            : currentType.id === 'remote'
-                                                ? 'Contatto a distanza, follow-up o riallineamento.'
-                                                : 'Nota breve, decisione o memo clinico.'}
-                                    </p>
-                                </div>
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-        </>
     );
 
     const visitSessionContent = (
-        <section key="session" id={proposal ? undefined : "sessione-visita"} className={proposal ? composerStyles.sessionBody : "border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-7"}>
-            {!proposal ? (
-                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div>
-                        <p className="section-kicker">Sessione visita</p>
-                        <h2 className="mt-1 text-lg font-semibold text-[color:var(--lume-ink)]">
-                            Bozza dettata e revisione
-                        </h2>
-                    </div>
-                    <div className="inline-flex items-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))] px-3 py-2 text-xs font-semibold text-[color:var(--lume-ink-muted)]">
-                        <MicOff className="h-4 w-4" />
-                        <span>Audio non attivo</span>
-                    </div>
-                </div>
-            ) : null}
+        <section key="session" className={composerStyles.sessionBody}>
 
-            <div className={proposal ? composerStyles.sessionLayout : "grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)]"}>
-                <div className={proposal ? composerStyles.sessionOverview : "min-w-0 space-y-3"}>
-                    <div className={proposal ? composerStyles.capabilityNote : "flex items-start gap-3"}>
-                        <div className={proposal ? composerStyles.capabilityIcon : "flex h-10 w-10 items-center justify-center rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))] text-[color:var(--lume-ink-muted)]"} style={{ flex: 'none' }}>
+            <div className={composerStyles.sessionLayout}>
+                <div className={composerStyles.sessionOverview}>
+                    <div className={composerStyles.capabilityNote}>
+                        <div className={composerStyles.capabilityIcon} style={{ flex: 'none' }}>
                             <AlertTriangle className="h-4 w-4" style={{ flex: 'none' }} aria-hidden="true" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-sm font-semibold text-[color:var(--lume-ink)]">{proposal ? 'Solo testo · nessun audio' : 'Transcript locale'}</p>
-                            {proposal ? null : <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
-                                Il backend elabora testo ed eventi pausa; nessun audio viene acquisito da questa vista.
-                            </p>}
+                            <p className="text-sm font-semibold text-[color:var(--lume-ink)]">Solo testo · nessun audio</p>
+
                         </div>
                     </div>
-                    <div className={proposal ? composerStyles.sessionMetrics : "grid gap-2 text-xs"}>
-                        <div className={proposal ? composerStyles.sessionStatus : "flex items-center justify-between rounded-[14px] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 py-2 text-[color:var(--lume-accent)]"} role="status" aria-live="polite">
+                    <div className={composerStyles.sessionMetrics}>
+                        <div className={composerStyles.sessionStatus} role="status" aria-live="polite">
                             <span className="font-semibold">{visitSessionStatusLabel[visitSessionState]}</span>
                             {visitSessionState === 'processing' ? null : <CheckCircle2 className="h-4 w-4" />}
                         </div>
-                        <div className={proposal ? composerStyles.sessionCounter : "flex items-center justify-between rounded-[14px] bg-[color:color-mix(in_srgb,var(--lume-ink)_3%,var(--lume-surface-field))] px-3 py-2 text-[color:var(--lume-ink-muted)]"}>
+                        <div className={composerStyles.sessionCounter}>
                             <span>Pause</span>
                             <span>{visitSessionEvents.filter((event) => event.type === 'pause').length}</span>
                         </div>
-                        <div className={proposal ? composerStyles.sessionCounter : "flex items-center justify-between rounded-[14px] bg-[color:color-mix(in_srgb,var(--lume-ink)_3%,var(--lume-surface-field))] px-3 py-2 text-[color:var(--lume-ink-muted)]"}>
+                        <div className={composerStyles.sessionCounter}>
                             <span>Eventi</span>
                             <span>{visitSessionEvents.length}</span>
                         </div>
@@ -731,7 +598,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 </div>
 
                 <div className="space-y-4">
-                    <div className={proposal ? composerStyles.sessionControls : "flex flex-wrap gap-2"}>
+                    <div className={composerStyles.sessionControls}>
                         {visitSessionState === 'idle' || visitSessionState === 'processed' ? (
                             <button
                                 type="button"
@@ -739,7 +606,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
                             >
                                 <Play className="h-4 w-4" />
-                                <span>{proposal ? 'Avvia sessione' : 'Avvia'}</span>
+                                <span>Avvia sessione</span>
                             </button>
                         ) : null}
                         {visitSessionState === 'recording' ? (
@@ -769,7 +636,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
                             >
                                 <Square className="h-4 w-4" />
-                                <span>{proposal ? 'Chiudi sessione' : 'Ferma'}</span>
+                                <span>Chiudi sessione</span>
                             </button>
                         ) : null}
                         {visitSessionState === 'stopped' || visitSessionState === 'processed' ? (
@@ -779,7 +646,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink-muted)]"
                             >
                                 <RotateCcw className="h-4 w-4" />
-                                <span>{proposal ? 'Reimposta sessione' : 'Reset'}</span>
+                                <span>Reimposta sessione</span>
                             </button>
                         ) : null}
                         <button
@@ -800,8 +667,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     ) : null}
                     <div className="space-y-2">
                         <label htmlFor="dictated-draft" className="section-kicker flex items-center gap-2">
-                            {!proposal && visitSessionState === 'recording' ? <Mic className="h-3.5 w-3.5" /> : <ClipboardList className="h-3.5 w-3.5" />}
-                            {proposal ? 'Bozza o trascrizione' : 'Bozza dettata o transcript'}
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            Bozza o trascrizione
                         </label>
                         <textarea
                             id="dictated-draft"
@@ -835,7 +702,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             className="inline-flex h-11 items-center justify-center gap-2 rounded-[var(--lume-radius-control)] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-4 text-sm font-semibold text-[color:var(--lume-accent)] transition-[background-color,border-color,color] duration-[var(--lume-dur-firma)] ease-[var(--lume-ease)] hover:bg-[color:color-mix(in_srgb,var(--lume-accent)_12%,var(--lume-surface-field))] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                             <FileCheck2 className="h-4 w-4" />
-                            <span>{proposal ? 'Inserisci nel resoconto' : 'Porta nel resoconto'}</span>
+                            <span>Inserisci nel resoconto</span>
                         </button>
                     </div>
 
@@ -866,7 +733,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         <div>
                             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--lume-ink-muted)]">Bozza</p>
                             <p className={cn('mt-1 text-sm font-semibold transition-colors duration-[var(--lume-dur-firma)] ease-[var(--lume-ease)]', isDictatedDraftReviewed ? 'text-[color:var(--lume-ink)]' : 'text-[color:var(--lume-ink-muted)]')}>
-                                {hasDictatedDraft ? (proposal && isDictatedDraftReviewed ? 'Rivista' : 'Da revisione') : 'Vuota'}
+                                {hasDictatedDraft ? (isDictatedDraftReviewed ? 'Rivista' : 'Da revisione') : 'Vuota'}
                             </p>
                         </div>
                         <div>
@@ -881,53 +748,33 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </section>
     );
     const visitSession = type === 'visit' ? (
-        proposal ? (
-            <details key="session" id="sessione-visita" className={composerStyles.session}>
-                <summary className={composerStyles.sessionSummary}>
-                    <ClipboardList className={composerStyles.icon} aria-hidden="true" />
-                    <span>Bozza locale e sessione</span>
-                    <span className={composerStyles.optional}>Facoltativa · solo testo</span>
-                    <ChevronDown className={composerStyles.disclosureIcon} aria-hidden="true" />
-                </summary>
-                {visitSessionContent}
-            </details>
-        ) : visitSessionContent
+        <details key="session" id="sessione-visita" className={composerStyles.session}>
+            <summary className={composerStyles.sessionSummary}>
+                <ClipboardList className={composerStyles.icon} aria-hidden="true" />
+                <span>Bozza locale e sessione</span>
+                <span className={composerStyles.optional}>Facoltativa · solo testo</span>
+                <ChevronDown className={composerStyles.disclosureIcon} aria-hidden="true" />
+            </summary>
+            {visitSessionContent}
+        </details>
     ) : null;
 
     const clinicalEditor = (
-        <section key="editor" id="resoconto" className={proposal ? composerStyles.writing : "border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-7"}>
-            {proposal ? (
-                <div className={composerStyles.editorHeading}>
-                    <h2>Resoconto clinico</h2>
-                    <p data-testid="lume-entry-draft-state" role="status">
-                        <InkState state="fresh">{writeFailed && entryAttempt ? 'Registrazione da verificare' : acceptedNoteHasContent ? 'Bozza non registrata' : 'Bozza vuota'}</InkState>
-                    </p>
-                </div>
-            ) : (
-                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <div>
-                        <p className="section-kicker">Resoconto clinico</p>
-                        <h2 className="mt-1 text-lg font-semibold text-[color:var(--lume-ink)]">
-                            Scrivi la voce
-                        </h2>
-                    </div>
-                    <p
-                        className="text-xs font-medium text-[color:var(--lume-ink-muted)]"
-                        data-testid="lume-entry-draft-state"
-                        role="status"
-                    >
-                        Bozza clinica · {acceptedNoteHasContent ? 'non ancora registrata' : 'vuota'}
-                    </p>
-                </div>
-            )}
+        <section key="editor" id="resoconto" className={composerStyles.writing}>
+            <div className={composerStyles.editorHeading}>
+                <h2>Resoconto clinico</h2>
+                <p data-testid="lume-entry-draft-state" role="status">
+                    <InkState state="fresh">{writeFailed && entryAttempt ? 'Registrazione da verificare' : acceptedNoteHasContent ? 'Bozza non registrata' : 'Bozza vuota'}</InkState>
+                </p>
+            </div>
 
             <ClinicalRichTextEditor
                 ref={editorFocus}
-                className={proposal ? composerStyles.editor : undefined}
-                description={proposal ? "Tab passa al controllo successivo." : undefined}
+                className={composerStyles.editor}
+                description="Tab passa al controllo successivo."
                 value={content}
                 onChange={value => { setEditState('dirty'); setContent(value); }}
-                onLeaveSelection={inlineSheet ? setSourceExcerpt : undefined}
+                onLeaveSelection={setSourceExcerpt}
                 placeholder={'S: Sintomi e motivo della visita\nO: Parametri, esame obiettivo, dati oggettivi\nA: Valutazione clinica e ipotesi\nP: Piano, follow-up, indicazioni'}
             />
             <p className="type-meta mt-3" role="status" data-testid="local-draft-status">{localDraft.error || (!localDraft.hasDraft ? '' : localDraft.state === 'recovered'
@@ -936,56 +783,23 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </section>
     );
     const attachmentPicker = (
-        <section key="attachments" id="allegati" aria-label="Allegati della voce" className={proposal ? composerStyles.attachments : "border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] py-7"}>
-            {!proposal ? (
-                <div className="mb-4">
-                    <p className="section-kicker">Allegati</p>
-                    <h2 className="mt-1 text-lg font-semibold text-[color:var(--lume-ink)]">
-                        Documenti e referti collegati
-                    </h2>
-                </div>
-            ) : null}
-
+        <section key="attachments" id="allegati" aria-label="Allegati della voce" className={composerStyles.attachments}>
             <div className="space-y-3">
-                {!proposal ? (
-                    <label className="flex items-center gap-2 text-sm font-medium text-[color:var(--lume-ink)]">
-                        <Paperclip className="h-4 w-4 text-[color:var(--lume-ink-muted)]" />
-                        Allegati della voce
-                    </label>
-                ) : null}
-
                 <div
                     {...getRootProps({ role: 'button', 'aria-label': 'Aggiungi allegati alla voce clinica' })}
-                    className={proposal ? cn(composerStyles.addFile, isDragActive && composerStyles.dropActive) : cn(
-                        'rounded-[var(--lume-radius-card)] border p-6 text-center transition-[border-color,background-color,color] duration-[var(--lume-dur-fuoco)] ease-[var(--lume-ease)]',
-                        isDragActive
-                            ? 'lume-focal border-[color:color-mix(in_srgb,var(--lume-ink)_24%,transparent)] bg-[color:var(--lume-surface-focal)]'
-                            : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] hover:bg-[color:color-mix(in_srgb,var(--lume-ink)_5%,var(--lume-surface-field))]'
-                    )}
+                    className={cn(composerStyles.addFile, isDragActive && composerStyles.dropActive)}
                 >
                     <input {...getInputProps()} />
-                    {proposal ? (
-                        <>
-                            <Paperclip className={composerStyles.icon} aria-hidden="true" />
-                            <span>{isDragActive ? 'Rilascia i file' : 'Allega file'}</span>
-                            {files.length > 0 ? <span className={composerStyles.fileCount}>({files.length})</span> : null}
-                        </>
-                    ) : (
-                        <>
-                            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[18px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] text-[color:var(--lume-accent)]">
-                                <Upload className="h-5 w-5" />
-                            </div>
-                            <p className="text-sm font-semibold text-[color:var(--lume-ink)]">Clicca o trascina qui i file</p>
-                            <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">PDF, immagini, referti e documenti clinici.</p>
-                        </>
-                    )}
+                    <Paperclip className={composerStyles.icon} aria-hidden="true" />
+                    <span>{isDragActive ? 'Rilascia i file' : 'Allega file'}</span>
+                    {files.length > 0 ? <span className={composerStyles.fileCount}>({files.length})</span> : null}
                 </div>
 
                 {files.length > 0 ? (
-                    <div className={proposal ? composerStyles.fileList : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+                    <div className={composerStyles.fileList}>
                         {files.map((file, index) => (
-                            <div key={index} className={proposal ? composerStyles.fileRow : "flex items-center gap-3 rounded-[18px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] p-3"}>
-                                <div className={proposal ? composerStyles.fileIcon : "flex h-10 w-10 items-center justify-center rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-focal)] text-[color:var(--lume-ink-muted)]"}>
+                            <div key={index} className={composerStyles.fileRow}>
+                                <div className={composerStyles.fileIcon}>
                                     <FileText className="h-4 w-4" />
                                 </div>
                                 <div className="min-w-0 flex-1">
@@ -1008,12 +822,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </section>
     );
 
-
-    const draftElements = inlineSheet ? <DraftElements key="elements" recognition={recognition} state={elements} dispatch={editElements}
-        patientId={id} initialFinder={initialFinder} /> : null;
+    const draftElements = <DraftElements key="elements" recognition={recognition} state={elements} dispatch={editElements}
+        patientId={id} initialFinder={initialFinder} />;
     const fields = <>
         {metadataFields}
-        {proposal ? [clinicalEditor, draftElements, voiceRecorder, attachmentPicker, visitSession] : [visitSession, voiceRecorder, clinicalEditor, attachmentPicker]}
+        {[clinicalEditor, draftElements, voiceRecorder, attachmentPicker, visitSession]}
     </>;
     const failureNotice = commitFailure ? <div className={surfaceStyles.commitFailure} role="alert">
         <strong>{commitFailure === 'uncertain' ? 'Esito non confermato.' : 'Non registrata. Nulla è stato scritto.'}</strong>
@@ -1039,20 +852,25 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const entryForm = (
         <div
-            className={proposal ? `${composerStyles.sheet} ${composerStyles.embedded}` : "patient-detail-section lume-panel border p-6 md:p-7"}
-            data-lume-elevated={proposal ? undefined : "true"}
+            className={`${composerStyles.sheet} ${composerStyles.embedded}`}
+
             data-testid="lume-editor-workflow"
         >
-            <form ref={inlineSheet ? focusEditorOnOpen : undefined} onFocusCapture={inlineSheet ? () => loadClinicalEntryCatalog() : undefined}
-                onSubmit={handleSubmit} className={proposal ? composerStyles.form : "space-y-0"} aria-label="Nuova voce clinica" onKeyDown={event => {
-                if (inlineSheet && reviewing && event.key === 'Escape') { event.stopPropagation(); resumeEditor(); }
+            <form ref={focusEditorOnOpen} onFocusCapture={() => loadClinicalEntryCatalog()}
+                onSubmit={handleSubmit} className={composerStyles.form} aria-label="Nuova voce clinica" onKeyDown={event => {
+                if (reviewing && event.key === 'Escape') { event.stopPropagation(); resumeEditor(); }
+                if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+                if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || isSubmitting) return;
+                if (reviewing && !event.currentTarget.querySelector('[data-review-heading]')) return;
+                event.preventDefault();
+                event.currentTarget.requestSubmit();
             }}>
-                {inlineSheet ? <ol className={composerStyles.steps} aria-label="Passi della voce">
+                <ol className={composerStyles.steps} aria-label="Passi della voce">
                     <li aria-current={!reviewing ? 'step' : undefined}>1 · Scrivi</li>
                     <li aria-current={reviewing ? 'step' : undefined}>2 · Rivedi</li>
                     <li>3 · Registrata</li>
-                </ol> : null}
-                {inlineSheet ? <div hidden={reviewing}>{fields}</div> : fields}
+                </ol>
+                <div hidden={reviewing}>{fields}</div>
                 {reviewing ? <section className={composerStyles.review} aria-label="Riepilogo della voce">
                     <h2 tabIndex={-1} ref={focusReviewHeading} data-review-heading>Che cosa verrà registrato</h2>
                     <dl>
@@ -1062,55 +880,17 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         {files.length > 0 ? <><dt>Allegati</dt><dd><PrivacyBlur>{files.map(file => file.name).join(', ')}</PrivacyBlur></dd></> : null}
                     </dl>
                     <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur>
-                    {inlineSheet ? <div className={surfaceStyles.reviewGroup}>
+                    <div className={surfaceStyles.reviewGroup}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
                         <ReviewElements items={elements.items} dispatch={editElements} />
                         {pendingProposals ? <p>Una proposta a matita resta fuori finché non la accetti.</p> : null}
                         {chosenItems.length ? <p>La scrittura è unica: o tutto o niente.</p> : null}
-                    </div> : null}
+                    </div>
                     {failureNotice}
                 </section> : null}
-                {proposal && !inlineSheet ? (
-                    <details
-                        className={composerStyles.context}
-                        open={isContextOpen}
-                        onToggle={(event) => setIsContextOpen(event.currentTarget.open)}
-                    >
-                        <summary className={composerStyles.sessionSummary}>
-                            <FileText className={composerStyles.icon} aria-hidden="true" />
-                            <span>Consulta cartella</span>
-                            <span className={composerStyles.optional}>Sola lettura</span>
-                            <ChevronDown className={composerStyles.disclosureIcon} aria-hidden="true" />
-                        </summary>
-                        <div className={composerStyles.contextBody}>
-                            <section aria-label="Terapie attive registrate">
-                                <h3>Terapie attive registrate</h3>
-                                {activeTherapies.loading ? <p role="status">Caricamento terapie…</p> : activeTherapies.error ? (
-                                    <div role="alert">
-                                        <p>Terapie non disponibili.</p>
-                                        <button type="button" onClick={activeTherapies.refresh} className={composerStyles.addFile}>Riprova</button>
-                                    </div>
-                                ) : activeTherapies.data?.length ? (
-                                    <ul className={composerStyles.contextList}>
-                                        {activeTherapies.data.map((therapy) => (
-                                            <li key={therapy.id}>
-                                                <strong><PrivacyBlur>{therapy.drugName}</PrivacyBlur></strong>
-                                                <p><PrivacyBlur>{therapy.dosage}</PrivacyBlur></p>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                ) : <p>Nessuna terapia attiva registrata.</p>}
-                            </section>
-                            <section aria-label="Documenti in cartella">
-                                <h3>Documenti in cartella</h3>
-                                {documentSummaryRows}
-                            </section>
-                        </div>
-                    </details>
-                ) : null}
-                <div className={proposal ? composerStyles.actions : "flex justify-end border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] pt-4"}>
-                    {proposal && !inlineSheet ? <div className={composerStyles.saveSummary} role="status"><InkState state="fresh">{isSubmitting ? 'Registrazione in corso' : 'Bozza non registrata'}</InkState><p>{patient ? <PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur> : patientRead.loading ? 'Caricamento paziente…' : 'Paziente non disponibile.'} · 1 voce di diario{files.length ? ` · ${files.length} allegati` : ''}</p></div> : null}
-                    {writeFailed && inlineSheet ? <>
+
+                <div className={composerStyles.actions}>
+                    {writeFailed ? <>
                         <p role="alert">Registrazione non confermata. La bozza è ancora aperta.</p>
                         {entryAttempt ? <button type="button" className="mf-button-text" disabled={isSubmitting}
                             onClick={async () => {
@@ -1120,15 +900,18 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 finally { setIsSubmitting(false); setUploadProgress(''); }
                             }}>Rileggi nel diario</button> : null}
                     </> : null}
-                    {inlineSheet && onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                    {onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button type="button" className="mf-button-text" disabled={isSubmitting}
                         onClick={() => void discardDraft()}>Svuota la bozza</button> : null}
-                    {inlineSheet && reviewing ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                    {reviewing ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                        data-tooltip="Torna a modificare il testo della visita" data-tooltip-shortcut="Esc"
                         onClick={resumeEditor}>Torna alla bozza</button> : null}
                     <button
                         type="submit"
                         disabled={isSubmitting}
                         data-lume-primary={!pendingVoice}
-                        className={cn(pendingVoice ? "mf-button-secondary" : "ui-btn-primary px-8 py-3", "disabled:cursor-not-allowed disabled:opacity-50", proposal && composerStyles.saveButton)}
+                        data-tooltip={reviewing ? 'Registra definitivamente in cartella' : 'Controlla il riepilogo prima di registrare'}
+                        data-tooltip-shortcut="⌘↵"
+                        className={cn(pendingVoice ? "mf-button-secondary" : "mf-button-primary px-8 py-3", "disabled:cursor-not-allowed disabled:opacity-50", composerStyles.saveButton)}
                     >
                         {isSubmitting ? (
                             <>
@@ -1137,13 +920,13 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </>
                         ) : (
                             <>
-                                <Save className="h-5 w-5" />
-                                <span>{inlineSheet ? reviewing ? chosenItems.length ? `Conferma e registra ${chosenItems.length + 1} elementi` : 'Conferma e registra' : 'Rivedi' : 'Registra nel diario'}</span>
+                                {reviewing ? <Save className="h-5 w-5" /> : null}
+                                <span>{reviewing ? chosenItems.length ? `Conferma e registra ${chosenItems.length + 1} elementi` : 'Conferma e registra' : 'Rivedi'}</span>
                             </>
                         )}
                     </button>
                 </div>
-                {inlineSheet && sheetSource ? <PatientSheetSources patientId={id} selection={sheetSource} entries={sheetEntries} data={attachmentsRead.data}
+                {sheetSource ? <PatientSheetSources patientId={id} selection={sheetSource} entries={sheetEntries} data={attachmentsRead.data}
                     loading={attachmentsRead.loading} error={attachmentsRead.error} onRefresh={attachmentsRead.refresh}
                     closeLabel="Torna alla bozza"
                     draftPreview={<div className={composerStyles.sourceExcerpt}>
@@ -1170,9 +953,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </div>
     );
 
-    if (localDraft.state === 'loading') return <p role="status">Recupero della bozza…</p>;
+    if (localDraft.state === 'loading') return onReady ? null : <p role="status">Recupero della bozza…</p>;
 
-    if (savedId && inlineSheet) return <section aria-label="Esito della registrazione" className={composerStyles.receipt}>
+    if (savedId) return <section aria-label="Esito della registrazione" className={composerStyles.receipt}>
             <ol className={composerStyles.steps} aria-label="Passi della voce">
                 <li>1 · Scrivi</li><li>2 · Rivedi</li><li aria-current={registered ? 'step' : undefined}>3 · Registrata</li>
             </ol>

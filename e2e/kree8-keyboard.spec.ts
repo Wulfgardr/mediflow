@@ -71,7 +71,7 @@ test('K4: tastiera cross-packet attraversa worklist, comandi e ricerca senza dup
 
   await page.goto('/?area=incarico');
 
-  const commandTrigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera', exact: true });
+  const commandTrigger = page.getByRole('button', { name: 'Cerca pazienti e comandi', exact: true });
   await commandTrigger.click();
   const commandDialog = page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true });
   const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
@@ -88,7 +88,7 @@ test('K4: tastiera cross-packet attraversa worklist, comandi e ricerca senza dup
   await page.keyboard.press('?');
   const helpDialog = page.getByRole('dialog', { name: 'Aiuto e scorciatoie', exact: true });
   await expect(helpDialog).toHaveCount(1);
-  await expect(helpDialog.getByText('Apri la Scheda della riga attiva', { exact: true })).toBeVisible();
+  await expect(helpDialog.getByText('Apri la scheda del paziente selezionato', { exact: true })).toBeVisible();
   // Delayed navigation focus must not escape a newly opened modal.
   const closeHelp = helpDialog.getByRole('button', { name: 'Chiudi comandi', exact: true });
   await expect(closeHelp).toBeFocused();
@@ -130,18 +130,19 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
   });
   await page.goto('/?area=incarico');
 
-  const commandTrigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera', exact: true });
+  const commandTrigger = page.getByRole('button', { name: 'Cerca pazienti e comandi', exact: true });
   await commandTrigger.focus();
   await page.keyboard.press('ControlOrMeta+KeyK');
 
   const commandDialog = page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true });
   const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
+  const commandOptions = commandDialog.locator('[role="option"]:not([id^="kree8-command-patient-"])');
   await expect(commandDialog).toHaveCount(1);
   await expect(commandSearch).toBeFocused();
 
   await commandSearch.fill('Analisi');
   const analyticsCommand = commandDialog.getByRole('option', { name: /Apri Analisi/ });
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(analyticsCommand).toHaveCount(1);
   await expect(analyticsCommand).not.toHaveAttribute('aria-disabled', 'true');
   await commandSearch.press('Enter');
@@ -154,7 +155,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
   await expect(commandSearch).toBeFocused();
   await commandSearch.fill('Scale');
   const scalesCommand = commandDialog.getByRole('option', { name: /Apri Scale cliniche/ });
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(scalesCommand).toHaveCount(1);
   await expect(scalesCommand).not.toHaveAttribute('aria-disabled', 'true');
   await commandSearch.press('Escape');
@@ -163,7 +164,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 
   await page.keyboard.press('ControlOrMeta+KeyK');
   await commandSearch.fill('Scale');
-  await expect(commandDialog.getByRole('option')).toHaveCount(1);
+  await expect(commandOptions).toHaveCount(1);
   await expect(scalesCommand).toHaveCount(1);
   await commandSearch.press('Enter');
   await expect(page).toHaveURL(/\/scales$/);
@@ -175,7 +176,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 test('Invio apre il comando filtrato anche quando il puntatore era su un altro risultato', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=repertori');
-  const trigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera' });
+  const trigger = page.getByRole('button', { name: 'Cerca pazienti e comandi' });
   await trigger.focus();
   await page.keyboard.press('ControlOrMeta+k');
   const search = page.getByRole('combobox', { name: 'Cerca un comando' });
@@ -183,7 +184,7 @@ test('Invio apre il comando filtrato anche quando il puntatore era su un altro r
   const analytics = page.getByRole('option', { name: /Apri Analisi/ });
   await analytics.hover();
   await expect(analytics).toHaveAttribute('aria-selected', 'true');
-  await search.fill('Apri Impostazioni');
+  await search.fill('Stato operativo');
   await search.press('Enter');
   await expect(page.getByRole('heading', { name: /^Stato operativo/, level: 1 })).toBeFocused();
 });

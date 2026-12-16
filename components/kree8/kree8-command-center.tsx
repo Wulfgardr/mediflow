@@ -1,23 +1,33 @@
 'use client';
 
-
+import Link from 'next/link';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import {
+  Activity,
   CalendarClock,
   ChartNoAxesCombined,
   CircleHelp,
   CornerDownLeft,
   Database,
   FileText,
+  Inbox,
+  Layers,
   Plus,
   Scale,
   Search,
   Settings,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
 
+import { db } from '@/lib/db';
+import { useLiveQuery } from '@/lib/live-query';
+import { patientDisplayName } from '@/lib/patient-identity';
+import { beginPatientOpening } from '@/lib/patient-opening';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import type { AreaId } from './cockpit-shared';
 import styles from './kree8-command-center.module.css';
 
@@ -28,22 +38,44 @@ type CommandItem = {
   label: string;
   hint: string;
   icon: typeof Search;
-  run: () => void;
+  href?: string;
+  patientId?: string;
+  privateLabel?: boolean;
+  run?: () => void;
 };
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const SHORTCUTS = [
-  ['⌘/Ctrl + K', 'Apri i comandi'],
-  ['?', 'Apri questo aiuto'],
-  ['/', 'Cerca nella lista pazienti'],
-  ['↑/↓ oppure j/k', 'Naviga tutte le righe virtualizzate'],
-  ['Home / End', 'Vai alla prima o ultima riga'],
-  ['Page Up / Page Down', 'Avanza di una pagina'],
-  ['Invio', 'Apri la Scheda della riga attiva'],
-  ['n', 'Crea una nuova voce per il paziente attivo'],
+  ['⌘/Ctrl + K', 'Apri comandi e ricerca rapida'],
+  ['?', 'Mostra questo elenco di scorciatoie'],
+  ['/', 'Cerca subito nella lista pazienti'],
+  ['↑/↓ oppure j/k', 'Scorri i pazienti nell’elenco'],
+  ['Home / End', 'Vai al primo o all’ultimo paziente'],
+  ['Page Up / Page Down', 'Avanza di una schermata'],
+  ['Invio', 'Apri la scheda del paziente selezionato'],
+  ['n', 'Scrivi una nuova voce clinica'],
+  ['T', 'Apri le terapie e vai a Nuova terapia'],
+  ['⌘/Ctrl + Invio', 'Rivedi e poi conferma la voce clinica'],
+  ['⇧ + Invio', 'Crea scheda senza identificativo (da ricerca vuota)'],
+  ['Esc', 'Chiudi menu, finestre o riepilogo'],
 ] as const;
+
+const CHART_SECTIONS = [
+  ['quadro', 'Riepilogo', 'Quadro stabile, cambiato e contesto'],
+  ['diario', 'Diario', 'Voci cliniche della cartella'],
+  ['terapie', 'Terapie', 'Terapie attive, sospese e concluse'],
+  ['documenti', 'Documenti', 'Referti e allegati della scheda'],
+  ['parametri', 'Parametri', 'Misure cliniche e andamenti'],
+  ['follow-up', 'Controlli', 'Scadenze e controlli pianificati'],
+  ['protesica', 'Protesica', 'Ausili e prescrizioni protesiche'],
+  ['scale', 'Scale', 'Scale cliniche somministrate'],
+] as const;
+
+function normalizeSearch(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toLocaleLowerCase('it-IT').trim();
+}
 
 export function Kree8CommandCenter({
   mode,
@@ -51,69 +83,127 @@ export function Kree8CommandCenter({
   onOpenArea,
   onSearchRequest,
   onShowHelp,
+  patientId,
 }: {
   mode: CommandCenterMode;
   onClose: () => void;
-  onOpenArea: (area: AreaId) => void;
-  onSearchRequest: () => void;
+  onOpenArea?: (area: AreaId) => void;
+  onSearchRequest?: () => void;
   onShowHelp: () => void;
+  patientId?: string;
 }) {
-  const router = useRouter();
+  const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const executedRef = useRef(false);
   const [query, setQuery] = useState('');
   const [activeCommandId, setActiveCommandId] = useState<string>();
 
+  const normalized = normalizeSearch(query);
+  const searchTokens = useMemo(() => normalized.split(/\s+/u).filter(Boolean), [normalized]);
+  const loadPatients = mode === 'commands' && normalized.length >= 2;
+  const patients = useLiveQuery(
+    async () => loadPatients ? db.patients.toArray() : [],
+    [loadPatients],
+    [],
+    ['patients'],
+  ) ?? [];
+
   const commands = useMemo<CommandItem[]>(() => {
     const openArea = (area: AreaId) => {
-      onOpenArea(area);
+      executedRef.current = true;
+      onOpenArea?.(area);
       onClose();
     };
-    const openRoute = (href: string) => {
-      router.push(href);
-      onClose();
-    };
-    return [
-      { id: 'agenda', label: 'Apri Agenda', hint: 'Area di turno', icon: CalendarClock, run: () => openArea('turno') },
-      { id: 'patients', label: 'Apri Pazienti', hint: 'Lista e lente rapida', icon: Users, run: () => openArea('incarico') },
-      { id: 'diary', label: 'Apri Diario', hint: 'Timeline clinica', icon: FileText, run: () => openArea('diario') },
-      { id: 'catalogs', label: 'Apri Repertori', hint: 'Cataloghi locali', icon: Database, run: () => openArea('repertori') },
-      { id: 'analytics', label: 'Apri Analisi', hint: 'Cruscotto locale', icon: ChartNoAxesCombined, run: () => openRoute('/analytics') },
-      { id: 'scales', label: 'Apri Scale cliniche', hint: 'Catalogo e somministrazione', icon: Scale, run: () => openRoute('/scales') },
-      { id: 'settings', label: 'Apri Impostazioni', hint: 'Governance locale', icon: Settings, run: () => openArea('governance') },
-      {
-        id: 'search',
-        label: 'Cerca paziente',
-        hint: 'Porta il fuoco alla ricerca',
-        icon: Search,
-        run: () => {
-          onSearchRequest();
-          onClose();
+    const areaCommand = (id: string, label: string, hint: string, icon: typeof Search, area: AreaId): CommandItem =>
+      onOpenArea
+        ? { id, label, hint, icon, run: () => openArea(area) }
+        : { id, label, hint, icon, href: `/?area=${area}` };
+
+    const sectionItems: CommandItem[] = patientId
+      ? [
+        ...CHART_SECTIONS.map(([hash, label, hint]) => ({
+          id: `section-${hash}`,
+          label: `Sezione: ${label}`,
+          hint,
+          icon: Layers,
+          href: `/patients/${patientId}/modules#${hash}`,
+        })),
+        {
+          id: 'patient-review',
+          label: 'Revisione documenti',
+          hint: 'Rivedi documenti e codifiche di questo paziente',
+          icon: FileText,
+          href: `/?area=revisione&paziente=${patientId}`,
         },
-      },
-      { id: 'new', label: 'Nuova scheda', hint: 'Apri il flusso di inserimento', icon: Plus, run: () => openRoute('/patients/new') },
+      ]
+      : [];
+
+    const base: CommandItem[] = [
+      ...sectionItems,
+      areaCommand('patients', 'Apri Pazienti', 'Elenco in carico e anteprima', Users, 'incarico'),
+      areaCommand('agenda', 'Apri Agenda', 'Appuntamenti e controlli del giorno', CalendarClock, 'turno'),
+      areaCommand('diary', 'Apri Diario', 'Voci cliniche recenti', FileText, 'diario'),
+      { id: 'da-decidere', label: 'Apri Da decidere', hint: 'Coda visite e proposte in arrivo', icon: Inbox, href: '/da-decidere' },
+      areaCommand('catalogs', 'Apri Repertori', 'Cataloghi farmaci e diagnosi', Database, 'repertori'),
+      { id: 'analytics', label: 'Apri Analisi', hint: 'Indicatori e registro attività', icon: ChartNoAxesCombined, href: '/analytics' },
+      { id: 'scales', label: 'Apri Scale cliniche', hint: 'Catalogo e somministrazione', icon: Scale, href: '/scales' },
+      { id: 'settings', label: 'Apri Impostazioni', hint: 'Preferenze, sicurezza e archivio', icon: Settings, href: '/settings' },
+      areaCommand('status', 'Stato operativo', 'Servizi e stato di MediFlow', Activity, 'governance'),
+      onSearchRequest
+        ? { id: 'search', label: 'Cerca paziente', hint: 'Cerca subito nell’elenco', icon: Search, run: () => { executedRef.current = true; onSearchRequest(); onClose(); } }
+        : { id: 'search', label: 'Cerca paziente', hint: 'Vai alla ricerca nell’elenco', icon: Search, href: '/?area=incarico#ricerca-pazienti' },
+      { id: 'new', label: 'Nuova scheda', hint: 'Inserisci un nuovo paziente', icon: Plus, href: '/patients/new' },
       { id: 'help', label: 'Aiuto tastiera', hint: 'Scorciatoie disponibili', icon: CircleHelp, run: onShowHelp },
     ];
-  }, [onClose, onOpenArea, onSearchRequest, onShowHelp, router]);
+    return base;
+  }, [onClose, onOpenArea, onSearchRequest, onShowHelp, patientId]);
+
+  const patientMatches = useMemo<CommandItem[]>(() => {
+    if (!loadPatients || searchTokens.length === 0) return [];
+    const results: CommandItem[] = [];
+    for (const patient of patients) {
+      if (patient.isArchived || patient.deletedAt) continue;
+      const fullName = patientDisplayName(patient);
+      const haystack = normalizeSearch(`${fullName} ${patient.firstName ?? ''} ${patient.lastName ?? ''} ${patient.taxCode ?? ''}`);
+      if (!searchTokens.every(token => haystack.includes(token))) continue;
+      results.push({
+        id: `patient-${patient.id}`,
+        label: fullName,
+        hint: isPrivacyMode ? 'Scheda paziente' : (patient.taxCode || 'Scheda paziente'),
+        icon: UserRound,
+        href: `/patients/${patient.id}/modules`,
+        patientId: patient.id,
+        privateLabel: true,
+      });
+      if (results.length >= 6) break;
+    }
+    return results;
+  }, [isPrivacyMode, loadPatients, patients, searchTokens]);
 
   const matches = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('it-IT');
-    if (!normalized) return commands;
-    return commands.filter((command) => `${command.label} ${command.hint}`.toLocaleLowerCase('it-IT').includes(normalized));
-  }, [commands, query]);
+    const commandMatches = searchTokens.length === 0
+      ? commands
+      : commands.filter(command => {
+        const text = normalizeSearch(`${command.label} ${command.hint}`);
+        return searchTokens.every(token => text.includes(token));
+      });
+    return [...commandMatches, ...patientMatches];
+  }, [commands, patientMatches, searchTokens]);
 
   const activeCommand = matches.find(command => command.id === activeCommandId) ?? matches[0];
 
-  /* il dialog riceve focus nello stesso layout commit in cui compare;
-     cosi Escape e il focus trap sono operativi appena la modale e visibile. */
   useLayoutEffect(() => {
     if (!mode) return;
+    executedRef.current = false;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery('');
     setActiveCommandId(undefined);
     if (mode === 'commands') inputRef.current?.focus();
     else dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
-    return () => previouslyFocused?.focus();
+    return () => {
+      if (!executedRef.current && previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
   }, [mode]);
 
   if (!mode) return null;
@@ -154,9 +244,11 @@ export function Kree8CommandCenter({
     } else if (event.key === 'End') {
       event.preventDefault();
       setActiveCommandId(matches.at(-1)?.id);
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && activeCommand) {
       event.preventDefault();
-      activeCommand?.run();
+      const node = dialogRef.current?.querySelector<HTMLElement>(`#kree8-command-${CSS.escape(activeCommand.id)}`);
+      if (node) node.click();
+      else activeCommand.run?.();
     }
   };
 
@@ -178,7 +270,7 @@ export function Kree8CommandCenter({
               {mode === 'commands' ? 'Comandi MediFlow' : 'Aiuto e scorciatoie'}
             </h2>
           </div>
-          <button type="button" className={styles.close} onClick={onClose} aria-label="Chiudi comandi">
+          <button type="button" className={styles.close} onClick={onClose} aria-label="Chiudi comandi" {...tooltipProps('Chiudi questa finestra', 'Esc')}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
@@ -199,33 +291,71 @@ export function Kree8CommandCenter({
                   setActiveCommandId(undefined);
                 }}
                 onKeyDown={handleCommandKeyDown}
-                placeholder="Cerca un comando"
+                placeholder="Cerca un comando, una sezione o un paziente…"
                 aria-label="Cerca un comando"
               />
-              <kbd>esc</kbd>
+              <kbd>Esc</kbd>
             </label>
             <ul id="kree8-command-list" className={styles.commandList} role="listbox" aria-label="Comandi disponibili">
               {matches.map(command => {
                 const Icon = command.icon;
-                return (
-                  <li
-                    key={command.id}
-                    id={`kree8-command-${command.id}`}
-                    role="option"
-                    aria-selected={command === activeCommand}
-                    className={command === activeCommand ? styles.commandActive : styles.command}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActiveCommandId(command.id)}
-                    onClick={command.run}
-                  >
+                const isSelected = command === activeCommand;
+                const rowClass = isSelected ? styles.commandActive : styles.command;
+                const content = (
+                  <>
                     <Icon size={16} aria-hidden="true" />
-                    <span><b>{command.label}</b><small>{command.hint}</small></span>
-                    {command === activeCommand ? <CornerDownLeft size={14} aria-hidden="true" /> : null}
+                    <span>
+                      <b>{command.privateLabel ? <PrivacyBlur>{command.label}</PrivacyBlur> : command.label}</b>
+                      <small>{command.privateLabel ? <PrivacyBlur>{command.hint}</PrivacyBlur> : command.hint}</small>
+                    </span>
+                    {isSelected ? <CornerDownLeft size={14} aria-hidden="true" /> : null}
+                  </>
+                );
+                return (
+                  <li key={command.id} role="presentation">
+                    {command.href ? (
+                      <Link
+                        id={`kree8-command-${command.id}`}
+                        href={command.href}
+                        prefetch={false}
+                        role="option"
+                        aria-selected={isSelected}
+                        className={rowClass}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setActiveCommandId(command.id)}
+                        onClick={() => {
+                          if (command.href?.includes('#') && command.href.split('#')[0] === window.location.pathname) {
+                            executedRef.current = true;
+                            onClose();
+                          }
+                        }}
+                        onNavigate={() => {
+                          executedRef.current = true;
+                          if (command.patientId) beginPatientOpening(command.patientId);
+                          onClose();
+                        }}
+                      >
+                        {content}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        id={`kree8-command-${command.id}`}
+                        role="option"
+                        aria-selected={isSelected}
+                        className={rowClass}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setActiveCommandId(command.id)}
+                        onClick={command.run}
+                      >
+                        {content}
+                      </button>
+                    )}
                   </li>
                 );
               })}
             </ul>
-            {matches.length === 0 ? <p className={styles.empty}>Nessun comando corrispondente.</p> : null}
+            {matches.length === 0 ? <p className={styles.empty}>Nessun comando o paziente corrispondente.</p> : null}
           </>
         ) : (
           <dl className={styles.shortcuts}>

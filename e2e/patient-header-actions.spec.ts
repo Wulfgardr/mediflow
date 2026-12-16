@@ -82,7 +82,7 @@ for (const width of [1440, 390]) for (const theme of ['giorno', 'grafite']) test
  await expect(page.getByRole('button',{name:'Abilita gestione checkup',exact:true})).toBeDisabled();
  await page.keyboard.press('Escape');
  await trigger.click();await expect(menu.getByRole('menuitem',{name:'Modifica',exact:true})).toHaveAttribute('href',`/patients/${id}/edit`);
- await expect(menu.getByRole('menuitem',{name:'Archivia',exact:true})).toHaveAttribute('href',`/patients/${id}/edit`);
+ await expect(menu.getByRole('menuitem',{name:'Archivia',exact:true})).toHaveAttribute('href',`/patients/${id}/edit#azioni`);
  await menu.getByRole('menuitem',{name:'Esporta FHIR',exact:true}).click();
  await expect(page.getByRole('dialog')).toContainText('Esporta FHIR');
  await page.getByRole('dialog').getByRole('button',{name:/Annulla|Chiudi/}).first().click();
