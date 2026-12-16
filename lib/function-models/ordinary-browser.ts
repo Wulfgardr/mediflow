@@ -1,15 +1,12 @@
+import { z } from 'zod';
 import { parseExecutionQuotaView } from '../chatgpt-execution/quota-view';
 import { isAiLaneEnabledValue } from '../ai-lane-kill-switch';
 /* same preview output; no account/clinical material in browser storage. */
-import { ordinaryWireObject, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
-import type { SynthesisCatalog, SynthesisChoice } from '../chatgpt-execution/execution-contract';
+import { browserPolicy, modelEffort, modelName, ordinaryWireObject, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
+import type { SynthesisCatalog } from '../chatgpt-execution/execution-contract';
 import type { OrdinaryContentDisclosure } from '../chatgpt-product/product-contract';
 const PREFIX = '/api/settings/ai/chatgpt/ordinary/';
-const FUNCTIONS = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] as const;
-const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-export type BrowserOrdinarySettings = Readonly<{ revision: string; enabled: boolean; retention: 'chatgpt_service_terms_apply';
-    preferences: Readonly<Record<OrdinaryFunction, Readonly<{ use: 'local' | 'chatgpt_subscription'; model: string | null; effort: string | null }>>>;
-    lanes: Readonly<Record<OrdinaryFunction, string | undefined>> }>;
+export type BrowserOrdinarySettings = Readonly<Omit<z.output<typeof browserPolicy>, 'schema'>>;
 export type OrdinaryBrowserView = Readonly<{ loading: boolean; error: string | null; errorReason?: 'public_ca_mismatch' | null; settings: BrowserOrdinarySettings | null;
     state: OrdinaryFlowState | null; disclosure: OrdinaryContentDisclosure | null;
     challenge: Readonly<{ verificationUrl: string; userCode: string }> | null; catalog: SynthesisCatalog | null; choice: string; completed: boolean }>;
@@ -17,32 +14,21 @@ const text = (v: unknown, n = 256): v is string => typeof v === 'string' && v.le
 const failure = (code = 'response_invalid') => Object.assign(new Error('Operazione OpenAI non disponibile.'), { code });
 export function parseOrdinaryBrowserSettings(v: unknown): BrowserOrdinarySettings {
     const x = ordinaryWireObject(v, ['schema', 'revision', 'enabled', 'retention', 'preferences', 'lanes']);
-    const preferences = x && ordinaryWireObject(x.preferences, FUNCTIONS);
-    const lanes = x?.lanes && typeof x.lanes === 'object' && !Array.isArray(x.lanes) ? x.lanes as Record<string, unknown> : null;
-    if (!x || x.schema !== 'mediflow.chatgpt-ordinary-settings.v1' || !text(x.revision) || !/^sha256_[a-f0-9]{64}$/u.test(x.revision)
-        || typeof x.enabled !== 'boolean' || x.retention !== 'chatgpt_service_terms_apply' || !preferences || !lanes
-        || Object.keys(lanes).some(k => !(FUNCTIONS as readonly string[]).includes(k))) throw failure();
-    const parsed: Record<string, unknown> = {};
-    for (const id of FUNCTIONS) {
-        const p = ordinaryWireObject(preferences[id], ['use', 'model', 'effort']);
-        if (!p || !['local', 'chatgpt_subscription'].includes(p.use as string) || (p.model === null) !== (p.effort === null)
-            || (p.model !== null && (!text(p.model, 160) || !EFFORTS.includes(p.effort as string)))
-            || (lanes[id] !== undefined && typeof lanes[id] !== 'string')) throw failure();
-        parsed[id] = Object.freeze({ ...p });
-    }
-    return Object.freeze({ revision: x.revision, enabled: x.enabled, retention: x.retention,
-        preferences: Object.freeze(parsed) as BrowserOrdinarySettings['preferences'], lanes: Object.freeze({ ...lanes }) as BrowserOrdinarySettings['lanes'] });
+    const parsed = browserPolicy.safeParse(x);
+    if (!parsed.success) throw failure();
+    const { revision, enabled, retention, preferences, lanes } = parsed.data;
+    return Object.freeze({ revision, enabled, retention, preferences, lanes });
 }
+const name = z.string().refine(value => text(value));
+const choice = z.preprocess(raw => ordinaryWireObject(raw, ['optionId', 'model', 'effort']),
+    z.strictObject({ optionId: name, model: modelName, effort: modelEffort }).readonly());
+const catalog = z.strictObject({
+    revision: name, choices: z.array(choice).max(512).refine(items => new Set(items.map(item => item.optionId)).size === items.length).readonly(),
+}).readonly();
 export function parseOrdinaryCatalog(value: unknown): SynthesisCatalog {
-    const c = ordinaryWireObject(value, ['revision', 'choices']);
-    if (!c || !text(c.revision) || !Array.isArray(c.choices) || c.choices.length > 512) throw failure();
-    const seen = new Set<string>();
-    const choices = c.choices.map(raw => {
-        const v = ordinaryWireObject(raw, ['optionId', 'model', 'effort']);
-        if (!v || !text(v.optionId) || !text(v.model, 160) || !EFFORTS.includes(v.effort as string) || seen.has(v.optionId)) throw failure();
-        seen.add(v.optionId); return Object.freeze({ ...v }) as SynthesisChoice;
-    });
-    return Object.freeze({ revision: c.revision, choices: Object.freeze(choices) });
+    const parsed = catalog.safeParse(ordinaryWireObject(value, ['revision', 'choices']));
+    if (!parsed.success) throw failure();
+    return parsed.data;
 }
 function parseState(value: unknown, functionId: OrdinaryFunction): OrdinaryFlowState {
     if (!value || typeof value !== 'object') throw failure();

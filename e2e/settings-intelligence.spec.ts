@@ -139,7 +139,7 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('Sì, in questi casi');
+        await expect(egress).toContainText('Invii abilitati');
         await expect(egress).toContainText('OpenAI con l’abbonamento ChatGPT');
         await expect(egress).toContainText('Agenti per le visite');
         await expect(egress).toContainText('iPhone e iPad in rete locale');
@@ -187,7 +187,7 @@ test('Intelligenza: un assistente con il mandato rinnovato è un’uscita; senza
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
         await openUnlockedDocument(page, '/settings/intelligenza');
         const egress = page.getByTestId('intelligence-egress-answer');
-        await expect(egress).toContainText('Sì, in questi casi');
+        await expect(egress).toContainText('Invii abilitati');
         await expect(egress).toContainText('Agenti per le visite');
         await expect(egress).not.toContainText('Nessun invio abilitato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
@@ -293,4 +293,20 @@ test('Intelligenza: preferenze disponibili durante la prova locale, richieste mi
         await expect.poll(() => urls.includes('/api/system/function-status')).toBe(true);
         await capture(page, 'dettagli-tecnici');
     } finally { probe.resolve(); await mock.close(); }
+});
+
+test('Intelligenza: la pagina legge le autorizzazioni e i canali OpenAI del server reale senza servizi remoti', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+    const paths = ['/api/agent-mandates/registrations?view=permissions', '/api/settings/ai/chatgpt/ordinary/settings'];
+    const responses = paths.map(path => page.waitForResponse(res => res.url() === baseURL + path));
+    await openUnlockedDocument(page, '/settings/intelligenza');
+    const [grants, settings] = await Promise.all(responses);
+    expect(grants.status()).toBe(200);
+    expect(settings.status()).toBe(200);
+    expect(await grants.json()).toEqual([]);
+    expect((await settings.json()).schema).toBe('mediflow.chatgpt-ordinary-settings.v1');
+    await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
+    await expect(page.getByTestId('intelligence-egress-answer')).toContainText('Nessun invio abilitato');
+    await capture(page, 'installazione-pulita');
 });

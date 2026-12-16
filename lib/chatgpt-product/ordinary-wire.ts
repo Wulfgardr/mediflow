@@ -1,6 +1,8 @@
 /* content/provenance DTOs only. No DTO authorizes execution. */
+import { z } from 'zod';
+import { FUNCTION_MODEL_IDS, type FunctionModelId } from '../ai-function-availability';
 import type { ModelEffort } from '../chatgpt-execution/execution-contract';
-export type OrdinaryFunction = 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+export type OrdinaryFunction = FunctionModelId;
 export type OrdinaryRemoteReceipt = Readonly<{
     schemaVersion: 'mediflow.ai.chatgpt-receipt.v1'; capability: OrdinaryFunction;
     provider: 'chatgpt_subscription'; venue: 'cloud'; model: string; effort: ModelEffort;
@@ -22,6 +24,21 @@ export function ordinaryWireObject(value: unknown, keys: readonly string[]): Rec
         return v;
     } catch { return null; }
 }
+export const modelEffort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export const modelName = z.string().max(160).regex(/^[^\x00-\x1f\x7f]+$/u).refine(value => !!value.trim());
+const preference = z.preprocess(value => ordinaryWireObject(value, ['use', 'model', 'effort']), z.strictObject({
+    use: z.enum(['local', 'chatgpt_subscription']), model: modelName.nullable(), effort: modelEffort.nullable(),
+}).refine(row => (row.model === null) === (row.effort === null)).readonly());
+const settingsShape = {
+    schema: z.literal('mediflow.chatgpt-ordinary-settings.v1'), enabled: z.boolean(), retention: z.literal('chatgpt_service_terms_apply'),
+    preferences: z.preprocess(value => ordinaryWireObject(value, FUNCTION_MODEL_IDS), z.record(z.enum(FUNCTION_MODEL_IDS), preference).readonly()),
+};
+export const storedPolicy = z.strictObject(settingsShape).readonly();
+export const browserPolicy = z.strictObject({
+    ...settingsShape, revision: z.string().regex(/^sha256_[a-f0-9]{64}$/u),
+    lanes: z.preprocess(value => ordinaryWireObject(value, FUNCTION_MODEL_IDS.filter(id => Object.hasOwn(value ?? {}, id))),
+        z.partialRecord(z.enum(FUNCTION_MODEL_IDS), z.string().optional()).readonly()),
+}).readonly();
 export function parseOrdinaryRemoteReceipt(value: unknown, functionId: OrdinaryFunction): OrdinaryRemoteReceipt | null {
     const v = ordinaryWireObject(value, ['schemaVersion', 'capability', 'provider', 'venue', 'model', 'effort', 'egress', 'retention', 'fallback', 'sourceSha256', 'payloadSha256', 'outputSha256']);
     if (!v || v.schemaVersion !== 'mediflow.ai.chatgpt-receipt.v1' || v.capability !== functionId || v.provider !== 'chatgpt_subscription'

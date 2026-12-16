@@ -96,3 +96,16 @@ test('official login still pending preserves the same owned attempt and permits 
     await h.client.action('login/complete');await h.client.action('models');h.client.choose('current-1');await h.client.action('generate');
     assert.deepEqual(await (await final).json(),h.expected);assert.equal(h.history.filter(x=>x.path.endsWith('/login/start')).length,1);
 });
+
+test('le preferenze delle funzioni escludono oggetti ereditati, valori non testuali e proprietà calcolate', () => {
+    const valid = settings();
+    const invalid = { ...valid.preferences.smart_import, use: 'chatgpt_subscription', model: '  ', effort: 'minimal' };
+    assert.throws(() => parseOrdinaryBrowserSettings({ ...valid, preferences: { ...valid.preferences, smart_import: invalid } }));
+    let read = false;
+    const lanes = Object.defineProperty({}, 'smart_import', { enumerable: true, get: () => { read = true; return 'enabled'; } });
+    for (const bad of [lanes, Object.create({ smart_import: 'enabled' }), { [Symbol('hidden')]: true }, { other: 'enabled' }, { ['__proto__']: {} }, { smart_import: true }]) {
+        assert.throws(() => parseOrdinaryBrowserSettings({ ...valid, lanes: bad }));
+    }
+    assert.equal(read, false);
+    assert.deepEqual(parseOrdinaryBrowserSettings({ ...valid, lanes: { smart_import: 'enabled' } }).lanes, { smart_import: 'enabled' });
+});

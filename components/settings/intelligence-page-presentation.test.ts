@@ -49,9 +49,9 @@ function mountPage(view: View, voiceState: unknown = null) {
             '@/lib/function-models/browser': { createPreferencesClient: () => client },
             '@/lib/hooks/effects/use-intelligence-readings': {
                 usePreferencesRead: () => {},
-                useIntelligenceReadings: () => ({ kind: 'ready', readAt: NOW,
-                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: {} } },
-                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' } }),
+                useIntelligenceReadings: () => ({ loading: false, fabricPending: false, readAt: NOW,
+                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: { observations: [] } } },
+                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: [] } }),
             },
             '@/lib/hooks/effects/use-local-voice-model-install': { useLocalVoiceModelInstall: () => ({ state: voiceState, busy: false, command: () => Promise.resolve() }) },
             '@/lib/hooks/use-hash-target': { useHashTarget: () => false },

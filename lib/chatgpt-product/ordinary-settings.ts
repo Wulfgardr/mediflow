@@ -6,33 +6,21 @@ import * as owner from '../security/web-auth-lifecycle-owner-adapter';
 import { createHash } from 'node:crypto';
 import { FUNCTION_MODEL_IDS, FUNCTION_SWITCH_KEYS, isFunctionModelId, type FunctionModelId } from '../ai-providers/fabric/function-model-preferences';
 import { ProductError } from './product-contract';
+import { storedPolicy } from './ordinary-wire';
 import type { ModelEffort } from '../chatgpt-execution/execution-contract';
 export const ORDINARY_CLOUD_SETTINGS_KEY = 'ai.fabric.chatgptOrdinary';
 export type OrdinaryPreference = Readonly<{ use: 'local' | 'chatgpt_subscription'; model: string | null; effort: ModelEffort | null }>;
 type Stored = Readonly<{ schema: 'mediflow.chatgpt-ordinary-settings.v1'; enabled: boolean; retention: 'chatgpt_service_terms_apply';
     preferences: Readonly<Record<FunctionModelId, OrdinaryPreference>> }>;
 export type OrdinaryCloudSettings = Stored & Readonly<{ revision: string; lanes: Readonly<Record<FunctionModelId, string | undefined>> }>;
-const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const hash = (text: string) => 'sha256_' + createHash('sha256').update(text, 'utf8').digest('hex');
-function exact(v: unknown, keys: string[]): Record<string, unknown> {
-    if (!v || typeof v !== 'object' || Array.isArray(v) || Object.getPrototypeOf(v) !== Object.prototype || Object.keys(v).length !== keys.length
-        || keys.some(k => !Object.hasOwn(v, k) || !('value' in Object.getOwnPropertyDescriptor(v, k)!))) throw new ProductError('invalid_request');
-    return v as Record<string, unknown>;
-}
 export function parseOrdinaryStoredSettings(raw?: string): Stored {
     if (raw === undefined) return Object.freeze({ schema: 'mediflow.chatgpt-ordinary-settings.v1', enabled: false, retention: 'chatgpt_service_terms_apply',
         preferences: Object.freeze(Object.fromEntries(FUNCTION_MODEL_IDS.map(id => [id, Object.freeze({ use: 'local', model: null, effort: null })]))) as Stored['preferences'] });
     if (raw.length > 8192) throw new ProductError('invalid_request');
-    const value = exact(JSON.parse(raw), ['schema', 'enabled', 'retention', 'preferences']);
-    if (value.schema !== 'mediflow.chatgpt-ordinary-settings.v1' || typeof value.enabled !== 'boolean' || value.retention !== 'chatgpt_service_terms_apply') throw new ProductError('invalid_request');
-    const prefs = exact(value.preferences, [...FUNCTION_MODEL_IDS]);
-    const preferences = Object.fromEntries(FUNCTION_MODEL_IDS.map(id => {
-        const p = exact(prefs[id], ['use', 'model', 'effort']);
-        if (!['local', 'chatgpt_subscription'].includes(String(p.use)) || (p.model !== null && (typeof p.model !== 'string' || !p.model.trim() || p.model.length > 160 || /[\x00-\x1f]/u.test(p.model)))
-            || (p.effort !== null && !efforts.includes(String(p.effort))) || (p.model === null) !== (p.effort === null)) throw new ProductError('invalid_request');
-        return [id, Object.freeze(p)];
-    })) as Stored['preferences'];
-    return Object.freeze({ schema: value.schema, enabled: value.enabled, retention: value.retention, preferences });
+    const parsed = storedPolicy.safeParse(JSON.parse(raw));
+    if (!parsed.success) throw new ProductError('invalid_request');
+    return parsed.data;
 }
 async function database() {
     const [{ dbServer, runDbServerImmediateTransaction }, { settings }, orm] = await Promise.all([import('../db-server'), import('../schema'), import('drizzle-orm')]);

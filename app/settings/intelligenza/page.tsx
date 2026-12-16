@@ -63,7 +63,7 @@ function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now
         {paths}
     </>;
     if (answer.kind === 'yes') return <>
-        <p className={styles.answer} data-answer="yes"><span className={styles.mark} aria-hidden="true">▲</span> Sì, in questi casi</p>
+        <p className={styles.answer} data-answer="yes"><span className={styles.mark} aria-hidden="true">▲</span> Invii abilitati</p>
         {paths}
     </>;
     return <>
@@ -192,17 +192,19 @@ function IntelligenceSettings() {
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
                     <h2 id="intelligence-egress-question" className={lume.islandTitle}>Quando possono uscire dati dal Mac?</h2>
                     {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
-                    <p className={styles.note}>Qui vedi i permessi attuali. Un permesso attivo non implica che tu abbia già inviato dati.</p>
+                    <p className={styles.note}>Qui vedi i permessi attuali. La pagina non mostra la cronologia degli invii.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
                     <h2 id="intelligence-who-question" className={lume.islandTitle}>Funzioni e canali</h2>
                     {!readings.loading ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
-                    {local?.state === 'offline' ? <p role="status">Ollama non risponde. <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
+                    {local?.state === 'offline' ? <p role="status">{local.reason === 'target_invalid' ? 'Verifica l’indirizzo di Ollama.' : 'Ollama non risponde.'} <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
                     {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
-                    <p className={styles.note}>
-                        <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega una chat o un agente</SettingsSectionLink>
-                        {' · '}<a href="#canali">Scegli dove lavorare</a>
-                    </p>
+                    <nav className={styles.shortcuts} aria-label="Configura i canali">
+                        {dictationView && <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>}
+                        <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
+                        <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
+                        <a href="#canali">Tutte le impostazioni dei modelli</a>
+                    </nav>
                 </section>
             </div>
 
