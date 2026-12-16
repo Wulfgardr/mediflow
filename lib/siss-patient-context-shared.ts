@@ -1,5 +1,6 @@
 import { inferIdentifierType, type PatientIdentifierType } from './patient-identity';
 import { SISS_ACTIONS, type SissAction } from './siss-actions';
+import { getSissActionDescriptor } from './siss-catalog';
 
 export const SISS_PATIENT_CONTEXT_ACTIONS = SISS_ACTIONS;
 export type SissPatientContextAction = SissAction;
@@ -33,15 +34,27 @@ export type SissPatientContextSummary = {
 };
 
 function isPatientContextAction(value: string): value is SissPatientContextAction {
-    return SISS_PATIENT_CONTEXT_ACTIONS.includes(value as SissPatientContextAction);
+    return SISS_PATIENT_CONTEXT_ACTIONS.some((item) => item === value);
 }
 
 export function resolveSissPatientContextAction(value: unknown): SissPatientContextAction | null {
     return typeof value === 'string' && isPatientContextAction(value) ? value : null;
 }
 
+export function isSissPatientContextHandoffResult(value: unknown): value is SissPatientContextHandoffResult {
+    return typeof value === 'object' && value !== null
+        && 'status' in value && value.status === 'handoff'
+        && 'action' in value && resolveSissPatientContextAction(value.action) !== null
+        && 'title' in value && typeof value.title === 'string'
+        && 'mode' in value && (value.mode === 'portal-handoff' || value.mode === 'certified-api')
+        && 'handoffUrl' in value && typeof value.handoffUrl === 'string'
+        && 'clipboardText' in value && (value.clipboardText === null || typeof value.clipboardText === 'string')
+        && 'correlationId' in value && typeof value.correlationId === 'string'
+        && 'message' in value && typeof value.message === 'string';
+}
+
 export function requiresSissPatientFiscalCode(action: SissPatientContextAction): boolean {
-    return action !== 'menu.open';
+    return getSissActionDescriptor(action).requiresFiscalCode;
 }
 
 export function normalizeSissPatientTaxCode(value: string | null | undefined, type: PatientIdentifierType = inferIdentifierType(value)): string | null {
