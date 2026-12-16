@@ -51,8 +51,6 @@ type HostResolutionSnapshot = Readonly<{
     resolution: LocalProviderResolution;
     receipt: LocalProviderResolution['receipt'];
     task: LocalProviderResolution['receipt']['task'];
-    provider: LocalProviderResolution['receipt']['provider'];
-    model: string;
 }>;
 
 function snapshotHostResolution(value: unknown): HostResolutionSnapshot {
@@ -143,16 +141,21 @@ function snapshotHostResolution(value: unknown): HostResolutionSnapshot {
         resolution,
         receipt,
         task: receipt.task,
-        provider: receipt.provider,
-        model: receipt.model,
     });
 }
 
-export function resolveFabricCapability(
-    policy: FabricExecutionPolicy,
-    request: { descriptor: FabricCapabilityDescriptor; venue: FabricVenue; generative?: LocalProviderBindingInput },
-): FabricResolution {
-    const descriptor = request.descriptor;
+type FabricRequest = Readonly<{
+    descriptor: FabricCapabilityDescriptor;
+    venue: FabricVenue;
+    generative?: LocalProviderBindingInput;
+}>;
+export type HostResolvedFabricRequest = Readonly<{
+    descriptor: FabricCapabilityDescriptor;
+    venue: FabricVenue;
+    generative: LocalProviderResolution;
+}>;
+
+function authorize(policy: FabricExecutionPolicy, descriptor: FabricCapabilityDescriptor, venue: FabricVenue) {
     assertFunctionAvailableInRelease(descriptor.id);
 
     // Snapshot unico e normale dell'array del chiamante: validazione e
@@ -160,9 +163,8 @@ export function resolveFabricCapability(
     // dell'oggetto originale (un includes ridefinito o un iteratore stateful
     // non devono poter mentire tra check e uso). Array.from normalizza anche
     // i buchi degli array sparsi in undefined, che falliscono la validazione.
-    const allowedVenues = Array.isArray(policy.allowedVenues)
-        ? Array.from(policy.allowedVenues)
-        : null;
+    const { allowedVenues: rawVenues, requestId, consentRef } = policy;
+    const allowedVenues = Array.isArray(rawVenues) ? Array.from(rawVenues) : null;
     // I tipi TypeScript non sono enforcement runtime: ogni campo della policy
     // viene convalidato qui, anche quelli oggi sempre nulli o costanti.
     if (
@@ -170,11 +172,11 @@ export function resolveFabricCapability(
         || policy.provenanceRequired !== true
         || policy.fallback !== 'none'
         || policy.authorityPlane !== 'clinical_application'
-        || typeof policy.requestId !== 'string'
-        || policy.requestId.trim().length === 0
+        || typeof requestId !== 'string'
+        || requestId.trim().length === 0
         || !RETENTION_VALUES.has(policy.retention)
-        || !(policy.consentRef === null
-            || (typeof policy.consentRef === 'string' && policy.consentRef.trim().length > 0))
+        || !(consentRef === null
+            || (typeof consentRef === 'string' && consentRef.trim().length > 0))
         || allowedVenues === null
         || allowedVenues.length === 0
         || !allowedVenues.every((venue) => VENUE_VALUES.has(venue))
@@ -199,147 +201,50 @@ export function resolveFabricCapability(
         throw new FabricPolicyError('venue_not_allowed');
     }
 
-    const requiresRegistryBinding = generativeCapability;
-    if (
-        descriptor.class !== (generativeCapability ? 'generative' : 'deterministic')
-        || requiresRegistryBinding !== Boolean(request.generative)
-    ) {
+    if (descriptor.class !== (generativeCapability ? 'generative' : 'deterministic')) {
         throw new FabricPolicyError('class_mismatch');
     }
-    if (
-        policy.operation !== descriptor.operation
-        || policy.dataClass !== descriptor.dataClass
-        || policy.review !== descriptor.review
-        || policy.egressProfileId !== descriptor.egressProfileId
-    ) {
+    if (policy.operation !== descriptor.operation || policy.dataClass !== descriptor.dataClass
+        || policy.review !== descriptor.review || policy.egressProfileId !== descriptor.egressProfileId) {
         throw new FabricPolicyError('policy_invalid');
     }
-
-    if (request.venue === 'cloud') throw new FabricPolicyError('cloud_not_authorized');
-    // descriptor.venues e' il singleton canonico congelato (nostro);
-    // allowedVenues e' lo snapshot validato sopra, mai l'array del chiamante.
-    if (
-        !descriptor.venues.includes(request.venue)
-        || !allowedVenues.includes(request.venue)
-    ) {
-        throw new FabricPolicyError('venue_not_allowed');
-    }
-
-    const profile = EGRESS_PROFILES[descriptor.egressProfileId as keyof typeof EGRESS_PROFILES];
+    if (venue === 'cloud') throw new FabricPolicyError('cloud_not_authorized');
+    if (!descriptor.venues.includes(venue) || !allowedVenues.includes(venue)) throw new FabricPolicyError('venue_not_allowed');
+    const profile = EGRESS_PROFILES[descriptor.egressProfileId];
     if (!profile) throw new FabricPolicyError('egress_profile_unknown');
-    if (profile.id === 'cloud_authorized_redacted') {
-        if (!isEgressGateOpen()) throw new FabricPolicyError('egress_profile_unsatisfied');
-        throw new FabricPolicyError('egress_profile_unsatisfied');
-    }
-
-    const generative = requiresRegistryBinding ? localProviderRegistry.resolve({
-        ...request.generative!,
-        task: GENERATIVE_TASKS[descriptor.id as Exclude<GenerativeCapabilityId, 'treatment_reasoning'>],
-    }) : null;
-    const egressProfile = Object.freeze({
-        id: profile.id,
-        version: profile.version,
-        egress: profile.egress,
-    });
-    const receipt: FabricResolutionReceipt = Object.freeze({
-        schemaVersion: 'mediflow.ai.fabric-resolution.v1',
-        capability: descriptor.id,
-        class: descriptor.class,
-        venue: request.venue,
-        egressProfile,
-        provider: generative?.receipt.provider ?? 'in_house',
-        model: generative?.receipt.model ?? null,
-        providerReceipt: generative?.receipt ?? null,
-        fallbackCount: 0,
-    });
-
-    return { receipt, descriptor, generative };
+    if (profile.id === 'cloud_authorized_redacted' && !isEgressGateOpen()) throw new FabricPolicyError('egress_profile_unsatisfied');
+    if (profile.id !== 'local_only' || profile.egress !== 'none') throw new FabricPolicyError('egress_profile_unsatisfied');
+    return Object.freeze({ id: profile.id, version: profile.version, egress: profile.egress });
 }
 
-export type HostResolvedFabricRequest = Readonly<{
-    descriptor: FabricCapabilityDescriptor;
-    venue: FabricVenue;
-    generative: LocalProviderResolution;
-}>;
-
-export function resolveFabricCapabilityWithHostResolution(
-    policy: FabricExecutionPolicy,
-    request: HostResolvedFabricRequest,
-): FabricResolution {
-    const descriptor = request.descriptor;
-    assertFunctionAvailableInRelease(descriptor.id);
-
-    const allowedVenues = Array.isArray(policy.allowedVenues)
-        ? Array.from(policy.allowedVenues)
-        : null;
-    if (
-        policy.schemaVersion !== 'mediflow.ai.execution-policy.v1'
-        || policy.provenanceRequired !== true
-        || policy.fallback !== 'none'
-        || policy.authorityPlane !== 'clinical_application'
-        || typeof policy.requestId !== 'string'
-        || policy.requestId.trim().length === 0
-        || !RETENTION_VALUES.has(policy.retention)
-        || !(policy.consentRef === null
-            || (typeof policy.consentRef === 'string' && policy.consentRef.trim().length > 0))
-        || allowedVenues === null
-        || allowedVenues.length === 0
-        || !allowedVenues.every((venue) => VENUE_VALUES.has(venue))
-    ) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-    if (
-        policy.capability !== descriptor.id
-        || FABRIC_CAPABILITY_DESCRIPTORS[descriptor.id] !== descriptor
-    ) {
-        throw new FabricPolicyError('capability_unknown');
-    }
-    if (descriptor.availabilityDisposition === 'unavailable') {
-        throw new FabricPolicyError('venue_not_allowed');
-    }
-    const rawGenerative = request.generative;
-    const expectedTask = GENERATIVE_TASKS[
-        descriptor.id as Exclude<GenerativeCapabilityId, 'treatment_reasoning'>
-    ];
-    const generative = snapshotHostResolution(rawGenerative);
-    if (!expectedTask || generative.task !== expectedTask) {
-        throw new ProviderRegistryError('invalid_task');
-    }
-    if (
-        descriptor.class !== 'generative'
-        || policy.operation !== descriptor.operation
-        || policy.dataClass !== descriptor.dataClass
-        || policy.review !== descriptor.review
-        || policy.egressProfileId !== descriptor.egressProfileId
-    ) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-    if (request.venue === 'cloud') throw new FabricPolicyError('cloud_not_authorized');
-    if (!descriptor.venues.includes(request.venue) || !allowedVenues.includes(request.venue)) {
-        throw new FabricPolicyError('venue_not_allowed');
-    }
-    const profile = EGRESS_PROFILES[descriptor.egressProfileId as keyof typeof EGRESS_PROFILES];
-    if (!profile) throw new FabricPolicyError('egress_profile_unknown');
-    if (profile.id !== 'local_only' || profile.egress !== 'none') {
-        throw new FabricPolicyError('egress_profile_unsatisfied');
-    }
+function resolve(descriptor: FabricCapabilityDescriptor, venue: FabricVenue, egressProfile: FabricResolutionReceipt['egressProfile'],
+    generative: LocalProviderResolution | null, providerReceipt: FabricResolutionReceipt['providerReceipt']): FabricResolution {
     const receipt: FabricResolutionReceipt = Object.freeze({
-        schemaVersion: 'mediflow.ai.fabric-resolution.v1',
-        capability: descriptor.id,
-        class: descriptor.class,
-        venue: request.venue,
-        egressProfile: Object.freeze({
-            id: profile.id,
-            version: profile.version,
-            egress: profile.egress,
-        }),
-        provider: generative.provider,
-        model: generative.model,
-        providerReceipt: generative.receipt,
-        fallbackCount: 0,
+        schemaVersion: 'mediflow.ai.fabric-resolution.v1', capability: descriptor.id, class: descriptor.class, venue, egressProfile,
+        provider: providerReceipt?.provider ?? 'in_house', model: providerReceipt?.model ?? null, providerReceipt, fallbackCount: 0,
     });
+    return Object.freeze({ receipt, descriptor, generative });
+}
 
-    return Object.freeze({ receipt, descriptor, generative: generative.resolution });
+export function resolveFabricCapability(policy: FabricExecutionPolicy, request: FabricRequest): FabricResolution {
+    const { descriptor, venue } = request;
+    const profile = authorize(policy, descriptor, venue);
+    const binding = request.generative;
+    if ((descriptor.class === 'generative') !== Boolean(binding)) throw new FabricPolicyError('class_mismatch');
+    const generative = binding ? localProviderRegistry.resolve({
+        ...binding, task: GENERATIVE_TASKS[descriptor.id as Exclude<GenerativeCapabilityId, 'treatment_reasoning'>],
+    }) : null;
+    return resolve(descriptor, venue, profile, generative, generative?.receipt ?? null);
+}
+
+export function resolveFabricCapabilityWithHostResolution(policy: FabricExecutionPolicy, request: HostResolvedFabricRequest): FabricResolution {
+    const { descriptor, venue } = request;
+    const profile = authorize(policy, descriptor, venue);
+    if (descriptor.class !== 'generative') throw new FabricPolicyError('policy_invalid');
+    const generative = snapshotHostResolution(request.generative);
+    const expectedTask = GENERATIVE_TASKS[descriptor.id as Exclude<GenerativeCapabilityId, 'treatment_reasoning'>];
+    if (!expectedTask || generative.task !== expectedTask) throw new ProviderRegistryError('invalid_task');
+    return resolve(descriptor, venue, profile, generative.resolution, generative.receipt);
 }
 
 export function buildProvenanceRecord(resolution: FabricResolution, preprocessing: readonly string[]): FabricProvenanceRecord {

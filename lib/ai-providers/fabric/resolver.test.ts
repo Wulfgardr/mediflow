@@ -328,3 +328,20 @@ test('respinge etichette di preprocessing fuori dal vocabolario chiuso', () => {
     const record = buildProvenanceRecord(resolution, statefulLabels);
     assert.deepEqual([...record.preprocessing], ['normalize_dates']);
 });
+
+test('modello locale e risoluzione host leggono una volta sola la sede richiesta e quelle ammesse', () => {
+    const descriptor = GENERATIVE_CAPABILITY_DESCRIPTORS.smart_import;
+    const generative = localProviderRegistry.resolve({ ...binding, task: 'clinical' });
+    for (const host of [true, false]) {
+        let allowed = 0, venues = 0;
+        const policy = { ...policyFor(descriptor), get allowedVenues() {
+            return ++allowed === 1 ? ['local_process'] as const : ['home_base'] as const;
+        } };
+        const venue = () => ++venues === 1 ? 'local_process' as const : 'home_base' as const;
+        const result = host
+            ? resolveFabricCapabilityWithHostResolution(policy, { descriptor, get venue() { return venue(); }, generative })
+            : resolveFabricCapability(policy, { descriptor, get venue() { return venue(); }, generative: binding });
+        assert.equal(result.receipt.venue, 'local_process');
+        assert.deepEqual([allowed, venues], [1, 1]);
+    }
+});
