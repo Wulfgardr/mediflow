@@ -61,7 +61,11 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: path.join(work, 'credentials') };
 
     await createSyntheticAgentMandate(page, 'pin', false, claude ? 'claude' : true);
-    const guide = page.locator('#mandato-nuovo [role=status]').filter({ hasText: 'Con l’estensione installata' });
+    const mandate = page.locator('#mandato-nuovo');
+    const assistants = mandate.getByRole('group', { name: 'Quale assistente usi?' });
+    await expect(assistants.getByRole('button', { pressed: true })).toHaveText([claude ? 'Claude Desktop' : 'Codex in ChatGPT']);
+    await expect(mandate.locator('.mf-button-primary')).toHaveText(['Crea mandato']);
+    const guide = mandate.getByRole('status').filter({ hasText: 'Con l’estensione installata' });
     await expect(guide).toContainText('Prepara le chat.command', { timeout: 2400 });
     await expect(guide).toContainText('Collega ' + (claude ? 'Claude Desktop' : 'Codex in ChatGPT') + '.command');
     await expect(guide).toContainText(claude ? '.mcpb' : 'Installa in ChatGPT.command', { timeout: 2000 });
