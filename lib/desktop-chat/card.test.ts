@@ -81,6 +81,12 @@ test('the card renders only the closed tool results of the desktop chat contract
 test('the card words every fact as the consent preview in the Web does', () => {
     for (const { value } of released.facts) assert.equal(cardFact(value), describeFact(value));
     for (const days of [-3650, -2, -1, 0, 1, 2, 365]) assert.equal(cardDay(days), describeDay(days));
+    for (const render of [describeFact, cardFact]) {
+        assert.match(render(values[6]), /125 mmHg$/u);
+        assert.match(render(values[10]), /36,5 °C$/u);
+        assert.match(render({ kind: 'therapy', status: 'active', atc: 'A10BA02', dose: 75, unit: 'ug' }), /75 microgrammi$/u);
+        assert.match(render({ kind: 'therapy', status: 'active', atc: 'A10BA02', dose: 12, unit: '[iU]' }), /12 UI$/u);
+    }
 });
 
 test('every routing offered by the card builds a return the release owner contract accepts', () => {
@@ -231,5 +237,21 @@ test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condi
         { ...released.facts[6].value, unit: 'kg' }, { ...released.facts[9].value, value: 101 },
         { ...released.facts[6].value, loinc: ['8480-6'] }, { ...released.facts[0].value, status: ['present'] },
         { ...released.facts[2].value, dose: 0 }, { ...released.facts[2].value, dose: 0.0001 },
-    ]) assert.deepEqual(parseResult(result({ ...released, facts: [{ ...released.facts[0], value: entry }] })), { kind: 'unavailable' });
+    ]) {
+        const projection = { ...released, facts: [{ ...released.facts[0], value: entry }] };
+        assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
+        assert.equal(clinicalProjection.safeParse(projection).success, false);
+    }
+});
+
+test('la chat e il Web rifiutano riferimenti doppi, dosi senza unità e fatti di un’altra sezione', () => {
+    const therapy = released.facts[2];
+    for (const projection of [
+        { ...released, facts: [therapy, therapy] },
+        { ...released, facts: [{ ...therapy, value: { ...therapy.value, unit: null } }] },
+        { ...released, operation: 'diagnoses', facts: [therapy] },
+    ]) {
+        assert.equal(clinicalProjection.safeParse(projection).success, false);
+        assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
+    }
 });

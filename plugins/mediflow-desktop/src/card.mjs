@@ -5,6 +5,7 @@ export const IDLE_LIMIT_MS = 5 * 60_000;
 const alias = value => typeof value === 'string' && /^[a-f0-9]{32}$/u.test(value);
 const OPERATIONS = { history: 'Storia clinica', diagnoses: 'Diagnosi', therapies: 'Terapie', measurements: 'Misure ed esami',
   checkups: 'Controlli', document: 'Documento', reviewed_visit: 'Visita rivista', recorded_visit: 'Visita registrata' };
+const KIND = { diagnoses: 'diagnosis', therapies: 'therapy', measurements: 'measurement', checkups: 'checkup' };
 const MEASURES = { '8480-6': 'Pressione arteriosa sistolica', '8462-4': 'Pressione arteriosa diastolica', '8867-4': 'Frequenza cardiaca',
   '59408-5': 'Saturazione O2 (SpO2)', '8310-5': 'Temperatura corporea', '29463-7': 'Peso corporeo' };
 const MEASURE_UNITS = {
@@ -55,7 +56,8 @@ function projection(value) {
     && known(OPERATIONS, value.operation) && ['visit_note', 'therapy', 'checkup', 'diagnosis'].includes(value.returnType)
     && [value.patient, value.source, value.revision].every(reference => alias(reference))
     && ['complete', 'partial'].includes(value.coverage) && Array.isArray(value.facts) && value.facts.length <= 100
-    && value.facts.every(releasedFact) && new Set(value.facts.map(item => item.fact)).size === value.facts.length;
+    && value.facts.every(item => releasedFact(item) && (!KIND[value.operation] || KIND[value.operation] === item.value.kind))
+    && new Set(value.facts.map(item => item.fact)).size === value.facts.length;
 }
 
 export function parseResult(result) {
@@ -87,10 +89,13 @@ export function describeDay(days) {
   return days < 0 ? Math.abs(days) + ' giorni fa' : 'tra ' + days + ' giorni';
 }
 
+const UNITS = { 'mm[Hg]': 'mmHg', Cel: '°C', '[iU]': 'UI', ug: 'microgrammi' };
+const quantity = (amount, unit) => String(amount).replace('.', ',') + ' ' + (UNITS[unit] ?? unit);
+
 export function describeFact(value) {
-  if (value.kind === 'therapy') return `ATC ${value.atc}, ${STATUS.therapy[value.status]}${value.dose === null ? '' : ', ' + value.dose + ' ' + value.unit}`;
+  if (value.kind === 'therapy') return `ATC ${value.atc}, ${STATUS.therapy[value.status]}${value.dose === null ? '' : ', ' + quantity(value.dose, value.unit)}`;
   if (value.kind === 'diagnosis') return `ICD-11 ${value.icd11}, ${STATUS.diagnosis[value.status]}`;
-  if (value.kind === 'measurement') return `${MEASURES[value.loinc]}, ${value.value} ${value.unit}`;
+  if (value.kind === 'measurement') return `${MEASURES[value.loinc]}, ${quantity(value.value, value.unit)}`;
   return `Controllo ${STATUS.checkup[value.status]}`;
 }
 
