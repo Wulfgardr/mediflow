@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { parseExecutionQuotaView } from '../chatgpt-execution/quota-view';
+import { FUNCTION_MODEL_IDS } from '../ai-function-availability';
 import { isAiLaneEnabledValue } from '../ai-lane-kill-switch';
 /* same preview output; no account/clinical material in browser storage. */
-import { browserPolicy, modelEffort, modelName, ordinaryWireObject, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
+import { browserPolicy, modelEffort, modelName, ordinaryWireObject, payloadHash, sourceHash, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
 import type { SynthesisCatalog } from '../chatgpt-execution/execution-contract';
 import type { OrdinaryContentDisclosure } from '../chatgpt-product/product-contract';
 const PREFIX = '/api/settings/ai/chatgpt/ordinary/';
@@ -30,22 +31,26 @@ export function parseOrdinaryCatalog(value: unknown): SynthesisCatalog {
     if (!parsed.success) throw failure();
     return parsed.data;
 }
+const flow = z.object({
+    schema: z.literal(ORDINARY_FLOW_SCHEMA), functionId: z.enum(FUNCTION_MODEL_IDS), attemptId: name,
+    phase: z.enum(['preparing','needs_consent','consented','awaiting_login','connected','ready','generating','closed']),
+    expiresAt: z.int().refine(value => value > Date.now()), quota: z.unknown().nullish().transform(value => value == null ? null : parseExecutionQuotaView(value)),
+}).readonly();
 function parseState(value: unknown, functionId: OrdinaryFunction): OrdinaryFlowState {
-    if (!value || typeof value !== 'object') throw failure();
-    const v = value as Record<string, unknown>;
-    if (v.schema !== ORDINARY_FLOW_SCHEMA || v.functionId !== functionId || !text(v.attemptId) || !['preparing','needs_consent','consented','awaiting_login','connected','ready','generating','closed'].includes(v.phase as string)
-        || !Number.isSafeInteger(v.expiresAt) || (v.expiresAt as number) <= Date.now()) throw failure();
-    return Object.freeze({ schema: ORDINARY_FLOW_SCHEMA, functionId, attemptId: v.attemptId, phase: v.phase, expiresAt: v.expiresAt, quota: v.quota == null ? null : parseExecutionQuotaView(v.quota) }) as OrdinaryFlowState;
+    const result = flow.safeParse(value);
+    if (!result.success || result.data.functionId !== functionId) throw failure();
+    return result.data;
 }
+const disclosureSchema = z.strictObject({
+    schema: z.literal('mediflow.chatgpt-ordinary-disclosure.v1'), operation: z.enum(FUNCTION_MODEL_IDS),
+    profileVersion: z.literal('mediflow.ordinary-redacted-profile.v1'), revision: name, contextRevision: name, attemptRevision: name,
+    qualificationRevision: name, sourceSha256: sourceHash, payloadSha256: payloadHash, payloadBytes: z.int().positive(),
+    egress: z.tuple([z.literal('auth.openai.com:443'), z.literal('chatgpt.com:443')]).readonly(), proposalOnly: z.literal(true), clinicalWrites: z.literal(0),
+});
 function parseDisclosure(value: unknown, state: OrdinaryFlowState): OrdinaryContentDisclosure {
-    const x = ordinaryWireObject(value, ['schema','revision','operation','profileVersion','contextRevision','attemptRevision','qualificationRevision','sourceSha256','payloadSha256','payloadBytes','egress','proposalOnly','clinicalWrites']);
-    if (!x || x.schema !== 'mediflow.chatgpt-ordinary-disclosure.v1' || x.operation !== state.functionId || x.profileVersion !== 'mediflow.ordinary-redacted-profile.v1'
-        || !['revision','contextRevision','attemptRevision','qualificationRevision'].every(k => text(x[k]))
-        || typeof x.sourceSha256 !== 'string' || !/^sha256_[a-f0-9]{64}$/u.test(x.sourceSha256)
-        || !['payloadSha256'].every(k => typeof x[k] === 'string' && /^[a-f0-9]{64}$/u.test(x[k] as string))
-        || !Number.isSafeInteger(x.payloadBytes) || (x.payloadBytes as number) <= 0
-        || JSON.stringify(x.egress) !== JSON.stringify(['auth.openai.com:443','chatgpt.com:443']) || x.proposalOnly !== true || x.clinicalWrites !== 0) throw failure();
-    return Object.freeze({ ...x, egress: Object.freeze([...(x.egress as string[])]) }) as OrdinaryContentDisclosure;
+    const result = disclosureSchema.safeParse(ordinaryWireObject(value, Object.keys(disclosureSchema.shape)));
+    if (!result.success || result.data.operation !== state.functionId) throw failure();
+    return Object.freeze(result.data);
 }
 const preparationErrors: Readonly<Record<string, string>> = Object.freeze({
     busy: 'Una preparazione OpenAI è riservata o in chiusura. Verifica la chiusura precedente; nessuna ripetizione automatica.',
@@ -85,16 +90,16 @@ export function boundaryPreparationError(value: unknown): string {
     if (notice?.stage === 'build') return `Il custode di sicurezza non si compila: servono gli strumenti da riga di comando di Xcode. ${NOTHING_SENT}`;
     return `Questa postazione non ha superato le verifiche di sicurezza per ChatGPT. ${NOTHING_SENT}`;
 }
-async function preparationError(response: Response): Promise<string> {
-    if (response.status === 401) return preparationErrors.session_expired;
+async function preparationError(response: Response): Promise<Pick<OrdinaryBrowserView, 'error' | 'errorReason'>> {
+    if (response.status === 401) return { error: preparationErrors.session_expired };
     try {
         const value = await response.clone().json();
         const code = value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
             ? Object.getOwnPropertyDescriptor(value, 'code') : undefined;
-        if (code && 'value' in code && code.value === 'unqualified_boundary') return boundaryPreparationError(value);
-        if (code && 'value' in code && typeof code.value === 'string' && Object.hasOwn(preparationErrors, code.value)) return preparationErrors[code.value];
+        if (code && 'value' in code && code.value === 'unqualified_boundary') return { error: boundaryPreparationError(value), errorReason: publicCaPreparationReason(value) };
+        if (code && 'value' in code && typeof code.value === 'string' && Object.hasOwn(preparationErrors, code.value)) return { error: preparationErrors[code.value] };
     } catch { /* Unknown responses cannot supply UI prose or authority. */ }
-    return 'Preparazione OpenAI non riuscita. Verifica l’esito e la chiusura prima di preparare di nuovo; nessuna ripetizione automatica.';
+    return { error: 'Preparazione OpenAI non riuscita. Verifica la chiusura del tentativo prima di riprovare.' };
 }
 export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: typeof fetch, changed: (view: OrdinaryBrowserView) => void) {
     const empty = (): OrdinaryBrowserView => ({ loading: false, error: null, settings: null, state: null, disclosure: null, challenge: null, catalog: null, choice: '', completed: false });
@@ -109,11 +114,14 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
         if (!response.ok) throw failure(typeof json?.code === 'string' ? json.code : 'upstream_error');
         return json;
     }
-    function cancel() {
-        const id = view.state?.attemptId; generation++; clearTimeout(lifetime);
-        pending?.reject(failure('revoked')); pending = undefined;
-        if (id) retirement = transport(PREFIX + 'cancel', { method: 'POST', credentials: 'same-origin', cache: 'no-store', keepalive: true,
+    function retire(id: string) {
+        retirement = transport(PREFIX + 'cancel', { method: 'POST', credentials: 'same-origin', cache: 'no-store', keepalive: true,
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attemptId: id }), signal: AbortSignal.timeout(15000) }).then(() => {}, () => {});
+    }
+    function cancel() {
+        generation++; clearTimeout(lifetime);
+        pending?.reject(failure('revoked')); pending = undefined;
+        if (view.state) retire(view.state.attemptId);
         view = empty(); changed(view);
     }
     async function read() {
@@ -148,6 +156,7 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
         },
         choose(optionId: string) { if (!view.catalog?.choices.some(c => c.optionId === optionId) || view.loading) throw failure('catalog_stale'); emit({ choice: optionId, error: null }); },
         async execute(input: RequestInfo | URL, init: RequestInit, signal: AbortSignal): Promise<Response> {
+            if (signal.aborted) throw failure('revoked');
             if (!view.settings?.enabled || view.loading || view.state || view.completed || !isAiLaneEnabledValue(view.settings.lanes[functionId])) throw failure('invalid_state');
             const token = generation; emit({ loading: true, error: null });
             const abort = () => cancel(); signal.addEventListener('abort', abort, { once: true });
@@ -156,15 +165,14 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
                 const response = await transport(input, { ...init, headers, signal });
                 if (generation !== token || signal.aborted) throw failure('revoked');
                 if (response.status !== 202) {
-                    const error = response.ok ? null : await preparationError(response);
+                    const outcome = response.ok ? { error: null } : await preparationError(response);
                     if (generation !== token || signal.aborted) throw failure('revoked');
-                    let errorReason: 'public_ca_mismatch' | null = null;
-                    try { if (error) { const body = await response.clone().json(); if (body?.code === 'unqualified_boundary') errorReason = publicCaPreparationReason(body); } } catch { /* No diagnostic prose from responses. */ }
-                    if (generation !== token || signal.aborted) throw failure('revoked');
-                    emit({ loading: false, error, errorReason }); return response;
+                    emit({ loading: false, ...outcome }); return response;
                 }
-                const value = await response.json(); const state = parseState(value, functionId); const disclosure = parseDisclosure(value.disclosure, state);
+                const value = await response.json(), state = parseState(value, functionId);
+                if (generation !== token || signal.aborted) { retire(state.attemptId); throw failure('revoked'); }
                 if (state.phase !== 'needs_consent') throw failure();
+                const disclosure = parseDisclosure(value.disclosure, state);
                 const waiting = new Promise<Response>((resolve, reject) => { pending = { resolve, reject }; });
                 lifetime = setTimeout(cancel, Math.max(0, state.expiresAt - Date.now()));
                 emit({ loading: false, state, disclosure });
@@ -190,7 +198,9 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
                     clearTimeout(lifetime); emit({ loading: false, completed: true, catalog: null, state: null, challenge: null });
                     pending?.resolve(response); pending = undefined; return;
                 }
-                const value = await response.json(); const state = parseState(value, functionId);
+                const value = await response.json();
+                if (token !== generation) return;
+                const state = parseState(value, functionId);
                 if (state.attemptId !== attemptId) throw failure();
                 let patch: Partial<OrdinaryBrowserView> = { state, loading: false };
                 if (operation === 'login/start') {

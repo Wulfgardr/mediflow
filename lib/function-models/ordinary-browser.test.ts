@@ -39,7 +39,7 @@ function harness(id: OrdinaryFunction) {
         return Response.json(state());
     }) as typeof fetch;
     const client=createOrdinaryBrowser(id,transport,()=>{});
-    return {client,history,expected,settings:()=>policy,setPolicy:(s:ReturnType<typeof settings>)=>{policy=s;},fail:(c:string)=>{failure=c;},url:(u:string)=>{loginURL=u;},suspend:()=>{suspendGenerate=true;},release:()=>release?.(),isSuspended:()=>!!release,pending:()=>{pendingOnce=true;}};
+    return {client,transport,history,expected,settings:()=>policy,setPolicy:(s:ReturnType<typeof settings>)=>{policy=s;},fail:(c:string)=>{failure=c;},url:(u:string)=>{loginURL=u;},suspend:()=>{suspendGenerate=true;},release:()=>release?.(),isSuspended:()=>!!release,pending:()=>{pendingOnce=true;}};
 }
 async function prepare(h:ReturnType<typeof harness>,id:OrdinaryFunction,signal=new AbortController().signal){
     await h.client.read();const final=h.client.execute(`/api/ai/${id.replaceAll('_','-')}/preview`,{method:'POST',body:JSON.stringify({opaqueHandle:'owned-selection'})},signal);
@@ -108,4 +108,36 @@ test('le preferenze delle funzioni escludono oggetti ereditati, valori non testu
     }
     assert.equal(read, false);
     assert.deepEqual(parseOrdinaryBrowserSettings({ ...valid, lanes: { smart_import: 'enabled' } }).lanes, { smart_import: 'enabled' });
+});
+
+for (const stage of ['preview', 'consent']) test('una risposta già iniziata non riapre la preparazione dopo il cambio paziente durante ' + stage, async t => {
+    const id = ids[0], deferred = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+    const source = harness(id);
+    const client = createOrdinaryBrowser(id, async (input, init) => {
+        const response = await source.transport(input, init);
+        if (String(input).endsWith('/' + stage)) {
+            const json = response.json.bind(response);
+            response.json = async () => { started.resolve(); await deferred.promise; return json(); };
+        }
+        return response;
+    }, () => {});
+    t.after(() => client.cancel());
+    await client.read();
+    const controller = new AbortController();
+    const result = client.execute('/api/ai/patient-insight/preview', { method: 'POST' }, controller.signal);
+    void result.catch(() => {});
+    let action;
+    if (stage === 'consent') {
+        await until(() => client.getSnapshot().state?.phase === 'needs_consent');
+        action = client.action('consent');
+    }
+    await started.promise;
+    controller.abort(); deferred.resolve();
+    await action;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(client.getSnapshot().state, null);
+    assert.equal(client.getSnapshot().disclosure, null);
+    await assert.rejects(result, { code: 'revoked' });
+    assert.equal(source.history.filter(call => call.path.endsWith('/generate')).length, 0);
+    assert.deepEqual(source.history.filter(call => call.path.endsWith('/cancel')).map(call => call.body), [{ attemptId: 'attempt-original' }]);
 });
