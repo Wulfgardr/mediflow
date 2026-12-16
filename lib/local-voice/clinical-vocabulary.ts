@@ -12,11 +12,12 @@ export function buildLocalVoiceVocabulary(patientTerms: readonly string[]): stri
 
 export function recognitionVocabulary(terms: readonly string[]) {
     const units = 'Dose in milligrammi o microgrammi.';
-    let used = units.length;
-    const names = [];
+    const names = ['Visita, dose in milligrammi o microgrammi.'];
+    let used = names[0]!.length + 2 + units.length;
     for (const name of terms) {
+        if (!name || name.length > 80) continue;
         used += name.length + 2;
-        if (used > 600) break;
+        if (used > 600 || names.length >= 199) break;
         names.push(name);
     }
     return [...names, units];

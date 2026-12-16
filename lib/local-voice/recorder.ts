@@ -3,6 +3,7 @@ import { MicrophoneUnavailable, openMicrophone, type OpenMicrophone } from './mi
 import { reviewCues, applySuggestion, rebaseSuggestions, soapSections, soapStructured, swapSpeakers, drugSuggestions, type ReviewSuggestion } from './review-text';
 import { AudioFileError, pcmBlocks, readRecording } from './audio-file';
 import { AMBULATORY_DRUGS, recognitionVocabulary } from './clinical-vocabulary';
+import { TranscriptRangeError } from './first-visit-source';
 import type { LocalVoiceAvailability, LocalVoiceForeign, LocalVoiceMode, LocalVoicePageSnapshot } from './web-bridge';
 
 export type PrepareVoiceTransfer = (text: string) => (() => void) | Promise<() => void>;
@@ -15,7 +16,7 @@ export type RecorderView = Readonly<{
     availability: LocalVoiceAvailability | null;
     foreign: { session: string | null; owner: LocalVoiceForeign } | null;
     snapshot: LocalVoicePageSnapshot | null;
-    review: { text: string; suggestions: ReviewSuggestion[]; mode: LocalVoiceMode; cues: ReturnType<typeof reviewCues> } | null;
+    review: { text: string; suggestions: ReviewSuggestion[]; mode: LocalVoiceMode; cues: ReturnType<typeof reviewCues>; issue?: TranscriptRangeError } | null;
     notice: RecorderNotice | null;
     pending: 'start' | 'pause' | 'resume' | 'stop' | 'discard' | 'share' | 'prepare' | null;
     shared: boolean;
@@ -231,7 +232,9 @@ export class LocalVoiceRecorder {
             this.stopTimer();
             this.schedule(30_000);
             if (this.view.review) return;
-            this.set({ phase: 'review', snapshot: view, review: { text: review.text, cues: reviewCues(review.text, review.lines), suggestions: drugSuggestions(review.text, [...this.terms, ...AMBULATORY_DRUGS, ...this.catalog()], review.drugSuggestions.filter(item => !/^(?:milli|micro)grammi$/iu.test(item.replacement))), mode: snapshot.mode },
+            const names = [...this.terms, ...AMBULATORY_DRUGS, ...this.catalog()];
+            const suggestions = drugSuggestions(review.text, names, review.drugSuggestions.filter(item => !/^(?:milli|micro)grammi$/iu.test(item.replacement)));
+            this.set({ phase: 'review', snapshot: view, review: { text: review.text, cues: reviewCues(review.text, review.lines), suggestions, mode: snapshot.mode },
                 notice: fault, pending: null });
             return;
         }
@@ -318,16 +321,17 @@ export class LocalVoiceRecorder {
                 this.set({ file: { url, samples, sent } });
             }
             const reply = await this.waitForFile(signal, 'stop');
-            if (reply.body?.acceptedSamples !== samples) throw new AudioFileError('file-incomplete');
+            const final = reply.body as unknown as LocalVoicePageSnapshot;
+            if (final.acceptedSamples !== samples || final.mode !== mode) throw new AudioFileError('file-incomplete');
+            if (!final.review?.text.trim()) throw new AudioFileError('file-empty');
             await this.apply(reply);
-            if (!this.view.review?.text.trim()) throw new AudioFileError('file-empty');
-            this.reading = null;
+            if (!signal.aborted) this.reading = null;
         } catch (error) {
             if (this.disposed || this.reading !== controller || this.view.pending === 'discard') return;
             const notice = error instanceof AudioFileError ? error.reason : 'file-unreadable';
             const cancelled = signal.aborted;
-            if (this.session && !await this.discard() && this.session) return;
-            await this.forget();
+            if (!this.session) await this.forget();
+            else if (!await this.discard() && this.session) return;
             this.set({ phase: 'idle', pending: null, notice: cancelled ? null : notice });
         } finally { audio?.clear(); }
     }
@@ -425,7 +429,9 @@ export class LocalVoiceRecorder {
         const next = change(review);
         if (!next) return;
         this.unshare();
-        this.set({ review: { ...review, ...next, cues: rebaseSuggestions(review.text, next.text, review.cues) } });
+        const notice = this.view.notice;
+        this.set({ notice: notice === 'file-encoding' || notice === 'handoff-failed' ? null : notice,
+            review: { mode: review.mode, ...next, cues: rebaseSuggestions(review.text, next.text, review.cues) } });
     }
 
     edit(text: string) { this.revise((review) => ({ text, suggestions: rebaseSuggestions(review.text, text, review.suggestions) })); }
@@ -442,7 +448,8 @@ export class LocalVoiceRecorder {
             this.set({ pending: 'prepare', notice: null });
             try { deliver = await prepare(review.text); }
             catch (error) {
-                this.set({ pending: null, notice: error instanceof RangeError ? 'file-encoding' : 'handoff-failed' });
+                this.set({ pending: null, notice: error instanceof RangeError ? 'file-encoding' : 'handoff-failed',
+                    review: error instanceof TranscriptRangeError && this.view.review === review ? { ...review, issue: error } : this.view.review });
                 return null;
             }
             this.set({ pending: null });

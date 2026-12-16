@@ -21,7 +21,7 @@ const NOTICES: Record<RecorderNotice, string> = {
     'file-incomplete': 'È arrivata solo una parte dell’audio. Scegli di nuovo il file per trascriverlo per intero.',
     'file-discard': 'La trascrizione si è interrotta. Riprova ad annullarla per chiudere la sessione.',
     'handoff-failed': 'Non ho potuto preparare la scheda. Il testo è ancora qui. Riprova.',
-    'file-encoding': 'Il PDF non può riportare alcuni caratteri o parole troppo lunghe. Correggi il testo e riprova.',
+    'file-encoding': 'Il PDF non può riportare la parola selezionata. Verifica i caratteri o dividi la parola e riprova.',
     off: 'Il servizio della voce non è attivo su questo computer.',
     unsupported: 'La registrazione della visita per ora funziona solo sul Mac.',
     'model-missing': 'Manca il modello della voce su questo Mac.',
@@ -68,25 +68,36 @@ type Review = NonNullable<RecorderView['review']>;
 function ReviewText({ id, review, audio, busy, edit }: { id: string; review: Review; audio?: string | undefined; busy: boolean; edit: (text: string) => void }) {
     const field = useRef<HTMLTextAreaElement>(null);
     const player = useRef<HTMLAudioElement>(null);
+    const register = useCallback((node: HTMLTextAreaElement | null) => {
+        field.current = node;
+        if (node && review.issue) {
+            node.focus();
+            node.setSelectionRange(review.issue.start, review.issue.end);
+        }
+    }, [review.issue]);
     const [start, setStart] = useState(0);
     const checks = useMemo(() => reviewChecks(review.text), [review.text]);
     const offset = start < checks.length ? start : 0;
-    const go = (check: typeof checks[number]) => {
+    const go = (check: typeof checks[number], seconds?: number) => {
         field.current?.focus();
         field.current?.setSelectionRange(check.start, check.end);
-        const line = review.cues.find(cue => cue.start <= check.start && cue.end >= check.end);
-        if (player.current && line) player.current.currentTime = line.seconds;
+        if (player.current && seconds !== undefined) player.current.currentTime = seconds;
     };
     return <>
         {audio ? <audio ref={node => { player.current = node; if (node) node.disableRemotePlayback = true; }} controls
             aria-label="Riascolta la registrazione" controlsList="nodownload noremoteplayback" preload="metadata" src={audio} /> : null}
         <label htmlFor={id}>Testo da rivedere</label>
-        <PrivacyBlur><textarea id={id} ref={field} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
+        <PrivacyBlur><textarea id={id} ref={register} aria-invalid={!!review.issue} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
             readOnly={busy} onChange={event => edit(event.currentTarget.value)} /></PrivacyBlur>
         {checks.length ? <div className={styles.checks}>
-            <p>Controlla numeri, unità e negazioni. Il modello può confondere mg e microgrammi.</p>
+            <p>Verifica dosi e negazioni. Il modello può confondere mg e microgrammi. {audio && review.cues.length
+                ? 'Scegli un punto per ritrovarlo nel testo e, quando disponibile, nell’audio.' : 'Scegli un punto per ritrovarlo nel testo.'}</p>
             <PrivacyBlur className={styles.spots}>
-                {checks.slice(offset, offset + 6).map(check => <button key={check.start} type="button" disabled={busy} onClick={() => go(check)}>{check.value}</button>)}
+                {checks.slice(offset, offset + 6).map(check => {
+                    const seconds = audio ? review.cues.find(cue => cue.start === check.start && cue.end === check.end)?.seconds : undefined;
+                    return <button key={check.start} type="button" disabled={busy} onClick={() => go(check, seconds)}
+                        title={seconds === undefined ? 'Seleziona nel testo' : 'Vai alla frase a ' + clock(seconds * 1000)}>{check.value}</button>;
+                })}
             </PrivacyBlur>
             {checks.length > 6 ? <Button variant="text" onClick={() => setStart(offset + 6 < checks.length ? offset + 6 : 0)}>
                 {offset + 6 < checks.length ? 'Altri punti' : 'Torna ai primi'} · {offset + 1}–{Math.min(offset + 6, checks.length)} di {checks.length}
@@ -124,9 +135,12 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const [chooseFile, setChooseFile] = useState(false);
     const [fileMode, setFileMode] = useState<LocalVoiceMode>('visit');
     const input = useRef<HTMLInputElement>(null);
+    const focusDate = useCallback((node: HTMLInputElement | null) => {
+        if (document.activeElement === document.body || panel.current?.contains(document.activeElement)) node?.focus();
+    }, []);
     const dateOnly = subject.startsWith('prima-visita:');
     const when = dateOnly ? date + 'T12:00' : date;
-    const validDate = date && Number.isFinite(Date.parse(when)) && localDateTime(new Date(when)) === when
+    const validDate = !!date && Number.isFinite(Date.parse(when)) && localDateTime(new Date(when)) === when
         && date <= localDateTime(new Date()).slice(0, dateOnly ? 10 : 16);
     const canTake = !busy && review?.text.trim() && (!file || validDate);
     const canShare = chat && !file && !view.audioGap;
@@ -186,7 +200,8 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
             {busy ? <p role="status" className={styles.muted}>Avvio del microfono…</p> : null}
         </> : null}
 
-        {file && !review ? <div className={styles.actions}>
+        {view.notice === 'file-discard' ? <div><Button variant="secondary" disabled={busy} onClick={() => void recorder.cancelFile()}>Riprova ad annullare</Button></div>
+            : file && !review ? <div className={styles.actions}>
             <p role="status">{!file.samples ? 'Lettura del file…' : file.sent === file.samples ? 'Completo la trascrizione…'
                 : 'Audio ricevuto dal modello · ' + clock(file.sent / 16) + ' di ' + clock(file.samples / 16)}</p>
             <progress aria-label="Audio ricevuto dal modello" value={file.samples && file.sent < file.samples ? file.sent : undefined} max={file.samples || 1} />
@@ -223,10 +238,12 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
         {view.phase === 'review' && review ? <div className={styles.review}>
             {file ? <div className={styles.files}>
                 <label>{dateOnly ? 'Data della visita' : 'Data e ora della visita'}
-                    <input type={dateOnly ? 'date' : 'datetime-local'} value={date} disabled={busy} onChange={event => setDate(event.currentTarget.value)} />
+                    <input ref={focusDate} type={dateOnly ? 'date' : 'datetime-local'} value={date} disabled={busy} aria-required="true"
+                        aria-invalid={!!date && !validDate} aria-describedby={ids + '-when'} onChange={event => setDate(event.currentTarget.value)} />
                 </label>
                 <Button variant="text" disabled={busy} onClick={() => setDate(localDateTime(new Date()).slice(0, dateOnly ? 10 : 16))}>{dateOnly ? 'Oggi' : 'Adesso'}</Button>
-                <p>{date && !validDate ? 'Verifica la data. La visita deve essere già avvenuta.' : dateOnly ? 'La data comparirà sul documento della prima visita.' : 'La nota avrà la data e l’ora che scegli qui.'}</p>
+                <p id={ids + '-when'} role="status">{!date ? 'Indica quando si è svolta la visita per usare il testo.' : !validDate ? 'Verifica la data. La visita deve essere già avvenuta.'
+                    : dateOnly ? 'La data comparirà sul documento della prima visita.' : 'La nota avrà la data e l’ora che scegli qui.'}</p>
             </div> : null}
             <ReviewText id={ids + '-text'} review={review} audio={file?.url} busy={busy} edit={text => recorder.edit(text)} />
             {review.suggestions.length ? <PrivacyBlur className={styles.suggestions}>
@@ -239,7 +256,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                 {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi sezioni S/O/A/P</Button>}
                 {canShare && !view.shared ? <Button variant="text" disabled={busy || !review.text.trim()} onClick={() => void recorder.share()}>Prepara per la chat</Button> : null}
                 <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
-                <Button className={styles.take} variant="secondary" disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{takeLabel}</Button>
+                <Button className={styles.take} disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{view.pending === 'prepare' ? 'Preparo il testo…' : takeLabel}</Button>
             </div>
             {canShare && view.shared ? <section className={styles.chat} aria-labelledby={`${ids}-chat`}>
                 <h3 id={`${ids}-chat`}>Collega questa chat</h3>{chat}

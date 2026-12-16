@@ -405,11 +405,15 @@ test('file audio, scheda esistente: riascolto, correggo la dose e conservo data 
     await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
     await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toHaveCount(0);
     const when = recorder.getByLabel('Data e ora della visita', { exact: true });
+    await expect(when).toBeFocused();
     await when.fill('2099-01-01T10:20');
+    await expect(when).toHaveAttribute('aria-invalid', 'true');
     await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
     await when.fill('2025-10-19T10:20');
     const player = recorder.locator('audio');
     await expect(player).toHaveAttribute('src', /^blob:/u);
+    await review.fill((await review.inputValue()).replace('Prendo', 'Assumo'));
+    await expect(recorder.getByRole('button', { name: '75 mg', exact: true })).toHaveAttribute('title', /00:01/u);
     await recorder.getByRole('button', { name: '75 mg', exact: true }).click();
     await expect(review).toBeFocused();
     expect(await review.evaluate(el => el instanceof HTMLTextAreaElement && el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('75 mg');
@@ -453,8 +457,11 @@ test('file audio, prima visita: nessuna data implicita e correzione prima del do
     await take.click();
     await expect(recorder.getByRole('alert')).toContainText('PDF');
     await expect(review).toHaveValue(text + ' 💬');
+    await expect(review).toBeFocused();
+    expect(await review.evaluate(el => el instanceof HTMLTextAreaElement && el.value.slice(el.selectionStart, el.selectionEnd))).toBe('💬');
     expect(service().state.session?.state).toBe('review');
     await review.fill(text);
+    await expect(recorder.getByRole('alert')).toHaveCount(0);
     await page.setViewportSize({ width: 412, height: 900 });
     await capture(info, page, 'file-prima-visita-stretta.png');
     expect(await recorder.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -512,4 +519,34 @@ test('file audio: errore, annullamento durante un blocco e nuovo tentativo non c
     await page.getByRole('dialog').getByRole('button', { name: 'Scarta', exact: true }).click();
     await expect(recorder.locator('audio')).toHaveCount(0);
     await expect.poll(() => service().state.session).toBeNull();
+});
+
+test('file audio, una chiusura non confermata blocca la consegna e si può ritentare senza ricaricare la pagina', async ({ page }) => {
+    await startService();
+    await withoutMic(page);
+    await bootstrapUnlockedSession(page, pin);
+    await openUnlockedDocument(page, '/patients/new#registrazione', pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    let refused = 0;
+    await page.route('**/api/local-voice/**', async route => {
+        const request = route.request();
+        const second = new URL(request.url()).searchParams.get('seq') === '1';
+        if (second || (request.method() === 'DELETE' && ++refused === 1)) return route.fulfill({ status: 503, json: { error: 'off' } });
+        await route.continue();
+    });
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    const picker = recorder.getByTestId('recorded-audio');
+    await picker.setInputFiles(toneFile(14));
+    await expect(recorder.getByRole('alert')).toContainText('Riprova ad annullarla');
+    await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Compila', exact: true })).toBeDisabled();
+    await expect(recorder.getByRole('progressbar')).toHaveCount(0);
+    await recorder.getByRole('button', { name: 'Riprova ad annullare' }).click();
+    await expect(recorder).toHaveAttribute('data-phase', 'idle');
+    await expect.poll(() => service().state.session).toBeNull();
+    await expect(page.getByRole('button', { name: 'Compila', exact: true })).toBeEnabled();
+    await expect(page.getByTestId('dossier-source')).toHaveCount(0);
+    await picker.setInputFiles(toneFile(2));
+    await expect(recorder.getByTestId('local-voice-review')).toBeVisible();
+    expect(refused).toBe(2);
 });
