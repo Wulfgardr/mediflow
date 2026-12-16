@@ -282,15 +282,17 @@ function documentRow(input: PatientSummaryInput, document: DocumentProvenance): 
     };
 }
 
-function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visitDate: Date): SummaryRow[] {
+function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visitDate: Date, known: readonly SummaryRow[]): SummaryRow[] {
     const { patient, readAt } = input;
     const inWindow = (date: Date | null): date is Date => date !== null && date > visitDate && date <= readAt;
     const rows: SummaryRow[] = [];
     for (const update of projectTherapyRecordUpdates(patient.id, input.therapies ?? [], readAt)) {
         if (!inWindow(update.date)) continue;
+        const knownRow = update.label === 'Registrata' ? known.find(row => row.key === therapySummaryKey(update.therapy.id)) : undefined;
         rows.push({
             key: `therapy_change:${update.therapy.id}`, kind: 'therapy_change', label: update.label, title: update.therapy.drugName,
-            detail: update.therapy.status === 'active' ? update.therapy.dosage?.trim() || undefined : undefined, ...dated([['registrata', update.date]]),
+            detail: update.therapy.status === 'active' ? update.therapy.dosage?.trim() || undefined : undefined,
+            ...dated([['registrata', update.date], ['iniziata', knownRow?.dates.find(item => item.role === 'iniziata')?.at]], knownRow?.gaps),
             sources: sources(record('therapies', update.therapy.id), sourcesForRecord(index, update.therapy.id)),
         });
     }
@@ -448,7 +450,7 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     const build: Record<SummarySectionId, () => readonly SummaryRow[]> = {
         da_chiarire: () => conflicts.map(conflict => conflict.row),
         da_sapere: () => known.filter(row => allowedKnown.has(row.kind)).sort((left, right) => (KNOWN_RANK[left.kind] ?? 9) - (KNOWN_RANK[right.kind] ?? 9)),
-        cambiato: () => visit ? changedSinceVisit(input, index, visit.date) : [],
+        cambiato: () => visit ? changedSinceVisit(input, index, visit.date, known) : [],
         risultati: () => latestResults(input, index),
         documento: () => arrived?.rows ?? [],
         documenti: () => practiceDocuments(input, index),
