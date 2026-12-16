@@ -1,7 +1,10 @@
-export type ExecutionCode = 'unqualified_boundary' | 'session_expired' | 'not_connected' | 'unsupported_account'
-    | 'busy' | 'canceled' | 'revoked' | 'quota_exhausted' | 'limits_unavailable' | 'catalog_stale'
-    | 'model_unavailable' | 'model_mismatch' | 'invalid_request' | 'invalid_output' | 'tool_use_denied'
-    | 'timeout' | 'process_exited' | 'protocol_error' | 'upstream_error';
+export const EXECUTION_CODES = [
+    'unqualified_boundary', 'session_expired', 'not_connected', 'unsupported_account',
+    'busy', 'canceled', 'revoked', 'quota_exhausted', 'limits_unavailable', 'catalog_stale',
+    'model_unavailable', 'model_mismatch', 'invalid_request', 'invalid_output', 'tool_use_denied',
+    'timeout', 'process_exited', 'protocol_error', 'upstream_error',
+] as const;
+export type ExecutionCode = typeof EXECUTION_CODES[number];
 export class ExecutionError extends Error {
     constructor(readonly code: ExecutionCode, readonly denial: ExecutionDenial | null = null, readonly reason: 'public_ca_mismatch' | null = null) { super(code); this.name = 'ExecutionError'; }
 }
@@ -19,8 +22,9 @@ export function parseExecutionDenial(raw: unknown): ExecutionDenial | null {
     if (raw === null || raw === undefined) return null;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid_response');
     const value = raw as Record<string, unknown>;
-    if (Object.keys(value).length !== 4 || !['limits_snapshot', 'limits_notice', 'rpc_error', 'backend_error'].includes(String(value.source))
-        || ![...EXECUTION_METHODS, 'account/rateLimits/updated', 'error', 'turn/completed'].includes(String(value.method))
+    if (Object.keys(value).length !== 4 || typeof value.source !== 'string' || typeof value.method !== 'string'
+        || !['limits_snapshot', 'limits_notice', 'rpc_error', 'backend_error'].includes(value.source)
+        || ![...EXECUTION_METHODS, 'account/rateLimits/updated', 'error', 'turn/completed'].includes(value.method)
         || value.rpcCode !== null && (typeof value.rpcCode !== 'number' || !Number.isSafeInteger(value.rpcCode) || value.rpcCode < -32768 || value.rpcCode > -32000)
         || value.backendCode !== null && value.backendCode !== 'usageLimitExceeded') throw new Error('invalid_response');
     return Object.freeze({ source: value.source, method: value.method, rpcCode: value.rpcCode, backendCode: value.backendCode }) as ExecutionDenial;
@@ -41,7 +45,8 @@ export interface ExecutionTransport {
 }
 export type SynthesisSource = Readonly<{ id: string; title: string; text: string; sha256: string }>;
 export type SynthesisInput = Readonly<{ fixtureId: string; sources: readonly SynthesisSource[] }>;
-export type ModelEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+export const MODEL_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export type ModelEffort = typeof MODEL_EFFORTS[number];
 export type SynthesisChoice = Readonly<{ optionId: string; model: string; effort: ModelEffort }>;
 export type SynthesisCatalog = Readonly<{ revision: string; choices: readonly SynthesisChoice[] }>;
 export type SynthesisRequest = Readonly<{ modelOptionId: string; expectedCatalogRevision: string }>;

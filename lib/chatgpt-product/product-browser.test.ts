@@ -10,6 +10,23 @@ async function ready(f: ReturnType<typeof createProductFixture>) {
     await f.browser.run('login/complete'); await f.browser.run('models');
     assert.equal(f.browser.snapshot().snapshot?.state, 'ready', JSON.stringify(f.browser.snapshot()));
 }
+test('catalogo e riferimenti della proposta restano legati alle fonti mostrate', async t => {
+    const f = createProductFixture(t); await ready(f);
+    const original = f.browser.snapshot().snapshot!;
+    const choice = original.catalog!.choices[0];
+    await f.browser.select(choice.optionId); await f.browser.run('generate');
+    const completed = f.browser.snapshot().snapshot!;
+    const cited = completed.result!.citations[0];
+    for (const snapshot of [
+        { ...original, catalog: { ...original.catalog, choices: [{ ...choice, effort: [choice.effort] }] } },
+        { ...completed, result: { ...completed.result, citations: [{ ...cited, quote: 'Citazione assente' }] } },
+        { ...completed, result: { ...completed.result, citations: [{ ...cited, sourceSha256: '0'.repeat(64) }] } },
+    ]) {
+        const browser = createProductBrowser(async () => Response.json({ snapshot }));
+        t.after(() => browser.dispose()); browser.setActive(true); await browser.run('status');
+        assert.equal(browser.snapshot().snapshot, null); assert.ok(browser.snapshot().error);
+    }
+});
 test('browser preserves a supported prolite account through catalog and proposal review', async t => {
     const f = createProductFixture(t); f.transport.plan = 'prolite'; await ready(f);
     assert.equal(f.browser.snapshot().snapshot?.plan, 'prolite');
@@ -71,13 +88,18 @@ test('malformed and oversized responses expose no response body or upstream erro
         assert.doesNotMatch(JSON.stringify(browser.snapshot()), /PRIVATE_RESPONSE_SENTINEL/);
     }
 });
-for (const corruption of ['missing-array', 'receipt', 'source', 'egress', 'qualifier'] as const) test(`invalid DTO ${corruption} is rejected before rendering`, async t => {
+for (const corruption of ['missing-array', 'receipt', 'source', 'egress', 'qualifier', 'array-state', 'extra-disclosure', 'extra-snapshot', 'array-receipt', 'unknown-notice'] as const) test(`invalid DTO ${corruption} is rejected before rendering`, async t => {
     const f = createProductFixture(t); const reply = structuredClone(await f.request('status')) as unknown as { snapshot: Record<string, unknown> };
     if (corruption === 'missing-array') delete (reply.snapshot.qualification as Record<string, unknown>).missing;
     if (corruption === 'receipt') reply.snapshot.receipt = null;
     if (corruption === 'source') (reply.snapshot.disclosure as Record<string, unknown>).sources = [null];
     if (corruption === 'egress') (reply.snapshot.disclosure as Record<string, unknown>).egress = ['https://other.invalid'];
     if (corruption === 'qualifier') (reply.snapshot.qualification as Record<string, unknown>).state = 'whatever';
+    if (corruption === 'array-state') reply.snapshot.state = ['ready'];
+    if (corruption === 'extra-disclosure') (reply.snapshot.disclosure as Record<string, unknown>).clinical = 'PRIVATE_RESPONSE_SENTINEL';
+    if (corruption === 'extra-snapshot') reply.snapshot.raw = 'PRIVATE_RESPONSE_SENTINEL';
+    if (corruption === 'array-receipt') (reply.snapshot.receipt as Record<string, unknown>).cleanup = ['confirmed'];
+    if (corruption === 'unknown-notice') reply.snapshot.notice = 'PRIVATE_RESPONSE_SENTINEL';
     const browser = createProductBrowser(async () => Response.json(reply)); t.after(() => browser.dispose()); browser.setActive(true); await browser.run('status');
     assert.equal(browser.snapshot().snapshot, null); assert.ok(browser.snapshot().error);
 });

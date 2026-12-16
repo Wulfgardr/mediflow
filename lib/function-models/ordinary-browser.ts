@@ -1,18 +1,23 @@
 import { z } from 'zod';
-import { parseExecutionQuotaView } from '../chatgpt-execution/quota-view';
+import { executionQuota } from '../chatgpt-execution/quota-view';
 import { FUNCTION_MODEL_IDS } from '../ai-function-availability';
 import { isAiLaneEnabledValue } from '../ai-lane-kill-switch';
 /* same preview output; no account/clinical material in browser storage. */
 import { browserPolicy, modelEffort, modelName, ordinaryWireObject, payloadHash, sourceHash, ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA, type OrdinaryFunction, type OrdinaryFlowState } from '../chatgpt-product/ordinary-wire';
 import type { SynthesisCatalog } from '../chatgpt-execution/execution-contract';
-import type { OrdinaryContentDisclosure } from '../chatgpt-product/product-contract';
+import { loginChallenge, PRODUCT_CODES, type ProductLoginChallenge, type OrdinaryContentDisclosure } from '../chatgpt-product/product-contract';
 const PREFIX = '/api/settings/ai/chatgpt/ordinary/';
 export type BrowserOrdinarySettings = Readonly<Omit<z.output<typeof browserPolicy>, 'schema'>>;
 export type OrdinaryBrowserView = Readonly<{ loading: boolean; error: string | null; errorReason?: 'public_ca_mismatch' | null; settings: BrowserOrdinarySettings | null;
     state: OrdinaryFlowState | null; disclosure: OrdinaryContentDisclosure | null;
-    challenge: Readonly<{ verificationUrl: string; userCode: string }> | null; catalog: SynthesisCatalog | null; choice: string; completed: boolean }>;
+    challenge: ProductLoginChallenge | null; catalog: SynthesisCatalog | null; choice: string; completed: boolean }>;
 const text = (v: unknown, n = 256): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\x00-\x1f\x7f]/u.test(v);
-const failure = (code = 'response_invalid') => Object.assign(new Error('Operazione OpenAI non disponibile.'), { code });
+const errorCode = z.enum(PRODUCT_CODES).catch('upstream_error');
+const failure = (code?: unknown) => Object.assign(new Error('Operazione OpenAI non disponibile.'), { code: errorCode.parse(code) });
+const steps = {
+    consent: ['needs_consent', 'consented'], 'login/start': ['consented', 'awaiting_login'], 'login/complete': ['awaiting_login', 'connected'],
+    models: ['connected', 'ready'], preference: ['ready', 'ready'], generate: ['ready', 'generating'],
+} as const satisfies Record<string, readonly [OrdinaryFlowState['phase'], OrdinaryFlowState['phase']]>;
 export function parseOrdinaryBrowserSettings(v: unknown): BrowserOrdinarySettings {
     const x = ordinaryWireObject(v, ['schema', 'revision', 'enabled', 'retention', 'preferences', 'lanes']);
     const parsed = browserPolicy.safeParse(x);
@@ -34,7 +39,7 @@ export function parseOrdinaryCatalog(value: unknown): SynthesisCatalog {
 const flow = z.object({
     schema: z.literal(ORDINARY_FLOW_SCHEMA), functionId: z.enum(FUNCTION_MODEL_IDS), attemptId: name,
     phase: z.enum(['preparing','needs_consent','consented','awaiting_login','connected','ready','generating','closed']),
-    expiresAt: z.int().refine(value => value > Date.now()), quota: z.unknown().nullish().transform(value => value == null ? null : parseExecutionQuotaView(value)),
+    expiresAt: z.int().refine(value => value > Date.now()), quota: executionQuota.nullish().transform(value => value ?? null),
 }).readonly();
 function parseState(value: unknown, functionId: OrdinaryFunction): OrdinaryFlowState {
     const result = flow.safeParse(value);
@@ -47,16 +52,19 @@ const disclosureSchema = z.strictObject({
     qualificationRevision: name, sourceSha256: sourceHash, payloadSha256: payloadHash, payloadBytes: z.int().positive(),
     egress: z.tuple([z.literal('auth.openai.com:443'), z.literal('chatgpt.com:443')]).readonly(), proposalOnly: z.literal(true), clinicalWrites: z.literal(0),
 });
-function parseDisclosure(value: unknown, state: OrdinaryFlowState): OrdinaryContentDisclosure {
+function parseDisclosure(value: unknown, state: OrdinaryFlowState): OrdinaryContentDisclosure | null {
     const result = disclosureSchema.safeParse(ordinaryWireObject(value, Object.keys(disclosureSchema.shape)));
-    if (!result.success || result.data.operation !== state.functionId) throw failure();
-    return Object.freeze(result.data);
+    return result.success && result.data.operation === state.functionId ? Object.freeze(result.data) : null;
 }
 const preparationErrors: Readonly<Record<string, string>> = Object.freeze({
-    busy: 'Una preparazione OpenAI è riservata o in chiusura. Verifica la chiusura precedente; nessuna ripetizione automatica.',
+    quota_exhausted: 'La quota OpenAI è esaurita. Controlla la disponibilità sul tuo account prima di riprovare.',
+    limits_unavailable: 'OpenAI non ha confermato la quota disponibile. Riprova più tardi.',
+    login_expired: 'Il codice di accesso è scaduto.',
+    login_failed: 'OpenAI non ha confermato l’accesso. Controlla il tuo account.',
+    busy: 'Una richiesta a OpenAI è ancora in corso. Attendi la chiusura prima di riprovare.',
     revoked: 'La preparazione OpenAI è stata ritirata. Verifica sessione e contesto prima di preparare di nuovo.',
     catalog_stale: 'Il catalogo OpenAI è cambiato. Verifica il catalogo corrente prima di scegliere di nuovo.',
-    model_unavailable: 'Il modello OpenAI scelto non è disponibile. Nessun modello alternativo viene usato.',
+    model_unavailable: 'Il modello OpenAI scelto non è disponibile.',
     session_expired: 'La sessione MediFlow non è disponibile. Sblocca MediFlow prima di una nuova preparazione.',
 });
 // Fixed labels for the Mac container checks; unknown names are ignored, never shown.
@@ -171,8 +179,8 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
                 }
                 const value = await response.json(), state = parseState(value, functionId);
                 if (generation !== token || signal.aborted) { retire(state.attemptId); throw failure('revoked'); }
-                if (state.phase !== 'needs_consent') throw failure();
-                const disclosure = parseDisclosure(value.disclosure, state);
+                const disclosure = state.phase === 'needs_consent' && parseDisclosure(value.disclosure, state);
+                if (!disclosure) { retire(state.attemptId); throw failure(); }
                 const waiting = new Promise<Response>((resolve, reject) => { pending = { resolve, reject }; });
                 lifetime = setTimeout(cancel, Math.max(0, state.expiresAt - Date.now()));
                 emit({ loading: false, state, disclosure });
@@ -182,8 +190,8 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
             } catch (error) { if (token === generation) { emit({ loading: false, error: 'Operazione interrotta; nessun fallback.' }); cancel(); } throw error; }
             finally { signal.removeEventListener('abort', abort); }
         },
-        async action(operation: 'consent' | 'login/start' | 'login/complete' | 'models' | 'generate' | 'preference') {
-            if (!view.state || view.loading) return;
+        async action(operation: keyof typeof steps) {
+            if (!view.state || view.loading || view.state.phase !== steps[operation][0]) return;
             const token = generation, attemptId = view.state.attemptId;
             const body = { attemptId, ...(operation === 'consent' ? { expectedDisclosureRevision: view.disclosure?.revision } : {}),
                 ...(['generate','preference'].includes(operation) ? { modelOptionId: view.choice, expectedCatalogRevision: view.catalog?.revision } : {}),
@@ -201,15 +209,9 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
                 const value = await response.json();
                 if (token !== generation) return;
                 const state = parseState(value, functionId);
-                if (state.attemptId !== attemptId) throw failure();
-                let patch: Partial<OrdinaryBrowserView> = { state, loading: false };
-                if (operation === 'login/start') {
-                    const c = ordinaryWireObject(value.challenge, ['verificationUrl','userCode']);
-                    if (!c || !text(c.verificationUrl, 2048) || !text(c.userCode, 64) || !/^[A-Za-z0-9-]+$/u.test(c.userCode)) throw failure();
-                    const url = new URL(c.verificationUrl);
-                    if (url.protocol !== 'https:' || url.hostname !== 'auth.openai.com' || url.port || url.username || url.password || url.hash) throw failure();
-                    patch = { ...patch, challenge: Object.freeze({ verificationUrl: url.href, userCode: c.userCode }) };
-                }
+                if (state.attemptId !== attemptId || state.phase !== steps[operation][1]) throw failure();
+                const challenge = operation === 'login/start' ? loginChallenge.parse(ordinaryWireObject(value.challenge, ['verificationUrl', 'userCode'])) : null;
+                let patch: Partial<OrdinaryBrowserView> = { state, challenge, loading: false };
                 if (operation === 'models') { const catalog = parseOrdinaryCatalog(value.catalog); const saved = view.settings?.preferences[functionId];
                     const choice = saved?.use === 'chatgpt_subscription' ? catalog.choices.find(c => c.model === saved.model && c.effort === saved.effort)?.optionId ?? '' : '';
                     patch = { ...patch, catalog, choice, ...(saved?.model && !choice ? { error: 'Il modello preferito non è nel catalogo corrente. Scegli esplicitamente; nessuna sostituzione.' } : {}) }; }
@@ -217,10 +219,11 @@ export function createOrdinaryBrowser(functionId: OrdinaryFunction, transport: t
                 emit(patch);
             } catch (error) {
                 if (token !== generation) return;
-                const code = (error as { code?: string })?.code;
-                if (code === 'login_pending') { emit({ loading: false, error: 'Completa l’accesso nella pagina ufficiale, poi verifica di nuovo.' }); return; }
+                const code = errorCode.parse((error as { code?: unknown })?.code);
+                if (operation === 'login/complete' && code === 'login_pending') { emit({ loading: false, error: 'Completa l’accesso nella pagina ufficiale, poi verifica di nuovo.' }); return; }
                 pending?.reject(failure(code)); pending = undefined; cancel();
-                emit({ loading: false, error: `Esito non verificato (${code ?? 'upstream_error'}). Nessun fallback; serve una nuova preparazione.` });
+                const reason = preparationErrors[code] ?? 'Non è stato possibile verificare l’esito della richiesta a OpenAI.';
+                emit({ loading: false, error: reason + ' Nessun altro modello è stato usato. Per riprovare, avvia una nuova preparazione.' });
             }
         },
     });
