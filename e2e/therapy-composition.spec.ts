@@ -351,3 +351,28 @@ test('assunzione da verificare resta distinta fino alla conferma esplicita', asy
     await expect(item.getByRole('button', { name: 'Conferma assunzione', exact: true })).toHaveCount(0);
     await expect(item.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
 });
+
+test('eliminazione di una terapia da verificare senza confermarne l’assunzione', async ({ page }) => {
+    await fixture(page);
+    await draft(page);
+    await section(page).locator('select[name="status"]').selectOption('unverified');
+    await section(page).getByRole('button', { name: 'Salva terapia' }).click();
+    const name = 'Preparazione sintetica';
+    const item = row(page, name);
+    await expect(item.getByRole('button', { name: 'Conferma assunzione', exact: true })).toBeVisible();
+    const changes: string[] = [];
+    page.on('request', request => {
+        if (request.method() !== 'GET' && /\/api\/(therapies|therapy-status-commands)\//.test(request.url())) changes.push(request.method());
+    });
+    const actions = await menu(page, name);
+    const remove = actions.getByRole('menuitem', { name: 'Elimina (inserita per errore)', exact: true });
+    await expect(remove).toBeVisible();
+    await remove.click();
+    const dialog = page.getByRole('dialog', { name: `Eliminare la terapia «${name}»?` });
+    const confirm = dialog.getByRole('button', { name: 'Elimina', exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('textbox', { name: "Motivazione dell'eliminazione" }).fill('Duplicato sintetico');
+    await confirm.click();
+    await expect(item).toHaveCount(0);
+    expect(changes).toEqual(['DELETE']);
+});
