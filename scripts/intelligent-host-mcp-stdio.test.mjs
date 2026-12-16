@@ -100,7 +100,11 @@ function startServer(bound = false, options = {}) {
             serviceRef: options.semanticServiceRef ?? 'SemanticQueryOperationServiceV1',
             maximumStage: 'read_only', timeoutMs: options.timeoutMs ?? 250,
             execute: options.semantic ?? (async () => ({ status: 'synthetic' })),
-        }] });
+        }, ...(options.profile ? [{
+            operationId: 'patient-profile.read.v1', capabilityId: 'patient-profile.read.v1',
+            serviceRef: 'PatientProfileQueryHostPortV1', maximumStage: 'read_only', timeoutMs: 250,
+            execute: options.profile,
+        }] : [])] });
         host.attach({
             subscribe: (listener) => { child.on('message', listener); return () => child.off('message', listener); },
             publish: (frame) => { child.send(frame); },
@@ -674,6 +678,42 @@ test('bounds the stdio frame and keeps the source isolated from app authority', 
     await withTimeout(new Promise((resolve) => server.child.once('exit', resolve)), 'oversized frame rejection');
     assert.equal(server.protocolMessages.length, 0);
     assert.equal(server.stderr(), 'MCP stdio transport error\n');
+});
+
+test('le note vuote lo dicono anche nella chat che mostra soltanto il testo', async context => {
+    const name = 'patient-profile.read.v1';
+    const value = { schemaVersion: 'mediflow.patient.profile-view.v1', operationId: name, contractVersion: 1,
+        handle: 'pph_' + 'a'.repeat(64), projection: 'notes', patientAlias: 'Paziente-' + 'b'.repeat(24),
+        currentness: { revision: 1, selectionEpoch: 2, observedAt: 1000, expiresAt: 2000 }, profile: { notes: null } };
+    const server = startServer(true, { profile: async () => value });
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    for (const notes of [null, '', '  ', 'contenuto sintetico']) {
+        value.profile.notes = notes;
+        const { result } = await server.send('tools/call', { name, arguments: {
+            kind: 'open', contractVersion: 1, projection: 'notes', expectedSelectionEpoch: 2,
+        } });
+        assert.deepEqual(result.structuredContent, value);
+        const empty = !notes?.trim();
+        assert.equal(result._meta['mediflow/workflow'].state, empty ? 'empty' : 'read');
+        assert.equal(result.content[0].text.includes('Nessuna nota'), empty);
+        assert.equal(result.content[0].text.includes(value.patientAlias), true);
+        assert.doesNotMatch(JSON.stringify(result._meta), /Paziente-|pph_|contenuto sintetico/u);
+    }
+    await server.stop();
+    assert.equal(server.stderr(), '');
+});
+
+test('anche senza leggere i metadati una chat sa come riprendere un collegamento assente', async context => {
+    const server = startServer(false);
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    const { result } = await server.send('tools/call', { name: 'mediflow.terminology.search.v1',
+        arguments: { system: 'LOINC', query: 'synthetic', limit: 5 } });
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, 'MediFlow operation denied: host_unbound.');
+    assert.equal(result._meta['mediflow/workflow'].next, 'connect_host');
+    assert.match(result.content.map(x => x.text).join(' '), /Apri e sblocca MediFlow/u);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic|aipl_|aipr_|selectionEpoch/iu);
+    await server.stop();
 });
 
 test('una risposta limitata e una selezione vuota danno indicazioni diverse senza duplicare i dati', async (context) => {

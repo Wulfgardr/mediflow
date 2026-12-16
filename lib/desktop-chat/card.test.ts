@@ -146,6 +146,20 @@ test('the card shows the facts of a tool result that follows its tool input', ()
     assert.equal(shown.pending().length, 1);
 });
 
+test('anche una pagina senza fatti distingue copertura parziale e risultato vuoto', () => {
+    for (const coverage of ['partial', 'complete']) {
+        const shown = card();
+        shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+        shown.notify('ui/notifications/tool-result', result({ ...released, coverage, facts: [] }));
+        const rendered = shown.elements.status.text + shown.elements.content.text;
+        assert.match(rendered, /Nessun fatto/u);
+        assert.equal(rendered.includes('Lettura parziale'), coverage === 'partial');
+        assert.equal(rendered.includes('Apri MediFlow'), true);
+        assert.doesNotMatch(rendered, /Deposita|Aggiorna bozza/u);
+        assert.deepEqual(shown.pending(), []);
+    }
+});
+
 test('the card discards a tool result that arrives after the tool was cancelled', () => {
     const shown = card();
     shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
