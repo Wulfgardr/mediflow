@@ -9,21 +9,42 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const folded = (word: string) => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const eligible = (key: string, known: ReadonlyMap<string, string> = new Map()) => /^\p{L}{5,40}$/u.test(key) && ![COMMON_ITALIAN_WORDS, known].some((set) => set.has(key));
 
-const last = (values: readonly number[]) => values.reduce((_, value) => value);
-const distance = (left: string, right: string) => last([...left].reduce((row, letter, i) => row.slice(1).reduce(({ next, diagonal }, above, j) => ({
-    next: [...next, Math.min(above + 1, last(next) + 1, diagonal + Number(letter !== right.charAt(j)))], diagonal: above,
-}), { next: [i + 1], diagonal: i }).next, Array.from({ length: right.length + 1 }, (_, index) => index)));
+function distance(left: string, right: string) {
+    const row = Array.from({ length: right.length + 1 }, (_, index) => index);
+    let count = 0;
+    for (const letter of left) {
+        let diagonal = count;
+        row[0] = ++count;
+        for (let j = 1; j <= right.length; j++) {
+            const above = row[j]!;
+            row[j] = Math.min(above + 1, row[j - 1]! + 1, diagonal + Number(letter !== right.charAt(j - 1)));
+            diagonal = above;
+        }
+    }
+    return row[right.length]!;
+}
 
 export function drugSuggestions(text: string, names: readonly (string | null)[], engine: readonly ReviewSuggestion[] = []): ReviewSuggestion[] {
-    const vocabulary = new Map([...names.join(' ').matchAll(WORD)].map(([word]) => word).filter((word) => eligible(folded(word)))
-        .map((word): [string, string] => [folded(word), word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()]).reverse());
-    const entries = [...vocabulary];
+    const vocabulary = new Map<string, string>();
+    for (const [word] of names.join(' ').matchAll(WORD)) {
+        const key = folded(word);
+        if (eligible(key, vocabulary)) vocabulary.set(key, word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+    }
+    const groups = Map.groupBy(vocabulary.keys(), word => word.slice(0, 2));
+    const matches = new Map<string, string[]>();
+    function closest(key: string) {
+        const length = [...key].length;
+        const found = (groups.get(key.slice(0, 2)) ?? [])
+            .filter(word => Math.abs(word.length - length) <= 2)
+            .map(word => ({ word, edits: distance(key, word) }))
+            .filter(({ word, edits }) => edits <= 1 + Number(Math.min(key.length, word.length) >= 7)).sort((a, b) => a.edits - b.edits);
+        const result = found.slice(0, 1).filter(best => best.edits !== found[1]?.edits).map(best => vocabulary.get(best.word)!);
+        matches.set(key, result);
+        return result;
+    }
     return [...engine, ...[...text.matchAll(WORD)].map(({ 0: original, index: start }) => ({ original, start, end: start + original.length, key: folded(original) }))
         .filter(({ key, start, end }) => eligible(key, vocabulary) && !engine.some((own) => Math.max(own.start, start) < Math.min(own.end, end))).flatMap(({ original, start, end, key }) => {
-            const found = entries.filter(([candidate]) => candidate.startsWith(key.slice(0, 2)))
-                .map(([candidate, replacement]) => ({ replacement, edits: distance(key, candidate), limit: 1 + Number(Math.min(key.length, candidate.length) >= 7) }))
-                .filter((item) => item.edits <= item.limit).sort((a, b) => a.edits - b.edits);
-            return found.slice(0, 1).filter((best) => best.edits !== found[1]?.edits).map((best) => ({ start, end, original, replacement: best.replacement }));
+            return (matches.get(key) ?? closest(key)).map(replacement => ({ start, end, original, replacement }));
         })].map((item) => ({ ...item }));
 }
 
@@ -46,7 +67,8 @@ export function swapSpeakers(text: string, suggestions: readonly ReviewSuggestio
 }
 
 /** After a free edit, keeps the suggestions outside the changed span, moved by the length difference. */
-export function rebaseSuggestions(before: string, after: string, suggestions: readonly ReviewSuggestion[]): ReviewSuggestion[] {
+export function rebaseSuggestions<T extends { start: number; end: number; original: string }>(before: string, after: string, suggestions: readonly T[]): T[] {
+    if (!suggestions.length) return [];
     let prefix = 0;
     while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
     let suffix = 0;
@@ -65,4 +87,20 @@ export function applySuggestion(text: string, suggestions: readonly ReviewSugges
     if (!chosen || text.slice(chosen.start, chosen.end) !== chosen.original) return null;
     const next = text.slice(0, chosen.start) + chosen.replacement + text.slice(chosen.end);
     return { text: next, suggestions: rebaseSuggestions(text, next, suggestions.filter((_, position) => position !== index)) };
+}
+
+export function reviewCues(text: string, lines: readonly { text: string }[]) {
+    let from = 0;
+    return lines.flatMap(line => {
+        const start = text.indexOf(line.text, from);
+        if (!line.text || start < 0 || !('startMs' in line) || typeof line.startMs !== 'number' || !(line.startMs >= 0)) return [];
+        from = start + line.text.length;
+        return [{ start, end: from, original: line.text, seconds: line.startMs / 1000 }];
+    });
+}
+
+const CHECK = /(?<![\p{L}\d])(?:(?:\d+(?:[.,]\d+)?[ \t]*)?(?:mcg|[µμu]g|mg|ml|ui|g|mill?igramm[oi]|microgramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae])|non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie]|\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+|[ \t]*%|[ \t]*kg)?)(?![\p{L}\d])/giu;
+
+export function reviewChecks(text: string) {
+    return [...text.matchAll(CHECK)].map(({ index: start, 0: value }) => ({ start, end: start + value.length, value }));
 }

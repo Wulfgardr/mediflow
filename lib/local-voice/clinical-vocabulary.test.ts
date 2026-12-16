@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AMBULATORY_DRUGS, COMMON_ITALIAN_WORDS, buildLocalVoiceVocabulary } from './clinical-vocabulary.ts';
-import { applySuggestion, drugSuggestions, soapSections, soapStructured } from './review-text.ts';
+import { AMBULATORY_DRUGS, COMMON_ITALIAN_WORDS, buildLocalVoiceVocabulary, recognitionVocabulary } from './clinical-vocabulary.ts';
+import { applySuggestion, drugSuggestions, soapSections, soapStructured, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
 
 const PROMPT_CHARACTERS = 600;
 
@@ -60,4 +60,31 @@ test('S/O/A/P conserva il testo intero, sposta i suggerimenti e non si ripete', 
     assert.deepEqual(sections.suggestions.map((item) => sections.text.slice(item.start, item.end)), ['Ramipli']);
     assert.equal(soapStructured(text), false);
     assert.equal(soapStructured(sections.text), true);
+});
+
+test('nel contesto locale i farmaci della scheda hanno precedenza e le unità restano distinte dai nomi', () => {
+    const words = buildLocalVoiceVocabulary(['LORAZEPAM', 'Farmaco di prova', 'Lorazepam']);
+    const sent = recognitionVocabulary(words);
+    assert.deepEqual(sent.slice(0, 2), ['LORAZEPAM', 'Farmaco di prova']);
+    assert.equal(sent.at(-1), 'Dose in milligrammi o microgrammi.');
+    assert.ok(sent.join(', ').length <= PROMPT_CHARACTERS);
+    assert.ok(words.includes('Alprazolam'));
+    assert.ok(words.every(term => !term.includes('grammi')));
+    assert.deepEqual(drugSuggestions('Miligrammi e microgrami.', words), []);
+});
+
+test('punti da rivedere e inizio delle frasi restano riferiti al testo esatto anche dopo una correzione', () => {
+    const text = 'Medico: Pressione 120 su 80.\nPaziente: Non prendo 75 mg, ma 75 μg. Nega allergie. Saturazione 97%.';
+    const lines = [{ text: 'Pressione 120 su 80.', startMs: 0 }, { text: text.slice(text.indexOf('Non')), startMs: 4240 }];
+    const cues = reviewCues(text, lines);
+    assert.deepEqual(cues.map(cue => cue.seconds), [0, 4.24]);
+    const checks = reviewChecks(text);
+    assert.deepEqual(checks.map(x => x.value), ['120 su 80', 'Non', '75 mg', '75 μg', 'Nega', '97%']);
+    for (const { start, end, value } of checks) assert.equal(text.slice(start, end), value);
+    assert.deepEqual(reviewChecks('mai 1,25 mg o 2,5 miligrammi, 25 mcg e 10 µg. Nessuna nuova terapia.').map(x => x.value),
+        ['mai', '1,25 mg', '2,5 miligrammi', '25 mcg', '10 µg', 'Nessuna']);
+    const after = text.replace('120', 'centoventi');
+    const moved = rebaseSuggestions(text, after, cues);
+    assert.equal(moved.length, 1);
+    for (const cue of moved) assert.equal(after.slice(cue.start, cue.end), cue.original);
 });
