@@ -317,8 +317,8 @@ dati nel restore. Conservare i backup come gli altri dati sensibili.
 ### `therapies`: terapie farmacologiche
 
 - Cifrate: `motivation`, `deletion_reason`
-- In chiaro: `id`, `patient_id`, `source_entry_id`, `drug_name`, `dosage`, `status`, `start_date`, `end_date`, `created_at`, `active_principle`, `diagnosis_code`, `diagnosis_name`, `version`, `updated_at`, `deleted_at`, `aic`, `atc`
-- Leggibile senza chiave: farmaco, dosaggio, principio attivo, codice e nome della diagnosi, AIC, ATC, stato e date.
+- In chiaro: `id`, `patient_id`, `source_entry_id`, `drug_name`, `dosage`, `status`, `start_date`, `reported_on`, `report_source`, `end_date`, `created_at`, `active_principle`, `diagnosis_code`, `diagnosis_name`, `version`, `updated_at`, `deleted_at`, `aic`, `atc`
+- Leggibile senza chiave: farmaco, dosaggio, principio attivo, codice e nome della diagnosi, AIC, ATC, stato, date e fonte del riscontro.
 
 ### `users`: account locale e involucro della chiave
 
