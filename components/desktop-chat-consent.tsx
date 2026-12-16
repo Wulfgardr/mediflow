@@ -5,31 +5,34 @@ import Link from 'next/link';
 import { z } from 'zod';
 import { Button } from './ui/button';
 import { db, type Patient } from '@/lib/db';
+import { clinicalDayNumberInRome } from '@/lib/clinical-date';
+import { isValidItalianTaxCode } from '@/lib/patient-identity';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import { alias, clinicalProjection, CONFIRMATION_MS, DESKTOP_CHANNELS, DESKTOP_SECTIONS, operation, recipient, visitSegment } from '@/packages/aip/src/desktop-chat-channel';
 import { describeFact, describeDay } from '@/lib/desktop-chat/fact-label';
 import styles from './desktop-chat-consent.module.css';
 
 const inspection = z.strictObject({ operation, recipient, segments: z.array(visitSegment).max(32) });
+const resultsPage = z.int().min(1).max(1001);
+const notification = z.enum(['read', 'deposited']);
 const packet = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u), recipient, operation, requestId: alias });
-type Choice = z.infer<typeof inspection>;
-type Step = { phase: 'enter' | 'closed' | 'loading' | 'deposited' }
-    | { phase: 'choose'; info: Choice }
+type Step = { phase: 'enter' | 'closed' | 'loading' | 'read_closed' | 'deposited' }
+    | { phase: 'choose'; info: z.infer<typeof inspection> }
     | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection>; seconds: number }
     | { phase: 'read'; app: string }
     | { phase: 'delivery'; code: string; app: string };
-const messages: Partial<Record<Step['phase'], string>> = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
-    confirming: 'Autorizzazione in corso…', deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
+const onClose: Partial<Record<Step['phase'], Step>> = { read: { phase: 'read_closed' }, deposited: { phase: 'deposited' } };
+const messages: Partial<Record<Step['phase'], string>> = { loading: 'Preparo l’anteprima…', confirming: 'Autorizzazione in corso…',
+    closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', read_closed: 'Hai già inviato i dati. Leggi la risposta nella chat.',
+    deposited: 'Proposta ricevuta in «Da decidere». La scheda è invariata.' };
 
 async function* frames(response: Response): AsyncGenerator<unknown> {
     if (!response.ok || !response.body) throw new Error();
     const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader();
     let buffer = '';
     try {
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) return;
-            buffer += value;
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+            buffer += chunk.value;
             if (buffer.length > 100_000) throw new Error();
             const lines = buffer.split('\n');
             buffer = lines.pop()!;
@@ -72,7 +75,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         live.current = null;
         confirmed.current = false;
         owner?.abort();
-        setStep(current => closed && current.phase === 'deposited' ? current : { phase: closed ? 'closed' : 'enter' });
+        setStep(current => closed ? onClose[current.phase] ?? { phase: 'closed' } : { phase: 'enter' });
         setApproved([]); setDoc(''); setPage(1); setCode(value.trim());
     }
     async function prepare() {
@@ -91,21 +94,17 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 if (!inspect.ok) throw new Error();
                 info = inspection.parse(await inspect.json());
                 signal.throwIfAborted();
-                if (['document', 'reviewed_visit', 'recorded_visit'].includes(info.operation)) {
-                    setStep({ phase: 'choose', info }); return;
-                }
+                if (['document', 'reviewed_visit', 'recorded_visit'].includes(info.operation)) return setStep({ phase: 'choose', info });
             }
             const epoch = await fetch('/api/patient-profile/selection-epoch', { signal, cache: 'no-store',
                 headers: { 'x-mediflow-archive-generation': clientArchiveGeneration() } });
             if (!epoch.ok) throw new Error();
             const { selectionEpoch } = await epoch.json();
-            const diagnoses = ['history', 'diagnoses'].includes(info.operation) && Array.isArray(patient.diagnoses) ? patient.diagnoses.map(d => ({
-                code: d.system === 'ICD-11' ? d.code : '', day: d.date ? Math.floor(new Date(d.date).getTime() / 86400000) : null,
-            })) : null;
-            const response = await post({ action: 'preview', expectedEpoch: selectionEpoch, source: {
+            const diagnoses = ['history', 'diagnoses'].includes(info.operation) && Array.isArray(patient.diagnoses)
+                ? patient.diagnoses.map(d => ({ code: d.system === 'ICD-11' ? d.code : '', day: clinicalDayNumberInRome(d.date) })) : null;
+            const stream = frames(await post({ action: 'preview', expectedEpoch: selectionEpoch, source: {
                 patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: choice ? 0 : page - 1, documentId: doc || null,
-            } }, signal);
-            const stream = frames(response);
+            } }, signal));
             const preview = packet.parse((await stream.next()).value);
             const shown = clinicalProjection.parse(JSON.parse(preview.json));
             if (preview.requestId !== code || preview.operation !== info.operation || shown.operation !== info.operation
@@ -122,10 +121,9 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             };
             tick();
             signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
-            for await (const phase of stream) {
+            for await (const message of stream) {
                 signal.throwIfAborted();
-                if (phase !== 'read' && phase !== 'deposited') throw new Error();
-                setStep({ phase, app: DESKTOP_CHANNELS[preview.recipient.host].label });
+                setStep({ phase: notification.parse(message), app: DESKTOP_CHANNELS[preview.recipient.host].label });
             }
         } catch {}
         close();
@@ -146,13 +144,15 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
     const invalid = !alias.safeParse(code).success;
     const review = 'preview' in step ? step : null;
     const info = review?.preview ?? choice;
+    const canDeposit = (patient.identifierType ?? 'cf') === 'cf' && isValidItalianTaxCode(patient.taxCode);
     const disabled = invalid || (choice ? choice.operation === 'document' ? !doc : !approved.length
-        : !Number.isInteger(page) || page < 1 || page > 1001);
+        : !resultsPage.safeParse(page).success);
     return <div ref={lifetime} className={styles.consent}>
         {info && <strong ref={paged ? null : showChatStep} tabIndex={-1} key={choice ? 'choose' : 'preview'}>
             {DESKTOP_SECTIONS[info.operation]} per {DESKTOP_CHANNELS[info.recipient.host].label}
         </strong>}
-        {['enter', 'closed', 'choose'].includes(step.phase) && <>
+        {!canDeposit && <p>Senza un codice fiscale valido in scheda, le proposte non arrivano in «Da decidere».</p>}
+        {['enter', 'closed', 'read_closed', 'choose'].includes(step.phase) && <>
             {step.phase === 'enter' && <p>Chiedi alla chat {paged ? '«Mostrami le terapie con MediFlow». Scegli il paziente solo qui.' : '«Apri la visita registrata con MediFlow».'}</p>}
             <label>Codice mostrato nella chat<input className="mf-input" value={code} autoComplete="off" spellCheck={false}
                 onKeyDown={event => {
@@ -192,7 +192,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
         <div role="status" tabIndex={-1} ref={!paged && step.phase === 'delivery' ? showChatStep : null}>
             {step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
             <code ref={delivery}>{step.code}</code></> : step.phase === 'read'
-                ? <>{step.app} ha ricevuto i dati. Lascia aperta la scheda per ricevere la proposta.</> : messages[step.phase]}</div>
+                ? <>{step.app} ha ricevuto i dati. {canDeposit ? 'Lascia aperta la scheda per ricevere la proposta.' : 'Leggi la risposta nella chat.'}</> : messages[step.phase]}</div>
         {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Rivedi la proposta</Link>}
         {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
             if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
