@@ -85,3 +85,12 @@ accesso per agenti (ADR 0068, emendamento ottobre 2026). Questa scelta riguarda
 il processo da avviare. La root web conserva una sola shell ufficiale, senza
 profili estetici concorrenti. Il riferimento storico al precedente file di
 avvio non identifica più l'ingresso utente corrente.
+
+## Emendamento 2026-12: ritiro dell'alias di review
+
+Il 16 dicembre 2026 `/mockups/kree8` è stato rimosso, come previsto sopra.
+Il cockpit ha una sola modalità, quella live: non ha più la prop `surface`
+né i dati sintetici della review. Le aree sintetiche (revisione, handoff,
+governance e quadro paziente di prova) sono state eliminate. Restano le aree
+live di revisione documentale, handoff SISS e stato operativo.
+`docs/capability-mapping/mockup-boundary.v1.json` resta come evidenza storica.

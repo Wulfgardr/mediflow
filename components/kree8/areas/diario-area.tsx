@@ -14,6 +14,7 @@ import {
 
 import { ViewState } from '@/components/ui/view-state';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
+import PrivacyBlur from '@/components/privacy-blur';
 import type { AreaId, Kree8DiaryClientState, Kree8DiaryEntry } from '../cockpit-shared';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import diaryStyles from './diario-area.module.css';
@@ -82,7 +83,7 @@ function DiarioArea({
         <h2 id="diario-timeline-title" className={surface.zoneTitle}>Voci recenti</h2>
 
         {isLoading && <ViewState state="loading" title="Caricamento diario clinico."
-          detail={hasSnapshot ? 'Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.' : undefined} />}
+          {...(hasSnapshot && { detail: 'Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.' })} />}
         {diaryState.status === 'error' && <ViewState state="error" title="Diario clinico non disponibile."
           detail={[hasSnapshot ? 'Impossibile aggiornare il diario. Sono mostrate le ultime voci lette.' : '',
             diaryState.patientsUnavailable ? 'Impossibile aggiornare i dati dei pazienti per il diario.' : ''].filter(Boolean).join(' ') || undefined}
@@ -128,22 +129,26 @@ function DiarioArea({
                       </span>
                       <div className={diaryStyles.titleGroup}>
                         <span className={ENTRY_STATE_PILL[presentation.state]}>{presentation.stateLabel}</span>
-                        <h4 id={titleId} className={diaryStyles.entryTitle}>{entry.title}</h4>
+                        <h4 id={titleId} className={diaryStyles.entryTitle}>
+                          <Link href={`${entry.patientHref}/modules?voce=${encodeURIComponent(entry.id)}`} className={diaryStyles.entryLink}>
+                            <PrivacyBlur>{entry.title}</PrivacyBlur>
+                          </Link>
+                        </h4>
                       </div>
 
-                      <p id={descriptionId} className={diaryStyles.preview}>{entry.preview}</p>
+                      <p id={descriptionId} className={diaryStyles.preview}><PrivacyBlur>{entry.preview}</PrivacyBlur></p>
 
                       <div className={diaryStyles.provenance} data-lume-entry-part="provenance">
                         <span>Fonte: {presentation.source}</span>
-                        {presentation.author ? <span>Autore: {presentation.author}</span> : null}
+                        {presentation.author ? <span>Autore: <PrivacyBlur>{presentation.author}</PrivacyBlur></span> : null}
                         <span>{entry.typeLabel}</span>
                         {presentation.registration ? <InkState state="dry">{presentation.registration}</InkState> : null}
                       </div>
 
                       <div className={diaryStyles.entryFooter}>
                         <span className={diaryStyles.patientIdentity}>
-                          <strong>{entry.patientName}</strong>
-                          <span className="lume-code">{entry.patientCode}</span>
+                          <strong><PrivacyBlur>{entry.patientName}</PrivacyBlur></strong>
+                          <span className="lume-code"><PrivacyBlur>{entry.patientCode}</PrivacyBlur></span>
                         </span>
                         {entry.attachmentCount > 0 ? (
                           <span className={diaryStyles.attachmentCount}>
@@ -177,8 +182,10 @@ function DiarioArea({
               </div>
             ))}
           </div>
-        ) : diaryState.status === 'ready' ? <ViewState state="empty"
-          title={query.trim() || entryType !== 'Tutte' ? 'Nessuna voce clinica con questo filtro.' : 'Nessuna voce clinica nel diario locale.'} /> : null}
+        ) : diaryState.status === 'ready' ? (query.trim() || entryType !== 'Tutte'
+          ? <ViewState state="empty" title="Nessun risultato nelle voci recenti."
+            detail={diaryState.entries.length >= 50 ? 'La ricerca copre le 50 voci più recenti. Per le altre apri la scheda del paziente.' : undefined} />
+          : <ViewState state="empty" title="Nessuna voce clinica nel diario locale." />) : null}
       </section>
     </div>
   );

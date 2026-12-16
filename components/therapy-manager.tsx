@@ -10,7 +10,7 @@ import { ViewState } from '@/components/ui/view-state';
 import { formatCountLabel } from '@/lib/format-count';
 import styles from './clinical-register.module.css';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createTherapyDeleteRecovery, type DeleteRecovery } from '@/lib/therapy-delete-recovery';
 import type { useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { ApiConflictError, db, Therapy } from '@/lib/db';
@@ -192,11 +192,29 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
 
     const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<TherapyFormValues>({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        resolver: zodResolver(therapySchema) as any
+        resolver: zodResolver(therapySchema) as any,
     });
 
+    const invalidateDrugSelection = () => {
+        setValue('drugName', '');
+        setValue('aic', '');
+        setValue('atc', '');
+        setValue('activePrinciple', '');
+    };
+
+    const focusFirstInvalidField = (fieldErrors: Partial<Record<keyof TherapyFormValues, unknown>>) => {
+        if (fieldErrors.drugName) document.getElementById(`therapy-drug-${patientId}`)?.focus();
+    };
+
+    const submitWithKeyboard = (event: KeyboardEvent<HTMLFormElement>) => {
+        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || isSaving) return;
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+    };
+
     useLayoutEffect(() => {
-        if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([readonly]):not(:disabled)')?.focus();
+        if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([type="checkbox"]):not([readonly]):not(:disabled)')?.focus();
     }, [isAdding, editingId]);
 
     const awaitingReview = useWatch({ control, name: 'status' }) === 'unverified';
@@ -417,7 +435,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         ...(suspendedTherapies.length ? [formatCountLabel(suspendedTherapies.length, 'sospesa', 'sospese')] : []),
         ...(endedTherapies.length ? [formatCountLabel(endedTherapies.length, 'conclusa', 'concluse')] : []),
     ].join(' · ');
-    const newButton = <Button variant="text" onClick={startAdding}
+    const newButton = <Button variant="text" onClick={startAdding} id="nuova-terapia" data-therapy-new="true"
+        data-tooltip="Aggiungi una nuova terapia farmacologica" data-tooltip-shortcut="T"
         disabled={isAdding || actionsDisabled}>Nuova terapia</Button>;
 
     const content = (
@@ -491,36 +510,14 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                             onClick={cancelEditing}
                             disabled={isSaving || isReading}
                             aria-label="Chiudi scheda terapia"
+                            data-tooltip="Chiudi il modulo terapia"
                             className="mf-button-icon"
                         >
                             <X className="w-4 h-4" />
                         </button>
                     </div>
 
-                    <div className="mb-4">
-                        <label className="mf-choice-target cursor-pointer items-center gap-2 text-sm text-[color:var(--lume-ink)]">
-                            <input
-                                type="checkbox"
-                                disabled={isSaving}
-                                checked={isGalenic}
-                                onChange={(e) => {
-                                    const next = e.target.checked;
-                                    setIsGalenic(next);
-                                    if (next) {
-
-                                        setValue('aic', '');
-
-                                        setValue('atc', '');
-                                    }
-                                }}
-                                className="h-4 w-4 rounded border-[color:color-mix(in_srgb,var(--lume-ink)_22%,transparent)] text-[color:var(--lume-ink)] focus:ring-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)]"
-                            />
-                            <Beaker className="w-4 h-4" />
-                            Farmaco manuale o galenico
-                        </label>
-                    </div>
-
-                    <form ref={formRef} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                    <form ref={formRef} onSubmit={handleSubmit(onSubmit, focusFirstInvalidField)} onKeyDown={submitWithKeyboard} className="space-y-4">
                         {draft?.patientId !== patientId && (
                             <p role="alert">Questa bozza appartiene a un altro paziente. Torna alla sua cartella prima di continuare.</p>
                         )}
@@ -532,7 +529,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 </label>
 
                                 {isGalenic ? (
-                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className="mf-input" placeholder="Es. preparazione magistrale..." />
+                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className="mf-input" placeholder="Es. preparazione magistrale..."
+                                        aria-invalid={errors.drugName ? true : undefined} aria-describedby={errors.drugName ? `therapy-drug-error-${patientId}` : undefined} />
                                 ) : (
                                     <div className="relative">
                                         <DrugAutocomplete
@@ -543,13 +541,17 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                                al mount) evitando di mostrare il farmaco della terapia precedente. */
                                             key={editingId ?? 'new'}
                                             onSelect={(drug: AifaDrug) => {
-                                                setValue('drugName', drug.name);
+                                                setValue('drugName', drug.name, { shouldValidate: !!errors.drugName });
 
                                                 setValue('aic', drug.aic);
 
                                                 setValue('atc', drug.atc || '');
                                                 setValue('activePrinciple', drug.activePrinciple);
+                                                if (!editingId) requestAnimationFrame(() => document.getElementById(`therapy-dosage-${patientId}`)?.focus());
                                             }}
+                                            onInvalidate={invalidateDrugSelection}
+                                            invalid={!!errors.drugName}
+                                            describedBy={errors.drugName ? `therapy-drug-error-${patientId}` : undefined}
                                             placeholder="Cerca per nome o principio attivo..."
                                             autoFocus
                                             defaultValue={editingDrugName || undefined}
@@ -559,16 +561,40 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                     </div>
                                 )}
 
-                                {errors.drugName && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.drugName.message}</p>}
+                                {errors.drugName && <p id={`therapy-drug-error-${patientId}`} className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{isGalenic ? errors.drugName.message : 'Scegli un farmaco dall’elenco oppure attiva Farmaco manuale o galenico.'}</p>}
+                                <div className="pt-1">
+                                    <label className="mf-choice-target cursor-pointer items-center gap-2 text-sm text-[color:var(--lume-ink)]">
+                                        <input
+                                            type="checkbox"
+                                            disabled={isSaving}
+                                            checked={isGalenic}
+                                            onChange={(e) => {
+                                                const next = e.target.checked;
+                                                setIsGalenic(next);
+                                                if (next) {
+                                                    setValue('aic', '');
+                                                    setValue('atc', '');
+                                                } else {
+                                                    invalidateDrugSelection();
+                                                    setEditingDrugName('');
+                                                }
+                                            }}
+                                            className="h-4 w-4 rounded border-[color:color-mix(in_srgb,var(--lume-ink)_22%,transparent)] text-[color:var(--lume-ink)] focus:ring-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)]"
+                                        />
+                                        <Beaker className="w-4 h-4" />
+                                        Farmaco manuale o galenico
+                                    </label>
+                                </div>
                             </div>
                             <div className="space-y-1">
                                 <label htmlFor={`therapy-principle-${patientId}`} className={fieldLabelClassName}>Principio attivo</label>
-                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className="mf-input read-only:bg-[color:var(--lume-surface-focal)]" placeholder="Es. Furosemide" readOnly={!isGalenic} />
+                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className="mf-input read-only:bg-[color:var(--lume-surface-focal)]" placeholder="Es. Furosemide" readOnly={!isGalenic} tabIndex={isGalenic ? 0 : -1} />
                             </div>
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-dosage-${patientId}`} className={fieldLabelClassName}>Posologia</label>
-                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className="mf-input" placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00" />
-                                {errors.dosage && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
+                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className="mf-input" placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00"
+                                    aria-invalid={errors.dosage ? true : undefined} aria-describedby={errors.dosage ? `therapy-dosage-error-${patientId}` : undefined} />
+                                {errors.dosage && <p id={`therapy-dosage-error-${patientId}`} className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
                             </div>
                             {!editingId && <label className={fieldLabelClassName}>Assunzione
                                 <select className="mf-input" {...register('status')}>
@@ -671,7 +697,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                         )}
                         <div className="flex justify-end pt-2 gap-3">
                             <button type="button" onClick={cancelEditing} disabled={isSaving || isReading} className={quietButtonClassName}>Annulla</button>
-                            <Button type="submit" disabled={isSaving || !!recovery || draft?.patientId !== patientId}>
+                            <Button type="submit" disabled={isSaving || !!recovery || draft?.patientId !== patientId}
+                                data-tooltip="Registra questa terapia in cartella" data-tooltip-shortcut="⌘↵">
                                 {isSaving ? 'Salvataggio...' : editingId ? 'Aggiorna terapia' : 'Salva terapia'}
                             </Button>
                         </div>

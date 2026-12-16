@@ -31,6 +31,7 @@ const section = async (id: string) => {
 const noComparison = async (target = page) => {
   await expect(target.locator('html')).not.toHaveAttribute('data-runtime-twin');
   await expect(target.getByTestId('runtime-twin-toolbar')).toHaveCount(0);
+  await expect(target.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
   await expect(target.getByRole('button', { name: 'Originale', exact: true })).toHaveCount(0);
   await expect(target.locator('body')).not.toContainText(/Runtime Twin|Prototipo 0\.8\.6/);
   await expect(target.locator('nextjs-error-overlay')).toHaveCount(0);
@@ -120,7 +121,7 @@ test('patient preview opens the correct record and all thirteen progressive sect
   await row1.click();
   await expect(row1).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/[?&]area=incarico/);
-  const preview1 = page.getByRole('complementary', { name: `Lente paziente: ${name(0)}`, exact: true });
+  const preview1 = page.getByRole('complementary', { name: `Anteprima paziente: ${name(0)}`, exact: true });
   await expect(preview1).toBeVisible();
   const open1 = preview1.getByRole('link', { name: 'Apri scheda paziente', exact: true });
   await expect(open1).toHaveAttribute('href', modules(0));
@@ -133,7 +134,7 @@ test('patient preview opens the correct record and all thirteen progressive sect
   await row2.click();
   await expect(row2).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/[?&]area=incarico/);
-  const preview2 = page.getByRole('complementary', { name: `Lente paziente: ${name(1)}`, exact: true });
+  const preview2 = page.getByRole('complementary', { name: `Anteprima paziente: ${name(1)}`, exact: true });
   await expect(preview2).toBeVisible();
   const open2 = preview2.getByRole('link', { name: 'Apri scheda paziente', exact: true });
   await expect(open2).toHaveAttribute('href', modules(1));
@@ -303,6 +304,8 @@ test('both layouts reload and reflow at desktop, phone, narrow and short viewpor
 test('unavailable preference storage is transient and ordinary lock clears open records', async () => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await openUnlockedDocument(page, '/settings/aspetto', pin);
+  await page.getByRole('radio', { name: 'Barra superiore', exact: true }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-twin-composition', 'stream');
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key: string, value: string) {

@@ -1,12 +1,10 @@
 'use client';
 
-/* ADR 0123: one official UI, two navigation arrangements. The isolated
-   comparison can still show Original without remounting clinical forms. */
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 export type TwinComposition = 'workbench' | 'stream';
 type PendingForm = boolean | 'voice';
-const DesignContext = createContext({ enabled: false, proposal: false, setProposal: (_value: boolean) => {}, composition: 'stream' as TwinComposition, setComposition: (_value: TwinComposition) => {}, pendingForms: false, pendingVoice: false, registerPending: (_id: string, _pending: PendingForm) => {}, registerDiscard: (_id: string, _discard: (() => Promise<void>) | null) => {}, discardPendingForms: async () => {} });
+const DesignContext = createContext({ enabled: false, composition: 'stream' as TwinComposition, setComposition: (_value: TwinComposition) => {}, pendingForms: false, pendingVoice: false, registerPending: (_id: string, _pending: PendingForm) => {}, registerDiscard: (_id: string, _discard: (() => Promise<void>) | null) => {}, discardPendingForms: async () => {} });
 // browser-local presentation preference only; no record identifiers.
 const COMPOSITION_KEY = 'mediflow.runtime-twin.composition';
 const COMPOSITION_EVENT = 'mediflow:twin-composition';
@@ -52,13 +50,7 @@ export function useRuntimeTwinPendingForm(pending: PendingForm, discard?: () => 
     }, [enabled, id, pending, registerDiscard, registerPending]);
 }
 
-export function RuntimeTwinDesignProvider({ comparisonEnabled = false, children }: { comparisonEnabled?: boolean; children: ReactNode }) {
-    const [comparisonProposal, setComparisonProposal] = useState(true);
-    // Original is a temporary comparison only; ordinary settings cannot select it.
-    const proposal = !comparisonEnabled || comparisonProposal;
-    const setProposal = useCallback((value: boolean) => {
-        if (comparisonEnabled) setComparisonProposal(value);
-    }, [comparisonEnabled]);
+export function RuntimeTwinDesignProvider({ children }: { children: ReactNode }) {
     const composition = useSyncExternalStore(subscribeComposition, readComposition, defaultComposition);
     const setComposition = useCallback((value: TwinComposition) => {
         try {
@@ -82,10 +74,9 @@ export function RuntimeTwinDesignProvider({ comparisonEnabled = false, children 
         });
     }, []);
     useEffect(() => {
-        document.documentElement.dataset.runtimeTwinDesign = proposal ? 'proposal' : 'original';
         document.documentElement.dataset.twinComposition = composition;
-    }, [proposal, composition]);
+    }, [composition]);
     // enabled denotes the shared presentation/unsaved-form boundary, never a capability.
     const pendingVoice = Array.from(pendingIds.values()).includes('voice');
-    return <DesignContext.Provider value={{ enabled: true, proposal, setProposal, composition, setComposition, pendingForms: pendingIds.size > 0, pendingVoice, registerPending, registerDiscard, discardPendingForms }}>{children}</DesignContext.Provider>;
+    return <DesignContext.Provider value={{ enabled: true, composition, setComposition, pendingForms: pendingIds.size > 0, pendingVoice, registerPending, registerDiscard, discardPendingForms }}>{children}</DesignContext.Provider>;
 }

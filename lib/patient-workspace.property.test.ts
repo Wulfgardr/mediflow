@@ -12,7 +12,7 @@ const numRuns = Number(process.env.MEDIFLOW_PROPERTY_NUM_RUNS ?? 100);
 test('property: identical times and titles retain distinct appointment identities', (context) => {
     context.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
     fc.assert(fc.property(
-        fc.uniqueArray(fc.uuid(), { minLength: 2, maxLength: 8 }),
+        fc.uniqueArray(fc.uuid(), { minLength: 2, maxLength: 20 }),
         fc.integer({ min: 2, max: 31 }),
         fc.constantFrom('Controllo', 'Visita sintetica'),
         (ids, day, title) => {
@@ -20,7 +20,7 @@ test('property: identical times and titles retain distinct appointment identitie
             const { rows } = mapCheckupsForKree8(ids.map((id, index) => ({
                 id, title, date, patientId: `synthetic-${index}`,
             })), []);
-            assert.deepEqual(rows.map((row) => row.id), ids.slice(0, 6));
+            assert.deepEqual(rows.map((row) => row.id), ids);
         },
     ), { seed, numRuns, interruptAfterTimeLimit: 5000 });
 });

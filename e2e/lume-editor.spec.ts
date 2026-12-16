@@ -264,18 +264,3 @@ test('review e handoff espongono fiducia ispezionabile e una primaria per caso',
     }
   }
 });
-
-test('alias di review conserva i layout dei moduli propri', async ({ page }) => {
-  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-  await openUnlockedDocument(page, '/mockups/kree8');
-
-  await page.getByRole('button', { name: 'Apri documenti', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /Referto cardiologico/ })).toBeVisible();
-  await expect(page.locator('[class*="docGrid"]')).toHaveCSS('display', 'grid');
-  await expect(page.locator('[class*="docPaper"]')).toHaveCSS('display', 'flex');
-
-  await page.getByRole('button', { name: 'SISS', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /Apri il portale con il paziente pronto/ })).toBeVisible();
-  await expect(page.locator('[class*="launcherGrid"]').first()).toHaveCSS('display', 'grid');
-  await expect(page.locator('div[class*="stageRow"]')).toHaveCSS('display', 'grid');
-});

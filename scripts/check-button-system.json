@@ -8,7 +8,6 @@
   "components/document-synthesis-fabric-review-card.tsx": 5,
   "components/document-viewer-canvas.tsx": 4,
   "components/document-viewer.tsx": 3,
-  "components/patient-entry-composer.tsx": 1,
   "components/patient-smart-import-fabric-preview-card.tsx": 4,
   "components/prosthetics-catalog-manager.tsx": 1,
   "components/prosthetics-source-documents.tsx": 2,

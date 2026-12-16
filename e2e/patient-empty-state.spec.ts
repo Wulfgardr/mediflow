@@ -15,7 +15,7 @@ for (const width of [1440, 1024, 768, 390]) for (const theme of ['light', 'dark'
     await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
     const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true });
     const list = page.getByTestId('lume-worklist');
-    const lens = page.getByRole('complementary', { name: /^Lente paziente/u });
+    const lens = page.getByRole('complementary', { name: /^Anteprima paziente/u });
     const frames: Record<string, unknown> = {};
     const capture = async (state: string) => {
       await page.evaluate(async () => { await document.fonts.ready; await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); });
@@ -43,7 +43,7 @@ for (const width of [1440, 1024, 768, 390]) for (const theme of ['light', 'dark'
       const empty = await capture('zero');
       expect.soft(empty).toEqual(initial);
       await expect.soft(page.getByText(/Nessun (risultato|paziente)/u).filter({ visible: true })).toHaveCount(1, { timeout: 1000 });
-      const message = page.getByRole('status').filter({ hasText: 'Nessun risultato per “AssenteHCUndici”. Modifica la ricerca o cambia ambito.' });
+      const message = page.getByRole('status').filter({ hasText: 'Nessun paziente per “AssenteHCUndici”.' });
       await expect.soft(message).toHaveCount(1, { timeout: 1000 });
       await expect.soft(lens).toHaveCount(0, { timeout: 1000 });
       await search.fill('Inventata A');
