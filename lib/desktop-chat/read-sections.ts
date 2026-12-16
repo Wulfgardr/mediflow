@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { admitsFact, fact, MAX_FACTS, type CatalogContains, type DesktopSelection, type ReleaseRequest, type VisitSegment } from './release-contract';
+import { clinicalDayNumberInRome } from '../clinical-date';
+import { admitsFact, fact, MAX_FACTS, relativeDay, type CatalogContains, type DesktopSelection, type ReleaseRequest, type VisitSegment } from './release-contract';
 
 export const webSource = z.strictObject({
     patientId: z.string().min(1).max(256), patientVersion: z.int().positive(),
@@ -10,26 +11,22 @@ export const webSource = z.strictObject({
     page: z.int().min(0).max(1000), documentId: z.string().min(1).max(256).nullable(),
 });
 export type WebSource = z.infer<typeof webSource>;
-type Fact = z.infer<typeof fact>;
-type Segment = { kind: 'patient_fact'; factId: string; reporters: []; subjectId: string; dayOffset: number; value: Fact }
+type Segment = { kind: 'patient_fact'; factId: string; reporters: []; subjectId: string; dayOffset: number; value: z.infer<typeof fact> }
     | { kind: 'unrepresented' };
-type Operation = ReleaseRequest['operation'];
 
 export function readDesktopSection(db: Database.Database, selection: DesktopSelection, input: WebSource,
-    operation: Operation, catalog: CatalogContains, today: number,
+    operation: ReleaseRequest['operation'], catalog: CatalogContains, today: number,
     visit?: { sourceId: string; segments: VisitSegment[]; recording?: { ref: string; unrepresented: boolean } }) {
     const patient = db.prepare('SELECT version FROM patients WHERE id=? AND deleted_at IS NULL AND NOT is_archived').get(selection.patientId) as { version: number } | undefined;
     if (input.patientId !== selection.patientId || patient?.version !== input.patientVersion) throw new Error('source_unavailable');
-    const pageSize = MAX_FACTS - 1;
     const segments: Segment[] = [];
     const versions: unknown[] = [patient.version, input.page, operation, input.documentId];
     let partial = false;
     function append(id: string, day: number | null, value: unknown) {
         const parsed = fact.safeParse(value);
-        if (!parsed.success || !admitsFact(parsed.data, operation, catalog) || day === null
-            || day - today < -3650 || day - today > 365) { partial = true; return; }
-        segments.push({ kind: 'patient_fact', subjectId: input.patientId, factId: id, reporters: [],
-            dayOffset: day - today, value: parsed.data });
+        const offset = relativeDay.safeParse(day === null ? null : day - today);
+        if (!parsed.success || !offset.success || !admitsFact(parsed.data, operation, catalog)) { partial = true; return; }
+        segments.push({ kind: 'patient_fact', subjectId: input.patientId, factId: id, reporters: [], dayOffset: offset.data, value: parsed.data });
     }
     const visitSource = operation === 'reviewed_visit' || operation === 'recorded_visit';
     const sourceId = operation === 'document' ? input.documentId : visitSource ? visit?.sourceId : operation;
@@ -60,16 +57,15 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
         };
         const sections = operation === 'history' ? ['diagnoses', 'therapies', 'checkups', 'measurements'] as const : [operation] as const;
         partial = operation === 'history' || (operation === 'diagnoses' && input.diagnoses === null);
-        let skip = input.page * pageSize;
-        let remaining = pageSize;
+        let remaining = MAX_FACTS - 1;
+        let skip = input.page * remaining;
         for (const section of sections) {
             if (section === 'diagnoses') {
-                const start = skip;
-                const page = diagnoses.slice(start, start + remaining);
-                page.forEach((dx, index) => append('dx-' + (start + index), dx.day, { kind: 'diagnosis', icd11: dx.code, status: 'present' }));
+                const page = diagnoses.slice(skip, skip + remaining);
+                page.forEach((dx, index) => append('dx-' + (skip + index), dx.day, { kind: 'diagnosis', icd11: dx.code, status: 'present' }));
+                if (diagnoses.length > skip + page.length) partial = true;
                 remaining -= page.length;
                 skip = Math.max(0, skip - diagnoses.length);
-                if (diagnoses.length > start + page.length) partial = true;
                 continue;
             }
             const query = queries[section] + ' WHERE patient_id=? AND deleted_at IS NULL';
@@ -78,7 +74,7 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
                 if (skip >= count) { skip -= count; continue; }
             }
             const rows = db.prepare(query + ' ORDER BY at DESC,id LIMIT ? OFFSET ?').all(input.patientId, remaining + 1, skip) as {
-                id: string; version: number; at: number; code_system: string; unit_system: string; code: string;
+                id: string; version: number; at: number | null; code_system: string; unit_system: string; code: string;
                 unit_code: string; value: string; atc: string; status: string; dosage: string }[];
             skip = 0;
             const page = rows.slice(0, remaining);
@@ -87,7 +83,7 @@ export function readDesktopSection(db: Database.Database, selection: DesktopSele
             for (const row of page) {
                 const factId = section + '-' + row.id;
                 versions.push([factId, row.version]);
-                const day = Math.floor(row.at / 86400);
+                const day = clinicalDayNumberInRome(row.at === null ? null : row.at * 1000);
                 if (section === 'measurements') {
                     if (row.code_system !== 'LOINC' || row.unit_system !== 'UCUM' || !/^\d+(?:[.,]\d{1,3})?$/u.test(row.value)) { partial = true; continue; }
                     append(factId, day, { kind: 'measurement', loinc: row.code, value: Number(row.value.replace(',', '.')), unit: row.unit_code });
