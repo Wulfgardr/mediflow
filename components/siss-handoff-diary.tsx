@@ -1,5 +1,6 @@
 'use client';
 
+import { SISS_ACTION_LIST, getSissActionDescriptor } from '@/lib/siss-catalog';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, captureSissHandoffWritePrecondition, resolveSissHandoffDraftPrecondition, type SissHandoffWritePrecondition, type SissHandoffEvent, type SissHandoffOutcome } from '@/lib/db';
@@ -30,13 +31,7 @@ type FormState = {
     notes: string;
 };
 
-const MODULE_OPTIONS = [
-    { action: 'registry.lookup', label: 'Anagrafe' },
-    { action: 'fse.lookup', label: 'FSE' },
-    { action: 'prescription.create', label: 'Prescrittivo Regionale (PRREG)' },
-    { action: 'prosthetics.open', label: 'Protesica-RL' },
-    { action: 'menu.open', label: 'Menu SISS' },
-];
+const MODULE_OPTIONS = SISS_ACTION_LIST;
 
 const OUTCOME_OPTIONS: Array<{ value: SissHandoffOutcome; label: string }> = [
     { value: 'started', label: 'Avviato' },
@@ -49,8 +44,8 @@ const PENDING_SHOWN = 3;
 
 function emptyForm(): FormState {
     return {
-        action: 'registry.lookup',
-        moduleLabel: 'Anagrafe',
+        action: 'prescription.create',
+        moduleLabel: getSissActionDescriptor('prescription.create').label,
         reason: '',
         outcome: 'completed',
         nextAction: '',

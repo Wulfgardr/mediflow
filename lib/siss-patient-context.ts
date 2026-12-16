@@ -1,5 +1,6 @@
 import type { PatientIdentifierType } from './patient-identity';
 import type { SissTransport } from './siss-adapter';
+import { getSissActionDescriptor } from './siss-catalog';
 import {
     normalizeSissPatientTaxCode,
     requiresSissPatientFiscalCode,
@@ -28,39 +29,6 @@ export class SissPatientContextError extends Error {
     }
 }
 
-function describeSissAction(action: SissPatientContextAction): {
-    title: string;
-    message: string;
-} {
-    switch (action) {
-        case 'menu.open':
-            return {
-                title: 'Menu SISS',
-                message: 'Menu SISS pronto dalla sessione browser attiva.',
-            };
-        case 'prescription.create':
-            return {
-                title: 'Prescrittivo Regionale (PRREG)',
-                message: 'Webapp ufficiale del Prescrittivo Regionale (PRREG) pronta. Il codice fiscale verra copiato in locale prima dell\'apertura della sessione SISS.',
-            };
-        case 'prosthetics.open':
-            return {
-                title: 'Protesica-RL',
-                message: 'Modulo Protesica-RL pronto. Il codice fiscale verra copiato in locale prima dell\'apertura della sessione regionale.',
-            };
-        case 'fse.lookup':
-            return {
-                title: 'FSE',
-                message: 'Flusso FSE pronto. Il codice fiscale verra copiato in locale prima dell\'apertura del portale.',
-            };
-        case 'registry.lookup':
-            return {
-                title: 'Anagrafe',
-                message: 'Flusso anagrafe SISS pronto. Il codice fiscale verra copiato in locale prima dell\'apertura del portale.',
-            };
-    }
-}
-
 export async function createSissPatientContextHandoff(
     input: {
         patientId: string;
@@ -79,30 +47,29 @@ export async function createSissPatientContextHandoff(
         });
     }
 
-    if (input.action === 'menu.open') {
+    const actionDescriptor = getSissActionDescriptor(input.action);
+    if (!requiresSissPatientFiscalCode(input.action)) {
         const { createSissCorrelationId, SISS_PORTAL_URLS } = await import('./siss-adapter');
-        const actionDescriptor = describeSissAction(input.action);
         return {
             status: 'handoff',
             action: input.action,
-            title: actionDescriptor.title,
+            title: actionDescriptor.label,
             mode: 'portal-handoff',
-            handoffUrl: SISS_PORTAL_URLS['menu.open'],
+            handoffUrl: SISS_PORTAL_URLS[input.action],
             clipboardText: null,
             correlationId: createSissCorrelationId(),
-            message: actionDescriptor.message,
+            message: actionDescriptor.handoffMessage,
         };
     }
 
     const fiscalCode = normalizeSissPatientTaxCode(input.patientTaxCode, input.identifierType);
-    if (requiresSissPatientFiscalCode(input.action) && !fiscalCode) {
+    if (!fiscalCode) {
         throw new SissPatientContextError('Per preparare SISS serve un codice fiscale, STP o ENI nel profilo paziente.', {
             code: 'SISS_PATIENT_NOT_READY',
             status: 400,
         });
     }
 
-    const actionDescriptor = describeSissAction(input.action);
     let sissAdapterModule: typeof import('./siss-adapter') | null = null;
 
     try {
@@ -110,7 +77,7 @@ export async function createSissPatientContextHandoff(
         const result = await sissAdapterModule.executeSissAdapterRequest(
             {
                 action: input.action,
-                fiscalCode: fiscalCode!,
+                fiscalCode,
             },
             {
                 transport: deps.transport ?? sissAdapterModule.createSissPortalHandoffTransport(),
@@ -129,12 +96,12 @@ export async function createSissPatientContextHandoff(
         return {
             status: 'handoff',
             action: input.action,
-            title: actionDescriptor.title,
+            title: actionDescriptor.label,
             mode: result.mode,
             handoffUrl,
-            clipboardText: fiscalCode!,
+            clipboardText: fiscalCode,
             correlationId: result.correlationId,
-            message: actionDescriptor.message,
+            message: actionDescriptor.handoffMessage,
         };
     } catch (error) {
         if (error instanceof SissPatientContextError) {

@@ -1,5 +1,7 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
+
 /* WUL-678: one clinical proposal area, folded without unmounting controllers. */
 import { Disclosure } from '@/components/disclosure';
 import AIPatientInsight from '@/components/ai-patient-insight';
@@ -50,7 +52,7 @@ export function PatientProposalsSummary({ hasInsightProposal, hasSmartImportProp
             </nav> : null}
         </> : null}
         {shown && generated && Number.isFinite(generated.getTime()) ? <p className={sheet.proposalReceipt}>
-            Generata <time dateTime={generated.toISOString()}>{generated.toDateString() === new Date().toDateString() ? 'oggi' : `il ${generated.toLocaleDateString('it-IT')}`} alle {generated.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</time> <span title={shown.receipt.model}>{venueLabels[shown.receipt.venue]}</span>.{shown.receipt.egress === 'none' ? ' Nessun dato inviato all’esterno.' : null}
+            Generata <time dateTime={generated.toISOString()}>{generated.toDateString() === new Date().toDateString() ? 'oggi' : `il ${generated.toLocaleDateString('it-IT')}`} alle {generated.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</time> <span {...tooltipProps(shown.receipt.model)}>{venueLabels[shown.receipt.venue]}</span>.{shown.receipt.egress === 'none' ? ' Nessun dato inviato all’esterno.' : null}
         </p> : null}
         <nav aria-label="Azioni sulle proposte" className={styles.links}>
             <a href="#patient-insight" aria-label="Apri il Quadro e le fonti" className="mf-button-secondary">Apri il Quadro</a>

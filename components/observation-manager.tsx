@@ -545,7 +545,7 @@ export default function ObservationManager({
                                 <div className={styles.trend}><Sparkline values={chartValues} /></div>
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
-                                    return <tr key={item.id}><td className={styles.muted}><time title={new Date(item.observedAt).toLocaleString('it-IT')}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
+                                    return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
                                         <td><strong className={flag ? styles.critical : undefined}>{item.value}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
                                         <td><PatientSheetMenu label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}
                                             trigger={props => <Button {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>

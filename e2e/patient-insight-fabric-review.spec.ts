@@ -189,7 +189,7 @@ test('Il riepilogo rende la sintesi, i dati mancanti e la ricevuta della propost
   await expect(island.getByRole('heading', { name: 'Dati mancanti' })).toBeVisible();
   await expect(island).toContainText(gap);
   await expect(island).toContainText('dal modello locale. Nessun dato inviato all’esterno.');
-  await expect(island.getByText('dal modello locale', { exact: true })).toHaveAttribute('title', MODEL);
+  await expect(island.getByText('dal modello locale', { exact: true })).toHaveAttribute('data-tooltip', MODEL);
   await island.getByRole('link', { name: 'Apri il Quadro e le fonti' }).click();
   await expect(page.getByTestId('patient-insight-review-proposal')).toContainText(MODEL);
 });

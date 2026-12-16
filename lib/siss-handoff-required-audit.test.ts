@@ -136,6 +136,19 @@ test('POST duplicate ID and absent/deleted patients have no effects', async () =
     }
 });
 
+test('POST labels known actions from the catalog and audits unknown ones as action:other', async () => {
+    const lastAuditMetadata = () => String(sql.prepare('SELECT redacted_metadata FROM audit_events ORDER BY rowid DESC LIMIT 1').pluck().get());
+    const moduleLabel = (id: string) => sql.prepare('SELECT module_label FROM siss_handoff_events WHERE id=?').pluck().get(id);
+    reset();
+    assert.equal((await invoke('POST', JSON.stringify({ id: 'known-action', patientId: 'synthetic-patient', action: 'sgdt.lookup' }))).status, 201);
+    assert.equal(moduleLabel('known-action'), 'SGDT Territorio');
+    assert.match(lastAuditMetadata(), /"action:sgdt\.lookup"/);
+    assert.equal((await invoke('POST', JSON.stringify({ id: 'legacy-action', patientId: 'synthetic-patient', action: 'gaia.legacy' }))).status, 201);
+    assert.equal(moduleLabel('legacy-action'), 'gaia.legacy');
+    assert.match(lastAuditMetadata(), /"action:other"/);
+    assert.doesNotMatch(lastAuditMetadata(), /gaia\.legacy/);
+});
+
 test('PUT/DELETE missing handoff have no effects', async () => {
     reset(); const before = snapshot();
     for (const method of ['PUT', 'DELETE'] as const) {

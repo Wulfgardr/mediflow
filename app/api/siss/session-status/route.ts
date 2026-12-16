@@ -1,15 +1,13 @@
-/* @Codex */
 import { logServerError } from '@/lib/server-error-log';
 import { NextResponse } from 'next/server';
-/* @Codex */
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
-/* @Codex */
 import { readSissSessionStatusFromAtlasHistory } from '@/lib/siss-session-observer';
+import { lombardyPackDenied, TERRITORIAL_PACK_DISABLED } from '@/lib/territorial-pack-production';
 
-/* @Codex */
 export async function GET() {
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
+    if (lombardyPackDenied()) return NextResponse.json(TERRITORIAL_PACK_DISABLED, { status: 403 });
 
     try {
         const status = readSissSessionStatusFromAtlasHistory();

@@ -55,7 +55,7 @@ test('Web creates, records testing, and removes a prosthetic prescription with o
     expect(attempts).toHaveLength(0);
     page.off('request', recordCreate);
 
-    await pane.getByText('Cerca un ausilio nel repertorio', { exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await pane.getByLabel('Codice, descrizione o codifica', { exact: true }).fill('DEMO-E2E');
     await pane.getByRole('button', { name: 'Cerca nel repertorio', exact: true }).click();
     await pane.getByRole('button', { name: 'Usa voce nella bozza', exact: true }).click();

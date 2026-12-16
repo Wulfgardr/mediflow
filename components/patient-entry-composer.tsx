@@ -1,5 +1,7 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
+
 import { patientDisplayName } from '@/lib/patient-identity';
 import { restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
@@ -803,7 +805,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                     <FileText className="h-4 w-4" />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-semibold text-[color:var(--lume-ink)]" title={file.name}>{file.name}</p>
+                                    <p className="truncate text-sm font-semibold text-[color:var(--lume-ink)]" {...tooltipProps(file.name)}>{file.name}</p>
                                     <p className="text-xs text-[color:var(--lume-ink-muted)]">{(file.size / 1024).toFixed(0)} KB</p>
                                 </div>
                                 <button
