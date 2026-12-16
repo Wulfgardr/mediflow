@@ -44,9 +44,13 @@ export async function createSyntheticAgentMandate(page: Page, credential: 'passp
     const claude = desktopChat === 'claude';
     const app = claude ? 'Claude Desktop' : 'Codex in ChatGPT';
     if (desktopChat) {
+        await page.getByRole('button', { name: claude ? 'Codex in ChatGPT' : 'Claude Desktop', exact: true }).click();
+        await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
+        await page.getByRole('checkbox', { name: /Autorizzo gli invii che confermerò a/u }).check();
         const button = page.getByRole('button', { name: app, exact: true });
         await button.click();
         await expect(button).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByLabel('PIN di conferma', { exact: true })).toHaveValue('');
         await expect(page.getByLabel('Fornitore', { exact: true })).toHaveCount(0);
     }
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);

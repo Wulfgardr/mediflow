@@ -86,6 +86,7 @@ export default function AgentSettingsPage() {
     const label = (key: ActionKey, idle: string, waiting: string) => pending === key ? waiting : idle;
     const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
     const desktop = desktopChannelFor(operations);
+    const port = desktop && typeof location !== 'undefined' && location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.port || '80' : null;
     const choose = (channel: DesktopRecipient | null) => {
         const target = desktopChannels.find(item => item.recipient === channel);
         setProvider(channel?.provider ?? 'openai');
@@ -397,7 +398,7 @@ export default function AgentSettingsPage() {
                 if (!response.ok) throw new Error('denied');
                 await refresh();
                 setEgress(false);
-                return desktop ? 'Mandato creato. Confronta il codice nelle richieste di abbinamento e approva solo quello della tua app.' : 'Mandato creato.';
+                return desktop ? `Mandato creato per ${desktop.label}. Per collegare l’app, apri «Collega ${desktop.label}.command» nel pacchetto.` : 'Mandato creato.';
             });
         }}>
             <h3 id="mandato-nuovo-title" className="[font:var(--type-record-island)]">Nuovo mandato</h3>
@@ -411,10 +412,16 @@ export default function AgentSettingsPage() {
                     })}
                 </div>
             </fieldset>
-            {desktop ? <div role="status" className="space-y-1">
-                <p>Apri la scheda e scegli «Collega questa chat». Controlla l’anteprima prima di autorizzare ogni invio.</p>
-                <p>La chat riceve solo i dati che confermi. Può preparare una nota e proporre terapie, diagnosi e controlli. Il file audio e il PDF restano sul Mac.</p>
-            </div> : null}
+            {desktop && <div role="status" className="space-y-2">
+                <p>La chat può preparare una nota e proporre terapie, diagnosi e controlli. Audio e PDF restano sul Mac.</p>
+                <ol className="list-decimal space-y-1 pl-5">
+                    <li>Scegli la durata, autorizza gli invii e crea il mandato con il PIN.</li>
+                    <li>{port ? <>Con l’estensione installata, apri <strong>Collega {desktop.label}.command</strong> nel pacchetto e inserisci la porta <strong>{port}</strong>.</>
+                        : 'Per abbinare la chat apri MediFlow sul Mac che ospita l’archivio.'}</li>
+                    <li>In <a href="#abbinamenti" className="underline">Richieste di abbinamento</a> aggiorna l’elenco. Approva solo se app e codice coincidono.</li>
+                </ol>
+                <p>Dalla scheda scegli «Collega questa chat» e controlla ogni anteprima. Quello che scrivi o detti nella chat arriva direttamente al fornitore.</p>
+            </div>}
             <label className="block">Durata in ore<input className={SETTINGS_INPUT_CLASS} type="number" min="1" max="24" required value={hours} onChange={event => setHours(event.target.value)} /></label>
             {desktop ? <label className="flex gap-2"><input type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />
                 Autorizzo gli invii che confermerò a {provider === 'openai' ? 'OpenAI' : 'Anthropic'} tramite {desktop.label}</label> : <>
@@ -438,7 +445,13 @@ export default function AgentSettingsPage() {
                     disabled={busy || !operations.length || !pinEntry.valid || Boolean(desktop && !egress)}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
             </div>
         </form>
-        <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
+        <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
+                <button type="button" className="mf-button-text" disabled={busy} onClick={() => { void run('pairings:refresh', reread, false); }}>
+                    {label('pairings:refresh', 'Aggiorna richieste', 'Aggiornamento…')}
+                </button>
+            </div>
             {pairings.length > 0 ? <p>Confronta il codice con quello mostrato dall’agente prima di approvare.</p>
                 : readAt > 0 && <p className="type-meta">Nessuna richiesta di abbinamento.</p>}
             <ActionOutcome outcome={outcome} section="pairings" />

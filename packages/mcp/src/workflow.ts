@@ -6,7 +6,7 @@ const steps = {
     preview: ['review_proposal', 'Rivedi la proposta. La scheda resta invariata.'],
     confirm: ['confirm_in_mediflow', 'Apri MediFlow per confermare o rifiutare la modifica.'],
     navigate: ['continue_in_mediflow', 'Scegli il paziente in MediFlow.'],
-    pending: ['approve_pairing', 'Confronta il codice in Impostazioni, Assistenti collegati. Approva solo la richiesta della tua app.'],
+    pending: ['approve_pairing', 'In Impostazioni → Assistenti collegati confronta il codice nelle richieste di abbinamento. Approva solo la richiesta della tua app.'],
     registered: ['retrieve_mandate', 'Sblocca MediFlow e ritira il mandato per questa sessione.'],
     approved: ['prepare_visit', 'Controlla la visita e prepara le proposte da depositare.'],
     awaiting_web_consent: ['authorize_preview', 'Incolla il codice nella scheda da Azioni, Collega questa chat. Controlla l’anteprima prima di autorizzare.'],

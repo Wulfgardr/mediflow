@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { desktopChannels } from '../packages/aip/src/desktop-chat-channel.ts';
 import { unzipSync, zipSync } from 'fflate';
 import { verifySourceRuntime } from './source-runtime.mjs';
 import { launcherSystemEnvironment } from './launcher-child-env.mjs';
@@ -71,6 +72,14 @@ export async function packageDesktopChat(destination, dataDir, { sourceRoot = ro
   const delivery = new Map([[mcpb, Buffer.from(zipSync(Object.fromEntries([...archive].sort(([left], [right]) => left < right ? -1 : 1)
     .map(([file, bytes]) => [file, [new Uint8Array(bytes), { level: 9, mtime: ARCHIVE_TIME, os: 3, attrs: 0o100644 * 65536 }]]))))],
     ...[...codex].map(([file, bytes]) => ['codex/' + file, bytes])]);
+  const guides = desktopChannels.map(({ label, recipient }) => {
+    const file = `Collega ${label}.command`;
+    delivery.set(file, Buffer.from(`#!/bin/sh
+cd -P "\${0%/*}" || exit 1
+exec "./codex/plugins/${name}/bin/${name}" abbina ${recipient.host}
+`));
+    return path.join(destination, file);
+  });
   const fingerprint = sha256(ledger);
   delivery.set(DELIVERY_LEDGER, json({ schemaVersion: 1, name, version, revision, fingerprint,
     files: Object.fromEntries([...delivery].sort(([left], [right]) => left < right ? -1 : 1).map(([file, bytes]) => [file, sha256(bytes)])) }));
@@ -78,9 +87,9 @@ export async function packageDesktopChat(destination, dataDir, { sourceRoot = ro
   for (const [file, bytes] of delivery) {
     const target = path.join(destination, file);
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(target, bytes, { flag: 'wx', mode: file.endsWith('/bin/' + name) ? 0o755 : 0o644 });
+    fs.writeFileSync(target, bytes, { flag: 'wx', mode: file.endsWith('/bin/' + name) || file.endsWith('.command') ? 0o755 : 0o644 });
   }
-  return { version, revision, fingerprint, mcpb: path.join(destination, mcpb), codexMarketplace: path.join(destination, 'codex'),
+  return { version, revision, fingerprint, guides, mcpb: path.join(destination, mcpb), codexMarketplace: path.join(destination, 'codex'),
     launcher: path.join(destination, 'codex/plugins', name, 'server/launch.mjs') };
 }
 

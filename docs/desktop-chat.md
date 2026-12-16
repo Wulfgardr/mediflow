@@ -21,14 +21,16 @@ Il pacchetto contiene il server, la carta e un registro con le impronte SHA-256 
    codex plugin add mediflow-desktop@mediflow-desktop-local
    ```
 
-4. Chiedi il collegamento per l’app che usi. Sostituisci `PORTA` con quella del Web locale. Per Codex in ChatGPT usa `chatgpt_codex_local` al posto di `claude_desktop`.
+4. In MediFlow apri **Impostazioni → Assistenti collegati → Nuovo mandato**. Scegli **Claude Desktop** o **Codex in ChatGPT**. Verifica fornitore e durata, autorizza gli invii che confermerai e crea il mandato con il PIN.
+5. Sul Mac dell’archivio apri **Collega Claude Desktop.command** o **Collega Codex in ChatGPT.command** nella cartella del pacchetto. Scrivi il numero di porta mostrato da MediFlow e premi Invio. Se hai già collegato la stessa app, la guida ti chiede se vuoi sostituire il collegamento. Lascia vuoto per annullare.
+6. In **Richieste di abbinamento** scegli **Aggiorna richieste**. Approva solo se app e codice coincidono con quelli della guida. Il codice di abbinamento resta sul Mac. Non copiarlo nella chat.
+7. Apri una nuova conversazione. Prima del collegamento e dopo una revoca, la chat vede soltanto **Apri in MediFlow**.
 
-   ```text
-   node /percorso/nuova-cartella/codex/plugins/mediflow-desktop/server/launch.mjs collega claude_desktop http://127.0.0.1:PORTA
-   ```
+Per chiedere l’abbinamento dal terminale puoi usare lo stesso pacchetto. Inserisci il numero di porta al posto di `PORTA`. Per Codex in ChatGPT sostituisci `claude_desktop` con `chatgpt_codex_local`.
 
-5. In **Impostazioni → Agenti** prepara il mandato per il fornitore scelto. Abilita la chat corrispondente, l’apertura della visita, il deposito delle note, le proposte di terapie, diagnosi e controlli e la chiusura della visita. Autorizza il passaggio al fornitore. Aggiorna le richieste, confronta il codice con quello del terminale ed approva il collegamento.
-6. Apri una nuova conversazione. Prima del collegamento, e dopo una revoca, la chat vede soltanto **Apri in MediFlow**.
+```text
+node /percorso/nuova-cartella/codex/plugins/mediflow-desktop/server/launch.mjs collega claude_desktop http://127.0.0.1:PORTA
+```
 
 Ogni app ha un solo collegamento. Un nuovo `collega` sostituisce il precedente. Le credenziali stanno in una directory privata della postazione, distinta per app e per impronta del pacchetto. Puoi indicarne un’altra con `MEDIFLOW_DESKTOP_CREDENTIALS`.
 
@@ -38,13 +40,13 @@ Per controllare ciò che è installato confronta versione, revisione ed impronta
 node scripts/package-desktop-chat.mjs verifica /percorso/dell-estensione-installata
 ```
 
-Se un file del pacchetto è cambiato, il server non parte.
+Se un file del pacchetto installato è cambiato, il server non parte.
 
 ## Aggiornare, revocare, rimuovere
 
 Per aggiornare crea un nuovo pacchetto da una nuova build ed installalo al posto del precedente. L’impronta cambia: il collegamento ed i consensi di prima non valgono più e va chiesto un nuovo collegamento. Il pacchetto installato non segue la cartella di sviluppo.
 
-Per revocare, in **Impostazioni → Agenti** revoca l’accesso dell’app. La chat torna alla sola navigazione. I dati già letti dalla conversazione restano presso il fornitore.
+Per revocare, in **Impostazioni → Assistenti collegati** revoca l’accesso dell’app. La chat torna alla sola navigazione. I dati già letti dalla conversazione restano presso il fornitore.
 
 Per rimuovere, disinstalla l’estensione o il plugin dall’app ed elimina le credenziali locali:
 
@@ -64,11 +66,11 @@ La carta riceve gli stessi dati autorizzati che riceve la chat e non contatta la
 
 ## Richiedere i dati e depositare una visita
 
-Chiedi in chat una sezione della scheda e copia il codice. In MediFlow scegli il paziente, apri **Azioni → Collega questa chat** ed incolla il codice. Per un documento seleziona anche l’allegato locale. La scheda mostra i fatti, i giorni relativi ad oggi, il destinatario ed i byte esatti da autorizzare. Hai 30 secondi per confermare. Porta il codice di consegna nella conversazione scelta e lascia la scheda aperta. Il codice serve per una sola lettura.
+Chiedi in chat una sezione della scheda. Copia il codice monouso della richiesta entro 60 secondi. In MediFlow scegli il paziente, apri **Azioni → Collega questa chat** ed incolla il codice. Per un documento seleziona anche l’allegato locale. La scheda mostra i fatti, i giorni relativi ad oggi, il destinatario ed i byte esatti da autorizzare. Hai 30 secondi per confermare. Porta il codice di consegna nella conversazione scelta e lascia la scheda aperta. Il codice serve per una sola lettura.
 
 La storia comprende diagnosi, terapie, controlli e misure rappresentabili. Una pagina considera fino a 99 elementi della fonte. Una proiezione parziale indica che ci sono altri elementi o che parte della fonte richiede lettura nel Web. Per i documenti la chat riceve un riferimento alla revisione scelta e l’indicazione di copertura parziale. Testo, immagini ed OCR restano nella scheda.
 
-Puoi raccogliere o correggere fatti codificati nella conversazione. Chiedi la revisione della visita e seleziona nel Web i singoli fatti che hai verificato per quel paziente. Telefonate, interruzioni, altre persone e digressioni hanno una categoria separata. Il medico può spostare i fatti ammessi tra anamnesi, reperti, valutazione e piano oppure scartarli. Per autorizzare valori nuovi o corretti richiedi una nuova anteprima nella stessa chat. Il ritorno dei riferimenti vale soltanto per la fonte e la revisione autorizzate.
+Puoi raccogliere o correggere fatti codificati nella conversazione. Chiedi la revisione della visita e seleziona nel Web i singoli fatti che hai verificato per quel paziente. Telefonate, interruzioni, altre persone e digressioni hanno una categoria separata. Puoi spostare i fatti ammessi tra anamnesi, reperti, valutazione e piano oppure scartarli. Per autorizzare valori nuovi o corretti richiedi una nuova anteprima nella stessa chat. Se cambi la registrazione o la revisione, richiedi una nuova anteprima.
 
 Per una visita registrata nella scheda, termina la registrazione, rivedi il testo e scegli **Prepara per la chat**. Nella chat chiedi la visita registrata e incolla il codice nel riquadro **Collega questa chat** sotto il testo. MediFlow ricava in locale i farmaci della scheda con dose e unità e le sei misure ammesse; se la dose è corretta a voce vale l’ultima pronunciata. Seleziona i fatti che hai verificato. Le frasi senza un fatto rappresentabile restano nella scheda e rendono parziale la copertura. Una correzione del testo ritira il rilascio. Il testo in diretta, l’audio e il testo rivisto non escono. **Porta nella nota** chiude la registrazione senza inviare nulla alla chat.
 

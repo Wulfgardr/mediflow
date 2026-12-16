@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { AGENT_OPERATIONS, MANDATE_OPERATIONS } from '../lib/agent-mandate-contract.ts';
+import * as mandateContract from '../lib/agent-mandate-contract.ts';
+import * as chatChannels from '../packages/aip/src/desktop-chat-channel.ts';
 import { formatMandateExpiry } from '../lib/mandate-expiry.ts';
 import { validatePinChangeInput } from '../lib/security/pin-change.ts';
 import * as settingsNavigation from '../lib/settings-navigation.ts';
@@ -48,7 +49,8 @@ test('Agenti mandate PIN blocks a pasted passphrase with the passphrase message,
     const mounted = mountContract('app/settings/agenti/page.tsx', 'default', {
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
-            '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/agent-mandate-contract': mandateContract,
+            '@/packages/aip/src/desktop-chat-channel': chatChannels,
             '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
@@ -100,7 +102,8 @@ test('Agenti initial settings load does not clear a PIN entered before the refre
     const mounted = mountContract('app/settings/agenti/page.tsx', 'default', {
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
-            '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/agent-mandate-contract': mandateContract,
+            '@/packages/aip/src/desktop-chat-channel': chatChannels,
             '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
@@ -133,13 +136,14 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
     const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
     const mounted = mountContract('app/settings/agenti/page.tsx', 'default', {
         states: {
-            0: [{ id: 'm1', provider: 'openai', operations: [...AGENT_OPERATIONS], revokedAt: null, expiresAt: Date.now() + 60_000 }],
+            0: [{ id: 'm1', provider: 'openai', operations: [...mandateContract.AGENT_OPERATIONS], revokedAt: null, expiresAt: Date.now() + 60_000 }],
             1: [{ id: 'p1', name: 'Client sintetico', code: 'ABCD1234', operations: ['visita.apri'] }],
             4: 'p1',
         },
         imports: {
             ...sharedPinImports(pinInput ?? undefined),
-            '@/lib/agent-mandate-contract': { AGENT_OPERATIONS, MANDATE_OPERATIONS },
+            '@/lib/agent-mandate-contract': mandateContract,
+            '@/packages/aip/src/desktop-chat-channel': chatChannels,
             '@/lib/mandate-expiry': { formatMandateExpiry },
             '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
             '@/lib/agent-mandate-client': { generateMandateKeys: async () => ({ publicKey: 'k', wrappedPrivateKey: 'w' }) },
