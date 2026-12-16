@@ -111,7 +111,7 @@ test('Worklist: observed read states and one primary action', async ({page,baseU
     await expect(lens.getByRole('link',{name:'Apri scheda paziente',exact:true})).toHaveAttribute('href','/patients/A/modules');
     await gallery('ready',worklist.locator('header').first());
     fixture.state.patients=[];await page.reload();await expect(count).toHaveText('0 risultati');
-    const empty=worklist.getByText('Nessun paziente nell’ambito selezionato.',{exact:true});await expect(empty).toBeVisible();await gallery('empty',empty);
+    const empty=worklist.getByText('Nessun paziente nell’elenco selezionato.',{exact:true});await expect(empty).toBeVisible();await gallery('empty',empty);
     fixture.state.patients=[fixture.known];await page.reload();await expect(page.getByTestId('lume-patient-row')).toHaveCount(1);
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
     await expect(page.getByTestId('lume-patient-row')).toHaveCount(0);

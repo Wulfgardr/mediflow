@@ -394,7 +394,7 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }
         const count = item.meta?.match(/^\d+/)?.[0];
         const label = patientTabLabels[item.href] ?? item.label;
         const metaTip = item.meta && item.meta.toLocaleLowerCase('it-IT') !== label.toLocaleLowerCase('it-IT') ? item.meta : undefined;
-        return <a key={item.href} href={item.href} {...tooltipProps(metaTip)} aria-current={active === item.href.slice(1) ? 'location' : undefined}>{label}{count && count !== '0' ? <span>{count}</span> : null}</a>;
+        return <a key={item.href} href={item.href} {...tooltipProps(metaTip)} aria-description={metaTip} aria-current={active === item.href.slice(1) ? 'location' : undefined}>{label}{count && count !== '0' ? <span>{count}</span> : null}</a>;
       })}
       <PatientSheetMenu label="Altre sezioni della cartella" className={styles.moreSections} navigationGrace
         trigger={props => <button {...props} aria-label="Altro" {...tooltipProps('Apri le altre sezioni della cartella')} aria-current={!props['aria-expanded'] && Boolean(activeSecondary) ? 'location' : undefined}><span>{activeSecondary ? `Altro · ${activeSecondary.label}` : 'Altro'}</span>{attentionCount && attentionCount !== '0' ? <small className={styles.attentionBadge}>{attentionCount}</small> : null}<ChevronDown size={14} aria-hidden /></button>}>

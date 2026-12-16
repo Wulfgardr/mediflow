@@ -194,7 +194,7 @@
   .workspace[data-patient-record='true'] .segment > a span { font: var(--type-record-meta); }
   .workspace[data-patient-record='true'] .moreSections > button { padding-inline: clamp(8px, .85vw, 12px); }
   .workspace[data-patient-record='true'] .moreSections .attentionBadge { padding: 0 6px; border-radius: 10px; background: var(--lume-record-critical-bg); color: var(--lume-record-critical); font: var(--type-record-meta); font-weight: 600; }
-  .workspace[data-patient-record='true'] .lastVisit { display: block; flex: 1 1 15rem; min-width: 15rem; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font: var(--type-record-meta); color: var(--record-hint); }
+  .workspace[data-patient-record='true'] .lastVisit { display: block; flex: 1 1 10rem; min-width: 9rem; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font: var(--type-record-meta); color: var(--record-hint); }
 }
 @media (max-width: 700px) {
   .segment { display: flex; flex-wrap: wrap; }
