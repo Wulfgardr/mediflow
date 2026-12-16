@@ -276,7 +276,7 @@ export function mount(view, host) {
       code.setAttribute('aria-label', 'Codice');
       code.addEventListener('focus', () => code.select());
       idle = view.setTimeout(() => close('Codice scaduto', 'Se non hai aperto l’anteprima, chiedi un nuovo codice nella chat.'), 60_000);
-      return show('Codice per MediFlow', 'Apri la scheda del paziente, scegli Azioni e poi Collega questa chat.', [
+      return show('Codice per MediFlow', 'Apri «Collega questa chat» sotto la trascrizione o dal menu Azioni della scheda.', [
         element('p', 'Incolla il codice nella scheda entro un minuto.', 'guide'), code, openMediFlow(),
         element('p', 'Controlla i dati e autorizza l’invio. Riporta qui il codice di consegna che vedrai in MediFlow.', 'meta'),
       ], false, 'code');

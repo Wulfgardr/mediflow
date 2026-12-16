@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { clinicalProjection, draftArguments, draftReceipt, proposalArguments, proposalReceipt, readArguments,
     startArguments, startReceipt, type DesktopCommand } from '../../aip/src/desktop-chat-channel.ts';
 import { LOCAL_UI_CONTENT, LOCAL_UI_RESULT, localUiArgumentsSchema } from './local-ui-contract.ts';
-import { workflow, type WorkflowStep } from './workflow.ts';
+import { desktopWorkflow, type DesktopStep } from './workflow.ts';
 
 export const privacyBoundary = 'Cerca il paziente in MediFlow. Il testo scritto o dettato in chat arriva al fornitore prima del filtro. Usa solo i fatti confermati dal medico. Un deposito attende sempre la decisione del medico in MediFlow.';
 export const unavailable = 'Operazione non disponibile. Verifica la richiesta nella scheda MediFlow.';
@@ -11,7 +11,7 @@ export type DesktopCall = DesktopCommand | { tool: 'catalog' } | { tool: 'naviga
 type Call = (command: DesktopCall, signal: AbortSignal) => Promise<unknown>;
 export type DesktopCard = { uri: string; mimeType: string; html: string; meta: Record<string, unknown> };
 
-const receipt = (text: string, state: WorkflowStep) => ({ ...workflow('desktop_chat', state), content: [{ type: 'text' as const, text }] });
+const receipt = (text: string, state: DesktopStep) => ({ ...desktopWorkflow(state), content: [{ type: 'text' as const, text }] });
 export const desktopFailure = () => ({ isError: true, ...receipt(unavailable, 'unavailable') });
 const projection = z.strictObject({ projection: z.string().max(65536) });
 const navigated = z.strictObject({ status: z.literal(LOCAL_UI_RESULT.status) });
@@ -34,7 +34,7 @@ export function createDesktopChatMcpServer(call: Call, authorized: boolean, card
         () => ({ contents: [{ uri: card.uri, mimeType: card.mimeType, text: card.html, _meta: card.meta }] }));
     server.registerTool('mediflow_richiedi', {
         title: 'Richiedi i dati della visita',
-        description: 'Scegli una sezione. Usa recorded_visit per una registrazione già rivista in MediFlow, senza inviare fatti. Usa reviewed_visit per i fatti codificati raccolti qui. Segna telefonate, terzi e digressioni senza includerne il contenuto. Mostra il codice e indica come inserirlo in MediFlow da Azioni, Collega questa chat.',
+        description: 'Scegli una sezione. Per il microfono o un file audio già rivisto in MediFlow usa recorded_visit, senza inviare fatti. Mostra il codice da incollare sotto il testo dopo Prepara per la chat. Per i fatti raccolti qui usa reviewed_visit. Segna telefonate, terzi e digressioni senza includerne il contenuto. Per le altre richieste indica Azioni → Collega questa chat nella scheda.',
         inputSchema: startArguments, ...view,
     }, (args, ctx) => run({ tool: 'start', args }, ctx.mcpReq.signal, value => receipt(JSON.stringify(startReceipt.parse(value)), 'awaiting_web_consent')));
     server.registerTool('mediflow_leggi', {
