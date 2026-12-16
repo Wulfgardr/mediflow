@@ -179,7 +179,6 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<TherapyFormValues>({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         resolver: zodResolver(therapySchema) as any,
-        shouldFocusError: false,
     });
 
     const invalidateDrugSelection = () => {
@@ -190,8 +189,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     const focusFirstInvalidField = (fieldErrors: Partial<Record<keyof TherapyFormValues, unknown>>) => {
-        const target = fieldErrors.drugName ? `therapy-drug-${patientId}` : fieldErrors.dosage ? `therapy-dosage-${patientId}` : null;
-        if (target) document.getElementById(target)?.focus();
+        if (fieldErrors.drugName) document.getElementById(`therapy-drug-${patientId}`)?.focus();
     };
 
     const submitWithKeyboard = (event: KeyboardEvent<HTMLFormElement>) => {

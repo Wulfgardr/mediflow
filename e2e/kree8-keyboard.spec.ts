@@ -71,7 +71,7 @@ test('K4: tastiera cross-packet attraversa worklist, comandi e ricerca senza dup
 
   await page.goto('/?area=incarico');
 
-  const commandTrigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera', exact: true });
+  const commandTrigger = page.getByRole('button', { name: 'Cerca pazienti e comandi', exact: true });
   await commandTrigger.click();
   const commandDialog = page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true });
   const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
@@ -130,7 +130,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
   });
   await page.goto('/?area=incarico');
 
-  const commandTrigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera', exact: true });
+  const commandTrigger = page.getByRole('button', { name: 'Cerca pazienti e comandi', exact: true });
   await commandTrigger.focus();
   await page.keyboard.press('ControlOrMeta+KeyK');
 
@@ -175,7 +175,7 @@ test('L9: i comandi raggiungono Analisi e Scale una sola volta senza scorciatoie
 test('Invio apre il comando filtrato anche quando il puntatore era su un altro risultato', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=repertori');
-  const trigger = page.getByRole('button', { name: 'Apri comandi e aiuto tastiera' });
+  const trigger = page.getByRole('button', { name: 'Cerca pazienti e comandi' });
   await trigger.focus();
   await page.keyboard.press('ControlOrMeta+k');
   const search = page.getByRole('combobox', { name: 'Cerca un comando' });

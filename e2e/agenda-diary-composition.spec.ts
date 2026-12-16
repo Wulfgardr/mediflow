@@ -165,8 +165,8 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
       expect(reads.every(call => new URLSearchParams(call.search).get('limit') === '50')).toBe(true);
       const search = page.getByRole('searchbox', { name: 'Cerca nel diario' });
       await search.fill('nessuna corrispondenza inventata');
-      if (!baseline) await expect(surface).toContainText('Nessuna voce clinica con questo filtro.');
-      await shot('filter-empty', targetSurface.getByText(baseline ? emptyText : 'Nessuna voce clinica con questo filtro.', { exact: true }));
+      if (!baseline) await expect(surface).toContainText('Nessun risultato nelle voci recenti.');
+      await shot('filter-empty', targetSurface.getByText(baseline ? emptyText : 'Nessun risultato nelle voci recenti.', { exact: true }));
       await search.clear();
       await first.getByRole('button', { name: 'Apri quadro', exact: true }).focus(); await page.keyboard.press('Tab');
       if (baseline) await expect(first.getByRole('link', { name: 'Nuova voce', exact: true })).toBeFocused();

@@ -1,4 +1,5 @@
-import { expect as baseExpect, test, type Page, type Locator } from '@playwright/test';
+import { activate, addCatalogTherapy, createFromEmptySearch, readCreatedPatient, write } from './fixtures/clinical-gestures';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
@@ -25,27 +26,6 @@ async function openStartingDocument(page: Page, destination: string) {
   await expect(workspace).toBeVisible();
 }
 
-async function reach(page: Page, locator: Locator) {
-  await expect(locator).toBeVisible();
-  await page.waitForLoadState('networkidle');
-  const inToolbar = await locator.evaluate(target => target.closest('[role="toolbar"]') !== null);
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (await locator.evaluate(target => document.activeElement === target)) return;
-    const movesWithinToolbar = inToolbar && await locator.evaluate(target => target.closest('[role="toolbar"]')!.contains(document.activeElement));
-    await page.keyboard.press(movesWithinToolbar ? 'ArrowRight' : 'Tab');
-  }
-  throw new Error('Controllo non raggiunto nel percorso da tastiera.');
-}
-async function activate(page: Page, locator: Locator, mode: Mode) {
-  if (mode === 'puntatore') await locator.click();
-  else { await reach(page, locator); await page.keyboard.press('Enter'); }
-}
-async function write(page: Page, locator: Locator, text: string, mode: Mode) {
-  if (mode === 'puntatore') await locator.click();
-  else await reach(page, locator);
-  await page.keyboard.type(text);
-}
-
 async function expectRecentSources(page: Page) {
   const sources = page.getByRole('region', { name: 'Documenti recenti' });
   for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
@@ -59,44 +39,6 @@ async function settleRegionsBeforeComposer(page: Page) {
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
-}
-
-async function createFromEmptySearch(page: Page, lastName: string, mode: Mode) {
-  if (mode === 'puntatore') await page.getByRole('link', { name: 'Senza identificativo', exact: true }).click();
-  else {
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('link', { name: 'Crea scheda', exact: true })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('link', { name: 'Senza identificativo', exact: true })).toBeFocused();
-    await page.keyboard.press('Enter');
-  }
-  await expect(page).toHaveURL(url => url.pathname === '/patients/new' && url.searchParams.get('senzaId') === '1');
-  const firstName = page.getByRole('textbox', { name: /^Nome\b/u });
-  await expect(firstName).toBeFocused();
-  await page.keyboard.type('Caso');
-  await write(page, page.getByRole('textbox', { name: 'Cognome' }), lastName, mode);
-  await expect(page.getByLabel('Identificativo', { exact: true })).toHaveValue('none');
-  const estimated = page.getByRole('checkbox', { name: 'Conosco solo l’anno' });
-  if (mode === 'puntatore') await estimated.click(); else { await reach(page, estimated); await page.keyboard.press('Space'); }
-  const year = page.getByRole('spinbutton', { name: 'Anno di nascita stimato' });
-  await expect(year).toBeFocused();
-  await page.keyboard.type('1994');
-  if (mode === 'puntatore') await page.getByRole('button', { name: 'Crea scheda', exact: true }).click();
-  else await page.keyboard.press('ControlOrMeta+Enter');
-  await expect(page).toHaveURL(/\/patients\/[^/]+\/modules/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(lastName);
-  return page.url();
-}
-
-async function readCreatedPatient(page: Page, url: string, lastName: string) {
-  const patientId = new URL(url).pathname.split('/')[2];
-  const persisted = await page.evaluate(async id => {
-    const response = await fetch(`/api/patients/${encodeURIComponent(id)}`);
-    return { status: response.status, patient: await response.json() };
-  }, patientId);
-  expect(persisted.status).toBe(200);
-  expect(persisted.patient).toMatchObject({ id: patientId, firstName: 'Caso', lastName, identifierType: 'none',
-    taxCode: '', birthDatePrecision: 'estimated', birthYear: 1994, birthDate: null });
 }
 
 test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, info) => {
@@ -185,7 +127,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await openStartingDocument(page, '/?area=incarico');
       await search.fill(`Nuovo${mode === 'puntatore' ? 'P' : 'T'}${suffix}`); // starting boundary: an already unsuccessful search
       await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
-      await measure('2', mode, ['Ricerca senza esito', mode === 'puntatore' ? 'Senza identificativo' : 'Invio su Crea scheda, Tab, Invio su Senza identificativo', 'Nome Caso (fuoco già nel campo)', 'Cognome Nuovo + suffisso sintetico', 'Conosco solo l’anno: 1994 (fuoco diretto sull’anno)', mode === 'puntatore' ? 'Crea scheda' : '⌘/Ctrl+Invio', 'Scheda nuova aperta e riletta'], async () => {
+      await measure('2', mode, ['Ricerca senza esito', mode === 'puntatore' ? 'Senza identificativo' : 'Maiusc+Invio per Senza identificativo', 'Nome Caso (fuoco già nel campo)', 'Cognome Nuovo + suffisso sintetico', 'Conosco solo l’anno: 1994 (fuoco diretto sull’anno)', mode === 'puntatore' ? 'Crea scheda' : '⌘/Ctrl+Invio', 'Scheda nuova aperta e riletta'], async () => {
         createdUrl = await createFromEmptySearch(page, `Nuovo${mode === 'puntatore' ? 'P' : 'T'}${suffix}`, mode);
       });
       await openStartingDocument(page, patientUrl);
@@ -213,24 +155,8 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
         await expect(receipt).toContainText('Visita sintetica. Pressione 135/80 mmHg.');
       });
       await openStartingDocument(page, patientUrl);
-      await measure('4b', mode, ['Scheda aperta', 'Terapie', 'Nuova terapia', 'Farmaco sintetico dal catalogo, dose 20 mg', 'Posologia: 1 compressa la sera', 'Salva terapia', 'Rilettura terapia'], async () => {
-        await activate(page, page.getByRole('navigation', { name: 'Sezioni della vista', exact: true }).getByRole('link', { name: /Terapie/ }), mode);
-        await activate(page, page.getByRole('button', { name: 'Nuova terapia', exact: true }), mode);
-        await expect(page.getByRole('combobox', { name: /Farmaco/ })).toBeFocused();
-        await page.keyboard.type('Misurastatina');
-        const option = page.getByRole('option', { name: /MISURASTATINA/ });
-        await expect(option).toBeVisible();
-        if (mode === 'puntatore') await option.click();
-        else {
-          await page.keyboard.press('ArrowDown');
-          await expect(page.getByRole('combobox', { name: /Farmaco/ })).toHaveAttribute('aria-activedescendant', /.+/);
-          await page.keyboard.press('Enter');
-        }
-        await expect(page.getByRole('combobox', { name: /Farmaco/ })).toHaveValue('MISURASTATINA 20 mg');
-        await write(page, page.getByRole('textbox', { name: 'Posologia', exact: true }), '1 compressa la sera', mode);
-        if (mode === 'puntatore') await page.getByRole('button', { name: 'Salva terapia', exact: true }).click();
-        else await page.keyboard.press('Enter');
-        await expect(page.getByRole('button', { name: 'Salva terapia', exact: true })).toHaveCount(0);
+      await measure('4b', mode, ['Scheda aperta', mode === 'tastiera' ? 'T, Invio su Nuova terapia' : 'Terapie, Nuova terapia', 'Farmaco sintetico dal catalogo, dose 20 mg', 'Posologia: 1 compressa la sera', mode === 'tastiera' ? '⌘/Ctrl+Invio' : 'Salva terapia', 'Rilettura terapia'], async () => {
+        await addCatalogTherapy(page, mode);
         await expect(page.getByRole('row').filter({ hasText: 'MISURASTATINA' }).filter({ hasText: '1 compressa la sera' })).toHaveCount(mode === 'puntatore' ? 1 : 2);
       });
       await openStartingDocument(page, patientUrl);

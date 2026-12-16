@@ -1,3 +1,4 @@
+import { addCatalogTherapy, createFromEmptySearch, readCatalogTherapy, readCreatedPatient, seedCatalogDrug } from '../e2e/fixtures/clinical-gestures.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -632,6 +633,28 @@ function verifyAudit(data: string) {
   } finally { database.close(); }
 }
 
+async function verifyClinicalGestures(data: string) {
+  seedCatalogDrug(data);
+  await withServer(data, async origin => {
+    const browser = await chromium.launch(isolatedChromeLaunch(origin));
+    try {
+      const page = await browser.newPage({ baseURL: origin, viewport: { width: 1440, height: 960 } });
+      await lockedPage(page);
+      await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
+      await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+      const lastName = 'Nuovosintetico';
+      await page.locator(searchSelector).fill(lastName);
+      await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
+      const url = await createFromEmptySearch(page, lastName, 'tastiera');
+      await readCreatedPatient(page, url, lastName);
+      await addCatalogTherapy(page, 'tastiera');
+      await readCatalogTherapy(page, new URL(url).pathname.split('/')[2]);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 async function coldStarts(data: string, cohort: Cohort, credential: string) {
   for (let iteration = 0; iteration < runs; iteration++) {
     await withServer(data, async (origin, requests, start, serverReadyMs) => {
@@ -732,6 +755,7 @@ try {
     });
     cohort.audit = verifyAudit(data);
     await coldStarts(data, cohort, credential);
+    await verifyClinicalGestures(data);
     console.error(`${count}: completed ${runs} independent cold starts per surface`);
   }
   report.finishedAt = new Date().toISOString();
