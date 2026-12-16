@@ -1,0 +1,32 @@
+.consent {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    color: var(--lume-ink);
+    font: var(--type-body);
+    overflow-wrap: anywhere;
+}
+.consent > * { min-width: 0; }
+.consent p, .consent ul { margin: 0; }
+.consent strong, .consent legend { font-weight: 600; }
+.consent p, .consent summary { color: var(--lume-ink-muted); font: var(--type-meta); }
+.consent summary { cursor: pointer; }
+.consent > label { display: grid; gap: 6px; }
+.consent fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.consent fieldset label { display: flex; align-items: flex-start; gap: 8px; padding-block: 6px; cursor: pointer; }
+.consent input[type="checkbox"] { width: 18px; height: 18px; flex: none; margin-top: 1px; accent-color: var(--lume-accent); }
+.consent li { padding-block: 6px; border-bottom: 1px solid color-mix(in srgb, var(--lume-ink) 12%, transparent); }
+.consent [role="status"]:empty { display: none; }
+.consent code, .consent pre {
+    display: block;
+    background: var(--lume-surface-field);
+    border-radius: var(--lume-radius-control);
+    padding: 10px;
+    margin: 8px 0 0;
+    font: var(--type-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 12rem;
+    overflow: auto;
+}
+.consent code { user-select: all; text-align: center; }

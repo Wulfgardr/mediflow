@@ -3,7 +3,6 @@ import { resolveStaticTerminology } from '../terminology';
 import { operation, recipient, proposalType, reporterRole, excludedSegment, relativeDay, fact, MAX_FACTS, MAX_REPORTERS } from '../../packages/aip/src/desktop-chat-channel';
 export * from '../../packages/aip/src/desktop-chat-channel';
 
-export const CONFIRMATION_MS = 30_000;
 export const WEB_IDLE_MS = 300_000;
 const localId = z.string().min(1).max(256);
 const selection = z.strictObject({

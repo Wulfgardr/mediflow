@@ -174,8 +174,11 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
 
     const proposal = { version: 1, type: 'visit_note', action: 'refine', draftRevision: 0, patient: projection.patient, source: projection.source,
         revision: projection.revision, items: projection.facts.map(({ fact, reporters }) => ({ fact, reporters, routing: { disposition: 'patient_fact', section: 'findings' } })) };
+    const awaitingChoice = await ask();
+    assert.deepEqual(inspectDesktopRequest(awaitingChoice, session.projection, generation, patientId).segments, first.candidates);
     assert.deepEqual(await share(reviewed.replace('anzi 10', 'anzi 20')), { status: 204, body: null });
     assert.notEqual(readVoiceSource(caller.session)!.ref, first.ref);
+    await assert.rejects(prepare(awaitingChoice, [0]), 'la scelta è legata al fatto che il medico ha visto, non alla posizione nella nuova revisione');
     assert.equal((await chat.call('mediflow_bozza_visita', { request, proposal })).isError, true);
 
     const unread = await ask();
