@@ -50,7 +50,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         window.addEventListener('resize',updatePosition);
         window.addEventListener('scroll',updatePosition,true);
         const current=rootRef.current?.querySelector<HTMLElement>('[role="dialog"]:not([hidden])');
-        current?.focus();
+        (current?.querySelector<HTMLElement>('[data-initial-focus]') ?? current)?.focus();
         const closeOutside=(event:PointerEvent)=>{
             if(!rootRef.current?.contains(event.target as Node))setPanel(null);
         };
@@ -78,7 +78,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         </div>
         {panel === 'desktop' && <div style={position} role="dialog" aria-label="Collega questa chat" tabIndex={-1} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Collega questa chat</h2>{desktopChat}
-            <Button variant="text" onClick={close}>Chiudi e revoca</Button>
+            <Button variant="text" onClick={close}>Chiudi il collegamento</Button>
         </div>}
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Gestisci checkup</h2>

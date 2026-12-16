@@ -49,12 +49,14 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         const dialog = page.getByRole('dialog', { name: 'Collega questa chat' });
         const code = dialog.getByLabel('Codice mostrato nella chat');
         const next = dialog.getByRole('button', { name: 'Mostra anteprima' });
+        await expect(code).toBeFocused();
+        await expect(dialog).toContainText('Chiedi alla chat');
         await code.fill(request + 'a');
         await expect(next).toBeDisabled();
         await expect(code).toHaveAttribute('aria-invalid', 'true');
         await code.fill(request);
         await expect(dialog.getByLabel('Pagina dei risultati')).toBeHidden();
-        await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
+        await code.press('Enter');
         await expect(dialog.getByText('Segmento escluso · telefonata')).toBeVisible();
         await expect(next).toBeDisabled();
         await expect(dialog.getByLabel('Pagina dei risultati')).toHaveCount(0);
@@ -64,6 +66,10 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
         await expect(dialog.getByText('Visita rivista per Codex in ChatGPT')).toBeVisible();
         const shown = await dialog.locator('pre').textContent();
+        const remaining = dialog.getByRole('timer');
+        await expect(remaining).toHaveText(/\d+ s/u);
+        const before = await remaining.innerText();
+        await expect(remaining).not.toHaveText(before, { timeout: 3500 });
         for (const theme of ['giorno', 'grafite']) {
             await page.evaluate(value => {
                 document.documentElement.classList.toggle('dark', value === 'grafite');
@@ -85,9 +91,13 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         await confirm.click();
         await arrived.promise;
         await expect(confirm).toBeDisabled();
+        await expect(remaining).toHaveCount(0);
+        await expect(dialog.getByRole('status')).toContainText('Autorizzazione in corso');
         release.resolve();
         const receipt = dialog.getByRole('status');
         await expect(receipt).toContainText('codice di consegna');
+        await expect(receipt).toContainText('Codex in ChatGPT');
+        await expect(dialog.getByRole('link', { name: 'Apri Da decidere' })).toHaveCount(0);
         const delivery = (await receipt.innerText()).match(/[a-f0-9]{32}$/u)![0];
         expect(confirmed).toBe(1);
         await expect(next).toHaveCount(0);
@@ -99,7 +109,7 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         await dialog.screenshot({ path: info.outputPath('consegna.png') });
         const read = await call('mediflow_leggi', { request, delivery });
         expect(read.content[0].text).toBe(shown);
-        await expect(receipt).toContainText('Dati ritirati');
+        await expect(receipt).toContainText('Codex in ChatGPT ha ricevuto i dati');
         await expect(dialog).not.toContainText(delivery);
         await expect(selectCode).toHaveCount(0);
         const p: ClinicalProjection = JSON.parse(shown!);
@@ -110,7 +120,7 @@ test('the selected Web chart authorizes reviewed visit facts for a real stdio cl
         const final = { request, proposal: { ...proposal, draftRevision: 1, action: 'finish' } };
         expect(JSON.parse((await call('mediflow_bozza_visita', final)).content[0].text).status).toBe('deposited');
         await expect(receipt).toContainText('Da decidere');
-        await dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
+        await dialog.getByRole('button', { name: 'Chiudi il collegamento' }).click();
         await expect.poll(async () => (await call('mediflow_bozza_visita', final)).isError).toBe(true);
     } finally { child.stdin.end(); await exited; }
 });

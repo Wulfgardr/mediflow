@@ -144,6 +144,7 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         const shown = await dialog.locator('pre').textContent();
         await dialog.getByRole('button', { name: 'Autorizza questi dati' }).click();
         await expect(dialog.getByRole('status')).toContainText('codice di consegna');
+        await expect(dialog.getByRole('status')).toContainText(claude ? 'Claude Desktop' : 'Codex in ChatGPT');
         return { dialog, shown: shown!, delivery: (await dialog.getByRole('status').innerText()).match(/[a-f0-9]{32}$/u)![0] };
     }
 
@@ -230,13 +231,13 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         expect(cassettes()).toBe(1);
         expect(chart()).toBe(before);
         await host.screenshot({ path: info.outputPath('carta-depositata.png') });
-        await first.dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
+        await first.dialog.getByRole('button', { name: 'Chiudi il collegamento' }).click();
 
         const again = JSON.parse((await call('mediflow_richiedi', { operation: 'reviewed_visit', segments })).content[0].text).request;
         const second = await consent(again);
         await render('mediflow_leggi', { request: again, delivery: second.delivery });
         await expect(card.getByRole('listitem')).toHaveCount(1);
-        await second.dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
+        await second.dialog.getByRole('button', { name: 'Chiudi il collegamento' }).click();
         await card.getByRole('button', { name: 'Deposita in Da decidere', exact: true }).click();
         await expect(heading).toHaveText('Non disponibile');
         await expect(heading).toBeFocused();
