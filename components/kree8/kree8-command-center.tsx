@@ -56,7 +56,9 @@ const SHORTCUTS = [
   ['Page Up / Page Down', 'Avanza di una schermata'],
   ['Invio', 'Apri la scheda del paziente selezionato'],
   ['n', 'Scrivi una nuova voce clinica'],
+  ['T', 'Apri le terapie e vai a Nuova terapia'],
   ['⌘/Ctrl + Invio', 'Rivedi e poi conferma la voce clinica'],
+  ['⇧ + Invio', 'Crea scheda senza identificativo (da ricerca vuota)'],
   ['Esc', 'Chiudi menu, finestre o riepilogo'],
 ] as const;
 
@@ -119,13 +121,22 @@ export function Kree8CommandCenter({
         : { id, label, hint, icon, href: `/?area=${area}` };
 
     const sectionItems: CommandItem[] = patientId
-      ? CHART_SECTIONS.map(([hash, label, hint]) => ({
-        id: `section-${hash}`,
-        label: `Sezione: ${label}`,
-        hint,
-        icon: Layers,
-        href: `/patients/${patientId}/modules#${hash}`,
-      }))
+      ? [
+        ...CHART_SECTIONS.map(([hash, label, hint]) => ({
+          id: `section-${hash}`,
+          label: `Sezione: ${label}`,
+          hint,
+          icon: Layers,
+          href: `/patients/${patientId}/modules#${hash}`,
+        })),
+        {
+          id: 'patient-review',
+          label: 'Revisione documenti',
+          hint: 'Rivedi documenti e codifiche di questo paziente',
+          icon: FileText,
+          href: `/?area=revisione&paziente=${patientId}`,
+        },
+      ]
       : [];
 
     const base: CommandItem[] = [

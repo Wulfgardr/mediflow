@@ -211,7 +211,9 @@ button.directoryAction {
 .recordIdentity { min-width: 0; }
 .recordIdentity strong { display: inline-flex; width: fit-content; max-width: 100%; min-height: 24px; align-items: center; font-weight: 600; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .recordIdentity strong[data-open-record]:hover { text-decoration-line: underline; }
-.birth { display: block; font: var(--type-meta); color: var(--record-hint); }
+.patientRow:has(.homonymBirth) { height: auto; min-height: 54px; padding-block: 6px; }
+.recordIdentity:has(.homonymBirth) strong > span { white-space: normal; overflow-wrap: anywhere; }
+.homonymBirth { display: block; font: var(--type-meta); color: var(--lume-ink-muted); font-variant-numeric: tabular-nums; }
 .recordIdentity strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recordAge, .patientWhen { color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink); text-overflow: ellipsis; white-space: nowrap; }

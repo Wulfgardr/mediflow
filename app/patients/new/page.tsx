@@ -142,7 +142,7 @@ function NewPatientContent() {
                 </section>
 
                 <div id="dati" ref={focusManualEntry} className={styles.manualSection} data-record-island hidden={mode !== 'compila'}>
-                    <PatientForm key={String(withoutId)} defaultValues={withoutId ? { identifierType: 'none' } : undefined} onSubmit={onSubmit} />
+                    <PatientForm key={String(withoutId)} defaultValues={withoutId ? { identifierType: 'none' } : undefined} prioritizeBirthOrder={withoutId} onSubmit={onSubmit} />
                 </div>
 
                 <p className={styles.bulkImport}>

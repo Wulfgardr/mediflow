@@ -487,7 +487,7 @@ export function Kree8ClinicalCockpit({
   const commandTrigger = recordPage ? (
     <button
       type="button"
-      className={styles.commandTrigger}
+      className={classNames(styles.commandTrigger, 'min-[1001px]:hidden!')}
       onClick={openCommandCenter}
       aria-label="Apri comandi e aiuto tastiera"
       data-tooltip="Comandi e scorciatoie da tastiera" data-tooltip-shortcut="?"
