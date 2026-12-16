@@ -1,12 +1,12 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
-import { syntheticMicrophone, syntheticPatient } from './local-voice-utils';
+import { syntheticMicrophone, syntheticPatient, wavAudio } from './local-voice-utils';
 
 const enabled = process.env.E2E_LOCAL_VOICE_REAL === '1' && process.platform === 'darwin'
     && Boolean(process.env.MEDIFLOW_LOCAL_VOICE_URL && process.env.MEDIFLOW_LOCAL_VOICE_SECRET);
@@ -104,13 +104,89 @@ test('servizio vero: prima visita detta, proposte d’anagrafica dalla trascrizi
     await expect(group.getByTestId('dossier-source')).toHaveCount(1, { timeout: 120_000 });
     await capture(info, page, 'vero-4-fonte-nel-motore.png');
     const create = group.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
-    if (await create.count()) {
-        await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
-        await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
-        const proposals = await create.getByTestId('patient-document-dossier-proposals').innerText().catch(() => '');
-        await info.attach('proposte.txt', { body: proposals, contentType: 'text/plain' });
-        expect(proposals).toContain('Zsample');
-        expect(proposals).toContain('Xone');
-        await capture(info, page, 'vero-5-proposte.png');
+    await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 30_000 });
+    const proposals = create.getByTestId('patient-document-dossier-proposals');
+    await expect(proposals).toContainText('Zsample');
+    await expect(proposals).toContainText('Xone');
+    await expect(proposals).toContainText('12 marzo 1951');
+    await capture(info, page, 'vero-5-proposte.png');
+});
+
+for (const target of ['una scheda esistente', 'la prima visita', 'un’altra persona']) test('servizio vero, registrazione differita per ' + target, async ({ page }, info) => {
+    const first = target === 'la prima visita';
+    test.setTimeout(180_000);
+    const visit = spoken([
+        ['M', 'Buongiorno, come sta oggi? Mi ricorda il suo nome?'],
+        ['P', 'Mi chiamo Xone Zsample. Sono nata il dodici marzo del millenovecentocinquantuno.'],
+        ['M', 'Che farmaci prende? Ha ancora capogiri?'],
+        ['P', 'Non ho più capogiri. Prendo il ramipril da cinque milligrammi al mattino.'],
+        ['M', 'La pressione è centoventi su ottanta. Non cambiamo la terapia.'],
+    ]);
+    await bootstrapUnlockedSession(page, pin);
+    const path = first ? '/patients/new#registrazione' : '/patients/' + (target === 'un’altra persona'
+        ? await syntheticPatient(page, 'Differita') : await syntheticPatient(page, 'Zsample', 'Xone', '1951-03-12')) + '/modules?voce=nuova#registrazione';
+    await openUnlockedDocument(page, path, pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    const started = performance.now();
+    const steps: object[] = [];
+    page.on('response', async response => {
+        const path = new URL(response.url()).pathname;
+        if (!path.startsWith('/api/local-voice')) return;
+        const { state, acceptedSamples, nextSequence, sequence, limitReached, fault, error } = await response.json().catch(() => ({}));
+        steps.push({ ms: Math.round(performance.now() - started), method: response.request().method(), status: response.status(),
+            state, acceptedSamples, nextSequence, sequence, limitReached, fault, error });
+    });
+    await recorder.getByTestId('recorded-audio').setInputFiles(wavAudio(Buffer.from(visit.pcm16k, 'base64')));
+    const review = recorder.getByTestId('local-voice-review');
+    await expect(review.or(recorder.getByRole('alert')).first()).toBeVisible({ timeout: 120_000 });
+    await info.attach('passaggi.json', { body: JSON.stringify(steps), contentType: 'application/json' });
+    await expect(review, JSON.stringify(steps)).toBeVisible({ timeout: 1_000 });
+    const text = await review.inputValue();
+    const metrics = info.outputPath('file-locale.json');
+    writeFileSync(metrics, JSON.stringify({ seconds: visit.seconds, ms: Math.round(performance.now() - started), text, steps }));
+    await info.attach('file-locale.json', { path: metrics, contentType: 'application/json' });
+    expect(steps).toContainEqual(expect.objectContaining({ state: 'review', acceptedSamples: Math.round(visit.seconds * 16_000) }));
+    expect(text).toMatch(/Zsample/iu);
+    expect(text).toMatch(/capogir/iu);
+    expect(text).toMatch(/pressione/iu);
+    expect(text).toMatch(/ramipril da 5 (mg|milligrammi)\b/iu);
+    expect(text).toMatch(/non ho più capogiri/iu);
+    await recorder.getByLabel(first ? 'Data della visita' : 'Data e ora della visita', { exact: true }).fill(first ? '2025-03-04' : '2025-03-04T15:30');
+    await capture(info, page, 'file-vero.png');
+    if (target === 'un’altra persona') {
+        await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+        await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toBeDisabled();
+        const conflict = recorder.getByTestId('voice-identity');
+        await expect(conflict).toContainText('Zsample');
+        await expect(conflict).toContainText('Differita Voce');
+        await conflict.scrollIntoViewIfNeeded();
+        await capture(info, page, 'file-identita-diversa.png');
+        await recorder.getByRole('button', { name: 'Scarta', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Scartare la registrazione?' }).getByRole('button', { name: 'Scarta' }).click();
+        await expect(review).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).not.toContainText(/Zsample|120 su 80/iu);
+        return;
+    }
+    await expect(recorder.getByTestId('voice-identity')).toHaveCount(0);
+    await recorder.getByTestId('local-voice-take').click();
+    if (first) {
+        await expect(page.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-04.pdf', { timeout: 60_000 });
+        const create = page.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
+        await expect(create.locator('pre')).toContainText(/\n\nPaziente: Mi chiamo/u);
+        const proposals = create.getByTestId('patient-document-dossier-proposals');
+        await expect(proposals).toContainText('Zsample', { timeout: 30_000 });
+        await expect(proposals).toContainText('Xone');
+        await expect(proposals.getByText('12/03/1951', { exact: true })).toBeVisible();
+        await expect(proposals.getByText('Zsample', { exact: true })).toBeVisible();
+        await expect(create.getByLabel('Cognome', { exact: true })).toHaveValue('');
+        await capture(info, page, 'file-proposte.png');
+        await proposals.getByRole('button', { name: 'Usa tutte le proposte' }).click();
+        await expect(create.getByLabel('Cognome', { exact: true })).toHaveValue('Zsample');
+        await expect(create.getByLabel('Nome', { exact: true })).toHaveValue('Xone');
+        await expect(create.getByLabel('Data di nascita', { exact: true })).toHaveValue('1951-03-12');
+    } else {
+        await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText(/pressione/iu);
+        await expect(page.getByLabel('Data e ora della voce clinica')).toHaveValue('2025-03-04T15:30');
     }
 });

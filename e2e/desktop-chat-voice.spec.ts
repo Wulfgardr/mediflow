@@ -10,7 +10,8 @@ import { promisify } from 'node:util';
 import { expect, test } from './fixtures/isolated-runtime';
 import { agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { openSyntheticPatient } from './fixtures/synthetic-sheet';
-import { syntheticMicrophone } from './local-voice-utils';
+import { syntheticMicrophone, wavAudio } from './local-voice-utils';
+import { clinicalDayInRome } from '../lib/clinical-date';
 import { openUnlockedDocument } from './utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
 import type { ClinicalProjection } from '../packages/aip/src/desktop-chat-channel';
@@ -23,6 +24,7 @@ process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 test.use({ permissions: ['microphone'] });
 
 const HOST = 'chatgpt_codex_local';
+const hosts = { [HOST]: 'Codex in ChatGPT', claude_desktop: 'Claude Desktop' } as const;
 const VOICES = [220, 330] as const;
 const SPOKEN = [
     { speaker: 'doctor' as const, text: 'Buongiorno, come si chiama?' },
@@ -78,14 +80,14 @@ async function capture(info: TestInfo, target: Page | Locator, name: string) {
     await info.attach(name, { path: file, contentType: 'image/png' });
 }
 
-async function connectChat(page: Page, origin: string, dataDirectory: string) {
-    await createSyntheticAgentMandate(page, 'pin', false, true);
+async function connectChat(page: Page, origin: string, dataDirectory: string, host: keyof typeof hosts = HOST) {
+    await createSyntheticAgentMandate(page, 'pin', false, host === 'claude_desktop' ? 'claude' : true);
     const script = path.resolve('scripts/desktop-chat-mcp-stdio.mjs');
     const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: path.join(dataDirectory, 'credentials') };
-    const pairing = JSON.parse((await promisify(execFile)(process.execPath, [script, 'collega', HOST, origin], { env })).stdout);
+    const pairing = JSON.parse((await promisify(execFile)(process.execPath, [script, 'collega', host, origin], { env })).stdout);
     await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
     await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
-    const child = spawn(process.execPath, [script, 'stdio', HOST, origin, pairing.requestId], { env });
+    const child = spawn(process.execPath, [script, 'stdio', host, origin, pairing.requestId], { env });
     const transcript: string[] = [];
     child.stderr.on('data', chunk => transcript.push(chunk.toString()));
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -159,8 +161,17 @@ async function refused(context: BrowserContext, patientId: string, request: stri
     } finally { await tab.close(); }
 }
 
+async function checkIdentity(recorder: Locator) {
+    const identity = recorder.getByTestId('voice-identity');
+    await expect(identity).toContainText('Inventato');
+    await expect(recorder.getByTestId('local-voice-take')).toBeDisabled();
+    await expect(recorder.getByRole('button', { name: 'Prepara per la chat' })).toBeDisabled();
+    await identity.getByRole('checkbox', { name: /Ho verificato/u }).check();
+}
+
 async function share(page: Page) {
     const recorder = page.getByTestId('local-voice-recorder');
+    await checkIdentity(recorder);
     await recorder.getByRole('button', { name: 'Prepara per la chat' }).click();
     const region = recorder.getByRole('region', { name: 'Collega questa chat' });
     await expect(region).toBeVisible();
@@ -168,18 +179,38 @@ async function share(page: Page) {
     return region;
 }
 
-async function authorize(page: Page, request: string, approve: RegExp[], evidence?: { info: TestInfo; name: string }) {
+async function unobscured(target: Locator, message: string) {
+    await expect.poll(() => target.evaluate(element => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }), { timeout: 1_800, message }).toBe(true);
+}
+
+async function authorize(page: Page, request: string, approve: RegExp[], evidence?: { info: TestInfo; name: string; host?: keyof typeof hosts }) {
     const dialog = page.getByTestId('local-voice-recorder').getByRole('region', { name: 'Collega questa chat' });
     await dialog.getByLabel('Codice mostrato nella chat').fill(request);
     await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
     await expect(dialog.getByRole('group', { name: 'Fatti dal testo rivisto' })).toBeVisible();
     for (const label of approve) await dialog.getByRole('checkbox', { name: label }).check();
     await dialog.getByRole('button', { name: 'Mostra anteprima' }).click();
-    await expect(dialog.getByText('Visita registrata per Codex in ChatGPT')).toBeVisible();
+    const recipient = dialog.getByText('Visita registrata per ' + hosts[evidence?.host ?? HOST], { exact: true });
+    await expect(recipient).toBeVisible();
+    if (evidence) {
+        await capture(evidence.info, page, 'pagina-' + evidence.name);
+        await unobscured(recipient, 'Il destinatario deve essere leggibile sotto la testata della scheda');
+        await unobscured(dialog.getByRole('listitem').first(), 'Il primo dato scelto deve essere leggibile prima di autorizzare');
+        await expect(recipient).toBeFocused();
+        const details = dialog.locator('summary');
+        const timer = dialog.getByRole('timer');
+        await details.focus();
+        await expect(timer).not.toHaveText((await timer.innerText()).trim());
+        await expect(details).toBeFocused();
+    }
     const shown = (await dialog.locator('pre').textContent())!;
     if (evidence) await capture(evidence.info, dialog, evidence.name);
     await dialog.getByRole('button', { name: 'Autorizza questi dati' }).click();
     await expect(dialog.getByRole('status')).toContainText('codice di consegna');
+    if (evidence) await unobscured(dialog.getByRole('status').locator('code'), 'Il codice di consegna deve essere visibile');
     const delivery = (await dialog.getByRole('status').innerText()).match(/[a-f0-9]{32}$/u)![0];
     return { dialog, shown, delivery };
 }
@@ -230,6 +261,7 @@ test('la visita registrata e rivista arriva alla chat solo come fatti approvati,
         await capture(info, recorder, '1-testo-rivisto.png');
 
         await refused(context, chart.id, await chat.ask());
+        await checkIdentity(recorder);
         await recorder.getByTestId('local-voice-take').click();
         await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('Nomeqaf Inventato');
         await expect.poll(() => service().state.session).toBeNull();
@@ -283,6 +315,78 @@ test('la visita registrata e rivista arriva alla chat solo come fatti approvati,
             expect(file).not.toMatch(/\.(wav|aiff?|pcm|raw|webm|ogg|m4a)$/iu);
             if (statSync(file).size < 64 * 1024 * 1024) expect(readFileSync(file).includes(heard), file).toBe(false);
         }
+    } finally { await chat.close(); }
+});
+
+for (const host of [HOST, 'claude_desktop'] as const) test('file differito, ' + hosts[host] + ' riceve solo le misure scelte e il giorno relativo della visita', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(120_000);
+    await startService();
+    const chat = await connectChat(page, isolatedRuntime.url, isolatedRuntime.dataDirectory, host);
+    try {
+        const chart = await syntheticChart(page, isolatedRuntime.dataDirectory, 'Differita');
+        await openSyntheticPatient(page, chart.lastName, chart.lastName, chart.id);
+        await page.getByRole('link', { name: 'Registra la visita' }).click();
+        const recorder = page.getByTestId('local-voice-recorder');
+        await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+        const file = wavAudio(Buffer.from(twoVoices().pcm16k, 'base64'));
+        await recorder.getByTestId('recorded-audio').setInputFiles(file);
+        const review = recorder.getByTestId('local-voice-review');
+        await expect(review).toHaveValue(/Nomeqaf Inventato/u);
+        const when = recorder.getByLabel('Data e ora della visita', { exact: true });
+        const prepare = recorder.getByRole('button', { name: 'Prepara per la chat' });
+        await expect(prepare).toHaveCount(0);
+        await when.fill('2099-12-01T10:20');
+        await expect(prepare).toHaveCount(0);
+        const ago = (days: number) => new Date(Date.parse(clinicalDayInRome()) - days * 86_400_000).toISOString().slice(0, 10);
+        await when.fill(ago(1) + 'T09:30');
+        await expect(prepare).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await share(page);
+        const stale = await chat.ask();
+        const first = await authorize(page, stale, [/135 mm.*ieri/u], { info, host, name: 'file-telefono.png' });
+        const withdrawn = page.waitForResponse(r => r.url().endsWith('/reviewed-visit') && r.request().postDataJSON().text === null);
+        await when.fill(ago(3) + 'T10:20');
+        await expect(first.dialog).toHaveCount(0);
+        expect((await withdrawn).status()).toBe(204);
+        expect((await chat.call('mediflow_leggi', { request: stale, delivery: first.delivery })).isError).toBe(true);
+
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await share(page);
+        const request = await chat.ask();
+        const fresh = await authorize(page, request, [/135 mm.*3 giorni fa/u], {
+            info, host, name: host === HOST ? 'file-anteprima.png' : 'file-anteprima-claude.png',
+        });
+        const read = await chat.call('mediflow_leggi', { request, delivery: fresh.delivery });
+        expect(read.content[0].text).toBe(fresh.shown);
+        const projection: ClinicalProjection = JSON.parse(fresh.shown);
+        expect(projection.facts).toMatchObject([{ dayOffset: -3, value: { kind: 'measurement', value: 135, unit: 'mm[Hg]' } }]);
+        expect(projection.coverage).toBe('partial');
+        expect(read._meta['mediflow/workflow']).toEqual({
+            version: 1, channel: 'desktop_chat', state: 'partial', next: 'check_source',
+            hint: 'La lettura è parziale. Controlla la fonte in MediFlow.',
+        });
+        expect(read.content).toHaveLength(1);
+        expect(read).not.toHaveProperty('structuredContent');
+        const wire = chat.transcript();
+        for (const secretValue of [...SENTENCES, chart.lastName, chart.taxCode, chart.id, file.name, ago(1), ago(3), '10:20', 'C09AA05']) {
+            expect(wire).not.toContain(secretValue);
+        }
+        await expect(review).toHaveValue(/Nomeqaf Inventato/u);
+        await expect(when).toHaveValue(ago(3) + 'T10:20');
+        await expect(recorder.getByRole('link', { name: 'Rivedi la proposta' })).toHaveCount(0);
+        await page.route('**/reviewed-visit', route => route.fulfill({ status: 503 }), { times: 1 });
+        await recorder.getByRole('button', { name: 'Chiudi il collegamento' }).click();
+        await expect(fresh.dialog).toHaveCount(0);
+        await expect(recorder.getByTestId('local-voice-notice')).toContainText('Chiusura non confermata');
+        const retry = recorder.getByRole('button', { name: 'Riprova a chiudere' });
+        await retry.click();
+        await expect(retry).toHaveCount(0);
+        await expect(prepare).toBeVisible();
+        await review.fill('Solo un saluto.');
+        await prepare.click();
+        await expect(recorder.getByRole('region', { name: 'Collega questa chat' })).toHaveCount(0);
+        await expect(recorder.getByTestId('local-voice-notice')).toContainText('Nessuna misura o terapia');
+        await expect(recorder.getByTestId('local-voice-take')).toBeEnabled();
     } finally { await chat.close(); }
 });
 

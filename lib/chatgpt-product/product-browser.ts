@@ -1,9 +1,8 @@
-import { parseExecutionDenial } from '../chatgpt-execution/execution-contract';
-import { parseExecutionQuotaView } from '../chatgpt-execution/quota-view';
+import { z } from 'zod';
+import type { SynthesisRequest } from '../chatgpt-execution/execution-contract';
 /* browser-only controller; no authority, automatic inference or storage. */
-import { PRODUCT_NAMESPACE, PRODUCT_OPERATION, PRODUCT_DATA_CLASS, ProductError,
+import { productResponse, PRODUCT_CODES, PRODUCT_NAMESPACE, PRODUCT_OPERATION, PRODUCT_DATA_CLASS, ProductError,
     type ProductResponse, type ProductSnapshot, type ProductLoginChallenge, type ProductOperation, type ProductRequest } from './product-contract';
-import { isSupportedChatGptPlan, type SynthesisRequest } from '../chatgpt-execution/execution-contract';
 import { selectProductOption } from './product-dispatch-seam';
 export type ProductBrowserView = Readonly<{
     active: boolean; snapshot: ProductSnapshot | null; login: ProductLoginChallenge | null;
@@ -22,76 +21,11 @@ function sameLoginContext(previous: ProductSnapshot | null, next: ProductSnapsho
         && next.consentExpiresAt !== null && next.consentExpiresAt > Date.now()
         && next.loginExpiresAt !== null && next.loginExpiresAt > Date.now();
 }
-const states = ['preparing', 'held', 'needs_consent', 'consented', 'starting', 'awaiting_login', 'verifying', 'connected', 'ready', 'generating', 'completed', 'canceled', 'error'];
-const object = (value: unknown): Record<string, unknown> => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_response');
-    return value as Record<string, unknown>;
-};
-const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
-const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value);
-const sha = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
-const efforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 function parse(value: unknown, operation: ProductOperation): ProductResponse {
-    const response = object(value), row = object(response.snapshot), disclosure = object(row.disclosure), qualification = object(row.qualification);
-    if (row.schema !== 'mediflow.chatgpt-product.v1' || !states.includes(String(row.state)) || row.clinicalAdmission !== 'held'
-        || row.accountControlAdmitsExecution !== false || row.manualGenerationOnly !== true || !uuid(row.contextRevision)
-        || !['none', 'dedicated_execution'].includes(String(row.authenticatedProcess)) || row.plan !== null && !isSupportedChatGptPlan(row.plan)
-        || (row.notice !== null && !text(row.notice, 80)) || !text(qualification.platform, 80) || !text(qualification.revision, 256)
-        || !Array.isArray(qualification.missing) || qualification.missing.length > 32 || qualification.missing.some(item => !text(item, 256))
-        || !['qualified', 'unqualified', 'unsupported'].includes(String(qualification.state))
-        || disclosure.operation !== PRODUCT_OPERATION || disclosure.dataClass !== PRODUCT_DATA_CLASS || disclosure.proposalOnly !== true
-        || disclosure.clinicalWrites !== 0 || !uuid(disclosure.revision) || !sha(disclosure.inputSha256) || !text(disclosure.fixtureId, 128)
-        || disclosure.maximumDurationMs !== 300000 || JSON.stringify(disclosure.egress) !== JSON.stringify(['auth.openai.com:443', 'chatgpt.com:443'])
-        || !Array.isArray(disclosure.sources) || disclosure.sources.length < 1 || disclosure.sources.length > 32) throw new Error('invalid_response');
-    const preparation = object(row.preparation);
-    if (Object.keys(preparation).length !== 2 || !['not_prepared', 'preparing', 'ready', 'in_use', 'closing', 'closed', 'blocked'].includes(String(preparation.state))
-        || preparation.expiresAt !== null && (typeof preparation.expiresAt !== 'number' || !Number.isSafeInteger(preparation.expiresAt) || preparation.expiresAt <= 0)) throw new Error('invalid_response');
-    const sources = disclosure.sources.map(value => object(value));
-    if (sources.some(source => !text(source.id, 128) || !text(source.title, 256) || !text(source.text, 32000) || !sha(source.sha256))
-        || new Set(sources.map(source => source.id)).size !== sources.length
-        || sources.reduce((sum, source) => sum + (source.text as string).length, 0) > 64000) throw new Error('invalid_response');
-    for (const field of ['consentExpiresAt', 'loginExpiresAt']) if (row[field] !== null && (typeof row[field] !== 'number' || !Number.isSafeInteger(row[field]) || (row[field] as number) <= 0)) throw new Error('invalid_response');
-    const receipt = object(row.receipt); parseExecutionDenial(receipt.denial);
-    if (typeof receipt.localAuthorityWithdrawn !== 'boolean' || typeof receipt.egressWithdrawalRequested !== 'boolean'
-        || !['not_attempted', 'attempted', 'acknowledged'].includes(String(receipt.interruption))
-        || !['not_attempted', 'confirmed', 'unconfirmed'].includes(String(receipt.remoteLogout))
-        || receipt.escapedDescendants !== 'not_attested' || receipt.globalRemoteRevocation !== 'not_claimed'
-        || receipt.secureErase !== 'not_claimed' || receipt.quotaRefund !== 'not_claimed'
-        || ['leaderExit', 'ownedGroupCessation', 'cleanup'].some(field => !['not_observed', 'confirmed', 'unconfirmed'].includes(String(receipt[field])))) throw new Error('invalid_response');
-    if (row.limits !== null) parseExecutionQuotaView(row.limits);
-    if (row.catalog != null) {
-        const catalog = object(row.catalog);
-        if (!['ready', 'generating'].includes(String(row.state)) || !uuid(catalog.revision) || !Array.isArray(catalog.choices)
-            || !catalog.choices.length || catalog.choices.length > 800 || catalog.choices.some(choice => {
-                const c = object(choice); return !uuid(c.optionId) || !text(c.model, 256) || !efforts.has(String(c.effort));
-            }) || new Set(catalog.choices.map(choice => object(choice).optionId)).size !== catalog.choices.length) throw new Error('invalid_response');
-    }
-    if (row.result != null) {
-        const result = object(row.result), provenance = object(result.provenance);
-        if (row.state !== 'completed' || result.status !== 'completed' || result.proposalOnly !== true || result.clinicalWrites !== 0
-            || result.dataClass !== PRODUCT_DATA_CLASS || !text(result.summary, 4000) || !text(result.explanation, 2000)
-            || JSON.stringify(result.sources) !== JSON.stringify(disclosure.sources)
-            || !Array.isArray(result.citations) || !result.citations.length || result.citations.length > 32
-            || provenance.provider !== 'openai' || provenance.channel !== 'codex_app_server' || provenance.authentication !== 'chatgpt_subscription'
-            || provenance.fallback !== 'none' || provenance.requestedServiceTier !== 'priority'
-            || (provenance.observedServiceTier !== null && !text(provenance.observedServiceTier, 80))
-            || !text(provenance.model, 256) || !efforts.has(String(provenance.effort)) || !sha(provenance.outputSha256)
-            || provenance.fixtureId !== disclosure.fixtureId || provenance.inputSha256 !== disclosure.inputSha256) throw new Error('invalid_response');
-        for (const value of result.citations) {
-            const citation = object(value), source = sources.find(source => source.id === citation.sourceId);
-            if (!source || citation.sourceSha256 !== source.sha256 || !text(citation.quote, 2000) || !(source.text as string).includes(citation.quote)) throw new Error('invalid_response');
-        }
-    }
-    let login: ProductLoginChallenge | undefined;
-    if (response.login !== undefined) {
-        const challenge = object(response.login);
-        if (operation !== 'login/start' || !['awaiting_login', 'verifying'].includes(String(row.state))
-            || !text(challenge.verificationUrl, 2048) || typeof challenge.userCode !== 'string' || !/^[A-Za-z0-9-]{1,64}$/u.test(challenge.userCode)) throw new Error('invalid_response');
-        const url = new URL(challenge.verificationUrl);
-        if (url.protocol !== 'https:' || url.hostname !== 'auth.openai.com' || url.port || url.username || url.password || url.hash) throw new Error('invalid_response');
-        login = { verificationUrl: url.href, userCode: challenge.userCode };
-    }
-    return { snapshot: row as unknown as ProductSnapshot, ...(login ? { login } : {}) };
+    const { snapshot, login } = productResponse.parse(value);
+    if (!login) return { snapshot };
+    if (operation !== 'login/start' || !isLoginPhase(snapshot)) throw new Error('invalid_response');
+    return { snapshot, login };
 }
 async function readResponse(response: Response, signal: AbortSignal): Promise<unknown> {
     const reader = response.body?.getReader(); if (!reader) throw new Error('invalid_response');
@@ -181,7 +115,7 @@ export function createProductBrowser(fetcher: typeof fetch = fetch) {
             const raw = await readResponse(response, controller.signal);
             if (!view.active || epoch !== generation || controller.signal.aborted) return;
             if (!response.ok) {
-                const code = object(raw).error;
+                const code = z.object({ error: z.enum(PRODUCT_CODES) }).parse(raw).error;
                 if (response.status === 409 && operation === 'login/complete' && code === 'login_pending'
                     && keepLogin && view.login !== null && view.snapshot !== null && sameLoginContext(loginSnapshot, view.snapshot)) {
                     // No new login/process/RPC. The owner keeps the pending login;

@@ -137,6 +137,8 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
         agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin: f.origin,
     });
     const start = path.resolve('plugins/mediflow-ambulatorio/start.mjs');
+    let lastStep: { state: string; next: string; channel: string; hint: string } | undefined;
+    let lastHint: string | undefined;
     const launch = () => {
         const child = spawn(process.execPath, [start], {
             env: { ...process.env, ...environment, MEDIFLOW_AMBULATORIO_HOME: home },
@@ -161,6 +163,8 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
             if (reply.done) throw new Error(`Ambulatorio closed before replying to ${name}`);
             const response = JSON.parse(reply.value);
             if (response.id !== id || !response.result) throw new Error('Unexpected MCP reply for ' + name);
+            lastStep = response.result._meta?.['mediflow/workflow'];
+            lastHint = response.result.content?.[1]?.text;
             return response.result.isError
                 ? JSON.parse(response.result.content[0].text)
                 : response.result.structuredContent;
@@ -176,6 +180,7 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
     const deadline = setTimeout(() => { void session.stop(); }, 60000);
     return {
         ...f, files, home, credentials,
+        step: () => lastStep, hint: () => lastHint,
         send: (name: string, args: Record<string, unknown>) => session.send(name, args),
         async restart() {
             await session.stop();

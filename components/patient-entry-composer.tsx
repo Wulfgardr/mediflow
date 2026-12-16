@@ -27,7 +27,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { VisitMedicationCandidate, VisitSessionEvent, VisitSessionState } from '@/lib/visit-transcript-draft';
 /* WUL-676: one clinical form, with a prototype presentation. */
-import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
+import { useRuntimeTwinDesign, useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import PrivacyBlur from '@/components/privacy-blur';
 import { LocalVoiceRecorderPanel } from '@/components/local-voice-recorder';
 import composerStyles from './patient-entry-composer.module.css';
@@ -77,6 +77,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const params = useParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
+    const { pendingVoice } = useRuntimeTwinDesign();
     const id = params.id as string;
 
     const now = new Date();
@@ -232,7 +233,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         onDiscarded?.();
     };
     const patientRead = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
-    const patient = patientRead.data;
+    const patient = patientRead.data?.id === id && !patientRead.error ? patientRead.data : undefined;
     /* WUL-420 */
     const attachmentsRead = useLiveQueryState<Attachment[]>(
         async () => db.attachments.query({ patientId: id, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
@@ -372,8 +373,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
     const holdForVoice = useRef<() => boolean>(null);
-    const voiceRecorder = <LocalVoiceRecorderPanel key="voice" reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} modes={['visit', 'dictation']}
-        title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text) => {
+    const voiceRecorder = <LocalVoiceRecorderPanel key={id} reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} patient={patient ?? null}
+        title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text, when) => () => {
+            if (when) { setEntryDate(when); setDateSource('user'); }
             appendReviewedText(text);
             requestAnimationFrame(() => editorFocus.current?.resume());
         }} />;
@@ -908,10 +910,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        data-lume-primary="true"
+                        data-lume-primary={!pendingVoice}
                         data-tooltip={reviewing ? 'Registra definitivamente in cartella' : 'Controlla il riepilogo prima di registrare'}
                         data-tooltip-shortcut="⌘↵"
-                        className={cn("mf-button-primary px-8 py-3 disabled:cursor-not-allowed disabled:opacity-50", composerStyles.saveButton)}
+                        className={cn(pendingVoice ? "mf-button-secondary" : "mf-button-primary px-8 py-3", "disabled:cursor-not-allowed disabled:opacity-50", composerStyles.saveButton)}
                     >
                         {isSubmitting ? (
                             <>

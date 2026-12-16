@@ -736,7 +736,7 @@ const CODE_TOKEN = /\b[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,4})?\b/giu;
 
 function entryKindForClass(classification: DocumentDecisionClassification): { kind: DossierFactKind; title: string } {
     const titles: Partial<Record<DocumentDecisionClassification, string>> = {
-        imaging_report: 'Referto di imaging', lab_report: 'Referto di laboratorio', specialist_report: 'Referto specialistico',
+        visit_transcript: 'Trascrizione della visita', imaging_report: 'Referto di imaging', lab_report: 'Referto di laboratorio', specialist_report: 'Referto specialistico',
         prosthetic_prescription: 'Documentazione protesica', administrative: 'Documento amministrativo', medication_prescription: 'Prescrizione farmaci',
         specialist_service_prescription: 'Richiesta di prestazioni', lab_prescription: 'Richiesta di prestazioni', imaging_prescription: 'Richiesta di prestazioni',
     };

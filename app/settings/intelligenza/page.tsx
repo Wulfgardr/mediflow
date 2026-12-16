@@ -28,7 +28,6 @@ import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
 import { useHashTarget } from '@/lib/hooks/use-hash-target';
 import { LocalVoiceModelInstallView } from '@/components/local-voice-model-install';
 import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
-import { localVoiceModelView } from '@/lib/local-voice/model-install-view';
 import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
 import styles from './page.module.css';
@@ -36,11 +35,12 @@ import styles from './page.module.css';
 const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
 
 const SETTING_PLACES = [
-    { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Collegamento a Ollama e scelta dei modelli' },
-    { href: '/settings/ai/chatgpt', title: 'ChatGPT (servizio esterno)', description: 'Collegamento dell’account e prova con dati dimostrativi' },
-    { href: '/settings/ai/provider-esterni', title: 'OpenAI e Anthropic (servizi esterni)', description: 'Accensione, dichiarazione del titolare e prova con un documento sintetico' },
-    { href: '/settings/agenti', title: 'Assistenti collegati', description: 'Autorizzazioni a tempo per gli assistenti esterni' },
-    { href: '/settings/ai/funzioni', title: 'Regolazioni delle funzioni', description: 'Modello per funzione, lettura degli allegati, lunghezza delle sintesi' },
+    { href: '/settings/agenti#mandato-nuovo', title: 'Codex in ChatGPT e Claude Desktop', description: 'Abbina l’app. Per ogni richiesta, scegli la scheda e controlla l’anteprima in MediFlow.' },
+    { href: '/settings/agenti#codex-ambulatorio', title: 'Agente per le visite', description: 'Collega il kit Ambulatorio o un altro agente. Rivedi le proposte in «Da decidere».' },
+    { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Controlla il collegamento a Ollama e scegli un modello locale.' },
+    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Regola le sintesi, le importazioni e la lettura degli allegati.' },
+    { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio dalla scheda richiede un consenso separato.' },
+    { href: '/settings/ai/provider-esterni', title: 'Prove con OpenAI e Anthropic', description: 'Usa un documento di prova, senza dati dei pazienti.' },
 ] as const;
 
 function formatTime(value: number): string {
@@ -53,36 +53,30 @@ function RereadButton({ onReread, label = 'Rileggi' }: { onReread: () => void; l
 
 function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now: number; onReread: () => void }) {
     const paths = answer.paths.length ? <ul>{answer.paths.map(path => <li key={path.id}>
-        <strong>{path.label}</strong>: {path.when}{path.expiresAt !== null ? ` Attivo ${formatMandateExpiry(path.expiresAt, now)}.` : ''}{' '}
+        <strong>{path.label}</strong> · {path.when}{path.expiresAt !== null ? ` Autorizzazione ${formatMandateExpiry(path.expiresAt, now)}.` : ''}{' '}
         {path.href.startsWith('#') ? <a href={path.href}>{path.action}</a> : <SettingsSectionLink href={path.href}>{path.action}</SettingsSectionLink>}
     </li>)}</ul> : null;
     if (answer.kind === 'unread') return <>
-        <p className={styles.answer} data-answer="unread"><span className={styles.mark} aria-hidden="true">?</span> Non letto.</p>
-        <p>Lettura non riuscita: {answer.unread.map(name => EGRESS_READING_LABELS[name]).join(', ')}. Senza questa lettura la pagina non può dire che nessun dato esce. <RereadButton onReread={onReread} /></p>
+        <p className={styles.answer} data-answer="unread"><span className={styles.mark} aria-hidden="true">?</span> Verifica incompleta.</p>
+        <p>Non ho potuto verificare {answer.unread.map(name => EGRESS_READING_LABELS[name]).join(', ')}. <RereadButton onReread={onReread} /></p>
         {paths}
     </>;
     if (answer.kind === 'yes') return <>
-        <p className={styles.answer} data-answer="yes"><span className={styles.mark} aria-hidden="true">▲</span> Sì, {answer.paths.length === 1 ? 'in un caso' : `in ${answer.paths.length} casi`} che hai autorizzato.</p>
+        <p className={styles.answer} data-answer="yes"><span className={styles.mark} aria-hidden="true">▲</span> Invii abilitati</p>
         {paths}
     </>;
     return <>
-        <p className={styles.answer} data-answer="no"><span className={styles.mark} aria-hidden="true">✓</span> No. Nessun dato dei pazienti esce da questo Mac.</p>
-        <ul><li>Uscirebbe solo se attivi: ChatGPT con conferma del singolo invio · un assistente collegato con invio autorizzato · iPhone e iPad in rete locale.</li></ul>
+        <p className={styles.answer} data-answer="no"><span className={styles.mark} aria-hidden="true">✓</span> Nessun invio abilitato dalle impostazioni lette.</p>
     </>;
 }
 
 function CountsView({ counts }: { counts: IntelligenceCounts }) {
     const item = (count: number | null, text: string, unreadLabel: string) => count === null ? <>{unreadLabel}: <strong>non letto</strong></> : <><strong>{count}</strong> {text}</>;
-    const summary = counts.external === null || counts.fixedRules === null ? 'Lettura incompleta.'
-        : counts.external === 0 ? 'Tutto resta sul Mac.' : 'Quasi tutto resta sul Mac.';
-    return <>
-        <p className={styles.answer}>{summary}</p>
-        <ul className={styles.counts}>
-            <li><span className={styles.shape} data-shape="rules" aria-hidden="true" />{item(counts.fixedRules, 'regole fisse, danno sempre lo stesso risultato', 'Regole fisse')}</li>
-            <li><span className={styles.shape} data-shape="mac" aria-hidden="true" /><strong>{counts.onMac}</strong> sul Mac, con il modello locale o la lettura dei documenti</li>
-            <li><span className={styles.shape} data-shape="external" aria-hidden="true" />{item(counts.external, 'servizi esterni in uso, solo su tua richiesta', 'Servizi esterni in uso')}</li>
-        </ul>
-    </>;
+    return <ul className={styles.counts}>
+        <li><span className={styles.shape} data-shape="rules" aria-hidden="true" />{item(counts.fixedRules, 'regole fisse sul Mac', 'Regole fisse')}</li>
+        <li><span className={styles.shape} data-shape="mac" aria-hidden="true" /><strong>{counts.onMac}</strong> funzioni con elaborazione locale</li>
+        <li><span className={styles.shape} data-shape="external" aria-hidden="true" />{item(counts.external, counts.external === 1 ? 'canale esterno autorizzato' : 'canali esterni autorizzati', 'Canali esterni')}</li>
+    </ul>;
 }
 
 type SwitchControl = Readonly<{
@@ -139,34 +133,45 @@ function WhoDoesWhatTable({ rows, control }: { rows: readonly OverviewRow[]; con
 
 export default function SettingsIntelligencePage() {
     const { isAuthenticated, isLocked, authRecoveryState } = useSecurity();
-    const active = isAuthenticated && !isLocked && authRecoveryState === 'ready';
+    if (!isAuthenticated || isLocked || authRecoveryState !== 'ready') return null;
+    return <IntelligenceSettings />;
+}
+
+function IntelligenceSettings() {
     const [client] = useState(() => createPreferencesClient());
     const view = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
     const [revision, setRevision] = useState(0);
-    const readings = useIntelligenceReadings(active, revision);
-    usePreferencesRead(client, active, revision);
+    const readings = useIntelligenceReadings(revision);
+    usePreferencesRead(client);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
     const voiceModel = useLocalVoiceModelInstall();
-    const dictationView = localVoiceModelView(voiceModel.state);
-    useHashArrival(DICTATION_ANCHOR, { ready: dictationView !== null });
-    const reread = () => setRevision(value => value + 1);
+    useHashArrival(DICTATION_ANCHOR, { ready: voiceModel.state !== null });
+    const rereadStatus = () => setRevision(value => value + 1);
+    const reread = () => {
+        rereadStatus();
+        if (!voiceModel.busy) voiceModel.refresh();
+        const { busy, proposed } = client.getSnapshot();
+        if (!busy && !proposed) void client.read();
+    };
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
-    const ready = readings.kind === 'ready' ? readings : null;
-    const now = ready?.readAt ?? 0;
-    const overview = ready ? deriveIntelligenceOverview({
-        fabric: ready.fabric.kind === 'read' ? { kind: 'read', value: ready.fabric.value.status } : { kind: 'unread' },
-        mandates: ready.mandates, network: ready.network, chatgpt: ready.chatgpt, preferences, now,
-    }) : null;
-    const pending = active ? pendingSwitches(view.dto, view.proposed) : new Map();
+    const [detailsOpen, setDetailsOpen] = useState(false);
+    const local = readings.fabric.kind === 'read'
+        ? readings.fabric.value.observability.observations.find(row => row.venue === 'local_process') : null;
+    const now = readings.readAt;
+    const overview = deriveIntelligenceOverview({
+        fabric: readings.fabric.kind === 'read' ? { kind: 'read', value: readings.fabric.value.status } : { kind: 'unread' },
+        mandates: readings.mandates, network: readings.network, chatgpt: readings.chatgpt, preferences, now,
+    });
+    const pending = pendingSwitches(view.dto, view.proposed);
     const changes = pending.size;
     const activationSupported = view.dto?.schemaVersion === 'mediflow.function-preferences.v2';
 
     const control: SwitchControl = {
         pending, now,
-        disabled: !active || view.busy || !activationSupported || !!view.proposed,
+        disabled: view.busy || !activationSupported || !!view.proposed,
         applying: view.busy,
-        preferencesLoading: active && view.busy && !view.dto,
+        preferencesLoading: view.busy && !view.dto,
         onReread: reread,
         onToggle: (functionId, enabled) => {
             if (view.proposed) { client.cancel(); return; }
@@ -175,57 +180,70 @@ export default function SettingsIntelligencePage() {
     };
     const apply = async () => {
         await client.apply();
-        if (client.getSnapshot().saved) notifyDbChange('settings');
+        if (client.getSnapshot().saved) { rereadStatus(); notifyDbChange('settings'); }
     };
 
     return (
         <section className={lume.page} data-testid="settings-intelligence-section">
             <p className={styles.readLine} data-testid="intelligence-read-line">
-                {ready ? <>Letto alle <time dateTime={new Date(ready.readAt).toISOString()}>{formatTime(ready.readAt)}</time>.</>
+                {!readings.loading ? <>Letto alle <time dateTime={new Date(readings.readAt).toISOString()}>{formatTime(readings.readAt)}</time>.</>
                     : <span role="status">Lettura della configurazione…</span>}{' '}
                 <RereadButton onReread={reread} />
             </p>
 
             <div className={styles.answers}>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
-                    <h2 id="intelligence-egress-question" className={lume.islandTitle}>Esce qualche dato dal Mac?</h2>
-                    {overview ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
-                    <p className={styles.note}>Backup ed esportazioni restano gesti espliciti: vanno solo nella cartella che scegli tu.</p>
+                    <h2 id="intelligence-egress-question" className={lume.islandTitle}>Quando possono uscire dati dal Mac?</h2>
+                    {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={rereadStatus} /> : <p role="status">Lettura…</p>}
+                    <p className={styles.note}>Qui vedi i permessi attuali. La pagina non mostra la cronologia degli invii.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
-                    <h2 id="intelligence-who-question" className={lume.islandTitle}>Chi fa cosa?</h2>
-                    {overview ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
+                    <h2 id="intelligence-who-question" className={lume.islandTitle}>Funzioni e canali</h2>
+                    {!readings.loading ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
+                    {local?.state === 'offline' ? <p role="status">{local.reason === 'target_invalid' ? 'Verifica l’indirizzo di Ollama.' : 'Ollama non risponde.'} <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
+                    {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
                 </section>
+                <nav className={`${lume.island} ${styles.shortcuts}`} aria-label="Configura i canali">
+                    <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
+                    <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
+                    <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
+                    <a href="#canali">Tutte le impostazioni dei modelli</a>
+                </nav>
             </div>
 
             <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
                 <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
-                {overview ? <WhoDoesWhatTable rows={overview.rows} control={control} /> : null}
-                {!active ? <p>Sblocca MediFlow per accendere o spegnere le funzioni.</p> : null}
+                <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
-                {active && view.saved ? <p role="status">Impostazioni salvate.</p> : null}
+                {view.saved ? <p role="status">Impostazioni salvate.</p> : null}
                 <details className={styles.disclosure} data-testid="intelligence-fixed-rules">
-                    <summary>{overview?.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
-                    {overview?.fixedRules
-                        ? <p>{overview.fixedRules.join(' · ')}. Non hanno interruttore: non usano modelli e non inviano dati.</p>
+                    <summary>{overview.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
+                    {overview.fixedRules
+                        ? <p>{overview.fixedRules.join(' · ')}. Queste funzioni non usano modelli e non inviano dati.</p>
                         : <p>Non letto. <RereadButton onReread={reread} /></p>}
                 </details>
             </section>
 
-            {active && view.proposed ? <div className={styles.confirmBar} role="region" aria-label="Modifiche da confermare" data-testid="intelligence-confirm-bar">
+            {view.proposed ? <div className={styles.confirmBar} role="region" aria-label="Modifiche da confermare" data-testid="intelligence-confirm-bar">
                 <span>{changes === 1 ? '1 modifica da confermare' : `${changes} modifiche da confermare`}</span>
                 <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla</button>
                 <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>{view.busy ? 'Salvataggio…' : 'Applica'}</button>
             </div> : null}
 
-            {dictationView ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
+            {voiceModel.state ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}
                 aria-labelledby="intelligence-dictation-title" data-settings-section="local-voice">
                 <h2 id="intelligence-dictation-title" className={lume.islandTitle}>Dettatura</h2>
-                <LocalVoiceModelInstallView {...voiceModel} />
+                {voiceModel.state.reason === 'launcher' ? <p>Per installare il modello, apri MediFlow sul Mac che ospita l’archivio.</p>
+                    : <LocalVoiceModelInstallView {...voiceModel} />}
+                <p>Per un paziente già in scheda scegli «Registra la visita». Se hai già l’audio, scegli «Trascrivi un file». MediFlow lo elabora sul Mac.</p>
+                <div className={styles.voiceActions}>
+                    <SettingsSectionLink className="mf-button-text" href="/patients/new#registrazione">Registra o trascrivi una prima visita</SettingsSectionLink>
+                    <SettingsSectionLink className="mf-button-text" href="/?area=incarico#ricerca-pazienti">Cerca un paziente</SettingsSectionLink>
+                </div>
             </section> : null}
 
-            <section className={lume.island} aria-labelledby="intelligence-places-title">
-                <h2 id="intelligence-places-title" className={lume.islandTitle}>Dove si regola</h2>
+            <section className={lume.island} id="canali" aria-labelledby="intelligence-places-title">
+                <h2 id="intelligence-places-title" className={lume.islandTitle}>Dove lavorare</h2>
                 <ul className={styles.places}>
                     {SETTING_PLACES.map(place => <li key={place.href}>
                         <SettingsSectionLink href={place.href} className={styles.placeLink}>
@@ -237,17 +255,17 @@ export default function SettingsIntelligencePage() {
             </section>
 
             <section className={lume.island} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
-                {readings.kind === 'loading' ? <FabricLoadingState /> : null}
-                {ready?.fabric.kind === 'unread' ? <FabricErrorState unauthorized={ready.fabric.unauthorized} /> : null}
-                <details id={TECHNICAL_DETAILS_ID} className={styles.disclosure} open={detailsTargeted || undefined}>
+                {readings.fabricPending ? <FabricLoadingState /> : null}
+                {!readings.fabricPending && readings.fabric.kind === 'unread' ? <FabricErrorState unauthorized={readings.fabric.unauthorized} onReread={rereadStatus} /> : null}
+                <details id={TECHNICAL_DETAILS_ID} className={styles.disclosure} open={detailsTargeted || undefined} onToggle={event => setDetailsOpen(event.currentTarget.open)}>
                     <summary>Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro</summary>
                     <div className={styles.technicalBody}>
-                        <FunctionStatusPanel />
-                        {ready?.fabric.kind === 'read' ? <>
-                            <FabricProviderSection snapshot={ready.fabric.value.status} />
-                            <FabricVenueSection snapshot={ready.fabric.value.observability} />
-                            <FabricEgressSection snapshot={ready.fabric.value.status} />
-                            <FabricCapabilityRegistry snapshot={ready.fabric.value.status} />
+                        {detailsOpen ? <FunctionStatusPanel key={revision} /> : null}
+                        {readings.fabric.kind === 'read' ? <>
+                            <FabricProviderSection snapshot={readings.fabric.value.status} />
+                            <FabricVenueSection snapshot={readings.fabric.value.observability} />
+                            <FabricEgressSection snapshot={readings.fabric.value.status} />
+                            <FabricCapabilityRegistry snapshot={readings.fabric.value.status} />
                         </> : null}
                     </div>
                 </details>

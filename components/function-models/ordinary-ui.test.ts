@@ -1,3 +1,4 @@
+import * as quota from '../../lib/chatgpt-execution/quota-view.ts';
 import * as availability from '../../lib/ai-function-availability.ts';
 /* @Codex, synthetic component projection, not a live/browser or admission claim. */
 import assert from 'node:assert/strict';
@@ -18,6 +19,7 @@ function loadComponent(file: string, exportName: string, state: unknown[] = []) 
     const scopedRequire = (id: string): unknown => {
         if (id === '@/components/choice-field') return { ChoiceField: (props: Record<string, unknown>) => jsx('select', props) };
         if (id === '@/components/disclosure') return { Disclosure: (props: Record<string, unknown>) => mountContract('components/disclosure.tsx', 'Disclosure', { props }).render() };
+        if (id === '@/lib/chatgpt-execution/quota-view') return quota;
         if (id === '@/lib/ai-function-availability') return availability;
         if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
         if (id === 'react') return { useState: (initial: unknown) => [index < state.length ? state[index++] : initial, never] };
