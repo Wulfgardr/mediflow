@@ -129,7 +129,24 @@
 
 .attachmentCount { display: inline-flex; align-items: center; gap: 4px; }
 
+.entryLink {
+  color: inherit;
+  text-decoration: none;
+  outline: 0;
+}
+
+.entryLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.entryLink:focus-visible::after { box-shadow: var(--lume-focus-ring); }
+
 .entryActions {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 2px;

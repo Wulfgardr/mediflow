@@ -139,12 +139,14 @@ export function Kree8WorkspaceShell({
     const sections = navKey.split('|').filter(Boolean);
     let frame = 0;
     let deferredArrival: MutationObserver | null = null;
-    const reveal = (target: HTMLElement, initiatingFocus: Element | null) => {
+    const reveal = (target: HTMLElement, initiatingFocus: Element | null, newTherapy = false) => {
       frame = requestAnimationFrame(() => {
         if (!target.isConnected) return;
         // In the original scrolling layout, a containing section may be folded.
         const pane = target.closest<HTMLElement>('[data-folder-pane]');
-        const toggle = pane?.querySelector<HTMLButtonElement>(':scope > h3 > button[aria-expanded="false"]');
+        const toggle = pane?.querySelector<HTMLButtonElement>(newTherapy
+          ? ':scope > [data-section-header] > h3 > button[aria-expanded="false"]'
+          : ':scope > h3 > button[aria-expanded="false"]');
         toggle?.click();
         for (let node: HTMLElement | null = target; node && node !== root; node = node.parentElement) {
           if (node instanceof HTMLDetailsElement) node.open = true;
@@ -168,17 +170,19 @@ export function Kree8WorkspaceShell({
             : target instanceof HTMLDetailsElement
             ? target.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled])') ?? target.querySelector<HTMLElement>('summary')
             : target.querySelector<HTMLElement>('h2, h3');
-          const focusTarget = control ?? target;
+          const action = newTherapy ? target.querySelector<HTMLButtonElement>('#nuova-terapia:enabled') : null;
+          const focusTarget = action ?? control ?? target;
           if (!focusTarget.matches('button, a, input, summary, [tabindex]')) focusTarget.tabIndex = -1;
           focusTarget.focus({ preventScroll: true });
-          target.scrollIntoView({ block: 'nearest' });
+          (action ?? target).scrollIntoView({ block: 'nearest' });
         });
       });
     };
     const select = (href: string) => {
       cancelAnimationFrame(frame);
       deferredArrival?.disconnect();
-      const anchor = href.startsWith('#') && href.length > 1 ? href.slice(1) : null;
+      const newTherapy = href === '#nuova-terapia';
+      const anchor = newTherapy ? 'terapie' : href.startsWith('#') && href.length > 1 ? href.slice(1) : null;
       const findTarget = () => anchor ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`) : null;
       const target = findTarget();
       const deferred = target || !anchor ? null : root.querySelector<HTMLElement>(`[data-deferred-anchors~="${CSS.escape(anchor)}"]`);
@@ -188,7 +192,7 @@ export function Kree8WorkspaceShell({
       if (!section) return;
       const initiatingFocus = document.activeElement;
       if (target) {
-        reveal(target, initiatingFocus);
+        reveal(target, initiatingFocus, newTherapy);
         return;
       }
       if (!deferred) return;

@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Activity, BookOpen, CalendarDays, CircleDashed, ChevronDown, CircleHelp, ClipboardList, FolderOpen, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
-import { db } from '@/lib/db';
+import { db, type Patient } from '@/lib/db';
 import { currentWorkspaceDestination, openPatientRecordId } from '@/lib/workspace-destination';
 import { useLiveQuery } from '@/lib/live-query';
 import { agentIncomingCountServerSnapshot, agentIncomingCountSnapshot, subscribeAgentIncomingCount } from '@/lib/agent-incoming-count';
@@ -167,7 +167,11 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
         }
       } else if (lower === 't') {
         event.preventDefault();
-        window.location.hash = 'terapie';
+        if (window.location.hash === '#nuova-terapia') {
+          document.getElementById('nuova-terapia')?.focus();
+        } else {
+          window.location.hash = 'nuova-terapia';
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -226,8 +230,20 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     if (patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
   }, [patientId]);
   const key = opened.join('|');
+  const openedCacheRef = useRef<{ key: string; map: Map<string, Patient> }>({ key: '', map: new Map() });
   const records = useLiveQuery(async () => {
-    return (await Promise.all(key.split('|').filter(Boolean).map(id => db.patients.get(id)))).filter(p => !!p);
+    const ids = key.split('|').filter(Boolean);
+    if (ids.length === 0) return [];
+    const cache = openedCacheRef.current;
+    const isInvalidation = cache.key === key;
+    if (isInvalidation) cache.map.clear();
+    const missing = ids.filter(id => !cache.map.has(id));
+    if (missing.length > 0) {
+      const loaded = await Promise.all(missing.map(id => db.patients.get(id)));
+      for (const patient of loaded) if (patient) cache.map.set(patient.id, patient);
+    }
+    cache.key = key;
+    return ids.map(id => cache.map.get(id)).filter((patient): patient is Patient => Boolean(patient));
   }, [key], [], ['patients']) ?? [];
 
   const railToggle = (

@@ -89,6 +89,7 @@ function IncaricoArea({
   const router = useRouter();
   const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
   const createRef = useRef<HTMLAnchorElement>(null);
+  const withoutIdRef = useRef<HTMLAnchorElement>(null);
   const directoryReturn = useDirectoryReturn();
   const [scope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
@@ -114,19 +115,22 @@ function IncaricoArea({
     p, text: patientSearchText(p), name: normalizeClinicalSearch(p.name),
     codes: [p.code, p.raw.taxCode ?? ''].map(normalizeClinicalSearch),
   })), [patients, scope]);
-  const { visible, otherCount, names } = useMemo(() => {
+  const names = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { p } of searchIndex) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+    return counts;
+  }, [searchIndex]);
+  const { visible, otherCount } = useMemo(() => {
     const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
     const matches = (value: string, name: string) => tokens.every(token => tokens.length < 2 || token.length > 2 ? value.includes(token) : ` ${name}`.includes(` ${token}`));
     const buckets: Kree8Patient[][] = [[], [], []];
-    const names = new Map<string, number>();
     let otherCount = 0;
     for (const { p, text, name, codes } of searchIndex) {
       if (!matches(text, name)) continue;
       if (p.list !== list) { otherCount++; continue; }
-      names.set(p.name, (names.get(p.name) ?? 0) + 1);
       buckets[normalizedQuery && codes.includes(normalizedQuery) ? 0 : matches(name, name) ? 1 : 2].push(p);
     }
-    return { visible: buckets.flat(), otherCount, names };
+    return { visible: buckets.flat(), otherCount };
   }, [searchIndex, normalizedQuery, list]);
   const other = list === 'attivi' ? 'archivio' : 'attivi';
 
@@ -216,6 +220,10 @@ function IncaricoArea({
     if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); return; }
     if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
     event.preventDefault();
+    if (!visible.length && normalizedQuery && (event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey))) {
+      withoutIdRef.current?.click();
+      return;
+    }
     if (event.key === 'Enter' && visible.length === 1) openRecord(visible[0]);
     else if (event.key === 'Enter' && !visible.length) createRef.current?.focus();
     else focusRowAtIndex(event.key === 'ArrowUp' ? visible.length - 1 : 0);
@@ -345,9 +353,8 @@ function IncaricoArea({
                 {normalizedQuery ? <>
                   <p role="status">Nessun paziente per “<PrivacyBlur>{query.trim()}</PrivacyBlur>”.</p>
                   {otherCount > 0 && <button type="button" className="mf-button-secondary" onClick={() => setList(other)}>Mostra {otherCount} in {other === 'archivio' ? 'Archivio' : 'Attivi'}</button>}
-                  <button type="button" className="mf-button-text" onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}>Cancella la ricerca</button>
                   <Link ref={createRef} className="mf-button-primary" href="/patients/new?da=ricerca">Crea scheda</Link>
-                  <Link className="mf-button-text" href="/patients/new?da=ricerca&senzaId=1">Senza identificativo</Link>
+                  <Link ref={withoutIdRef} className="mf-button-text" href="/patients/new?da=ricerca&senzaId=1">Senza identificativo</Link>
                 </> : <p role="status">Nessun paziente nell’elenco selezionato.</p>}
               </div>
             ) : (
@@ -409,7 +416,7 @@ function IncaricoArea({
                         >
                           <span className={patientStyles.recordIdentity}>
                             <strong data-open-record="true"><PrivacyBlur>{p.name}</PrivacyBlur></strong>
-                            {names.get(p.name)! > 1 && birth && <PrivacyBlur className={patientStyles.birth}>{birth}</PrivacyBlur>}
+                            {(names.get(p.name) ?? 0) > 1 && birth && <PrivacyBlur className={patientStyles.homonymBirth}>{birth}</PrivacyBlur>}
                             <PrivacyBlur className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</PrivacyBlur>
                           </span>
                           <PrivacyBlur className={patientStyles.recordAge}>{p.ageLabel}</PrivacyBlur>
