@@ -1,6 +1,6 @@
-import { readPreviewFields as exact, previewTimestamp as iso } from './preview-fields';
+import { previewTimestamp as iso } from './preview-fields';
 import { clinicalRichTextToPlainText } from '../../clinical-rich-text';
-import { parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
+import { readPreviewFields as exact, parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
 import type { PatientInsightCanonicalHostSources } from './patient-insight-host-projection';
 
 export type PatientInsightPreviewRequest = Readonly<{

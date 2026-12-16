@@ -280,11 +280,12 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
             {difference ? <div className={styles.identity} data-testid="voice-identity">
                 <strong role="status">I dati non coincidono con la scheda</strong>
                 <p>Nel testo <PrivacyBlur>«{difference.phrase}»</PrivacyBlur><br />In scheda <PrivacyBlur>{difference.patient}</PrivacyBlur></p>
-                <p>Correggi gli errori di trascrizione. Se la visita riguarda un’altra persona, scarta la registrazione e apri la scheda giusta.</p>
+                <p>Correggi gli errori di trascrizione. {file ? 'Se hai sbagliato scheda, scarta il testo e riapri il file nella scheda giusta.'
+                    : 'Se hai sbagliato scheda, non usare il testo qui. Se lo scarti, non potrai recuperarlo.'}</p>
                 <label><input type="checkbox" checked={verified === difference} disabled={busy} onChange={event => {
                     if (!event.currentTarget.checked) recorder.unshare();
                     setVerified(event.currentTarget.checked ? difference : null);
-                }} />Ho verificato che la visita riguarda questa persona</label>
+                }} />Ho verificato che la visita riguarda il paziente in scheda</label>
             </div> : null}
             <div className={styles.actions}>
                 {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}

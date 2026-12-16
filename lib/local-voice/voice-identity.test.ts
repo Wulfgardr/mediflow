@@ -10,7 +10,7 @@ test('segnala la frase discordante e la destinazione senza scegliere un’altra 
     assert.equal(voiceIdentityConflict(text.replace('Casoqan', 'Zsample'), chart), null);
     assert.equal(voiceIdentityConflict('Cognome Zcase. Nome Xone.', chart)?.phrase, 'Cognome Zcase');
     assert.equal(voiceIdentityConflict('Mi chiamo Xone Zsample. Sono nata il 13 marzo del 1951.', chart)?.phrase, 'nata il 13 marzo del 1951');
-    assert.equal(voiceIdentityConflict('Sono nata il 13/03/1951.', { ...chart, birthDate: undefined, birthYear: 1951 }), null);
+    assert.equal(voiceIdentityConflict('Sono nata il 13/03/1951.', { firstName: 'Xone', lastName: 'Zsample', birthYear: 1951 }), null);
 });
 
 test('un dato coincidente non copre il conflitto successivo e non si usano i dati di medico o familiare', () => {

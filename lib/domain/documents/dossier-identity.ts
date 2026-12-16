@@ -10,9 +10,10 @@ const SPOKEN_BIRTH = new RegExp(String.raw`\b(?:nat[oa]\s+il|data\s+di\s+nascita
 
 function birthMatch(text: string): [string, string, string, string] | null {
     const numeric = BIRTH.exec(text);
-    if (numeric) return [numeric[0], numeric[1], numeric[2], numeric[3]];
+    if (numeric?.[1] && numeric[2] && numeric[3]) return [numeric[0], numeric[1], numeric[2], numeric[3]];
     const spoken = SPOKEN_BIRTH.exec(text);
-    return spoken ? [spoken[0], spoken[1], String(MONTHS.indexOf(spoken[2].toLowerCase()) + 1), spoken[3]] : null;
+    if (!spoken?.[1] || !spoken[2] || !spoken[3]) return null;
+    return [spoken[0], spoken[1], String(MONTHS.indexOf(spoken[2].toLowerCase()) + 1), spoken[3]];
 }
 
 function birthProposal(text: string): DossierIdentityProposal | null {
@@ -41,7 +42,7 @@ function spokenTurns(text: string): Array<{ doctor: boolean; sentences: string[]
     let from = 0;
     for (const match of text.matchAll(SPEAKER_TURN)) {
         turns.push({ doctor: speaker === 'Medico', body: text.slice(from, match.index) });
-        speaker = match[1];
+        speaker = match[1] ?? null;
         from = match.index + match[0].length;
     }
     turns.push({ doctor: speaker === 'Medico', body: text.slice(from) });
@@ -60,13 +61,13 @@ export function proposeSpokenIdentityFields(text: string, patientTaxCode: string
             if (RELATIVE.test(sentence)) { relativeNamed = true; continue; }
             if (FIRST_PERSON.test(sentence) ? turn.doctor : relativeNamed) continue;
             const surname = SPOKEN_SURNAME.exec(sentence);
-            if (surname) offer('lastName', surname[1], surname[0]);
+            if (surname?.[1]) offer('lastName', surname[1], surname[0]);
             const given = SPOKEN_GIVEN.exec(sentence);
-            if (given) offer('firstName', given[1], given[0]);
+            if (given?.[1]) offer('firstName', given[1], given[0]);
             const called = SPOKEN_CALLED.exec(sentence) ?? SPOKEN_REFERENT_CALLED.exec(sentence);
-            if (called) {
+            if (called?.[1]) {
                 offer('firstName', called[1], called[0]);
-                if (called[2].trim()) offer('lastName', called[2], called[0]);
+                if (called[2]?.trim()) offer('lastName', called[2], called[0]);
             }
             const birth = birthProposal(sentence);
             if (birth) offer(birth.field, birth.value, birth.excerpt);
@@ -79,8 +80,8 @@ export function proposeIdentityFields(text: string, patientTaxCode: string | nul
     const proposals: DossierIdentityProposal[] = [];
     if (patientTaxCode) proposals.push({ field: 'taxCode', value: patientTaxCode, excerpt: `Codice fiscale paziente nel documento: ${patientTaxCode}` });
     const surname = SURNAME.exec(text); const given = GIVEN.exec(text); const birth = birthProposal(text);
-    if (surname) proposals.push({ field: 'lastName', value: surname[1].trim(), excerpt: surname[0].trim() });
-    if (given) proposals.push({ field: 'firstName', value: given[1].trim(), excerpt: given[0].trim() });
+    if (surname?.[1]) proposals.push({ field: 'lastName', value: surname[1].trim(), excerpt: surname[0].trim() });
+    if (given?.[1]) proposals.push({ field: 'firstName', value: given[1].trim(), excerpt: given[0].trim() });
     if (birth) proposals.push(birth);
     return proposals;
 }

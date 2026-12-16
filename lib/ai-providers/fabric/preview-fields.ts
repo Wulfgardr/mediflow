@@ -1,16 +1,14 @@
-export function readPreviewFields(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
-    try {
-        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return null;
-        const own = Reflect.ownKeys(value);
-        if (own.length !== keys.length || own.some((key) => typeof key !== 'string' || !keys.includes(key))) return null;
-        const output: Record<string, unknown> = {};
-        for (const key of keys) {
-            const descriptor = Object.getOwnPropertyDescriptor(value, key);
-            if (!descriptor?.enumerable || !('value' in descriptor)) return null;
-            output[key] = descriptor.value;
-        }
-        return output;
-    } catch { return null; }
+export function copyPreviewFields(value: unknown, keys: readonly string[], prototypes: readonly (object | null)[]): Record<string, unknown> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !prototypes.includes(Object.getPrototypeOf(value))) return null;
+    const own = Reflect.ownKeys(value);
+    if (own.length !== keys.length || own.some((key) => typeof key !== 'string' || !keys.includes(key))) return null;
+    const output: Record<string, unknown> = {};
+    for (const key of keys) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (!descriptor?.enumerable || !('value' in descriptor)) return null;
+        output[key] = descriptor.value;
+    }
+    return output;
 }
 
 export function previewTimestamp(value: unknown): string | null {

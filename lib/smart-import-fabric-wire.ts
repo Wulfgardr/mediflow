@@ -1,5 +1,4 @@
-import { readPreviewFields as record } from './ai-providers/fabric/preview-fields';
-import { parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from './chatgpt-product/ordinary-wire';
+import { readPreviewFields as record, parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from './chatgpt-product/ordinary-wire';
 import { EGRESS_PROFILE_VERSION } from './ai-providers/fabric/contract';
 import { assertLocalOllamaModelReference } from './ai-providers/ollama-locality';
 

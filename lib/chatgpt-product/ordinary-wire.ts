@@ -2,15 +2,16 @@
 import { z } from 'zod';
 import { MODEL_EFFORTS } from '../chatgpt-execution/execution-contract';
 import { FUNCTION_MODEL_IDS, type FunctionModelId } from '../ai-function-availability';
+import { copyPreviewFields } from '../ai-providers/fabric/preview-fields';
 export type OrdinaryFunction = FunctionModelId;
-export function ordinaryWireObject(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
-    try {
-        if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))
-            || Reflect.ownKeys(value).length !== keys.length) return null;
-        const v: Record<string, unknown> = {};
-        for (const k of keys) { const d = Object.getOwnPropertyDescriptor(value, k); if (!d?.enumerable || !('value' in d)) return null; v[k] = d.value; }
-        return v;
-    } catch { return null; }
+function wireObject(value: unknown, keys: readonly string[], prototypes: readonly (object | null)[]) {
+    try { return copyPreviewFields(value, keys, prototypes); } catch { return null; }
+}
+export function ordinaryWireObject(value: unknown, keys: readonly string[]) {
+    return wireObject(value, keys, [Object.prototype, null]);
+}
+export function readPreviewFields(value: unknown, keys: readonly string[]) {
+    return wireObject(value, keys, [Object.prototype]);
 }
 export const modelEffort = z.enum(MODEL_EFFORTS);
 export const modelName = z.string().max(160).regex(/^[^\x00-\x1f\x7f]+$/u).refine(value => !!value.trim());
