@@ -63,6 +63,8 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     await createSyntheticAgentMandate(page, 'pin', false, claude ? 'claude' : true);
     const guide = page.locator('#mandato-nuovo [role=status]').filter({ hasText: 'Con l’estensione installata' });
     await expect(guide).toContainText('Collega ' + (claude ? 'Claude Desktop' : 'Codex in ChatGPT') + '.command');
+    await expect(guide).toContainText(claude ? '.mcpb' : 'Installa in ChatGPT.command', { timeout: 2000 });
+    await expect(guide).not.toContainText(claude ? 'Installa in ChatGPT.command' : '.mcpb');
     await expect(guide).toContainText('porta ' + new URL(isolatedRuntime.url).port);
     await expect(guide).toContainText('direttamente al fornitore');
     const code = claude ? await new Promise<string>((resolve, reject) => {

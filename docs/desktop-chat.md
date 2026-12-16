@@ -14,7 +14,9 @@ Il pacchetto contiene il server, la carta e un registro con le impronte SHA-256 
 
    Il comando stampa versione, revisione, impronta e i percorsi di ciò che ha creato.
 2. **Claude Desktop.** Apri le impostazioni delle estensioni ed installa il file `mediflow-desktop-<versione>.mcpb`. Autorizza gli strumenti quando Claude lo chiede.
-3. **Codex in ChatGPT.** Aggiungi la cartella `codex` come marketplace locale ed installa `mediflow-desktop`:
+3. **Codex in ChatGPT.** Sul Mac apri **Installa in ChatGPT.command**. Digita **1** e premi Invio. La guida usa il gestore dei plugin di ChatGPT nella cartella Applicazioni. Se premi soltanto Invio annulli l’installazione. Tieni il pacchetto nella stessa cartella.
+
+   Se usi Codex da terminale, puoi installare lo stesso plugin con questi comandi.
 
    ```text
    codex plugin marketplace add /percorso/nuova-cartella/codex
