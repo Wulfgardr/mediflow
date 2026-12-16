@@ -32,4 +32,5 @@ test('file vuoto, troppo grande, incoerente o senza segnale non producono una vi
     assert.throws(() => [...pcmBlocks([new Float32Array([NaN])])], /file-unreadable/u);
     assert.throws(() => [...pcmBlocks([new Float32Array(10)])], /file-empty/u);
     assert.throws(() => [...pcmBlocks([new Float32Array(10), new Float32Array(9)])], /file-unreadable/u);
+    assert.throws(() => pcmBlocks([Float32Array.of(0.5), Float32Array.of(0.5, 1)]).next(), /file-unreadable/u);
 });
