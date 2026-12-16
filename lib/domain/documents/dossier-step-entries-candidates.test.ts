@@ -46,8 +46,8 @@ test('i valori seguono i campi della scheda e l’evidenza punta al passo nella 
     const candidates = dossierModelCandidates(verification(), source);
     const therapy = candidates.find((candidate) => candidate.values.status === 'active');
     assert.equal(therapy?.kind, 'therapy');
-    assert.deepEqual({ drugName: therapy?.values.drugName, dosage: therapy?.values.dosage, startDate: therapy?.values.startDate, subject: therapy?.values.subject },
-        { drugName: 'levotiroxina', dosage: '50 mcg', startDate: '2026-02-04', subject: 'paziente' });
+    assert.deepEqual({ drugName: therapy?.values.drugName, dosage: therapy?.values.dosage, startDate: therapy?.values.startDate, proposedStartDate: therapy?.values.proposedStartDate, subject: therapy?.values.subject },
+        { drugName: 'levotiroxina', dosage: '50 mcg', startDate: '', proposedStartDate: '2026-02-04', subject: 'paziente' });
     const evidence = therapy!.evidence!;
     assert.equal(evidence.unit, 3);
     const unit = source.units.find((item) => item.index === 3)!;

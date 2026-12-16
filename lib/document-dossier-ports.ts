@@ -27,16 +27,10 @@ const day = (value: unknown) => {
     return date && Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 };
 
-function tableFor(name: DossierRecordTable) {
-    switch (name) {
-        case 'therapies': return db.therapies;
-        case 'observations': return db.observations;
-        case 'entries': return db.entries;
-        case 'service_prescriptions': return db.servicePrescriptions;
-        case 'service_prescription_items': return db.servicePrescriptionItems;
-        case 'prosthetic_prescriptions': return db.prostheticPrescriptions;
-    }
-}
+const tableFor = (name: DossierRecordTable) => ({
+    therapies: db.therapies, observations: db.observations, entries: db.entries, service_prescriptions: db.servicePrescriptions,
+    service_prescription_items: db.servicePrescriptionItems, prosthetic_prescriptions: db.prostheticPrescriptions,
+})[name];
 
 function patientView(patient: Patient): DossierPatient {
     const diagnoses = readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses);
@@ -195,10 +189,16 @@ export function createDossierPorts(): DossierPorts {
             const record = (rows as unknown as Array<Record<string, unknown>>).find((row) => row.id === id);
             return record && record.patientId === patientId ? record : undefined;
         },
+        async confirmTherapy({ patientId, drugName, activePrinciple, dosage, startDate, endDate, status }, signal) {
+            const response = await fetch('/api/therapies', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dossierReview: true, patientId, drugName, activePrinciple, dosage, startDate, endDate, status }) });
+            if (!response.ok) throw new DossierWriteRejected(response.status);
+            return (await response.json()).id;
+        },
         async createRecord(table, record) {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await (tableFor(table) as any).add(record);
+                await (tableFor(table) as any).add(table === 'therapies' ? { ...record, dossierReview: 'commit' } : record);
             } catch (error) {
                 const status = /: (\d{3}) /u.exec(error instanceof Error ? error.message : '')?.[1];
                 throw new DossierWriteRejected(status ? Number(status) : null);
@@ -219,7 +219,7 @@ export function createDossierPorts(): DossierPorts {
             return {
                 diagnoses: view?.diagnoses?.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
                 exemptions: view?.exemptions ? [...view.exemptions] : [],
-                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
+                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, activePrinciple: item.activePrinciple, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
                 observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt) })),
                 entries: own(entries).map((item) => ({ id: item.id, dossierFactRef: entryFactRef(item.metadata) })),
                 servicePrescriptions: servicePrescriptions.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, serviceName: item.serviceName,
