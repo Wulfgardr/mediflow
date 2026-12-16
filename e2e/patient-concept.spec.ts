@@ -135,6 +135,8 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     await expect(page.getByRole('option', { name: /^Sintetica Nomett/u })).toBeFocused();
     await tabs.getByRole('link', { name: /^Sintetica Nomett/u }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${id}/modules$`));
-    await page.getByRole('link', { name: 'Cerca pazienti', exact: true }).click();
-    await expect(page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' })).toBeFocused();
+    await page.getByRole('button', { name: 'Cerca pazienti e comandi', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Cerca un comando', exact: true })).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`/patients/${id}/modules$`));
 });

@@ -19,9 +19,9 @@ test('le CTA Agenda portano tastiera e focus al titolo della destinazione', asyn
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=turno');
 
-  const patientsAction = page.getByRole('button', { name: 'Vai ai pazienti', exact: true });
-  const agendaNavigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true })
-    .getByRole('link', { name: 'Agenda', exact: true });
+  const mainNavigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
+  const patientsAction = mainNavigation.getByRole('link', { name: 'Pazienti', exact: true });
+  const agendaNavigation = mainNavigation.getByRole('link', { name: 'Agenda', exact: true });
   for (let visit = 0; visit < 5; visit++) {
     await patientsAction.focus();
     await page.keyboard.press('Enter');
@@ -41,16 +41,6 @@ test('le CTA Agenda portano tastiera e focus al titolo della destinazione', asyn
       page.getByRole('heading', { name: /^Agenda/, level: 1 }),
     );
   }
-
-  const reviewAction = page.getByRole('button', { name: 'Apri revisione', exact: true });
-  await reviewAction.focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\?area=revisione(?:&|$)/);
-  await expectAreaHeadingFocused(
-    page,
-    'revisione',
-    page.getByRole('heading', { name: 'Evidenza, decisione e prossimo passo', level: 1 }),
-  );
 });
 
 test('la command palette focalizza il titolo quando il comando smonta la CTA sorgente', async ({ page }) => {
@@ -58,7 +48,7 @@ test('la command palette focalizza il titolo quando il comando smonta la CTA sor
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=turno');
 
-  const sourceAction = page.getByRole('button', { name: 'Vai ai pazienti', exact: true });
+  const sourceAction = page.getByRole('group', { name: 'Filtri agenda', exact: true }).getByRole('button', { name: 'Tutti', exact: true });
   await sourceAction.focus();
   await expect(sourceAction).toBeFocused();
 

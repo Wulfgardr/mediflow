@@ -312,7 +312,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       const interactive = await rows.evaluateAll(items => items.map(item => Boolean(item.querySelector('a[href], button, [role=button], [role=link]')) || item.matches('[role=button], [role=link], [tabindex]')));
       const before = page.url();
       if (await rows.count()) await rows.first().locator('strong').click();
-      await page.waitForTimeout(800);
+      await page.waitForURL(url => url.href !== before, { timeout: 15_000 }).catch(() => undefined);
       check('agenda', 'righe-cliccabili-verso-paziente', interactive.some(Boolean) && page.url() !== before, { righeInterattive: interactive.filter(Boolean).length, righe: interactive.length, urlDopoClic: new URL(page.url()).pathname + new URL(page.url()).search });
       await open(page, '/?area=turno');
       await expect(area.locator('[data-record-tray="appuntamenti"][aria-busy="false"]')).toBeVisible({ timeout: 20_000 });
@@ -352,7 +352,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       const beforeEnter = page.url();
       await page.keyboard.press('Enter');
       await page.waitForTimeout(800);
-      const lens = await page.getByRole('complementary', { name: new RegExp(`Lente paziente: ${twins[0].lastName}`) }).count();
+      const lens = await page.getByRole('complementary', { name: new RegExp(`Anteprima paziente: ${twins[0].lastName}`) }).count();
       check('ricerca', 'invio-dopo-freccia-apre-la-scheda', new URL(page.url()).pathname.startsWith('/patients/') && page.url() !== beforeEnter, { url: new URL(page.url()).pathname + new URL(page.url()).search, lente: lens });
       await open(page, '/?area=incarico');
       await search.fill('');
@@ -422,6 +422,50 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       await page.waitForTimeout(1000);
       const heading = await page.getByRole('heading', { level: 1 }).first().innerText().catch(() => null);
       check('comandi', 'apri-impostazioni-destinazione', /impostazion/iu.test(`${heading} ${page.url()}`), { url: new URL(page.url()).pathname + new URL(page.url()).search, titolo: heading });
+    });
+
+    await soft('tooltip', async () => {
+      await open(page, '/?area=incarico');
+      const toggle = page.getByTestId('privacy-mode-header-toggle').first();
+      await expect(toggle).toBeVisible();
+      await page.locator('body').click({ position: { x: 1, y: 1 } });
+      let reached = false;
+      for (let step = 0; step < 60 && !reached; step++) {
+        await page.keyboard.press('Tab');
+        reached = await toggle.evaluate(element => document.activeElement === element);
+      }
+      const tip = page.locator('#mf-global-tooltip[role="tooltip"]');
+      const shown = reached && await expect(tip).toBeVisible({ timeout: 2000 }).then(() => true, () => false);
+      const info = shown ? await tip.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return { testo: (element.textContent ?? '').trim(), dentroViewport: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+      }) : null;
+      const described = (await toggle.getAttribute('aria-describedby') ?? '').split(/\s+/u).includes('mf-global-tooltip');
+      await page.keyboard.press('Escape');
+      const closed = await tip.count() === 0;
+      const focusKept = await toggle.evaluate(element => document.activeElement === element);
+      check('ondata1', 'tooltip-tastiera-visibile-e-esc-chiude', Boolean(reached && info?.dentroViewport && info.testo && described && closed && focusKept),
+        { raggiuntoConTab: reached, tooltip: info, ariaDescribedby: described, chiusoConEsc: closed, fuocoRestaSulPulsante: focusKept });
+    });
+
+    await soft('cmdk-scheda', async () => {
+      await open(page, scheda);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(focus.lastName);
+      const before = new URL(page.url()).pathname;
+      await page.keyboard.press('ControlOrMeta+k');
+      const dialog = page.getByRole('dialog', { name: 'Comandi MediFlow' });
+      const input = page.getByRole('combobox', { name: 'Cerca un comando' });
+      const opened = await expect(input).toBeFocused({ timeout: 5000 }).then(() => true, () => false);
+      const sections = opened ? await dialog.getByRole('option', { name: /^Sezione:/u }).count() : 0;
+      const stayed = new URL(page.url()).pathname === before;
+      await input.fill(twins[0].firstName);
+      const twinOptions = dialog.getByRole('option', { name: new RegExp(twins[0].lastName, 'u') });
+      const found = await expect(twinOptions).toHaveCount(2, { timeout: 10_000 }).then(() => 2, () => twinOptions.count());
+      await page.keyboard.press('Escape');
+      const closed = await expect(dialog).toHaveCount(0, { timeout: 3000 }).then(() => true, () => false);
+      const stillOnSheet = new URL(page.url()).pathname === before;
+      check('ondata1', 'cmdk-in-scheda-sezioni-paziente-esc', opened && sections >= 6 && stayed && found === 2 && closed && stillOnSheet,
+        { aperto: opened, sezioni: sections, restaSullaScheda: stayed, pazientiTrovati: found, chiusoConEsc: closed, urlDopoEsc: new URL(page.url()).pathname === before });
     });
 
     await soft('scheda', async () => {
@@ -569,6 +613,30 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       }
       record('e_apertura_composer', results);
       check('tempi', 'composer-conserva-il-primo-carattere', preserved.every(text => text.startsWith('Visita')), preserved);
+    });
+
+    await soft('segna-fatto', async () => {
+      await open(page, '/?area=turno');
+      const area = page.getByTestId('agenda-area');
+      await expect(area.locator('[data-record-tray="appuntamenti"][aria-busy="false"]')).toBeVisible({ timeout: 20_000 });
+      const declared = async () => Number(/(\d+)\s+appuntament[oi]\s+oggi/u.exec(await area.locator('header').first().innerText())?.[1] ?? NaN);
+      const todayRows = () => area.getByRole('region', { name: 'Oggi', exact: true }).locator('li');
+      const before = { dichiarati: await declared(), righe: await todayRows().count() };
+      await todayRows().first().getByRole('button', { name: /^Segna come fatto/u }).click();
+      const dialog = page.getByRole('dialog', { name: 'Segnare il controllo come fatto?' });
+      const asked = await expect(dialog).toBeVisible({ timeout: 10_000 }).then(() => true, () => false);
+      const unchangedWhileAsking = await page.evaluate(async id => {
+        const body = await (await fetch(`/api/checkups?patientId=${id}`)).json();
+        const list: Array<{ status?: string }> | null = Array.isArray(body) ? body : body?.items ?? body?.data ?? body?.rows ?? null;
+        return list ? list.filter(item => item.status === 'completed').length : -1;
+      }, focus.id).catch(() => -1);
+      if (asked) await dialog.getByRole('button', { name: 'Segna come fatto', exact: true }).click();
+      await expect(page.getByText('Controllo segnato come fatto.')).toBeVisible({ timeout: 10_000 }).catch(() => undefined);
+      await open(page, '/?area=turno');
+      await expect(area.locator('[data-record-tray="appuntamenti"][aria-busy="false"]')).toBeVisible({ timeout: 20_000 });
+      const after = { dichiarati: await declared(), righe: await todayRows().count() };
+      check('ondata1', 'agenda-segna-fatto-conferma-e-conteggio-scende', asked && unchangedWhileAsking === 0 && after.dichiarati === before.dichiarati - 1 && after.righe === before.righe - 1,
+        { conferma: asked, completatiPrimaDellaConferma: unchangedWhileAsking, prima: before, dopoRilettura: after });
     });
   } finally {
     const failures = checks.filter(item => !item.ok);

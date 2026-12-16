@@ -118,15 +118,15 @@ function IncaricoArea({
   })), [patients, scope]);
   const { visible, otherCount, names } = useMemo(() => {
     const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
-    const matches = (value: string) => tokens.every(token => value.includes(token));
+    const matches = (value: string, name: string) => tokens.every(token => tokens.length < 2 || token.length > 2 ? value.includes(token) : ` ${name}`.includes(` ${token}`));
     const buckets: Kree8Patient[][] = [[], [], []];
     const names = new Map<string, number>();
     let otherCount = 0;
     for (const { p, text, name, codes } of searchIndex) {
-      if (!matches(text)) continue;
+      if (!matches(text, name)) continue;
       if (p.list !== list) { otherCount++; continue; }
       names.set(p.name, (names.get(p.name) ?? 0) + 1);
-      buckets[normalizedQuery && codes.includes(normalizedQuery) ? 0 : matches(name) ? 1 : 2].push(p);
+      buckets[normalizedQuery && codes.includes(normalizedQuery) ? 0 : matches(name, name) ? 1 : 2].push(p);
     }
     return { visible: buckets.flat(), otherCount, names };
   }, [searchIndex, normalizedQuery, list]);
