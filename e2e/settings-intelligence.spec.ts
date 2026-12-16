@@ -206,6 +206,12 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('Secondo il mandato');
         await expect(page.getByTestId('intelligence-row-agents')).toContainText('1 autorizzazione attiva fino');
         await capture(page, 'uscite');
+        await page.locator('#dettagli-tecnici > summary').click();
+        const registry = page.getByTestId('fabric-egress-section');
+        await expect(registry).toContainText('Uscita esterna chiusa per il registro');
+        await expect(registry).toContainText('ChatGPT, le app desktop e gli agenti hanno autorizzazioni separate');
+        await expect(page.getByTestId('fabric-venue-cloud')).not.toContainText('nessuna capacità usa servizi esterni');
+        await expect(egress).toContainText('Invii abilitati');
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
 });

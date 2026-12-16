@@ -6,7 +6,7 @@ import { FABRIC_VENUES } from '../lib/ai-providers/fabric/contract';
 import { parseFabricSnapshotPair } from '../lib/fabric-settings-view';
 import { buildFunctionStatus } from '../lib/function-status';
 import { readFunctionModelPreferences } from '../lib/ai-providers/fabric/function-model-preferences';
-import { bootstrapUnlockedSession, assertNoHorizontalOverflow } from './utils';
+import { bootstrapUnlockedSession, openUnlockedDocument, assertNoHorizontalOverflow } from './utils';
 import { installFunctionsEgressGuard } from './fixtures/settings-functions';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
 
@@ -72,17 +72,21 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
     const gate = new Promise<void>(resolve => { release = resolve; });
     page.on('pageerror', error => errors.push(error.message));
     const mocked = new Set(['/api/ai/fabric/status', '/api/ai/fabric/observability', '/api/system/function-status',
-        '/api/settings/ai/chatgpt/status',
-        '/api/settings/ai/functions', '/api/agent-mandates', '/api/system/network-overview']);
+        '/api/settings/ai/chatgpt/ordinary/settings', '/api/local-voice/model',
+        '/api/settings/ai/functions', '/api/agent-mandates/registrations', '/api/system/network-overview']);
     await page.route('**/api/**', async request => {
         const req = request.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
         if (url.origin !== new URL(baseURL).origin || !mocked.has(path) || method !== 'GET') return request.fallback();
         calls.push({ path, method });
-        if (path === '/api/settings/ai/chatgpt/status') return request.fulfill({ json: { state: 'disconnected', notice: null,
-            plan: null, loginExpiresAt: null, actions: ['connect'], inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' } });
+        if (path === '/api/settings/ai/chatgpt/ordinary/settings') return request.fulfill({ json: {
+            schema: 'mediflow.chatgpt-ordinary-settings.v1', revision: 'sha256_' + 'a'.repeat(64), enabled: false,
+            retention: 'chatgpt_service_terms_apply', lanes: {},
+            preferences: Object.fromEntries(['document_synthesis', 'smart_import', 'patient_insight', 'treatment_reasoning']
+                .map(id => [id, { use: 'local', model: null, effort: null }])) } });
+        if (path === '/api/local-voice/model') return request.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/function-status') return request.fulfill({ json: functions });
         if (path === '/api/settings/ai/functions') return request.fulfill({ json: preferences });
-        if (path === '/api/agent-mandates') return request.fulfill({ json: [] });
+        if (path === '/api/agent-mandates/registrations') return request.fulfill({ json: [] });
         if (path === '/api/system/network-overview') return request.fulfill({ json: { session: { operatingMode: 'local-only' } } });
         if (scenario === 'pending') await gate;
         const failedPath = scenario === 'observation-error' ? '/api/ai/fabric/observability' : '/api/ai/fabric/status';
@@ -93,18 +97,22 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
     });
     try {
         await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-        await page.goto(settingsClosure ? '/settings/ai' : ROUTE.path);
+        await openUnlockedDocument(page, settingsClosure ? '/settings/ai' : ROUTE.path);
         await expect(page).toHaveURL(new URL(ROUTE.path, baseURL).href);
         const surface = page.getByTestId(ROUTE.surface);
         await expect(surface).toBeVisible();
         let target: Locator;
         const technical = surface.locator('summary').filter({ hasText: 'Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro' });
         await expect(technical.locator('..')).not.toHaveAttribute('open');
-        await expect(surface.getByTestId('function-status-panel')).toContainText('Configurazione letta il');
+        const panel = surface.getByTestId('function-status-panel');
+        await expect(panel).toHaveCount(0);
+        expect(calls.filter(call => call.path === '/api/system/function-status')).toEqual([]);
         const marker = scenario === 'pending' ? surface.getByTestId('fabric-loading-state') : surface.getByTestId('fabric-error-state');
         if (scenario === 'ready') {
             await expect(marker).toHaveCount(0);
             await technical.click();
+            await expect(panel).toContainText('Configurazione letta il');
+            expect(calls.filter(call => call.path === '/api/system/function-status')).toHaveLength(1);
             await expect(surface.getByTestId('fabric-capability-registry')).toBeVisible();
             target = surface.getByTestId('fabric-provider-section').getByRole('heading').first();
         } else {

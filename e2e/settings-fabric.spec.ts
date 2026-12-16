@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
+import { openUnlockedDocument, bootstrapUnlockedSession, assertNoHorizontalOverflow } from './utils';
 
-test('Fabric settings renders the read-only venue and capability registry', async ({ page }) => {
+test('Fabric settings renders the read-only venue and capability registry', async ({ page }, info) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await openUnlockedDocument(page, '/settings/intelligenza');
   await expect(page).toHaveURL(/\/settings\/intelligenza$/);
@@ -9,9 +9,10 @@ test('Fabric settings renders the read-only venue and capability registry', asyn
   const surface = page.getByTestId('intelligence-technical-details');
   await expect(surface).toBeVisible();
   const functions = page.getByTestId('function-status-panel');
+  await expect(functions).toHaveCount(0);
+  await page.getByText('Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro', { exact: true }).click();
   await expect(functions).toContainText('Configurazione letta il');
   await expect(functions.getByTestId('function-state-document_ocr')).toContainText('Apple Vision');
-  await page.getByText('Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro', { exact: true }).click();
   await expect(page.getByTestId('fabric-loading-state')).toHaveCount(0);
   await expect(page.getByTestId('fabric-error-state')).toHaveCount(0);
 
@@ -25,9 +26,14 @@ test('Fabric settings renders the read-only venue and capability registry', asyn
   await expect(page.getByTestId('fabric-provider-ollama')).toContainText('Ollama');
   await expect(page.getByTestId('fabric-provider-athena_mlx')).toHaveCount(0);
   await expect(providers).not.toContainText('ATHENA');
-  await expect(page.getByTestId('fabric-provider-openai')).toContainText('Esecuzione disabilitata');
-  await expect(page.getByTestId('fabric-provider-anthropic')).toContainText('Un abbonamento consumer non equivale all’accesso API.');
-  await expect(providers).toContainText('Non osservata: serve una prova dell’operazione corrente.');
+  await expect(page.getByTestId('fabric-provider-ollama')).toContainText('Solo proposte su questo Mac');
+  for (const [provider, app] of [['openai', 'ChatGPT'], ['anthropic', 'Claude']]) {
+    const row = page.getByTestId(`fabric-provider-${provider}`);
+    await expect(row).toContainText('Esecuzione disabilitata nel registro');
+    await expect(row).toContainText(`L’abbonamento a ${app} non include l’accesso alle API`);
+  }
+  await expect(providers).toContainText('Solo la ricevuta della singola operazione');
+  await expect(providers).not.toContainText(/available_unqualified|[Rr]eadiness|[Ll]ifecycle|[Rr]untime|receipt/);
   await expect(providers).not.toContainText(/actorRef|receiptRef|hostTimestamp|endpoint|token|segreto|\bOCR\b/i);
   await expect(providers.locator('form, input, select, textarea, button, a, [role="switch"], [contenteditable="true"]')).toHaveCount(0);
 
@@ -64,19 +70,18 @@ test('Fabric settings renders the read-only venue and capability registry', asyn
   await expect(surface.locator('input, select, textarea, [role="switch"], [contenteditable="true"]')).toHaveCount(0);
   await expect(functions.getByRole('button', { name: 'Rileggi stato', exact: true })).toBeVisible();
 
-  await page.screenshot({
-    path: '/tmp/mediflow-settings-fabric.png',
-    fullPage: true,
-    animations: 'disabled',
-  });
+  await providers.screenshot({ path: info.outputPath('fornitori.png'), animations: 'disabled' });
   await page.getByTestId('fabric-egress-section').screenshot({
-    path: '/tmp/mediflow-settings-fabric-egress.png',
+    path: info.outputPath('uscita.png'),
     animations: 'disabled',
   });
   await page.getByTestId('fabric-capability-registry').screenshot({
-    path: '/tmp/mediflow-settings-fabric-registry.png',
+    path: info.outputPath('registro.png'),
     animations: 'disabled',
   });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertNoHorizontalOverflow(page, [{ label: 'fornitori', selector: '[data-testid="fabric-provider-section"]' }]);
+  await providers.screenshot({ path: info.outputPath('fornitori-telefono.png'), animations: 'disabled' });
 });
 
 test('/settings/ai porta alla pagina Intelligenza e riservatezza', async ({ page }) => {

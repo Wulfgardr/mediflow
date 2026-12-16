@@ -34,6 +34,7 @@ test('separa dichiarazione provider e stato effettivo senza inventare osservazio
         () => { ollamaReads += 1; return lifecycle('ollama', 'available_unqualified'); },
     ));
 
+    assert.equal(ollamaReads, 1);
     assert.equal(snapshot.schemaVersion, 'mediflow.ai.provider-disclosure.v1');
     assert.deepEqual(snapshot.providers.map(({ id }) => id), [
         'ollama',
@@ -98,7 +99,8 @@ test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono ch
 });
 
 test('OpenAI e Anthropic restano righe informative senza accesso o esecuzione', () => {
-    const cloud = buildProviderDisclosureSnapshot(sources()).providers.slice(2);
+    const cloud = buildProviderDisclosureSnapshot(sources()).providers.slice(1);
+    assert.deepEqual(cloud.map(row => row.id), ['openai', 'anthropic']);
     for (const provider of cloud) {
         assert.deepEqual(provider.declared, {
             lifecycle: 'informational_only',

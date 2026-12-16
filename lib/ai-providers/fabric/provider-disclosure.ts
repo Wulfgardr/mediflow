@@ -17,33 +17,8 @@ export const LOCAL_DISCLOSURE_STATES = [...PROVIDER_LIFECYCLE_STATES, 'missing',
 type LocalDisclosure = typeof LOCAL_DISCLOSURE_STATES[number];
 export type ProviderDisclosureLifecycle = LocalDisclosure | 'not_applicable';
 
-export type ProviderDisclosureRow = Readonly<{
-    id: ProviderDisclosureId;
-    label: string;
-    declared: Readonly<{
-        lifecycle: 'host_managed' | 'informational_only';
-        runtimeObservation: 'operation_receipt_required' | 'disabled';
-        venue: 'local_process' | 'cloud';
-        egress: 'none' | 'disabled';
-        credentialClass: 'local_model' | 'separate_api_access_required';
-        executionDisposition: 'proposal_only_candidate' | 'execution_disabled';
-        accessBoundary: 'not_applicable' | 'consumer_subscription_is_not_api_access';
-    }>;
-    effective: Readonly<{
-        lifecycle: ProviderDisclosureLifecycle;
-        runtimeObservation: 'not_observed';
-        venue: null;
-        egress: null;
-        credentialClass: 'local_model' | null;
-        executionDisposition: 'not_observed' | 'denied_by_contract' | 'execution_disabled';
-    }>;
-}>;
-
-export type ProviderDisclosureSnapshot = Readonly<{
-    schemaVersion: typeof PROVIDER_DISCLOSURE_SCHEMA_VERSION;
-    providers: readonly ProviderDisclosureRow[];
-}>;
-
+export type ProviderDisclosureRow = ReturnType<typeof localRow | typeof cloudRow>;
+export type ProviderDisclosureSnapshot = ReturnType<typeof providerDisclosureFor>;
 
 function hasExactKeys(value: object, expected: readonly string[]): boolean {
     const keys = Reflect.ownKeys(value);
@@ -89,7 +64,7 @@ function readLocalLifecycle(read: () => unknown): LocalDisclosure {
     }
 }
 
-function localRow(lifecycle: LocalDisclosure): ProviderDisclosureRow {
+function localRow(lifecycle: LocalDisclosure) {
     const observed = PROVIDER_LIFECYCLE_STATES.some(state => state === lifecycle);
     return Object.freeze({
         id: 'ollama',
@@ -108,7 +83,7 @@ function localRow(lifecycle: LocalDisclosure): ProviderDisclosureRow {
             runtimeObservation: 'not_observed' as const,
             venue: null,
             egress: null,
-            credentialClass: observed ? 'local_model' : null,
+            credentialClass: observed ? 'local_model' as const : null,
             executionDisposition: lifecycle === 'available_unqualified'
                 ? 'not_observed' as const
                 : 'denied_by_contract' as const,
@@ -116,7 +91,7 @@ function localRow(lifecycle: LocalDisclosure): ProviderDisclosureRow {
     });
 }
 
-function cloudRow(id: 'openai' | 'anthropic', label: string): ProviderDisclosureRow {
+function cloudRow(id: 'openai' | 'anthropic', label: string) {
     return Object.freeze({
         id,
         label,
@@ -143,7 +118,7 @@ function cloudRow(id: 'openai' | 'anthropic', label: string): ProviderDisclosure
 const openai = cloudRow('openai', 'OpenAI');
 const anthropic = cloudRow('anthropic', 'Anthropic');
 
-export function providerDisclosureFor(lifecycle: LocalDisclosure): ProviderDisclosureSnapshot {
+export function providerDisclosureFor(lifecycle: LocalDisclosure) {
     return Object.freeze({
         schemaVersion: PROVIDER_DISCLOSURE_SCHEMA_VERSION,
         providers: Object.freeze([localRow(lifecycle), openai, anthropic]),

@@ -18,14 +18,14 @@ export function FabricVenueSection({
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-venue-section">
             <header className={styles.fabricBlockHeader}>
-                <h2>Dove gira il calcolo</h2>
-                <p>La sede di esecuzione indica dove vengono trattate le informazioni e quali collegamenti devono essere disponibili.</p>
+                <h2>Dove il registro elabora i dati</h2>
+                <p>La verifica riguarda i collegamenti disponibili in questo momento.</p>
             </header>
 
             <div className={styles.fabricGuarantee}>
                 <span className={styles.fabricGuaranteeMarker} aria-hidden="true" />
                 <p>
-                    <strong>Nessun dirottamento automatico.</strong>{' '}
+                    <strong>La sede resta quella scelta.</strong>{' '}
                     Se una sede non è disponibile, la richiesta viene rifiutata e non passa a un&apos;altra sede.
                 </p>
                 <code className="type-code">{snapshot.fallback}</code>
