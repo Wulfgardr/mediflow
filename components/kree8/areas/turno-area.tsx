@@ -118,7 +118,7 @@ function TurnoArea({
           <h2 id={AGENDA_HEADING_ID} tabIndex={-1} className={surface.zoneTitle}>Appuntamenti</h2>
           {showBridge ? <div className={`${surface.islandProposal} ${agendaStyles.bridge}`}><ClinicalAgendaBridgePanel bridge={agendaBridge} /></div> : null}
           {pending && <ViewState state="loading" title="Caricamento appuntamenti…"
-            detail={hasSnapshot ? 'Aggiornamento dell’agenda in corso. Sono mostrati gli ultimi appuntamenti letti.' : undefined} />}
+            {...(hasSnapshot && { detail: 'Aggiornamento dell’agenda in corso. Sono mostrati gli ultimi appuntamenti letti.' })} />}
           {agendaState.status === 'error' && <ViewState state="error" title="Agenda non disponibile."
             detail={[hasSnapshot ? 'Impossibile aggiornare l’agenda. Sono mostrati gli ultimi appuntamenti letti.' : '',
               agendaState.patientsUnavailable ? 'Impossibile aggiornare i dati dei pazienti per l’agenda.' : ''].filter(Boolean).join(' ') || undefined}
@@ -142,7 +142,7 @@ function TurnoArea({
                       : <div className={agendaStyles.details}>{details}</div>}
                     {row.id && <button type="button" className={agendaStyles.actionLink} disabled={pending || !!saving}
                       aria-label={`Segna come fatto · ${row.dateLabel ?? 'Oggi'} ${row.time}`}
-                      onClick={() => complete(row)}>{saving === row.id ? 'Verifica in corso…' : 'Segna come fatto'}</button>}
+                      onClick={() => void complete(row)}>{saving === row.id ? 'Verifica in corso…' : 'Segna come fatto'}</button>}
                   </li>;
                 })}
               </ul>

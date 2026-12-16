@@ -83,7 +83,7 @@ function DiarioArea({
         <h2 id="diario-timeline-title" className={surface.zoneTitle}>Voci recenti</h2>
 
         {isLoading && <ViewState state="loading" title="Caricamento diario clinico."
-          detail={hasSnapshot ? 'Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.' : undefined} />}
+          {...(hasSnapshot && { detail: 'Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.' })} />}
         {diaryState.status === 'error' && <ViewState state="error" title="Diario clinico non disponibile."
           detail={[hasSnapshot ? 'Impossibile aggiornare il diario. Sono mostrate le ultime voci lette.' : '',
             diaryState.patientsUnavailable ? 'Impossibile aggiornare i dati dei pazienti per il diario.' : ''].filter(Boolean).join(' ') || undefined}

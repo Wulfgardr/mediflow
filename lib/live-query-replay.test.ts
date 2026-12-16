@@ -13,7 +13,7 @@ test('StrictMode starts one read and keeps refresh, scoped changes and page rest
     Object.assign(globalThis, { window: browser, IS_REACT_ACT_ENVIRONMENT: true });
     const root = Reflect.apply(createRoot, undefined, [container]);
     t.after(async () => {
-        await act(() => root.unmount());
+        await act(async () => root.unmount());
         Reflect.deleteProperty(globalThis, 'window');
         Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
     });
@@ -27,21 +27,21 @@ test('StrictMode starts one read and keeps refresh, scoped changes and page rest
         }, [], undefined, ['entries']);
         return null;
     }
-    await act(() => root.render(createElement(StrictMode, null, createElement(Probe))));
+    await act(async () => root.render(createElement(StrictMode, null, createElement(Probe))));
     assert.equal(reads, 1);
-    await act(() => notifyDbChange('patients'));
+    await act(async () => notifyDbChange('patients'));
     assert.equal(reads, 1);
-    await act(() => notifyDbChange('entries'));
+    await act(async () => notifyDbChange('entries'));
     assert.equal(reads, 2);
     const log = t.mock.method(console, 'error', () => {});
-    await act(() => state.refresh());
+    await act(async () => state.refresh());
     assert.equal(reads, 3);
     assert.deepEqual([state!.data, state!.error, state!.loading], [2, failure, false]);
     log.mock.restore();
     browser.dispatchEvent(new Event('pagehide'));
-    await act(() => state.refresh());
+    await act(async () => state.refresh());
     assert.equal(reads, 3);
-    await act(() => { browser.dispatchEvent(new Event('pageshow')); });
+    await act(async () => { browser.dispatchEvent(new Event('pageshow')); });
     assert.equal(reads, 4);
     assert.deepEqual([state!.data, state!.error, state!.loading], [4, null, false]);
 });

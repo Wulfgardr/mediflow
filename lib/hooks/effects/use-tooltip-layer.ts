@@ -6,7 +6,7 @@ export const GLOBAL_TOOLTIP_ID = 'mf-global-tooltip';
 
 export type ActiveTooltip = {
   text: string;
-  shortcut?: string;
+  shortcut: string | undefined;
   left: number;
   top: number;
   placement: 'top' | 'bottom';
@@ -15,7 +15,7 @@ export type ActiveTooltip = {
 type TooltipAnchor = {
   trigger: HTMLElement;
   text: string;
-  shortcut?: string;
+  shortcut: string | undefined;
 };
 
 function accessibleName(element: HTMLElement): string {
