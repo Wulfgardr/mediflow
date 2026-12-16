@@ -126,7 +126,7 @@ export type TherapySummary = {
     diagnosisCode: string | null;
     diagnosisName: string | null;
     status: string;
-    startDate: string;
+    startDate: string | null;
     endDate: string | null;
     /* @Codex */
     version: number;

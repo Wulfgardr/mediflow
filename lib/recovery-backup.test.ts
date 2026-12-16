@@ -144,6 +144,21 @@ test('an archive above the former 256 MiB limit encrypts and restores through th
     } finally { f.cleanup(); }
 });
 
+test('encrypted recovery preserves a reported therapy without inventing a start', async () => {
+    const f = await fixture();
+    try {
+        f.db.exec(`INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date,report_source,reported_on)
+            VALUES('reported','synthetic-patient','Synthetic','Synthetic','active',NULL,'patient','2026-02-01')`);
+        const artifact = await encryptRecoveryBackup(createRecoverySnapshot(f.db, actor), f.key);
+        await f.restore({ artifact });
+        const restored = openVersionedSqliteDatabase(f.destination);
+        try {
+            assert.deepEqual(restored.prepare("SELECT start_date,report_source,reported_on FROM therapies WHERE id='reported'").get(),
+                { start_date: null, report_source: 'patient', reported_on: '2026-02-01' });
+        } finally { restored.close(); }
+    } finally { f.cleanup(); }
+});
+
 test('encrypted recovery backup restores the original Web agent lifecycle rows', async () => {
     const f = await fixture();
     try {
@@ -689,13 +704,13 @@ test(`encrypted 0.9.0 predecessor (schema 3) ${alteration}: the published releas
     } finally { f.cleanup(); }
 });
 
-for (const version of [11, 12, 13, 14, 15, 16, 17, 18]) test(`encrypted v${version} predecessor restores historical audit into current schema without fabricating agent provenance`, async () => {
+for (const version of [11, 12, 13, 14, 15, 16, 17, 18, 19]) test(`encrypted v${version} predecessor restores historical audit into current schema without fabricating agent provenance`, async () => {
     const f = await fixture();
     try {
         const file = path.join(f.root, `canonical${version}.db`);
         fs.writeFileSync(file, f.snapshot);
         const old = new Database(file);
-        removeVisitColumnsFromFixture(old);
+        removeVisitColumnsFromFixture(old, version);
         if (version === 16) old.prepare(
             "INSERT INTO entries (id,patient_id,type,date,title,content) VALUES ('synthetic-v16-diary','synthetic-patient','note',1783000000,?,?)",
         ).run('Titolo legacy sintetico', 'Testo legacy sintetico ancora leggibile.');
