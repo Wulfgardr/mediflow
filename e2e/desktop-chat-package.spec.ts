@@ -180,7 +180,7 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         await expect(status).toHaveText('1 fatto');
         const fact = card.getByRole('listitem');
         await expect(fact).toHaveCount(1);
-        await expect(fact).toContainText('Pressione arteriosa sistolica, 131 mm[Hg] · oggi');
+        await expect(fact).toContainText('Pressione arteriosa sistolica, 131 mmHg · oggi');
         const routing = card.getByRole('combobox', { name: /Pressione arteriosa sistolica/ });
         await expect(routing).toHaveValue('findings');
         await routing.focus();

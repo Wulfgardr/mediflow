@@ -106,10 +106,10 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await expect(visit.getByText('Decidi una per una le ipotesi del modello.', { exact: true })).toBeVisible({ timeout: 30000 });
         await expect(applyVisit).toBeDisabled();
         const voce = (heading: string) => visit.locator('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
-        await expect(voce('Nota')).toContainText('131 mm[Hg]');
+        await expect(voce('Nota')).toContainText('131 mmHg');
         const therapy = voce('Terapia proposta'), checkup = voce('Controllo proposto'), diagnosis = voce('Diagnosi proposta');
         await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('Dai fatti in scheda');
-        await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('131 mm[Hg]');
+        await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('131 mmHg');
         await expect(therapy).toContainText('Metformina sintetica · 500 mg');
         await expect(checkup.getByRole('complementary', { name: 'Fonte' })).toContainText('Ipotesi del modello');
         await expect(diagnosis).toContainText('AA00 · Synthetic amber condition');

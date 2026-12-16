@@ -125,7 +125,7 @@ test('one deposit seals a note and three typed proposals with their origin, chan
     for (const item of items.slice(1)) assert.equal(desktopProposalItem.safeParse(item).success, true);
     assert.deepEqual(items[1].values, { drugName: 'LocalDrugName', atc: 'A10BA02', dosage: '0.5 g', status: 'active', startDate: isoDay() });
     assert.equal(items[1].origin.basis, 'chart');
-    assert.deepEqual(items[1].origin.evidence, ['ATC A10BA02, in corso, 500 mg · ' + isoDay(), 'Pressione arteriosa sistolica, 125 mm[Hg] · ' + isoDay()]);
+    assert.deepEqual(items[1].origin.evidence, ['ATC A10BA02, in corso, 500 mg · ' + isoDay(), 'Pressione arteriosa sistolica, 125 mmHg · ' + isoDay()]);
     assert.deepEqual([items[2].values, items[2].origin.basis, items[2].origin.evidence], [{ title: 'Controllo', date: isoDay(30) }, 'model', []]);
     assert.deepEqual([items[3].values, items[3].origin.basis], [{ description: 'LocalDiagnosisName', code: 'BA00', system: 'ICD-11', date: isoDay() }, 'model']);
     const audit = database.prepare("SELECT event_type AS type,redacted_metadata AS metadata FROM audit_events WHERE subject_ref=? AND source_surface='agent' ORDER BY rowid")
