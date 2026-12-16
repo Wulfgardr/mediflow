@@ -14,7 +14,11 @@ import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, UserRound } from 'lucide-react';
+import { useSissHandoff } from '@/hooks/use-siss-handoff';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import { normalizeSissPatientTaxCode } from '@/lib/siss-patient-context-shared';
+import { SISS_ACTION_LIST, getSissActionDescriptor } from '@/lib/siss-catalog';
+import { ExternalLink, Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, UserRound } from 'lucide-react';
 
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
 import { PatientClinicalSupport, PatientProposalsSummary } from '@/components/patient-clinical-support';
@@ -281,6 +285,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
     const protesicaCount = prostheticPrescriptions?.length;
+    const siss = useSissHandoff({ patientId: id });
     const territorialPacks = useTerritorialPacks();
     const sissHandoffCount = useLiveQuery(
         () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
@@ -543,6 +548,17 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         { href: '#diario', label: 'Diario', meta: diaryCount },
         { href: '#follow-up', label: 'Follow-up', meta: followupRead.count },
     ];
+    const hasSissId = normalizeSissPatientTaxCode(patient.taxCode, patient.identifierType) !== null;
+    const missingIdentity = 'Aggiungi un codice fiscale, STP o ENI in anagrafica';
+    const portalStrip = (action: 'prescription.create' | 'prosthetics.open', label: string, caption: string) => territorialPacks.lombardy && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button type="button" className="mf-button-secondary" disabled={!hasSissId || Boolean(siss.activeAction)}
+                {...tooltipProps(hasSissId ? getSissActionDescriptor(action).tooltip : missingIdentity)} onClick={() => void siss.launch(action)}>
+                {label} <ExternalLink size={15} aria-hidden />
+            </button>
+            <p className="type-meta">{caption}</p>
+        </div>
+    );
     const workspaceNavGroups = filterTerritorialRailGroups(buildPatientModuleRailGroups(workspaceNavItems), territorialPacks);
 
     /* Validates against the FSE and builds the bundle, or returns null
@@ -717,13 +733,26 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
             }}
             recordVisit={{ id, reference: visitReference?.latest ?? undefined, today: comparisonReadAt, proposals: Number(hasInsightProposal) }}
             prescriptionAction={!writing ? <><PatientSheetMenu label="Prescrivi" trigger={props => <button {...props} className="mf-button-secondary"><ClipboardPenLine size={15} aria-hidden />Prescrivi</button>}>
+                {territorialPacks.lombardy && <>
+                    <div className="type-meta px-3 py-1">Apri sul SISS · CF copiato</div>
+                    {SISS_ACTION_LIST.filter(item => item.inPrescribeMenu).map(item => (
+                        <button key={item.action} type="button" role="menuitem" tabIndex={-1} className="mf-popover-row"
+                            disabled={!hasSissId || Boolean(siss.activeAction)} {...tooltipProps(hasSissId ? item.tooltip : missingIdentity)}
+                            onClick={() => void siss.launch(item.action)}>
+                            {item.shortLabel}<ExternalLink size={15} aria-hidden />
+                        </button>
+                    ))}
+                    <a href="#siss" role="menuitem" tabIndex={-1} className="mf-popover-row">Tutti i servizi SISS e dati da copiare</a>
+                    <hr className="my-1" />
+                    <div className="type-meta px-3 py-1">Registra in cartella</div>
+                </>}
                 <a href="#prestazioni" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione di una prestazione</a>
                 {workspaceNavGroups.some(group => group.items.some(item => item.href === '#protesica')) ? <a href="#protesica" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione protesica</a> : null}
             </PatientSheetMenu><RecordVisitCommand patientId={id} /></> : undefined}
             navGroups={workspaceNavGroups}
             headerActions={(
                 <>
-                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
+                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
                     patientLabel={patientDisplayName(patient, 'given-first')}
@@ -874,18 +903,20 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                 </CollapsibleSection>
 
                     <TherapyManager patientId={id} patient={patient} register={therapyRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={<PluginPrescribingGuide />} />
+                        before={<>{portalStrip('prescription.create', 'Apri PRREG (CF copiato)', 'La ricetta si emette su PRREG.')}<PluginPrescribingGuide /></>} />
 
                     <ServicePrescriptionManager patientId={id} register={serviceRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={territorialPacks.lombardy ? <MountOnSectionOpen><ServicePackageProposals patientId={id}
+                        before={territorialPacks.lombardy ? <>{portalStrip('prescription.create', 'Prescrivi su PRREG (CF copiato)', 'Registro locale di richieste, prenotazioni e referti. La ricetta si emette sul Prescrittivo Regionale.')}
+                            <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
-                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen> : null} />
+                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen></> : null} />
 
                     <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} embedded prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
 
-                    <ProstheticPrescriptionManager patientId={id} register={prostheticRegister} embedded surfaceClassName={workspaceStyles.clinicalSection} />
+                    <ProstheticPrescriptionManager patientId={id} register={prostheticRegister}
+                        before={portalStrip('prosthetics.open', 'Prescrivi su Protesic@-RL (CF copiato)', 'Registro locale di ausili e collaudi. La prescrizione si emette su Protesic@-RL.')} embedded surfaceClassName={workspaceStyles.clinicalSection} />
 
                     {territorialPacks.lombardy && <CollapsibleSection
                         id="siss"

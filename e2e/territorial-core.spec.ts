@@ -151,7 +151,7 @@ test('J-4: con il solo nucleo la protesica chiede un prontuario con fonte dichia
     await unlockIfNeeded(page, '314159');
     await openPatientSection(page, 'protesica');
     await pane.getByRole('button', { name: /^Nuova voce(?: protesica)?$/u }).click();
-    await pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Cerca un ausilio nel repertorio', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await pane.getByRole('combobox', { name: 'Fonte', exact: true }).selectOption(source.id);
     await pane.getByLabel('Codice, descrizione o codifica', { exact: true }).fill('J4-SYNTH');
     await pane.getByRole('button', { name: 'Cerca nel repertorio', exact: true }).click();

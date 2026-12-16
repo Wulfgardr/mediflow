@@ -15,18 +15,13 @@ import { sissHandoffCreateSchema } from '@/lib/api-schemas/siss-handoffs';
 import { parseApiBody } from '@/lib/api-schemas/parse';
 import { readBoundedJsonBody } from '@/lib/bounded-request-body';
 import { lombardyPackDenied, TERRITORIAL_PACK_DISABLED } from '@/lib/territorial-pack-production';
+import { getSissActionLabel } from '@/lib/siss-catalog';
+import { resolveSissPatientContextAction } from '@/lib/siss-patient-context-shared';
 
 // Local handoff notes and metadata; no documents or attachment payloads.
 const SISS_HANDOFF_JSON_MAX_BYTES = 262_144;
 
 const OUTCOMES = new Set(['started', 'completed', 'blocked', 'cancelled']);
-const ACTION_LABELS: Record<string, string> = {
-    'menu.open': 'Menu SISS',
-    'prescription.create': 'Prescrittivo Regionale (PRREG)',
-    'prosthetics.open': 'Protesica-RL',
-    'fse.lookup': 'FSE',
-    'registry.lookup': 'Anagrafe',
-};
 
 function parseDate(value: unknown): Date | null {
     if (!value) return null;
@@ -92,7 +87,7 @@ export async function POST(request: Request) {
         // WUL-800: un passaggio avviato non ha chiusura, uno con un altro esito ce l'ha.
         const completedAt = outcome === 'started' ? null : parseDate(body.completedAt) ?? new Date();
         const id = optionalText(body.id) ?? uuidv4();
-        const moduleLabel = optionalText(body.moduleLabel) ?? ACTION_LABELS[action] ?? action;
+        const moduleLabel = optionalText(body.moduleLabel) ?? getSissActionLabel(action);
 
         const auditContext = auditContextFromSession(session);
         const requestId = requestIdFromRequest(request);
@@ -135,7 +130,7 @@ export async function POST(request: Request) {
                 redactedMetadata: withAuditContextMetadata(auditContext, {
                     changedFields: [...new Set([...listChangedFields(body as Record<string, unknown>, ['id']),
                         ...(completedAt ? ['completedAt'] : [])])],
-                    flags: [`action:${action}`, `outcome:${outcome}`],
+                    flags: [`action:${resolveSissPatientContextAction(action) ?? 'other'}`, `outcome:${outcome}`],
                 }),
             });
             return { status: 201, value: { id, version: 1 } } as const;
