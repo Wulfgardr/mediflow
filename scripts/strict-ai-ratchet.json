@@ -2124,7 +2124,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/patient-insight-host-capability.ts": {
-    "catch-discards-error": 9,
+    "catch-discards-error": 8,
     "type-assertion": 6
   },
   "lib/ai-providers/fabric/patient-insight-host-projection.test.ts": {
@@ -2139,7 +2139,7 @@
     "type-assertion": 5
   },
   "lib/ai-providers/fabric/patient-insight-preview-contract.ts": {
-    "catch-discards-error": 3
+    "catch-discards-error": 2
   },
   "lib/ai-providers/fabric/patient-insight-rejected-replay.test.ts": {
     "no-unchecked-indexed-access": 3,
@@ -3454,7 +3454,7 @@
     "no-unchecked-indexed-access": 33
   },
   "lib/domain/documents/dossier-sections.ts": {
-    "no-unchecked-indexed-access": 23
+    "no-unchecked-indexed-access": 9
   },
   "lib/domain/documents/dossier-step-entries-candidates.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -5644,7 +5644,7 @@
     "type-assertion": 1
   },
   "lib/smart-import-fabric-wire.ts": {
-    "catch-discards-error": 3,
+    "catch-discards-error": 2,
     "type-assertion": 2
   },
   "lib/smart-import-gpui-contract.test.ts": {
@@ -5656,7 +5656,6 @@
     "type-assertion": 1
   },
   "lib/smart-import-preview-wire.ts": {
-    "catch-discards-error": 1,
     "type-assertion": 2
   },
   "lib/smart-import-projection-attachment-host.test.ts": {
