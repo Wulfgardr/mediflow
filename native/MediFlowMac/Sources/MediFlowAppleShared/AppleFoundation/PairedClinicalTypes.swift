@@ -16,7 +16,7 @@ extension PairedTherapyStatus {
         switch self {
         case .active:
             return .positive
-        case .suspended:
+        case .unverified, .suspended:
             return .attention
         case .completed:
             return .neutral

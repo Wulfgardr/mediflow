@@ -911,3 +911,27 @@ test('Dossier binds an unknown start to the evidence and rejects a second signed
     assert.equal((await post({ ...commit, id: second.id })).status, 409);
     assert.equal(readBack(ids.patientId, ids.therapyId).allPatientTherapies.length, 1);
 });
+
+test('la riconciliazione in sospeso non equivale a una sospensione terapeutica', async () => {
+    for (const dosage of ['Sospesa in attesa di verifica', 'Sospeso per riconciliazione', 'Sospesa in attesa di verificare lo schema']) {
+        await assert.rejects(clientDb.therapies.prepareWritePayload({ status: 'suspended', dosage }), /Assunzione incerta/);
+    }
+});
+
+test('rettifica web di una sospensione impropria senza duplicare la terapia o inventare date', async () => {
+    const ids = seed('web-reconciliation', false);
+    const original = { ...validBody('web', 'POST', ids), status: 'suspended' };
+    assert.equal((await invoke('web', 'POST', ids, original)).status, 201);
+    const change = { version: 1, status: 'unverified', startDate: null, dosage: 'ENC:synthetic:review', updatedAt: new Date().toISOString() };
+    assert.equal((await invoke('web', 'PUT', ids, change)).status, 200);
+    assert.equal((await invoke('web', 'PUT', ids, change)).status, 409);
+    const after = readBack(ids.patientId, ids.therapyId);
+    assert.equal(after.allPatientTherapies.length, 1);
+    assert.equal(after.audit.length, 2);
+    assert.ok(after.therapy && typeof after.therapy === 'object');
+    const saved = Object.fromEntries(Object.entries(after.therapy));
+    assert.equal(saved.status, 'unverified');
+    assert.equal(saved.dosage, change.dosage);
+    assert.equal(saved.motivation, 'ENC:synthetic:motivation');
+    for (const key of ['start_date', 'end_date', 'reported_on', 'report_source']) assert.equal(saved[key], null);
+});

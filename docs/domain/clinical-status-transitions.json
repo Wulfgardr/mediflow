@@ -42,7 +42,13 @@
       "completed"
     ],
     "suspended": [
+      "unverified",
       "active",
+      "completed"
+    ],
+    "unverified": [
+      "active",
+      "suspended",
       "completed"
     ],
     "completed": [
