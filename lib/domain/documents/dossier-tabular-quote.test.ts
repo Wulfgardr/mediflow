@@ -124,10 +124,14 @@ test('WUL-926: counterexamples stay unverified and ineligible', () => {
     ];
     const source = makeSource('controesempi.pdf', 'b'.repeat(64), CF_A, facts);
     const result = preparedDossierFacts({ source, text: tableDoc, units, documentDate: '2026-11-20', parserFacts: [], now: NOW });
+    for (const item of facts.slice(0, 2)) {
+        const single = preparedDossierFacts({ source: { ...source, facts: [item] }, text: tableDoc, units, documentDate: '2026-11-20', parserFacts: [], now: NOW });
+        assert.equal(single.facts[0]!.factId, result.facts[0]!.factId);
+        assert.equal(preparedFactEligible(single.facts[0]!, new Set()), true);
+    }
     assert.deepEqual(
         result.facts.map((fact) => [fact.values.preparedCheck, fact.negated, preparedFactEligible(fact, new Set())]),
         [
-            ['verified', false, true],
             ['verified', false, true],
             ['value_missing', false, false],
             ['value_missing', false, false],
