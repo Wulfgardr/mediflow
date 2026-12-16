@@ -1,5 +1,7 @@
 'use client';
 
+import { proposalData, proposalModel, proposalSteps } from '@/lib/ai-labels';
+
 import { Disclosure } from '@/components/disclosure';
 import { FunctionModelPicker, useFunctionModelPicker } from '@/components/function-models/function-model-picker';
 import { usePluginLocalUiWork } from './use-plugin-local-ui-work';
@@ -43,12 +45,6 @@ function readInsightSources(patientId: string) {
     ]);
 }
 
-const VENUE_LABELS = { local_process: 'Processo locale', cloud: 'Servizio esterno' } as const;
-const EGRESS_LABELS = { none: 'Nessuna uscita dati', redacted_explicit_consent: 'Contenuti oscurati inviati con consenso' } as const;
-const PREPROCESSING_LABELS = {
-    context_minimization: 'Riduzione del contesto', layer1_redaction: 'Primo passaggio di oscuramento',
-    layer2_redaction: 'Secondo passaggio di oscuramento', envelope_validation: 'Verifica del formato',
-} as const;
 const INSIGHT_SECTIONS = { alerts: 'Attenzioni', currentState: 'Stato attuale', nextSteps: 'Prossimi passi', gaps: 'Dati mancanti' } as const;
 const INSIGHT_ORDER: Record<VisitContext, readonly (keyof typeof INSIGHT_SECTIONS)[]> = {
     territorio: ['currentState', 'alerts', 'nextSteps', 'gaps'], urgenza: ['alerts', 'currentState', 'nextSteps', 'gaps'],
@@ -193,7 +189,7 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
                     <div className={styles.proposalHead}>
                         <h4 className="text-base font-semibold"><InkState state="pencil">Proposta · da rivedere</InkState></h4>
                         <VisitContextSwitch value={visitContext} />
-                        <p className="mt-2"><span className="text-[color:var(--lume-ink-muted)]">Modello usato: </span>{preview.receipt.model} · {preview.receipt.provider}</p>
+                        <p className="mt-2 break-words">{proposalModel(preview.receipt)}</p>
                     </div>
                     {/* the model can misstate what is done or still to do: the doctor reads each sentence against its source. */}
                     <p className="font-semibold" data-testid="patient-insight-review-notice">{PATIENT_INSIGHT_REVIEW_NOTICE}</p>
@@ -208,8 +204,8 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
                         <div className="space-y-3 pb-4 text-sm text-[color:var(--lume-ink-muted)]">
                             <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" aria-hidden="true" />Ricevuta, provenienza e validità</p>
                             <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
-                                <div><dt>Esecuzione</dt><dd className="text-[color:var(--lume-ink)]">{preview.receipt.provider} · {preview.receipt.model} · {VENUE_LABELS[preview.receipt.venue]} · {EGRESS_LABELS[preview.receipt.egress]}</dd></div>
-                                <div><dt>Provenienza</dt><dd className="text-[color:var(--lume-ink)]">{preview.provenance.preprocessing.map(step => PREPROCESSING_LABELS[step]).join(' → ')}</dd></div>
+                                <div><dt>Invio dei dati</dt><dd className="text-[color:var(--lume-ink)]">{proposalData(preview.receipt.provider)}</dd></div>
+                                <div><dt>Provenienza</dt><dd className="text-[color:var(--lume-ink)]">{proposalSteps(preview.provenance.preprocessing)}</dd></div>
                                 <div><dt>Validità</dt><dd className="text-[color:var(--lume-ink)]">Selezione {preview.proposal.currentness.selectionEpoch} · revisione {preview.proposal.currentness.patientRevision}</dd></div>
                                 <div><dt>Cattura / verifica</dt><dd className="text-[color:var(--lume-ink)]">{new Date(preview.proposal.currentness.capturedAt).toLocaleString('it-IT')} · {new Date(preview.proposal.currentness.verifiedAt).toLocaleString('it-IT')}</dd></div>
                             </dl>

@@ -43,3 +43,15 @@ export function documentClassLabel(value: string | undefined | null): string {
     const key = fallbackLabel(value).toLowerCase();
     return DOCUMENT_CLASS_LABELS[key] ?? fallbackLabel(value);
 }
+
+const services = {
+    ollama: { name: 'Ollama · sul Mac', data: 'Nessun dato inviato all’esterno. MediFlow ha usato solo il modello indicato.' },
+    chatgpt_subscription: { name: 'OpenAI · abbonamento ChatGPT', data: 'Dati oscurati e inviati a OpenAI con il tuo consenso. Si applicano le condizioni di conservazione di ChatGPT. MediFlow ha usato solo il modello indicato.' },
+} as const;
+const steps = {
+    context_minimization: 'Riduzione del contesto', layer1_redaction: 'Primo passaggio di oscuramento',
+    layer2_redaction: 'Secondo passaggio di oscuramento', envelope_validation: 'Verifica del formato',
+} as const;
+export const proposalModel = (receipt: { provider: keyof typeof services; model: string }) => `${services[receipt.provider].name} · ${receipt.model}`;
+export const proposalData = (provider: keyof typeof services) => services[provider].data;
+export const proposalSteps = (labels: readonly (keyof typeof steps)[]) => labels.map(step => steps[step]).join(' → ');

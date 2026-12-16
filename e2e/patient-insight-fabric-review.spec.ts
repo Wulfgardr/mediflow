@@ -101,7 +101,8 @@ test('Quadro paziente invia un payload strict e mostra una proposta review-only'
   await expect(proposal).not.toContainText('0 scritture');
   await expect(proposal).toContainText('Proposta sintetica da revisionare. [S1]');
   await expect(proposal).toContainText('Ricevuta, provenienza e validità');
-  await expect(proposal).toContainText(`ollama · ${MODEL} · Processo locale · Nessuna uscita dati`);
+  await expect(proposal).toContainText(`Ollama · sul Mac · ${MODEL}`);
+  await expect(proposal).toContainText('Nessun dato inviato all’esterno');
   await expect(proposal).toContainText('Riduzione del contesto → Verifica del formato');
   await expect(proposal).toContainText('Selezione 7 · revisione 1');
   await expect(proposal.getByTestId('patient-insight-review-notice')).toHaveText(REVIEW_NOTICE);

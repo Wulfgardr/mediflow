@@ -9,7 +9,7 @@ test('production document UI exposes a manual Fabric review with receipt, proven
     const card = await readFile(CARD, 'utf8');
     assert.match(card, /createDocumentSynthesisReviewBrowserController/u);
     assert.match(card, /Sintesi da rivedere/u);
-    assert.match(card, /0 scritture/u);
+    assert.match(card, /La proposta non è stata inserita in scheda/u);
     assert.match(card, /Provenienza/u);
     assert.match(card, /Citazioni/u);
     assert.match(card, /modelCausality/u);
