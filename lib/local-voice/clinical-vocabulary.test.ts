@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { AMBULATORY_DRUGS, COMMON_ITALIAN_WORDS, buildLocalVoiceVocabulary, recognitionVocabulary } from './clinical-vocabulary.ts';
-import { applySuggestion, drugSuggestions, soapSections, soapStructured, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
+import { swapSpeakers, applySuggestion, drugSuggestions, soapSections, soapStructured, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
 
 const PROMPT_CHARACTERS = 600;
 
@@ -115,4 +115,24 @@ test('solo i punti di controllo immutati conservano il tempo del parlato dopo av
     const changed = rebaseSuggestions(after, after.replace('5 mg', '10 ml'), cues);
     assert.deepEqual(changed.map(c => c.original), ['Non', '3 gocce']);
     assert.deepEqual(reviewCues('Testo 1 g', [{ text: 'Testo 1 g' }]), []);
+});
+
+test('giorni, dosi in lettere e numeri fraintesi si possono ricontrollare senza riscriverli', () => {
+    const text = 'Nata il 12 marzo 1951, prende mille milligrammi due volte al giorno. Tre bocce. Mezza compressa. Unico, entrambi.';
+    assert.deepEqual(reviewChecks(text).map(c => c.value), ['12 marzo 1951', 'mille milligrammi', 'due volte', 'Tre', 'Mezza compressa']);
+    assert.deepEqual(reviewChecks('Da ieri 1/2 compressa, 75 microgrammi e tre gocce. Controllo il 03/01/2025.').map(c => c.value),
+        ['1/2 compressa', '75 microgrammi', 'tre gocce', '03/01/2025']);
+    assert.deepEqual(reviewChecks('Mentre prende ventolin mangia un frutto.').map(c => c.value), []);
+});
+
+test('il collegamento alla frase audio segue le etichette scambiate e le intestazioni della nota', () => {
+    const original = 'Medico: Pressione 120/80.\nPaziente: Sì, 75 mg.\nPaziente: Non 50.';
+    const lines = original.split('\n').map((line, i) => ({ text: line.split(': ')[1]!, startMs: 4120 * i }));
+    const cues = reviewCues(original, lines);
+    const swapped = swapSpeakers(original, [], cues);
+    const formatted = soapSections(swapped.text, [], swapped.cues);
+    for (const step of [swapped, formatted]) {
+        assert.deepEqual(step.cues.map(c => [step.text.slice(c.start, c.end), c.seconds]), [['120/80',0],['75 mg',4.12],['Non',8.24],['50',8.24]]);
+    }
+    assert.deepEqual(swapSpeakers(swapped.text, [], swapped.cues), { text: original, suggestions: [], cues });
 });

@@ -423,7 +423,9 @@ export class LocalVoiceRecorder {
         this.set({ pending: null, shared: current && reply.status === 204, notice: current && reply.status !== 204 ? noticeOf(reply) : this.view.notice });
     }
 
-    private revise(change: (review: NonNullable<RecorderView['review']>) => Pick<NonNullable<RecorderView['review']>, 'text' | 'suggestions'> | null) {
+    private revise(change: (review: NonNullable<RecorderView['review']>) => {
+        text: string; suggestions: ReviewSuggestion[]; cues?: ReturnType<typeof reviewCues>;
+    } | null) {
         const review = this.view.review;
         if (!review || this.view.pending === 'discard') return;
         const next = change(review);
@@ -431,12 +433,12 @@ export class LocalVoiceRecorder {
         this.unshare();
         const notice = this.view.notice;
         this.set({ notice: notice === 'file-encoding' || notice === 'handoff-failed' ? null : notice,
-            review: { mode: review.mode, ...next, cues: rebaseSuggestions(review.text, next.text, review.cues) } });
+            review: { mode: review.mode, ...next, cues: next.cues ?? rebaseSuggestions(review.text, next.text, review.cues) } });
     }
 
     edit(text: string) { this.revise((review) => ({ text, suggestions: rebaseSuggestions(review.text, text, review.suggestions) })); }
-    swap() { this.revise((review) => review.mode === 'visit' ? swapSpeakers(review.text, review.suggestions) : null); }
-    soap() { this.revise((review) => soapStructured(review.text) ? null : soapSections(review.text, review.suggestions)); }
+    swap() { this.revise((review) => review.mode === 'visit' ? swapSpeakers(review.text, review.suggestions, review.cues) : null); }
+    soap() { this.revise((review) => soapStructured(review.text) ? null : soapSections(review.text, review.suggestions, review.cues)); }
     suggest(index: number) { this.revise((review) => applySuggestion(review.text, review.suggestions, index)); }
 
     /** The reviewed text, handed over once and only for this subject; the service forgets it first. */
