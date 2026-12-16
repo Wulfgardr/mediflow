@@ -84,6 +84,7 @@ test('Prestazioni: composizione, bozza, dettagli e conferma nei due temi e allo 
         await pane.getByLabel('Voci richieste - una per riga, opzionale CODICE NOME').fill('Voce sintetica uno\nVoce sintetica due');
         await pane.getByLabel('Data prescrizione', { exact: true }).fill('2026-10-25');
         await pane.getByPlaceholder('Motivazione e quesito alla base della richiesta').fill('Quesito sintetico da conservare. Nessun dato reale.');
+        if (!baseline) await pane.getByRole('button', { name: 'Codifica, prenotazione, referto e note', exact: true }).click();
         await pane.getByLabel('Struttura / erogatore', { exact: true }).fill('Struttura sintetica');
         await pane.getByLabel('Riferimento ricetta / impegnativa').fill('W14A-SYNTHETIC');
         await expect(headerPrimary).toHaveCount(0);
