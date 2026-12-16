@@ -1,6 +1,7 @@
 import { fork } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { desktopChannels, desktopOperations, desktopCommand, startReceipt } from '../packages/aip/src/desktop-chat-channel.ts';
@@ -66,6 +67,32 @@ function readLink(directory) {
     finally { fs.closeSync(descriptor); }
 }
 
+async function guidedPairing(target, hostDirectory, pair) {
+    const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    const lines = input[Symbol.asyncIterator]();
+    const ask = async prompt => {
+        process.stdout.write(prompt + '\n');
+        return (await lines.next()).value?.trim() ?? '';
+    };
+    try {
+        const port = await ask('Collega ' + target.label + ' a MediFlow sul Mac.\nScrivi il numero di porta mostrato in Impostazioni → Assistenti collegati. Lascia vuoto per annullare.');
+        if (!port) return console.log('Annullato.');
+        if (!/^[1-9][0-9]{0,4}$/u.test(port) || Number(port) > 65535) return console.log('Porta non valida. Inserisci solo il numero indicato da MediFlow.');
+        if (fs.existsSync(hostDirectory) && fs.readdirSync(agentPrivateDirectory(hostDirectory)).length
+            && await ask('Questo passaggio sostituisce il collegamento di ' + target.label + ' sul Mac. Scrivi SOSTITUISCI per continuare.') !== 'SOSTITUISCI') {
+            return console.log('Annullato. Il collegamento precedente rimane invariato.');
+        }
+        const { code } = await pair(new URL('http://127.0.0.1:' + port).origin);
+        console.log('Codice per ' + target.label + '   ' + code + '\nIn Impostazioni → Assistenti collegati scegli «Aggiorna richieste». Confronta app e codice prima di approvare.\nNon inserire il codice nella chat.');
+    } catch {
+        console.error('Richiesta non completata. Controlla che MediFlow sia aperto su questo Mac e verifica la porta. Poi riapri la guida.');
+        process.exitCode = 1;
+    } finally {
+        if (process.stdin.isTTY) await ask('Premi Invio per chiudere.');
+        input.close();
+    }
+}
+
 export async function runDesktopChat({ argv, fingerprint, child, childExecArgv, childCwd, navigation }) {
     const [mode, hostName, ...rest] = argv;
     const target = desktopChannels.find(item => item.recipient.host === hostName);
@@ -74,11 +101,14 @@ export async function runDesktopChat({ argv, fingerprint, child, childExecArgv, 
     const hostDirectory = path.join(process.env.MEDIFLOW_DESKTOP_CREDENTIALS || defaultAgentCredentialDirectory(), host.host);
     const directory = path.join(hostDirectory, fingerprint);
     const required = desktopOperations(target);
-    if (mode === 'collega' && rest.length === 1) {
-        const origin = agentOrigin(rest[0]);
+    const pair = async origin => {
         const pairing = await requestAgentPairing(directory, origin, target.label, required);
         replaceLink(hostDirectory, fingerprint, { agentRef: pairing.requestId, origin });
-        process.stdout.write(JSON.stringify(pairing) + '\n');
+        return pairing;
+    };
+    if (mode === 'abbina' && !rest.length) return guidedPairing(target, hostDirectory, pair);
+    if (mode === 'collega' && rest.length === 1) {
+        process.stdout.write(JSON.stringify(await pair(agentOrigin(rest[0]))) + '\n');
         return;
     }
     if (mode === 'scollega' && !rest.length) {

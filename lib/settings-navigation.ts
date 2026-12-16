@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 href: '/settings/agenti',
                 label: 'Assistenti collegati',
                 description: 'Codex e altri assistenti, autorizzazioni e richieste di abbinamento',
-                keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento'],
+                keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento', 'Claude', 'Claude Desktop', 'Claude.app', 'ChatGPT.app', 'Codex in ChatGPT', 'chat desktop'],
             },
         ],
     },

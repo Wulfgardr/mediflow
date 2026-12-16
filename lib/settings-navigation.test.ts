@@ -95,6 +95,7 @@ test('technical words removed from titles still lead to their page', () => {
     const expectations: Array<[string, string]> = [
         ['fabric', '/settings/intelligenza'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
         ['zona pericolo', '/settings/zona-pericolo'], ['home-base', `/settings/accesso#${DEVICES_ANCHOR}`], ['agenti', '/settings/agenti'],
+        ['Claude', '/settings/agenti'], ['Claude.app', '/settings/agenti'], ['ChatGPT.app', '/settings/agenti'], ['Codex in ChatGPT', '/settings/agenti'],
         ['mandato', '/settings/agenti'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
         ['compliance', '/settings/compliance'],
     ];

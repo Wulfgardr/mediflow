@@ -61,9 +61,21 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     const env = { ...process.env, MEDIFLOW_DESKTOP_CREDENTIALS: path.join(work, 'credentials') };
 
     await createSyntheticAgentMandate(page, 'pin', false, claude ? 'claude' : true);
-    const pairing = JSON.parse((await run(launcher, [...prefix, 'collega', recipient, isolatedRuntime.url], { env })).stdout);
-    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
-    await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
+    const guide = page.locator('#mandato-nuovo [role=status]').filter({ hasText: 'Con l’estensione installata' });
+    await expect(guide).toContainText('Collega ' + (claude ? 'Claude Desktop' : 'Codex in ChatGPT') + '.command');
+    await expect(guide).toContainText('porta ' + new URL(isolatedRuntime.url).port);
+    await expect(guide).toContainText('direttamente al fornitore');
+    const code = claude ? await new Promise<string>((resolve, reject) => {
+        const child = execFile(path.join(work, 'delivery', 'Collega Claude Desktop.command'), [], { env, timeout: 15_000 }, (error, stdout) => {
+            const result = /Codice per Claude Desktop\s+([0-9A-F]{8})\b/u.exec(stdout);
+            if (error || !result) reject(new Error('Il pacchetto non ha mostrato il codice di abbinamento.'));
+            else resolve(result[1]);
+        });
+        child.stdin!.end(new URL(isolatedRuntime.url).port + '\n');
+    }) : JSON.parse((await run(launcher, [...prefix, 'collega', recipient, isolatedRuntime.url], { env })).stdout).code;
+    await guide.getByRole('link', { name: 'Richieste di abbinamento' }).click();
+    await page.getByRole('button', { name: 'Aggiorna richieste', exact: true }).click();
+    await page.getByRole('button', { name: 'Approva ' + code, exact: true }).click();
     const id = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ firstName: 'Elena', lastName: 'Sintetica', taxCode: 'RSSMRA80A01F205X', birthDate: '1980-01-01', diagnoses: [] }) });
