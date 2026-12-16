@@ -88,7 +88,7 @@ test('K4: tastiera cross-packet attraversa worklist, comandi e ricerca senza dup
   await page.keyboard.press('?');
   const helpDialog = page.getByRole('dialog', { name: 'Aiuto e scorciatoie', exact: true });
   await expect(helpDialog).toHaveCount(1);
-  await expect(helpDialog.getByText('Apri la Scheda della riga attiva', { exact: true })).toBeVisible();
+  await expect(helpDialog.getByText('Apri la scheda del paziente selezionato', { exact: true })).toBeVisible();
   // Delayed navigation focus must not escape a newly opened modal.
   const closeHelp = helpDialog.getByRole('button', { name: 'Chiudi comandi', exact: true });
   await expect(closeHelp).toBeFocused();
@@ -183,7 +183,7 @@ test('Invio apre il comando filtrato anche quando il puntatore era su un altro r
   const analytics = page.getByRole('option', { name: /Apri Analisi/ });
   await analytics.hover();
   await expect(analytics).toHaveAttribute('aria-selected', 'true');
-  await search.fill('Apri Impostazioni');
+  await search.fill('Stato operativo');
   await search.press('Enter');
   await expect(page.getByRole('heading', { name: /^Stato operativo/, level: 1 })).toBeFocused();
 });
