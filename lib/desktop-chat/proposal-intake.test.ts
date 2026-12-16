@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { openAgentItemNode, sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
+import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 import type { AgentOperation } from '../agent-mandate-contract';
 import { readSqliteArchiveGeneration } from '../archive-generation';
 import { resolve } from '../security/web-auth-lifecycle-owner-adapter';

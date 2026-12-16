@@ -1,0 +1,30 @@
+const steps = {
+    ready: ['choose_operation', 'Scegli una funzione tra quelle disponibili.'],
+    read: ['show_result', 'Mostra solo il risultato richiesto. La scheda resta invariata.'],
+    empty: ['report_empty', 'Nessuna voce nella selezione letta. Controlla la selezione prima di ripetere la richiesta.'],
+    partial: ['check_source', 'La lettura è parziale. Controlla la fonte in MediFlow.'],
+    preview: ['review_proposal', 'Rivedi la proposta. La scheda resta invariata.'],
+    confirm: ['confirm_in_mediflow', 'Apri MediFlow per confermare o rifiutare la modifica.'],
+    navigate: ['continue_in_mediflow', 'Scegli il paziente in MediFlow.'],
+    pending: ['approve_pairing', 'Confronta il codice in Impostazioni, Assistenti collegati. Approva solo la richiesta della tua app.'],
+    registered: ['retrieve_mandate', 'Sblocca MediFlow e ritira il mandato per questa sessione.'],
+    approved: ['prepare_visit', 'Controlla la visita e prepara le proposte da depositare.'],
+    awaiting_web_consent: ['authorize_preview', 'Incolla il codice nella scheda da Azioni, Collega questa chat. Controlla l’anteprima prima di autorizzare.'],
+    refined: ['review_draft', 'Controlla la bozza prima di depositarla.'],
+    deposited: ['review_in_mediflow', 'Apri Da decidere in MediFlow. La visita attende la tua conferma.'],
+    waiting: ['wait_for_review', 'Completa la revisione in MediFlow prima di leggere l’esito.'],
+    applied: ['show_result', 'MediFlow ha confermato l’applicazione.'],
+    not_applied: ['show_result', 'La proposta non è stata applicata.'],
+    host_unbound: ['connect_host', 'Apri e sblocca MediFlow. Verifica il collegamento a questo agente.'],
+    denied: ['check_request', 'Verifica la richiesta e le autorizzazioni in MediFlow prima di riprovare.'],
+    interrupted: ['check_deposit', 'Controlla il deposito prima di riprendere la stessa visita.'],
+    unavailable: ['check_request', 'Controlla lo stato della richiesta in MediFlow.'],
+} as const;
+
+export type WorkflowStep = keyof typeof steps;
+export type WorkflowChannel = 'headless' | 'desktop_chat' | 'visit_agent';
+
+export function workflow(channel: WorkflowChannel, state: WorkflowStep) {
+    const [next, hint] = steps[state];
+    return { _meta: { 'mediflow/workflow': { version: 1, channel, state, next, hint } } };
+}

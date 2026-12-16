@@ -8,7 +8,7 @@ import { desktopChatUnavailable } from './desktop-chat-unavailable.mjs';
 const TRANSPORT_FILES = Object.freeze(['package-lock.json', 'scripts/desktop-chat-mcp-stdio.mjs', 'scripts/desktop-chat-host.mjs', 'scripts/desktop-chat-unavailable.mjs', 'scripts/desktop-chat-child.mjs',
     'scripts/register-strip-types-loader.mjs', 'scripts/local-ui-runtime.mjs', 'lib/bounded-request-body.ts',
     'packages/aip/src/operation-rpc.ts', 'packages/aip/src/desktop-chat-channel.ts', 'packages/mcp/src/desktop-chat-ipc.ts',
-    'packages/mcp/src/desktop-chat-server.ts', 'packages/mcp/src/desktop-chat-proposal-tools.ts', 'packages/mcp/src/local-ui-contract.ts', 'packages/agent-client/src/credentials.ts',
+    'packages/mcp/src/desktop-chat-server.ts', 'packages/mcp/src/workflow.ts', 'packages/mcp/src/local-ui-contract.ts', 'packages/agent-client/src/credentials.ts',
     'packages/agent-client/src/agent-link.ts', 'plugins/mediflow-desktop/src/card-resource.mjs', 'plugins/mediflow-desktop/src/card.html', 'plugins/mediflow-desktop/src/card.mjs']);
 
 function transportFingerprint() {

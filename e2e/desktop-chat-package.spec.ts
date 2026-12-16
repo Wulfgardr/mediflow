@@ -102,8 +102,10 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     const requested: string[] = [];
     host.on('request', request => requested.push(request.url()));
     const fromCard: { name: string; arguments: Record<string, unknown> }[] = [];
-    await host.exposeFunction('callServerTool', (params: { name: string; arguments: Record<string, unknown> }) => {
+    const refine = Promise.withResolvers<void>();
+    await host.exposeFunction('callServerTool', async (params: { name: string; arguments: Record<string, unknown> }) => {
         fromCard.push(params);
+        if (params.name === 'mediflow_bozza_visita') await refine.promise;
         return params.name === 'mediflow_apri' ? { content: [{ type: 'text', text: 'continue_in_mediflow' }] } : call(params.name, params.arguments);
     });
     await host.setContent(HOST_PAGE);
@@ -159,9 +161,12 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
 
         const started = await render('mediflow_richiedi', { operation: 'reviewed_visit', segments });
         const { request } = JSON.parse(started.content[0].text);
+        expect(started._meta['mediflow/workflow']).toMatchObject({ channel: 'desktop_chat', state: 'awaiting_web_consent', next: 'authorize_preview' });
         await expect(heading).toHaveText('Codice per MediFlow');
         await expect(card.getByRole('textbox', { name: 'Codice', exact: true })).toHaveValue(request);
         await expect(status).toContainText('Collega questa chat');
+        await expect(card.getByText(/entro un minuto/)).toBeVisible();
+        expect(await card.getByRole('textbox', { name: 'Codice', exact: true }).evaluate(input => input.scrollWidth - input.clientWidth)).toBeLessThanOrEqual(1);
         await host.screenshot({ path: info.outputPath('carta-codice.png') });
         await card.getByRole('button', { name: 'Apri MediFlow', exact: true }).click();
         await expect(status).toHaveText('Continua in MediFlow.');
@@ -183,14 +188,25 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         await expect(focused()).toHaveText('Aggiorna la bozza');
         await host.keyboard.press('Tab');
         await expect(focused()).toHaveText('Deposita in Da decidere');
+        await routing.selectOption('third_party');
+        await expect(card.getByText('Nella nota 0 · Esclusi 1')).toBeVisible();
+        expect(cassettes()).toBe(0);
+        await expect(card.getByRole('button', { name: 'Deposita in Da decidere' })).toBeDisabled();
+        await expect(card.getByRole('button', { name: 'Aggiorna la bozza' })).toBeDisabled();
         await routing.selectOption('assessment');
+        await expect(card.getByText('Nella nota 1 · Esclusi 0')).toBeVisible();
         await host.screenshot({ path: info.outputPath('carta-fatti-giorno.png') });
         await deliver('ui/notifications/host-context-changed', { theme: 'dark' });
         await expect(card.locator('html')).toHaveAttribute('data-theme', 'grafite');
         await host.screenshot({ path: info.outputPath('carta-fatti-grafite.png') });
 
         await card.getByRole('button', { name: 'Aggiorna la bozza', exact: true }).click();
+        await expect(routing).toBeDisabled();
+        await expect(card.getByRole('button', { name: 'Deposita in Da decidere' })).toBeDisabled();
+        refine.resolve();
         await expect(status).toHaveText('Bozza aggiornata.');
+        await expect(card.getByText('Bozza 1', { exact: true })).toBeVisible();
+        await expect(routing).toBeEnabled();
         expect(fromCard.at(-1)).toMatchObject({ name: 'mediflow_bozza_visita', arguments: { request, proposal: { action: 'refine', draftRevision: 0,
             items: [{ routing: { disposition: 'patient_fact', section: 'assessment' } }] } } });
         expect(cassettes()).toBe(0);
@@ -241,5 +257,5 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
         expect((await fetch(isolatedRuntime.url + '/api/auth/check')).status).toBe(200);
         expect(cassettes()).toBe(1);
         writeFileSync(info.outputPath('misure.json'), JSON.stringify(metrics));
-    } finally { database.close(); child.stdin.end(); await exited; rmSync(work, { recursive: true, force: true }); }
+    } finally { refine.resolve(); database.close(); child.stdin.end(); await exited; rmSync(work, { recursive: true, force: true }); }
 });
