@@ -415,6 +415,7 @@ export default function AgentSettingsPage() {
             {desktop && <div role="status" className="space-y-2">
                 <p>La chat può preparare una nota e proporre terapie, diagnosi e controlli. Audio e PDF restano sul Mac.</p>
                 <ol className="list-decimal space-y-1 pl-5">
+                    <li>{desktop.recipient.host === 'claude_desktop' ? 'In Claude Desktop installa il file .mcpb del pacchetto MediFlow.' : 'Nel pacchetto MediFlow apri «Installa in ChatGPT.command» e conferma con 1.'}</li>
                     <li>Scegli la durata, autorizza gli invii e crea il mandato con il PIN.</li>
                     <li>{port ? <>Con l’estensione installata, apri <strong>Collega {desktop.label}.command</strong> nel pacchetto e inserisci la porta <strong>{port}</strong>.</>
                         : 'Per abbinare la chat apri MediFlow sul Mac che ospita l’archivio.'}</li>

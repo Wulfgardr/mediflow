@@ -200,3 +200,54 @@ test('an installed package starts without keys, pairs one registration per host,
     await local.close();
     assert.deepEqual(local.output.filter(line => !line.startsWith('{')), []);
 });
+
+test('il pacchetto installa il plugin di ChatGPT solo dopo conferma e distingue i due errori', posix, async t => {
+    const work = workspace(t);
+    const folder = path.join(work, 'Cartella della chat');
+    const data = path.join(work, 'data');
+    await packageDesktopChat(folder, data, { admit: () => revisions.first });
+    const command = path.join(folder, 'Installa in ChatGPT.command');
+    assert.equal(statSync(command).mode & 0o777, 0o755);
+    const cli = path.join(work, 'codex');
+    const calls = path.join(work, 'chiamate');
+    writeFileSync(cli, '#!/bin/sh\nprintf "%s\\n" "$@" >> "$LOG"\n[ "$2" != "$FAIL" ]\n', { mode: 0o755 });
+    const app = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+    const original = readFileSync(command, 'utf8');
+    assert.ok(original.includes(app));
+    const guide = path.join(folder, 'prova.command');
+    writeFileSync(guide, original.replace(app, '"$CLI"'), { mode: 0o755 });
+    const invoke = (answer: string, fail = '', executable = cli) => {
+        writeFileSync(calls, '');
+        const result = spawnSync(guide, [], { encoding: 'utf8', cwd: work, timeout: 5000,
+            env: { NODE_ENV: 'test', HOME: work, CLI: executable, LOG: calls, FAIL: fail }, input: answer + '\n' });
+        assert.equal(result.stderr, '');
+        return { status: result.status, message: result.stdout, args: readFileSync(calls, 'utf8').trim().split('\n') };
+    };
+    for (const answer of ['', 'no', 'SÌ', '1; exit 0']) {
+        const cancel = invoke(answer);
+        assert.equal(cancel.status, 0);
+        assert.match(cancel.message, /annullata/u);
+        assert.deepEqual(cancel.args, ['']);
+    }
+    const addFolder = ['plugin', 'marketplace', 'add', path.join(folder, 'codex')];
+    const addPlugin = [...addFolder, 'plugin', 'add', 'mediflow-desktop@mediflow-desktop-local'];
+    const missing = invoke('1', '', path.join(work, 'assente'));
+    assert.equal(missing.status, 1);
+    assert.deepEqual(missing.args, ['']);
+    assert.match(missing.message, /Applicazioni/u);
+    for (const step of ['marketplace', 'add']) {
+        const failure = invoke('1', step);
+        assert.equal(failure.status, 1);
+        assert.match(failure.message, step === 'marketplace' ? /cartella del plugin/u : /Riprova/u);
+        assert.deepEqual(failure.args, step === 'marketplace' ? addFolder : addPlugin);
+        assert.doesNotMatch(failure.message, /Plugin installato/u);
+    }
+    const installed = invoke('1');
+    assert.equal(installed.status, 0);
+    assert.match(installed.message, /Plugin installato.*Assistenti collegati/u);
+    assert.deepEqual(installed.args, addPlugin);
+    rmSync(guide);
+    assert.doesNotThrow(() => verifyDesktopChatDelivery(folder));
+    appendFileSync(command, '\n');
+    assert.throws(() => verifyDesktopChatDelivery(folder));
+});
