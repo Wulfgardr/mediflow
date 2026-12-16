@@ -1,4 +1,5 @@
 import 'server-only';
+import { readPreviewFields as exact, previewTimestamp as iso } from './preview-fields';
 import { isOrdinaryFunctionSelected, executeOwnedOrdinaryProfile, ordinaryResultMetadata } from '../../chatgpt-product/ordinary-flow';
 import { validateGenerativeJson } from '../generative-json-validation';
 import { createPatientInsightOrdinaryTaskProfile } from '../../chatgpt-execution/ordinary-task-profile';
@@ -51,24 +52,6 @@ function recorded(provenance: FabricProvenanceRecord, count: number): PatientIns
 }
 function failed(code: PatientInsightFailureCode, receipt: FabricResolutionReceipt, provenance: FabricProvenanceRecord, attempts: number): PatientInsightHostCapabilityResult {
     return Object.freeze({ ...common, status: 'failed', code, proposal: null, receipt, provenance: recorded(provenance, attempts), reviewRef: null });
-}
-function exact(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
-    try {
-        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return null;
-        const own = Reflect.ownKeys(value);
-        if (own.length !== keys.length || own.some((key) => typeof key !== 'string' || !keys.includes(key))) return null;
-        const output: Record<string, unknown> = {};
-        for (const key of keys) {
-            const descriptor = Object.getOwnPropertyDescriptor(value, key);
-            if (!descriptor?.enumerable || !('value' in descriptor)) return null;
-            output[key] = descriptor.value;
-        }
-        return output;
-    } catch { return null; }
-}
-function iso(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= 32 && Number.isFinite(Date.parse(value))
-        && new Date(value).toISOString() === value ? value : null;
 }
 function text(value: unknown): string | null {
     return typeof value === 'string' && value.length > 0 && value.length <= 240 && value.trim() === value ? value : null;
