@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { clinicalDayInRome, clinicalDayNumberInRome } from '../clinical-date';
 import { openAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
 import { createAgentMandateStore } from '../agent-mandate-store';
-import { readDesktopSection } from './read-sections';
+import { readDesktopSection, type WebSource } from './read-sections';
 import { previewDesktopRequest, confirmDesktopRequest } from '../security/desktop-chat-owner-port';
 import type { ClinicalProjection } from './release-contract';
 import { desktopChatFixture, stdioClient, SYNTHETIC_CLIENT } from './stdio.test-support.ts';
@@ -22,7 +22,7 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
     const source = { patientId, patientVersion: 1, diagnoses: [{ code: 'BA00', day }], page: 0, documentId: null };
     const catalog = (_: string, value: string) => value === 'BA00' || value === 'A10BA02';
     const label = (system: string) => system === 'ATC' ? 'LocalDrugName' : 'LocalDiagnosisName';
-    const clinical = (section: ClinicalProjection['operation'], input = source) => readDesktopSection(database, select(), input, section, catalog, day);
+    const clinical = (section: ClinicalProjection['operation'], input: WebSource = source) => readDesktopSection(database, select(), input, section, catalog, day);
     assert.deepEqual(clinical('checkups').segments, []);
     for (const [midnight, iso] of [['2026-01-19T23:00:00Z', '2026-01-20'], ['2026-07-19T22:00:00Z', '2026-07-20']]) {
         const at = Date.parse(midnight) / 1000;
