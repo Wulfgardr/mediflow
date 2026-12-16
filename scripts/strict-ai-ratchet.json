@@ -598,10 +598,6 @@
     "no-unchecked-indexed-access": 6,
     "type-assertion": 2
   },
-  "components/kree8/areas/live-handoff-area.tsx": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 3
-  },
   "components/kree8/areas/repertori-area.tsx": {
     "no-unchecked-indexed-access": 5,
     "type-assertion": 2
@@ -762,7 +758,7 @@
     "catch-discards-error": 1,
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
-    "type-assertion": 3
+    "type-assertion": 1
   },
   "components/prosthetics-catalog-manager-lookup.tsx": {
     "catch-discards-error": 2
@@ -829,7 +825,7 @@
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "components/settings/ai-model-selector.test.ts": {
     "type-assertion": 1
@@ -949,9 +945,7 @@
     "type-assertion": 2
   },
   "components/siss-patient-context-panel.tsx": {
-    "exact-optional-property-types": 2,
-    "switch-default-over-union": 1,
-    "type-assertion": 4
+    "type-assertion": 1
   },
   "components/siss-workspace.tsx": {
     "exact-optional-property-types": 1,
@@ -5645,9 +5639,6 @@
   "lib/siss-handoff-required-audit.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 26
-  },
-  "lib/siss-patient-context-shared.ts": {
-    "type-assertion": 1
   },
   "lib/siss-prescription.ts": {
     "exact-optional-property-types": 1
