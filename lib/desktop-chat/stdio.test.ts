@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { clinicalDayInRome, clinicalDayNumberInRome } from '../clinical-date';
 import { openAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
 import { createAgentMandateStore } from '../agent-mandate-store';
 import { readDesktopSection } from './read-sections';
@@ -17,12 +18,21 @@ const stdio = (t: TestContext, args: string[], env: NodeJS.ProcessEnv) => stdioC
 
 test('stdio pairs both recipients on loopback and deposits only approved patient facts', { timeout: 60000 }, async t => {
     const { root, env, database, generation, actor, patientId, fiscalCode, session, privateKey, origin, approve, select } = await desktopChatFixture(t);
-    const day = Math.floor(Date.now() / 86_400_000);
+    const day = Date.parse(clinicalDayInRome()) / 86_400_000;
     const source = { patientId, patientVersion: 1, diagnoses: [{ code: 'BA00', day }], page: 0, documentId: null };
     const catalog = (_: string, value: string) => value === 'BA00' || value === 'A10BA02';
     const label = (system: string) => system === 'ATC' ? 'LocalDrugName' : 'LocalDiagnosisName';
     const clinical = (section: ClinicalProjection['operation'], input = source) => readDesktopSection(database, select(), input, section, catalog, day);
     assert.deepEqual(clinical('checkups').segments, []);
+    for (const [midnight, iso] of [['2026-01-19T23:00:00Z', '2026-01-20'], ['2026-07-19T22:00:00Z', '2026-07-20']]) {
+        const at = Date.parse(midnight) / 1000;
+        const insert = database.prepare("INSERT INTO checkups(id,patient_id,date,title,status) VALUES (?,?,?,'PrivateTitle','pending')");
+        insert.run('before', patientId, at - 1);
+        insert.run('after', patientId, at);
+        const checks = readDesktopSection(database, select(), source, 'checkups', catalog, Date.parse(iso) / 86_400_000);
+        assert.deepEqual(checks.segments.map(item => item.kind === 'patient_fact' && item.dayOffset), [0, -1], midnight);
+        database.prepare("DELETE FROM checkups WHERE id IN ('before','after')").run();
+    }
     database.prepare("INSERT INTO checkups(id,patient_id,date,title,status) VALUES ('visit',?,unixepoch(),'PrivateTitle','pending')").run(patientId);
     database.prepare("INSERT INTO therapies(id,patient_id,drug_name,atc,dosage,status,start_date) VALUES ('rx',?,'PrivateDrug','A10BA02','500 mg','suspended',unixepoch())").run(patientId);
     assert.deepEqual(clinical('therapies').segments.map(row => row.kind === 'patient_fact' && row.value), [
@@ -30,6 +40,13 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
     assert.deepEqual(clinical('history').segments.map(row => row.kind === 'patient_fact' ? row.value.kind : row.kind),
         ['diagnosis', 'therapy', 'checkup', 'measurement', 'measurement', 'unrepresented']);
     assert.throws(() => clinical('diagnoses', { ...source, patientVersion: 2 }));
+    const midnight = Date.parse('2026-07-20') / 86_400_000;
+    const dates = ['2026-07-19T23:59:59+02:00', '2026-07-19T22:00:00Z', '2026-07-20', '2026-02-31', null];
+    const diagnoses = dates.map(date => ({ code: 'BA00', day: clinicalDayNumberInRome(date) }));
+    assert.deepEqual(diagnoses.map(dx => dx.day), [midnight - 1, midnight, midnight, null, null]);
+    const limits = [-3651, -3650, 365, 366, null].map(delta => ({ code: 'BA00', day: delta === null ? null : day + delta }));
+    assert.deepEqual(clinical('diagnoses', { ...source, diagnoses: limits }).segments.map(s => s.kind === 'patient_fact' ? s.dayOffset : s.kind),
+        [-3650, 365, 'unrepresented']);
     const many = Array.from({ length: 101 }, () => ({ code: 'BA00', day }));
     assert.equal(clinical('diagnoses', { ...source, diagnoses: many }).segments.length, 100);
     assert.equal(clinical('diagnoses', { ...source, diagnoses: many, page: 1 }).segments.length, 2);

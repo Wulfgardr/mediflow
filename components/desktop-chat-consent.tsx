@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { z } from 'zod';
 import { Button } from './ui/button';
 import { db, type Patient } from '@/lib/db';
+import { clinicalDayNumberInRome } from '@/lib/clinical-date';
 import { isValidItalianTaxCode } from '@/lib/patient-identity';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import { alias, clinicalProjection, CONFIRMATION_MS, DESKTOP_CHANNELS, DESKTOP_SECTIONS, operation, recipient, visitSegment } from '@/packages/aip/src/desktop-chat-channel';
@@ -99,9 +100,8 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 headers: { 'x-mediflow-archive-generation': clientArchiveGeneration() } });
             if (!epoch.ok) throw new Error();
             const { selectionEpoch } = await epoch.json();
-            const diagnoses = ['history', 'diagnoses'].includes(info.operation) && Array.isArray(patient.diagnoses) ? patient.diagnoses.map(d => ({
-                code: d.system === 'ICD-11' ? d.code : '', day: d.date ? Math.floor(new Date(d.date).getTime() / 86400000) : null,
-            })) : null;
+            const diagnoses = ['history', 'diagnoses'].includes(info.operation) && Array.isArray(patient.diagnoses)
+                ? patient.diagnoses.map(d => ({ code: d.system === 'ICD-11' ? d.code : '', day: clinicalDayNumberInRome(d.date) })) : null;
             const stream = frames(await post({ action: 'preview', expectedEpoch: selectionEpoch, source: {
                 patientId: patient.id, patientVersion: patient.version, diagnoses, approved, page: choice ? 0 : page - 1, documentId: doc || null,
             } }, signal));
