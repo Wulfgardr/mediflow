@@ -885,3 +885,18 @@ test('real PDF extraction and confirmed partition keep only each subject’s pag
         }
     } finally { globalThis.fetch = originalFetch; }
 });
+
+test('local extraction rejects even a matching proposed start', async () => {
+    const before = rowCounts();
+    for (const text of [
+        'Ramipril 5 mg dal 01/09/2026',
+        'Ramipril 5 mg al mattino, Bisoprololo 2 mg dal 01/09/2026',
+        'Ridotta dose di\\par Ramipril 5 mg al mattino inizio: 01/09/2026',
+        'Sospendere\\par Ramipril 5 mg al mattino iniziato il 01/09/2026',
+    ]) {
+        const document = Buffer.from(`{\\rtf1\\ansi ${text}.}`);
+        const response = await invoke(local(document, { 'X-Dossier-Starts': JSON.stringify([[0, 13, '2026-09-01']]) }));
+        assert.equal(response.status, 400);
+    }
+    assert.deepEqual(rowCounts(), before);
+});

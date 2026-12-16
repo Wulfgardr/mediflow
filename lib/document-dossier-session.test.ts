@@ -12,7 +12,7 @@ import {
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import { decideByPhysician, readDossierRecord, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
+import { decideByPhysician, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
 import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
@@ -95,13 +95,14 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
             const of = (table: string) => [...records.entries()].filter(([key, value]) => key.startsWith(`${table}:`) && value.patientId === patientId).map(([, value]) => value);
             return {
                 diagnoses: (patient.diagnoses ?? []).map((item) => ({ ...item, date: item.date.slice(0, 10) })), exemptions: patient.exemptions ?? [],
-                therapies: of('therapies').map((item) => ({ id: item.id as string, drugName: item.drugName as string, dosage: item.dosage as string, status: item.status as string, startDate: String(item.startDate).slice(0, 10) })),
+                therapies: of('therapies').map((item) => ({ id: item.id as string, drugName: String(item.drugName), activePrinciple: String(item.activePrinciple ?? ''), dosage: item.dosage as string, status: item.status as string, startDate: String(item.startDate).slice(0, 10) })),
                 observations: of('observations').map((item) => ({ id: item.id as string, code: item.code as string, display: item.display as string, value: String(item.value), observedAt: String(item.observedAt).slice(0, 10) })),
                 entries: of('entries').map((item) => ({ id: item.id as string, dossierFactRef: (item.metadata as { dossier: { factRef: string } }).dossier.factRef })),
                 servicePrescriptions: [], prostheticPrescriptions: [],
             };
         },
         async exemptionCodes() { return new Set(['031', '048']); },
+        confirmTherapy: async () => randomUUID(),
         newId: () => randomUUID(),
         now: () => new Date('2026-11-03T10:00:00.000Z'),
         limits: { createRequestBytes: 25 * 1024 * 1024, updateRequestBytes: 4 * 1024 * 1024 },
@@ -284,7 +285,8 @@ test('a partially mapped source confirmed by the physician never enters the char
     const bulk = await acceptVerifiedAndApply(fixture.ports, { patientId: 'pa', includeSummaries: true, ...live });
     assert.deepEqual([bulk.accepted, bulk.applied.length, fixture.counts().clinicalCreates], [0, 0, 0]);
     const attachmentId = 'attachmentId' in outcome ? outcome.attachmentId : '';
-    const reviewed = await acceptAll(fixture.ports, 'pa', attachmentId);
+    const reviewed = await acceptAll(fixture.ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.map(fact => fact.kind === 'therapy' ? { ...fact, decision: 'pending' } : fact) }));
     const automatic = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live, verifiedOnly: true });
     assert.deepEqual([automatic.stopped, automatic.admission?.code, fixture.counts().clinicalCreates], ['identity', 'identity_unreadable', 0]);
     const applied = await applyDossierDocument(fixture.ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
@@ -476,7 +478,7 @@ test('missing date and negation block application; historical therapy stays non-
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
     const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: [...record.facts,
         { factId: 'm-therapy-1', kind: 'therapy', origin: 'manual', evidence: null, negated: false, decision: 'accepted',
-            values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', endDate: '' } },
+            values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', startDateSource: 'manual', endDate: '' } },
         { factId: 'm-scale-1', kind: 'reported_scale', origin: 'manual', evidence: null, negated: false, decision: 'accepted',
             values: { scaleName: 'Barthel', scaleTotal: '60', date: '2024-06-01', text: '' } }] }));
     const before = counts().clinicalCreates;
@@ -682,7 +684,7 @@ test('readback compares every clinical field: therapy status, end date and diary
     ]) {
         const { ports, attachmentId, records } = await storedDocument(labText(CF_A));
         const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record, facts: [{ factId: 'm-rx', kind: 'therapy', origin: 'manual', evidence: null,
-            negated: false, decision: 'accepted', values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', endDate: '' } }] }));
+            negated: false, decision: 'accepted', values: { drugName: 'Metformina', dosage: '500 mg', status: 'completed', startDate: '2019-03-01', startDateSource: 'manual', endDate: '' } }] }));
         const create = ports.createRecord;
         ports.createRecord = async (table, record) => { await create(table, record); tamper(records.get(`${table}:${record.id}`)!); };
         const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
@@ -782,7 +784,7 @@ test('resume refuses the old multiline professional exemption before any clinica
 // Estrazione preparata (ADR 0176)
 // ---------------------------------------------------------------------------
 
-function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino') {
+function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino inizio 01/09/2026') {
     return `%PDF-1.4 sintetico\nLettera di dimissione\nPaziente: Mario Rossi codice fiscale ${cf}\nData: 20/10/2026\nDiagnosi: Ipertensione arteriosa essenziale\nTerapia: ${drug}\nIl paziente riferisce dispnea da sforzo da circa due mesi.`;
 }
 
@@ -794,7 +796,7 @@ function preparedFor(entries: Array<{ text: string; cf: string; facts?: unknown[
             coverage: { pages: 1, unreadablePages: [], complete: entry.complete ?? true },
             facts: entry.facts ?? [
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' },
-                { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Ramipril 5 mg 1 cp al mattino' },
+                { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', startDate: '2026-09-01' }, quote: 'Ramipril 5 mg 1 cp al mattino' },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ] })) }));
     assert.ok(parsed.ok);
@@ -883,20 +885,17 @@ test('accept verified and apply writes only what the source supports, with activ
     const pending = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0].record.facts.filter((fact) => fact.decision === 'pending');
     assert.deepEqual(pending.map((fact) => fact.values.drugName), ['Metformina'], 'la terapia con citazione inventata resta al medico');
     const therapies = [...records.entries()].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value);
-    assert.equal(therapies.length, 1);
-    assert.equal(therapies[0].drugName, 'Ramipril');
-    assert.equal(therapies[0].activePrinciple, 'ramipril');
-    assert.equal(therapies[0].status, 'active');
+    assert.deepEqual(therapies, []);
     const entries = [...records.entries()].filter(([key]) => key.startsWith('entries:')).map(([, value]) => value);
     assert.equal(entries.length, 1);
     assert.match(String(entries[0].content), /dispnea da sforzo/u);
     assert.match(String(entries[0].content), /testo completo resta nell’allegato/u);
     const view = (await loadPatientDossier(ports, 'pa', live.signal))!;
-    assert.deepEqual(view.documents[0].coverage.gaps, ['facts_pending']);
+    assert.deepEqual(view.documents[0].coverage.gaps, ['facts_pending', 'apply_pending']);
     assert.ok((await ports.getPatient('pa', live.signal))!.diagnoses!.some((item) => item.description === 'Ipertensione arteriosa essenziale'));
     const again = await acceptVerifiedAndApply(ports, { patientId: 'pa', includeSummaries: true, ...live });
     assert.equal(again.accepted, 0);
-    assert.equal([...records.keys()].filter((key) => key.startsWith('therapies:')).length, 1);
+    assert.equal([...records.keys()].filter((key) => key.startsWith('therapies:')).length, 0);
 
     const cautious = await imported();
     const before = cautious.counts().artifactUpdates;
@@ -948,8 +947,10 @@ test('rechecks prepared doses saved as verified before the upgrade', async () =>
         assert.equal(therapy.values.preparedCheck, 'value_missing');
         await saveDossierReview(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: document.attachment.currentness!, ...live,
             change: record => ({ ...record, facts: record.facts.map(fact => fact.factId === therapy.factId
-                ? decideByPhysician({ ...fact, values: { ...fact.values, dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
-        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+                ? decideByPhysician({ ...fact, values: { ...fact.values, startDate: '2026-09-01', startDateSource: 'manual', dosage: '5 mg al mattino' } }, 'accepted') : fact) }) });
+        const reviewed = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+        assert.ok(reviewed);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId: document.attachment.id, expected: reviewed.attachment.currentness!, ...live });
         const written = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value.dosage);
         assert.deepEqual(written, ['5 mg al mattino']);
     }
@@ -1070,15 +1071,15 @@ test('WUL-878 profile physician code is excluded without labels and cannot recei
 });
 
 test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazione in revisione', async () => {
-    const text = letterText(CF_A).replace('Terapia: Ramipril 5 mg 1 cp al mattino', [
+    const text = letterText(CF_A, 'Ramipril 5 mg 1 cp al mattino').replace('Terapia: Ramipril 5 mg 1 cp al mattino', [
         'Terapie sospese:', 'Ramipril 5 mg 1 cp al mattino', 'Atenololo 25 mg 1 cp al mattino',
         'Bisoprololo 5 mg 1 cp al mattino', 'Metoprololo 50 mg 1 cp al mattino', '',
-    ].join('\n'));
+    ].map(line => line.endsWith('al mattino') ? `${line} inizio 01/09/2026` : line).join('\n'));
     const facts = [
         ['Ramipril', '5 mg', 'suspended'], ['Atenololo', '25 mg', 'completed'],
         ['Bisoprololo', '5 mg', 'active'], ['Metoprololo', '50 mg', 'suspended'],
     ].map(([drugName, dosage, status]) => ({
-        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage, status },
+        kind: 'therapy', quote: `${drugName} ${dosage} 1 cp al mattino`, values: { drugName, dosage: `${dosage} 1 cp al mattino`, status, startDate: '2026-09-01' },
     }));
     const { files, ports, records } = setup([['D/R/lettera.pdf', text]]);
     const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A, facts }]) });
@@ -1087,7 +1088,7 @@ test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazi
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
     const document = await acceptAll(ports, 'pa', attachmentId, record => ({
         ...record, facts: record.facts.filter(fact => fact.kind === 'therapy' && fact.origin === 'prepared').map(fact =>
-            fact.values.drugName === 'Metoprololo' ? { ...fact, values: { ...fact.values, status: 'active' } } : fact),
+            ({ ...fact, values: { ...fact.values, startDate: '2026-09-01', startDateSource: 'manual', ...(fact.values.drugName === 'Metoprololo' ? { status: 'active' } : {}) } })),
     }));
     const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
     assert.deepEqual(result.outcomes.map(item => [item.target, item.outcome]), [['therapies', 'applied'], ['therapies', 'applied']]);
@@ -1426,3 +1427,274 @@ test('legacy attachment rechecked on retry, review and application before any wr
     await assert.rejects(retryDossierExtraction(ports, target), DossierAdmissionBlocked);
     assert.deepEqual(counts(), before);
 });
+
+const morningDose = '5 mg 1 cp al mattino';
+for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
+    ['2026-09-01', '', '5 mg al mattino', ', Bisoprololo 2 mg dal 01/09/2026'],
+    ['2026-09-01', 'Ridotta dose di\n', '5 mg al mattino', ' inizio: 01/09/2026'],
+    ['2026-09-01', 'Sospendere\n', '5 mg al mattino', ' iniziato il 01/09/2026'],
+    ['2026-09-01', 'Sospendere\n', morningDose, ' iniziato il 01/09/2026'],
+    ['2026-09-01', '', morningDose, ' iniziato il 01/09/2026', 'Ramipril Bisoprololo'],
+    ['2026-09-01', '', morningDose, ' inizio: 01/09/2026'],
+    ['', '', morningDose, ''],
+    ['2026-10-20', '', morningDose, ''],
+    ['2026-09-01', '', morningDose, ''],
+    ['2026-09-01', 'Ridotta dose di ', morningDose, ' dal 01/09/2026'],
+    ['2026-09-01', 'Ridotta dose di\n', morningDose, ' dal 01/09/2026'],
+    ['2026-09-01', 'Bisoprololo sospeso dal 01/09/2026\nIn terapia ', morningDose, ''],
+    ['2026-09-01', '', morningDose + ' e Bisoprololo 2 mg', ' iniziato il 01/09/2026'],
+] as const) {
+    test(`automatic import never writes a therapy start (${prefix}${drugName} ${dosage}${suffix}, ${startDate})`, async () => {
+        const quote = `${drugName} ${dosage}`;
+        const text = letterText(CF_A, prefix + quote + suffix);
+        const { ports, records, files } = setup([['lettera.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A, facts: [{
+            kind: 'therapy', quote, values: { drugName, dosage, status: 'active', startDate },
+        }] }]);
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+        assert.ok(group);
+        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.ok(stored);
+        assert.equal(stored.status, 'stored');
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const [again] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.ok(again);
+        assert.equal(again.status, 'reused');
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const [doc] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+        assert.ok(doc);
+        const therapy = doc.record.facts.find(fact => fact.origin === 'prepared' && fact.kind === 'therapy');
+        assert.ok(therapy);
+        assert.equal(doc.record.documentDate?.value, '2026-10-20');
+        assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value.startDate), []);
+        assert.equal(therapy.values.startDate, '');
+        assert.equal(therapy.values.proposedStartDate ?? '', startDate);
+        assert.equal(doc.record.facts.filter(fact => fact.origin === 'prepared' && fact.kind === 'therapy').length, 1);
+        const attachmentId = doc.attachment.id;
+        const start = '2026-08-15';
+        const confirm = (values: Record<string, string>) => saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: doc.attachment.currentness!, ...live,
+            change: record => ({ ...record, facts: record.facts.map(item => item.factId === therapy.factId
+                ? decideByPhysician({ ...item, values: { ...item.values, ...values } }, 'accepted') : item) }) });
+        const proposed = { startDate: '2026-09-01', confirmedStartDate: '2026-09-01' };
+        await assert.rejects(confirm(proposed), /inizio/);
+        await assert.rejects(confirm({ ...proposed, startDateSource: 'proposed' }), /inizio/);
+        await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), /inizio/);
+        await assert.rejects(confirm({ startDate: '2026-02-30', startDateSource: 'manual' }), /inizio/);
+        await confirm({ startDate: start, startDateSource: 'manual' });
+        const reviewed = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+        assert.ok(reviewed);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: reviewed.attachment.currentness!, ...live });
+        await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')).map(([, item]) =>
+            [item.drugName, item.dosage, item.startDate]), [[drugName, dosage, start + 'T00:00:00.000Z']]);
+    });
+}
+
+test('an older automatic decision cannot apply its start date or replace an existing therapy', async () => {
+    const text = letterText(CF_A);
+    const { ports, files, records } = setup([['lettera.pdf', text]]);
+    const existing = { id: 'prior', patientId: 'pa', drugName: 'Ramipril', dosage: morningDose, status: 'active', startDate: '2024-05-01' };
+    records.set('therapies:prior', { ...existing });
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    assert.ok(group);
+    assert.ok(group.sources[0]);
+    group.sources[0].facts = group.sources[0].facts.map(fact => fact.values.drugName === 'Ramipril' && fact.origin === 'prepared'
+        ? { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, startDate: '2026-09-01' } } : fact);
+    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const [doc] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+    assert.ok(doc);
+    const therapy = doc.record.facts.find(fact => fact.values.drugName === 'Ramipril' && fact.origin === 'prepared');
+    assert.ok(therapy);
+    assert.equal(therapy.values.startDate, '');
+    assert.equal(therapy.values.proposedStartDate, '2026-09-01');
+    await applyDossierDocument(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!, ...live });
+    await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+    assert.deepEqual([...records].filter(([key]) => key.startsWith('therapies:')), [['therapies:prior', existing]]);
+});
+
+for (const scenario of ['future', 'active', 'identical', 'suspended', 'legacy', 'preconfirmed', 'reimport', 'pending', 'drugName', 'activePrinciple', 'dosage'] as const) {
+    test(`therapy start review: ${scenario}`, async () => {
+        const text = letterText(CF_A);
+        const { ports, files, records, attachments } = setup([['lettera.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A }]);
+        const inventory = async () => (await buildDossierInventory(ports, files, { ...live, prepared }))[0]!;
+        const group = await inventory();
+        const target = group.sources[0]!.facts.find(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril')!;
+        if (scenario === 'preconfirmed') {
+            target.decision = 'accepted';
+            Object.assign(target.values, { startDate: '2026-09-01', confirmedStartDate: '2026-09-01', startDateSource: 'manual' });
+        }
+        if (scenario === 'legacy') {
+            target.decision = 'accepted';
+            target.values.startDate = '2026-09-01';
+            delete target.values.proposedStartDate;
+        }
+        const acquire = (source: typeof group) => acquireDossierGroup(ports, { group: source, patientId: 'pa', confirmed: true, ...live });
+        await acquire(group);
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        const args = async () => {
+            const { attachment } = await read();
+            return { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        };
+        const startDate = scenario === 'future' ? '2099-09-01' : scenario === 'active' ? '2026-09-01' : '2026-08-15';
+        const save = () => args().then(input => saveDossierReview(ports, { ...input, change: record => ({ ...record,
+            facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician({ ...item, values: { ...item.values, startDate, confirmedStartDate: startDate, startDateSource: 'manual' } },
+                scenario === 'pending' ? 'pending' : 'accepted') : item) }) }));
+        if (scenario === 'future') await assert.rejects(save(), /inizio/);
+        else if (scenario !== 'legacy' && scenario !== 'preconfirmed') await save();
+        if (scenario === 'drugName' || scenario === 'activePrinciple' || scenario === 'dosage') {
+            await saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
+                facts: record.facts.map(item => item.factId === target.factId
+                    ? { ...item, values: { ...item.values, [scenario]: scenario === 'dosage' ? '10 mg la sera' : 'Bisoprololo' } } : item) }) });
+            const edited = (await read()).record.facts.find(item => item.factId === target.factId)!;
+            assert.deepEqual([edited.decision, edited.values.startDate, edited.values.confirmedStartDate, edited.values.startDateSource],
+                ['pending', '', undefined, undefined]);
+        }
+        if (scenario === 'pending') {
+            const snapshot = JSON.parse([...attachments.values()][0]!.meta.parseEvidenceArtifactSnapshot!);
+            const stored = snapshot.dossier.facts.find((item: DossierFact) => item.factId === target.factId).values;
+            assert.deepEqual([stored.startDate, stored.confirmedStartDate, stored.startDateSource], ['', undefined, undefined]);
+            const { values } = (await read()).record.facts.find(item => item.factId === target.factId)!;
+            await assert.rejects(saveDossierReview(ports, { ...await args(), change: record => ({ ...record,
+                facts: record.facts.map(item => item.factId === target.factId ? decideByPhysician(item, 'accepted') : item) }) }), /inizio/);
+            assert.deepEqual([values.startDate, values.proposedStartDate], ['', '2026-09-01']);
+        }
+        const prior = { id: 'prior', patientId: 'pa', drugName: scenario === 'active' ? 'Farmaco sintetico' : 'Ramipril', activePrinciple: ' RÁMIPRIL ', dosage: morningDose, status: scenario === 'suspended' ? 'suspended' : 'active', startDate: '2026-08-15' };
+        const existing = scenario === 'active' || scenario === 'identical' || scenario === 'suspended';
+        if (existing) records.set('therapies:prior', { ...prior });
+        const result = await applyDossierDocument(ports, await args());
+        const therapies = [...records].filter(([key]) => key.startsWith('therapies:')).map(([, value]) => value);
+        if (scenario === 'reimport') {
+            assert.equal(therapies.length, 1);
+            delete prepared.sources[0]!.facts[1]!.values.startDate;
+            prepared.sources[0]!.facts[1]!.quote = 'Terapia: Ramipril 5 mg 1 cp al mattino inizio 01/09/2026';
+            await acquire(await inventory());
+            const facts = (await read()).record.facts.filter(item => item.origin === 'prepared' && item.values.drugName === 'Ramipril');
+            assert.deepEqual(facts.map(item => item.decision), ['accepted']);
+        } else {
+            assert.deepEqual(therapies, existing ? [prior] : []);
+            if (scenario === 'preconfirmed') {
+                const fact = (await read()).record.facts.find(item => item.factId === target.factId)!;
+                assert.deepEqual([fact.decision, fact.values.startDateSource, fact.values.confirmedStartDate, fact.values.startDate], ['pending', undefined, undefined, '']);
+            }
+            if (scenario === 'identical') assert.equal(result.outcomes[0]?.outcome, 'already_present');
+            if (scenario === 'active' || scenario === 'suspended') assert.equal(result.outcomes[0]?.outcome, 'conflict');
+            if (scenario === 'legacy') assert.equal((await read()).record.facts.find(item => item.factId === target.factId)?.values.startDate, '');
+        }
+    });
+}
+
+for (const documented of [true, false]) {
+    test(documented ? 'reimport retains a second passage with the same therapy' : 'review refuses an unsupported proposed start', async () => {
+        const quote = 'Ramipril 5 mg al mattino';
+        const passages = documented ? [quote + ' dal 01/09/2026', quote + ' dal 03/10/2026'] : [quote];
+        const text = letterText(CF_A, passages.join('\n'));
+        const { ports, files, records, attachments } = setup([['lettera.pdf', text]]);
+        const inventory = async (count: number) => (await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A,
+            facts: passages.slice(0, count).map((source, i) => ({ kind: 'therapy', quote: source,
+                values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate: i ? '2026-10-03' : '2026-09-01' } })) }]) }))[0]!;
+        const acquire = async (count: number) => acquireDossierGroup(ports, { group: await inventory(count), patientId: 'pa', confirmed: true, ...live });
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        const therapy = (fact: DossierFact) => fact.kind === 'therapy' && fact.origin === 'prepared';
+        await acquire(1);
+        const { attachment } = await read();
+        const args = { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        const save = saveDossierReview(ports, { ...args, change: record => ({ ...record, facts: record.facts.map(item => therapy(item)
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: documented ? 'manual' : 'proposed' } }, 'accepted') : item) }) });
+        if (!documented) {
+            await assert.rejects(save, /inizio/);
+            assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
+            const meta = attachments.get(attachment.id)!.meta;
+            const snapshot = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+            const stored = snapshot.dossier.facts.find(therapy);
+            stored.decision = 'accepted';
+            Object.assign(stored.values, { startDateSource: 'proposed', startDate: '2026-09-01', confirmedStartDate: '2026-09-01' });
+            for (const source of ['proposed', undefined, 'manual']) {
+                stored.values.startDateSource = source;
+                meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+                assert.equal((await read()).record.facts.find(therapy)!.values.startDate, '');
+                await applyDossierDocument(ports, args);
+                assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+            }
+            return;
+        }
+        await save;
+        await applyDossierDocument(ports, { ...args, expected: (await read()).attachment.currentness! });
+        assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 1);
+        await acquire(2);
+        await acquire(2);
+        assert.deepEqual((await read()).record.facts.filter(therapy).map(item => [item.values.proposedStartDate, item.values.startDate]),
+            [['2026-09-01', '2026-09-01'], ['2026-10-03', '']]);
+    });
+}
+
+for (const label of ['Ramipril compresse', 'RamipriI', 'Triatec']) {
+    test(`reimporting only the dose after applying ${label} preserves the confirmed proposal`, async () => {
+        const dose = '5 mg 1 cp al mattino dal 01/09/2026';
+        const full = `${label} ${dose}`;
+        const text = letterText(CF_A, full);
+        const { ports, files, records } = setup([['lettera.pdf', text]]);
+        const acquire = async (quote: string) => {
+            const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'therapy', quote,
+                values: { drugName: 'Ramipril', dosage: morningDose, status: 'active', startDate: '2026-09-01' } }] }]);
+            const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+            assert.ok(group!.sources[0]!.facts.find(therapy)?.evidence);
+            await acquireDossierGroup(ports, { group: group!, patientId: 'pa', confirmed: true, ...live });
+        };
+        const therapy = (fact: DossierFact) => fact.kind === 'therapy' && fact.origin === 'prepared';
+        const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+        await acquire(full);
+        const { attachment } = await read();
+        const args = { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live };
+        await saveDossierReview(ports, { ...args, change: record => ({ ...record, facts: record.facts.map(item => therapy(item)
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-09-01', startDateSource: 'manual' } }, 'accepted') : item) }) });
+        await applyDossierDocument(ports, { ...args, expected: (await read()).attachment.currentness! });
+        assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 1);
+        await acquire(dose);
+        assert.deepEqual((await read()).record.facts.filter(therapy).map(item => item.values.startDate), ['2026-09-01']);
+    });
+}
+
+test('a discarded principle cannot hide another drug on the same line', async () => {
+    const names = ['Ramipril', 'Bisoprololo'];
+    const quotes = ['Ramipril 5 mg al mattino', 'Bisoprololo 5 mg alla sera'];
+    const text = letterText(CF_A, quotes.join(', '));
+    const { ports, files } = setup([['lettera.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: quotes.map((quote, i) => ({ kind: 'therapy', quote,
+        values: { drugName: names[i]!, activePrinciple: 'Ramipril', dosage: '5 mg', status: 'active' } })) }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    await acquireDossierGroup(ports, { group: group!, patientId: 'pa', confirmed: true, ...live });
+    const facts = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!.record.facts.filter(f => f.origin === 'prepared' && f.kind === 'therapy');
+    assert.deepEqual(facts.map(f => f.values.drugName), names);
+    assert.equal(facts[1]!.values.activePrinciple, undefined);
+    delete prepared.sources[0]!.facts[1]!.values.activePrinciple;
+    const [corrected] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.equal(corrected!.sources[0]!.facts.find(f => f.origin === 'prepared' && f.values.drugName === 'Bisoprololo')!.factId, facts[1]!.factId);
+    assert.notEqual(facts[0]!.factId, facts[1]!.factId);
+});
+
+for (const separate of [false, true]) {
+    test(`bulk review keeps distinct therapy passages in ${separate ? 'two documents' : 'one document'}`, async () => {
+        const dates = ['2026-09-01', '2026-10-03'];
+        const proposals = dates.map((startDate, i) => ({
+            kind: 'therapy', quote: 'Ramipril 5 mg al mattino dal ' + (i ? '03/10/2026' : '01/09/2026'),
+            values: { drugName: 'Ramipril', dosage: '5 mg al mattino', status: 'active', startDate },
+        }));
+        const sources = (separate ? proposals.map(item => [item]) : [proposals]).map(facts => ({
+            text: letterText(CF_A, facts.map(item => item.quote).join('\n')), cf: CF_A, facts,
+        }));
+        const { ports, files, records } = setup(sources.map(({ text }, i) => [`lettera-${i}.pdf`, text]));
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor(sources) });
+        assert.ok(group);
+        await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        await acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+        const view = await loadPatientDossier(ports, 'pa', live.signal);
+        assert.ok(view);
+        const therapies = view.documents.flatMap(doc => doc.record.facts.filter(item => item.kind === 'therapy' && item.origin === 'prepared'));
+        assert.deepEqual(therapies.map(item => item.values.proposedStartDate).sort(), dates);
+        assert.deepEqual(therapies.map(item => item.decision).sort(), ['accepted', 'accepted']);
+        assert.ok(therapies.every(item => item.values.startDate === ''));
+        assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
+    });
+}
