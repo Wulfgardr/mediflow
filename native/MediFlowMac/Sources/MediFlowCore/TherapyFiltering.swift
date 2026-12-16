@@ -5,6 +5,7 @@ import Foundation
 public enum TherapyStatusFilter: String, CaseIterable, Identifiable {
     case all
     case active
+    case unverified
     case suspended
     case completed
 
@@ -14,6 +15,7 @@ public enum TherapyStatusFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return "Tutte"
         case .active: return "Attive"
+        case .unverified: return "Da verificare"
         case .suspended: return "Sospese"
         case .completed: return "Concluse"
         }
@@ -24,6 +26,7 @@ public enum TherapyStatusFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return nil
         case .active: return .active
+        case .unverified: return .unverified
         case .suspended: return .suspended
         case .completed: return .completed
         }

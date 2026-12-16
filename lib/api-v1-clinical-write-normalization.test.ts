@@ -418,3 +418,11 @@ test('normalizeCheckupUpdateInput allows partial valid updates and nullable fiel
     assert.equal(result.values.status, 'completed');
     assert.equal(result.values.source, null);
 });
+
+test('la creazione di una voce mantiene l’ordine dei campi del registro di audit', () => {
+    const result = normalizeEntryCreateInput({ type: 'note', date: '2026-01-01', content: 'Sintetico' }, { id: 'e', patientId: 'p' });
+    assert.ok(result.ok);
+    assert.deepEqual(Object.keys(result.values), [
+        'id', 'patientId', 'type', 'title', 'date', 'content', 'setting', 'metadata', 'attachments', 'version', 'createdAt', 'updatedAt',
+    ]);
+});

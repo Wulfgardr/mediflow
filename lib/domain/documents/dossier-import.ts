@@ -1057,6 +1057,9 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     }
     if (structuredContextApplies(fact.kind) && (fact.values.contextReview
         || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))) blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
+    if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy) {
+        blockers.push('Il documento non conferma la sospensione. Verifica lo stato della terapia.');
+    }
     if (fact.negated) blockers.push('Il testo nega questa informazione: correggi il fatto o rifiutalo.');
     for (const field of DOSSIER_REQUIRED_FIELDS[fact.kind]) {
         if (field === 'text' && fact.values.textSource === 'document') continue;
