@@ -469,7 +469,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     const clinicalTimestamps: number[] = [
         patient.updatedAt ? new Date(patient.updatedAt).getTime() : 0,
         ...activeEntries.map((entry) => (entry.date ? new Date(entry.date).getTime() : 0)),
-        ...(activeTherapies ?? []).map((therapy) => new Date(therapy.updatedAt ?? therapy.startDate).getTime()),
+        ...(activeTherapies ?? []).map((therapy) => new Date(therapy.updatedAt ?? therapy.startDate ?? therapy.createdAt).getTime()),
         /* WUL-UIUX: usa il max tra prelievo e registrazione, cosi una misura
            retrodatata trascritta oggi rende comunque stale l'insight. */
         latestObservation

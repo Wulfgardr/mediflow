@@ -28,7 +28,7 @@ export function projectTherapyRecordUpdates(patientId: string, therapies: readon
         const changed = (therapy.version ?? 1) > 1;
         const date = therapy.status !== 'active' || changed ? updated : recordDate(therapy.createdAt);
         if (!date || date > readAt) return [];
-        const label = therapy.status === 'suspended' ? 'Sospesa' : therapy.status === 'completed' ? 'Conclusa' : changed ? 'Aggiornata' : 'Avviata';
+        const label = therapy.status === 'suspended' ? 'Sospesa' : therapy.status === 'completed' ? 'Conclusa' : changed ? 'Aggiornata' : therapy.startDate ? 'Avviata' : 'Registrata';
         return [{ therapy, date, label }];
     }).sort((a, b) => b.date.getTime() - a.date.getTime());
 }

@@ -176,10 +176,15 @@ for (const status of ['active', 'suspended', 'completed'] as const) for (const c
 test('creazione e modifica usano il form esistente e persistono i dati', async ({ page }) => {
     await fixture(page);
     await draft(page);
+    await section(page).getByRole('combobox', { name: 'Fonte', exact: true }).selectOption('patient');
+    await section(page).getByLabel('Data del riscontro').fill('2026-03-01');
     await section(page).getByRole('button', { name: 'Salva terapia' }).click();
     const created = row(page, 'Preparazione sintetica');
     await expect(created).toContainText('Dose inventata');
+    await expect(created).toContainText('Inizio non noto');
+    await expect(created).toContainText('Riferita dal paziente · Riscontro del 01/03/2026');
     await created.getByRole('button', { name: 'Modifica', exact: true }).click();
+    await section(page).getByLabel('Inizio, se noto').fill('2025-12-01');
     await section(page).locator('input[name="dosage"]').fill('Dose aggiornata');
     await section(page).getByRole('button', { name: 'Aggiorna terapia' }).click();
     await expect(created).toContainText('Dose aggiornata');
@@ -187,6 +192,8 @@ test('creazione e modifica usano il form esistente e persistono i dati', async (
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await openPatientSection(page, 'terapie');
     await expect(created).toContainText('Dose aggiornata');
+    await expect(created).toContainText('Dal 01/12/2025');
+    await expect(created).toContainText('Riscontro del 01/03/2026');
 });
 
 test('eliminazione conserva motivo obbligatorio, ritorno prioritario e un solo invio', async ({ page }) => {

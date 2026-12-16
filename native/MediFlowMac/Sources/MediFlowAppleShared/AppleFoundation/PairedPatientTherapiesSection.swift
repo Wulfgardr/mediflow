@@ -367,8 +367,12 @@ struct PairedPatientTherapiesSection: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("\(primaryIdentifier)-status")
-                    DatePicker("Inizio", selection: startDate, displayedComponents: .date)
-                        .accessibilityIdentifier("\(primaryIdentifier)-start-date")
+                    if model.isEditingTherapy && !model.editTherapyHasStart {
+                        Button("Indica la data di inizio") { model.editTherapyHasStart = true }
+                    } else {
+                        DatePicker("Inizio", selection: startDate, displayedComponents: .date)
+                            .accessibilityIdentifier("\(primaryIdentifier)-start-date")
+                    }
                     Toggle("Fine terapia", isOn: hasEndDate)
                         .accessibilityIdentifier("\(primaryIdentifier)-has-end-date")
                     if hasEndDate.wrappedValue {
