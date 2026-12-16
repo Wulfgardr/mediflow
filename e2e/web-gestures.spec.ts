@@ -1,4 +1,5 @@
-import { expect as baseExpect, test, type Page, type Locator } from '@playwright/test';
+import { activate, addCatalogTherapy, createFromEmptySearch, readCreatedPatient, write } from './fixtures/clinical-gestures';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
@@ -25,27 +26,6 @@ async function openStartingDocument(page: Page, destination: string) {
   await expect(workspace).toBeVisible();
 }
 
-async function reach(page: Page, locator: Locator) {
-  await expect(locator).toBeVisible();
-  await page.waitForLoadState('networkidle');
-  const inToolbar = await locator.evaluate(target => target.closest('[role="toolbar"]') !== null);
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (await locator.evaluate(target => document.activeElement === target)) return;
-    const movesWithinToolbar = inToolbar && await locator.evaluate(target => target.closest('[role="toolbar"]')!.contains(document.activeElement));
-    await page.keyboard.press(movesWithinToolbar ? 'ArrowRight' : 'Tab');
-  }
-  throw new Error('Controllo non raggiunto nel percorso da tastiera.');
-}
-async function activate(page: Page, locator: Locator, mode: Mode) {
-  if (mode === 'puntatore') await locator.click();
-  else { await reach(page, locator); await page.keyboard.press('Enter'); }
-}
-async function write(page: Page, locator: Locator, text: string, mode: Mode) {
-  if (mode === 'puntatore') await locator.click();
-  else await reach(page, locator);
-  await page.keyboard.type(text);
-}
-
 async function expectRecentSources(page: Page) {
   const sources = page.getByRole('region', { name: 'Documenti recenti' });
   for (const name of ['sintesi-storica.txt', 'senza-sintesi.txt'])
@@ -59,44 +39,6 @@ async function settleRegionsBeforeComposer(page: Page) {
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
-}
-
-async function createFromEmptySearch(page: Page, lastName: string, mode: Mode) {
-  if (mode === 'puntatore') await page.getByRole('link', { name: 'Nuova scheda', exact: true }).click();
-  else { await page.keyboard.press('Tab'); await page.keyboard.press('n'); }
-  const firstName = page.getByRole('textbox', { name: /^Nome\b/u });
-  await expect(firstName).toBeFocused();
-  await write(page, firstName, 'Caso', mode);
-  await write(page, page.getByRole('textbox', { name: 'Cognome' }), lastName, mode);
-  const identifier = page.getByLabel('Identificativo', { exact: true });
-  await reach(page, identifier);
-  await page.keyboard.press('n');
-  await expect(identifier).toHaveValue('none');
-  const estimated = page.getByRole('checkbox', { name: 'Conosco solo l’anno' });
-  if (mode === 'puntatore') await estimated.click(); else { await reach(page, estimated); await page.keyboard.press('Space'); }
-  const year = page.getByRole('spinbutton', { name: 'Anno di nascita stimato' });
-  if (mode === 'puntatore') await write(page, year, '1994', mode);
-  else { await page.keyboard.press('Shift+Tab'); await expect(year).toBeFocused(); await page.keyboard.type('1994'); }
-  if (mode === 'puntatore') await page.getByRole('button', { name: 'Crea scheda', exact: true }).click();
-  else await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(url => url.pathname === '/' && url.searchParams.get('area') === 'incarico');
-  await expect(page.getByRole('complementary', { name: `Lente paziente: ${lastName} Caso`, exact: true })).toBeVisible();
-  if (mode === 'puntatore') await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
-  else await activate(page, page.getByRole('link', { name: 'Apri scheda paziente', exact: true }), mode);
-  await expect(page).toHaveURL(/\/patients\/[^/]+\/modules/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(lastName);
-  return page.url();
-}
-
-async function readCreatedPatient(page: Page, url: string, lastName: string) {
-  const patientId = new URL(url).pathname.split('/')[2];
-  const persisted = await page.evaluate(async id => {
-    const response = await fetch(`/api/patients/${encodeURIComponent(id)}`);
-    return { status: response.status, patient: await response.json() };
-  }, patientId);
-  expect(persisted.status).toBe(200);
-  expect(persisted.patient).toMatchObject({ id: patientId, firstName: 'Caso', lastName, identifierType: 'none',
-    taxCode: '', birthDatePrecision: 'estimated', birthYear: 1994, birthDate: null });
 }
 
 test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, info) => {
@@ -168,7 +110,8 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await openStartingDocument(page, `/?area=incarico&paziente=${patients[1]}`);
       const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true });
       await expect(search).toBeVisible();
-      await measure('1', mode, ['Elenco pazienti', mode === 'puntatore' ? 'Clic ricerca' : '/ apre ricerca', `Scrivi ${name} (due omonimi)`, 'Seleziona il nato nel 1972', 'Apri scheda'], async () => {
+      await measure('1', mode, ['Elenco pazienti', mode === 'puntatore' ? 'Clic ricerca' : '/ apre ricerca', `Scrivi ${name} (due omonimi)`,
+        mode === 'puntatore' ? 'Clic sul nome del nato nel 1972: apre la scheda' : 'Freccia dal campo verso il nato nel 1972 (↓ primo, ↑ ultimo)', mode === 'puntatore' ? 'Scheda aperta' : 'Invio apre la scheda'], async () => {
         if (mode === 'tastiera') { await page.keyboard.press('/'); await page.keyboard.type(name); }
         else await write(page, search, name, mode);
         const rows = page.getByRole('option').filter({ hasText: name });
@@ -176,60 +119,44 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
         const now = new Date();
         const age = now.getFullYear() - 1972 - (now.getMonth() < 3 || (now.getMonth() === 3 && now.getDate() < 12) ? 1 : 0);
         const row = rows.filter({ hasText: `${age} anni` });
-        if (mode === 'puntatore') {
-          await row.click();
-          await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
-        } else { await page.keyboard.press('Tab'); await page.keyboard.press(await row.getAttribute('data-patient-index') === '0' ? 'k' : 'j'); await expect(row).toBeFocused(); await page.keyboard.press('Enter'); }
+        if (mode === 'puntatore') await row.locator('[data-open-record]').click();
+        else { await page.keyboard.press(await row.getAttribute('data-patient-index') === '0' ? 'ArrowDown' : 'ArrowUp'); await expect(row).toBeFocused(); await page.keyboard.press('Enter'); }
         await expect(page).toHaveURL(url => url.pathname === patientUrl);
         await expect(page.getByRole('heading', { level: 1 })).toContainText(name);
       });
       await openStartingDocument(page, '/?area=incarico');
       await search.fill(`Nuovo${mode === 'puntatore' ? 'P' : 'T'}${suffix}`); // starting boundary: an already unsuccessful search
-      await expect(page.getByRole('status').filter({ hasText: 'Nessun risultato' })).toBeVisible();
-      await measure('2', mode, ['Ricerca senza esito', 'Nuova scheda', 'Nome Caso', 'Cognome Nuovo + suffisso sintetico', 'Identificativo: Nessun identificativo per ora (Tab, n)', 'Conosco solo l’anno: 1994', 'Crea scheda', 'Rilettura scheda'], async () => {
+      await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
+      await measure('2', mode, ['Ricerca senza esito', mode === 'puntatore' ? 'Senza identificativo' : 'Maiusc+Invio per Senza identificativo', 'Nome Caso (fuoco già nel campo)', 'Cognome Nuovo + suffisso sintetico', 'Conosco solo l’anno: 1994 (fuoco diretto sull’anno)', mode === 'puntatore' ? 'Crea scheda' : '⌘/Ctrl+Invio', 'Scheda nuova aperta e riletta'], async () => {
         createdUrl = await createFromEmptySearch(page, `Nuovo${mode === 'puntatore' ? 'P' : 'T'}${suffix}`, mode);
       });
       await openStartingDocument(page, patientUrl);
       await settleRegionsBeforeComposer(page);
-      await measure('3', mode, ['Scheda aperta', 'Nuova voce', 'Resoconto: Visita sintetica. Pressione 135/80 mmHg.', 'Rivedi', 'Conferma e registra', 'Esito e rilettura'], async () => {
+      await measure('3', mode, ['Scheda aperta', mode === 'puntatore' ? 'Nuova voce' : 'n apre la voce', 'Resoconto: Visita sintetica. Pressione 135/80 mmHg.', mode === 'puntatore' ? 'Rivedi' : '⌘/Ctrl+Invio: Rivedi', mode === 'puntatore' ? 'Conferma e registra' : '⌘/Ctrl+Invio: Conferma e registra', 'Esito e rilettura'], async () => {
         const writesBeforeReview = writes.length;
         const start = page.getByRole('textbox', { name: 'Scrivi la visita', exact: true });
         const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
         if (mode === 'puntatore') await start.click();
-        else await reach(page, start.or(editor));
+        else await page.keyboard.press('n');
         await expect(editor).toBeFocused();
-        await write(page, editor, 'Visita sintetica. Pressione 135/80 mmHg.', mode);
+        await page.keyboard.type('Visita sintetica. Pressione 135/80 mmHg.');
         await expectRecentSources(page);
         const primary = page.getByRole('form', { name: 'Nuova voce clinica' }).locator('button[data-lume-primary="true"]:visible');
         await expect(primary).toHaveAccessibleName('Rivedi');
-        await activate(page, primary, mode);
+        if (mode === 'puntatore') await primary.click(); else await page.keyboard.press('ControlOrMeta+Enter');
         await expect(page.getByRole('region', { name: 'Riepilogo della voce', exact: true })).toContainText('Visita sintetica. Pressione 135/80 mmHg.');
         expect(writes).toHaveLength(writesBeforeReview);
         await expect(primary).toHaveAccessibleName('Conferma e registra');
-        await activate(page, primary, mode);
+        await page.waitForLoadState('networkidle');
+        expect(writes).toHaveLength(writesBeforeReview);
+        if (mode === 'puntatore') await primary.click(); else await page.keyboard.press('ControlOrMeta+Enter');
         const receipt = page.getByRole('region', { name: 'Esito della registrazione' });
         await expect(receipt).toContainText('Registrata alle');
         await expect(receipt).toContainText('Visita sintetica. Pressione 135/80 mmHg.');
       });
       await openStartingDocument(page, patientUrl);
-      await measure('4b', mode, ['Scheda aperta', 'Terapie', 'Nuova terapia', 'Farmaco sintetico dal catalogo, dose 20 mg', 'Posologia: 1 compressa la sera', 'Salva terapia', 'Rilettura terapia'], async () => {
-        await activate(page, page.getByRole('navigation', { name: 'Sezioni della vista', exact: true }).getByRole('link', { name: /Terapie/ }), mode);
-        await activate(page, page.getByRole('button', { name: 'Nuova terapia', exact: true }), mode);
-        await expect(page.getByRole('combobox', { name: /Farmaco/ })).toBeFocused();
-        await page.keyboard.type('Misurastatina');
-        const option = page.getByRole('option', { name: /MISURASTATINA/ });
-        await expect(option).toBeVisible();
-        if (mode === 'puntatore') await option.click();
-        else {
-          await page.keyboard.press('ArrowDown');
-          await expect(page.getByRole('combobox', { name: /Farmaco/ })).toHaveAttribute('aria-activedescendant', /.+/);
-          await page.keyboard.press('Enter');
-        }
-        await expect(page.getByRole('combobox', { name: /Farmaco/ })).toHaveValue('MISURASTATINA 20 mg');
-        await write(page, page.getByRole('textbox', { name: 'Posologia', exact: true }), '1 compressa la sera', mode);
-        if (mode === 'puntatore') await page.getByRole('button', { name: 'Salva terapia', exact: true }).click();
-        else await page.keyboard.press('Enter');
-        await expect(page.getByRole('button', { name: 'Salva terapia', exact: true })).toHaveCount(0);
+      await measure('4b', mode, ['Scheda aperta', mode === 'tastiera' ? 'T, Invio su Nuova terapia' : 'Terapie, Nuova terapia', 'Farmaco sintetico dal catalogo, dose 20 mg', 'Posologia: 1 compressa la sera', mode === 'tastiera' ? '⌘/Ctrl+Invio' : 'Salva terapia', 'Rilettura terapia'], async () => {
+        await addCatalogTherapy(page, mode);
         await expect(page.getByRole('row').filter({ hasText: 'MISURASTATINA' }).filter({ hasText: '1 compressa la sera' })).toHaveCount(mode === 'puntatore' ? 1 : 2);
       });
       await openStartingDocument(page, patientUrl);
@@ -299,7 +226,7 @@ test('Nuova scheda da ricerca vuota mantiene il focus sulle nuove navigazioni e 
     await openStartingDocument(page, '/?area=incarico');
     const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' });
     await search.fill(lastName);
-    await expect(page.getByRole('status').filter({ hasText: 'Nessun risultato' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Nessun paziente per' })).toBeVisible();
     const createdUrl = await createFromEmptySearch(page, lastName, 'tastiera');
     await readCreatedPatient(page, createdUrl, lastName);
     const patientId = new URL(createdUrl).pathname.split('/')[2];

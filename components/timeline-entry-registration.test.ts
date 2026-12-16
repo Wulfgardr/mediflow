@@ -24,7 +24,7 @@ function render(recordedBy?: string | null, extra: Record<string, unknown> = {},
             '@/lib/dossier-acquisition-receipt': {}, './dossier-acquisition-presentation': {}, './dossier-source-button': {},
             '@/components/clinical-rich-text-content': { ClinicalRichTextContent: ({ content }: { content: string }) => content },
             '@/components/privacy-blur': { default: ({ children }: { children: unknown }) => children },
-            '@/lib/live-query': {}, '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({ proposal: true }) },
+            '@/lib/live-query': {},
         },
     }).render();
 }

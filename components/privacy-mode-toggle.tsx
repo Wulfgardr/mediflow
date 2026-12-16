@@ -5,6 +5,7 @@
 
 import { Eye, EyeOff } from 'lucide-react';
 import { usePrivacyOptional } from '@/components/privacy-provider';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export function PrivacyModeToggle({
@@ -17,15 +18,18 @@ export function PrivacyModeToggle({
     const privacy = usePrivacyOptional();
     if (!privacy) return null;
     const { isPrivacyMode, togglePrivacyMode } = privacy;
-    const title = isPrivacyMode ? 'Disattiva Privacy Mode' : 'Attiva Privacy Mode';
+    const label = isPrivacyMode ? 'Disattiva modalità riservata' : 'Attiva modalità riservata';
+    const hint = isPrivacyMode
+        ? 'Mostra di nuovo i nomi e gli identificativi sullo schermo'
+        : 'Oscura i nomi e gli identificativi dei pazienti sullo schermo';
 
     return (
         <button
             type="button"
             onClick={togglePrivacyMode}
             aria-pressed={isPrivacyMode}
-            aria-label={title}
-            title={title}
+            aria-label={label}
+            {...tooltipProps(hint)}
             data-testid="privacy-mode-header-toggle"
             className={cn(
                 'inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-semibold transition-colors',
@@ -36,7 +40,7 @@ export function PrivacyModeToggle({
             )}
         >
             {isPrivacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {showLabel ? <span>{isPrivacyMode ? 'Privacy attiva' : 'Privacy'}</span> : null}
+            {showLabel ? <span>{isPrivacyMode ? 'Riservatezza attiva' : 'Riservatezza'}</span> : null}
         </button>
     );
 }

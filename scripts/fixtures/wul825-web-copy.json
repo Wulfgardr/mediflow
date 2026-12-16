@@ -106,23 +106,6 @@
     ]
   },
   {
-    "file": "components/kree8/areas/governance-area.tsx",
-    "removed": [
-      "Account, funzioni AI, rete, backup, repertori e controlli locali restano raggiungibili da qui.",
-      "Funzioni AI",
-      "Le funzioni AI restano spente o attive per area, con controlli rapidi.",
-      "Modelli AI",
-      "· accessi, AI e backup"
-    ],
-    "added": [
-      "Account, funzioni IA, rete, backup, repertori e controlli locali restano raggiungibili da qui.",
-      "Funzioni IA",
-      "Le funzioni IA restano spente o attive per area, con controlli rapidi.",
-      "Modelli IA",
-      "· accessi, IA e backup"
-    ]
-  },
-  {
     "file": "components/kree8/areas/live-governance-area.tsx",
     "removed": [
       "Modelli AI locali"
@@ -137,9 +120,7 @@
       "AI",
       "Usa la scheda paziente per rivedere documenti, suggerimenti AI e codifiche prima di applicare aggiornamenti clinici."
     ],
-    "added": [
-      "Usa la scheda paziente per rivedere documenti, suggerimenti IA e codifiche prima di applicare aggiornamenti clinici."
-    ]
+    "added": []
   },
   {
     "file": "components/kree8/cockpit-shared.tsx",
@@ -147,9 +128,7 @@
       "AI",
       "Coda decisioni AI · 7 casi"
     ],
-    "added": [
-      "Coda decisioni IA · 7 casi"
-    ]
+    "added": []
   },
   {
     "file": "components/observation-manager.tsx",

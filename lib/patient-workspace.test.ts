@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mapCheckupsForKree8, type Kree8CheckupSource, type Kree8Patient } from './patient-workspace';
+import { matchesOpenCheckup, mapCheckupsForKree8, type Kree8CheckupSource, type Kree8Patient } from './patient-workspace';
 
 /* The agenda keyed its rows on `time + title`, and the row type did not
    carry the checkup id at all. Two patients seen at the same hour for the same
@@ -44,25 +44,38 @@ test("l'identificatore della riga e quello del controllo, non un indice", () => 
         [checkup('checkup-xyz', 'p1', inTwoHours())],
         [patient('p1', 'Xone Zcase')],
     );
-    assert.equal(rows[0].id, 'checkup-xyz');
+    assert.equal(rows[0]?.id, 'checkup-xyz');
 });
 
-test('il filtro Manuali raggiunge il settimo appuntamento prima del limite di sei righe', () => {
-    const today = new Date();
-    today.setHours(9, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const input = [
-        ...Array.from({ length: 6 }, (_, index) => checkup(`today-${index}`, 'p1', today)),
-        checkup('tomorrow-seventh', 'p1', tomorrow),
-    ];
-    const before = structuredClone(input);
-    const visible = mapCheckupsForKree8(input, [patient('p1', 'Persona inventata')], 'manual');
-    assert.equal(visible.todayCount, 6);
-    assert.equal(visible.plannedCount, 7);
-    assert.deepEqual(visible.rows.map(row => row.id), ['tomorrow-seventh']);
-    assert.equal(mapCheckupsForKree8(input, []).rows.length, 6);
-    assert.deepEqual(input, before);
+test('la conferma richiede un controllo aperto, invariato e con versione verificata', () => {
+    const date = new Date(2032, 11, 17, 9);
+    const unversioned = { id: 'c', patientId: 'p', title: 'Controllo', date, createdAt: date, status: 'pending' as const };
+    const current = { ...unversioned, version: 3 };
+    const [row] = mapCheckupsForKree8([current], []).rows;
+    assert.ok(row);
+    assert.equal(matchesOpenCheckup(row, unversioned), false);
+    assert.ok(matchesOpenCheckup(row, current));
+    assert.ok(matchesOpenCheckup({ ...row, checkupVersion: undefined }, current));
+    for (const change of [{ id: 'x' }, { patientId: 'x' }, { title: 'Altro' }, { date: new Date(0) },
+        { status: 'completed' as const }, { status: 'cancelled' as const }, { version: 4 }]) {
+        assert.equal(matchesOpenCheckup(row, { ...current, ...change }), false);
+    }
+});
+
+test('l’agenda conserva scaduti, oggi e prossimi rispetto al giorno richiesto', () => {
+    const input = Array.from({ length: 14 }, (_, i) => ({
+        ...checkup(String(i), i ? 'p1' : 'assente', new Date(2032, 11, i < 2 ? 16 : i < 11 ? 17 : 18, 9)), version: 3,
+    })).reverse();
+    const { rows, todayCount, plannedCount } = mapCheckupsForKree8(input, [patient('p1', 'Persona inventata')], new Date(2032, 11, 17).getTime());
+    assert.deepEqual([rows.length, todayCount, plannedCount], [14, 9, 14]);
+    assert.deepEqual(rows.map(row => row.filterCategory), [...Array(2).fill('overdue'), ...Array(9).fill('today'), ...Array(3).fill('upcoming')]);
+    assert.ok(rows[0] && rows[1] && rows[2] && rows[11]);
+    assert.deepEqual([rows[0].pill, rows[0].pillLabel, rows[2].pillLabel], ['critical', 'Scaduto', 'Oggi']);
+    assert.deepEqual([rows[0].dateLabel, rows[2].dateLabel, rows[11].dateLabel], ['16 dic', undefined, '18 dic']);
+    assert.equal(rows[1].patientHref, undefined);
+    assert.equal(rows[0].patientHref, '/patients/p1/modules#follow-up');
+    assert.equal(rows[0].checkupVersion, 3);
+    assert.equal(input[0]?.id, '13');
 });
 
 test('una scheda con diagnosi o sintesi illeggibili lo dice invece di contarle come assenti', async () => {

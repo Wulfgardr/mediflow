@@ -67,7 +67,7 @@ standalone('al primo avvio il medico accede, legge una scheda, registra una nota
     await page.getByRole('checkbox', { name: 'Conosco solo l’anno' }).check();
     await page.getByRole('spinbutton', { name: 'Anno di nascita stimato' }).fill('1980');
     await page.getByRole('button', { name: 'Crea scheda', exact: true }).click();
-    await expect(page.getByRole('complementary', { name: 'Lente paziente: Sintetica Medica', exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Anteprima paziente: Sintetica Medica', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
     await expect(page).toHaveURL(/\/patients\/[^/]+\/modules$/u);
     const patientId = new URL(page.url()).pathname.split('/')[2];

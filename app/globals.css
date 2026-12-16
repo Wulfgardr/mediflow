@@ -42,15 +42,39 @@
 .liquid-blur {
   filter: blur(5px);
   opacity: 0.6;
-  transition: filter var(--lume-dur-fuoco) var(--lume-ease), opacity var(--lume-dur-fuoco) var(--lume-ease);
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.liquid-blur:hover {
-  filter: blur(2px);
-  opacity: 0.8;
+.mf-tooltip {
+  position: fixed;
+  z-index: 1500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: var(--lume-radius-control);
+  border: 1px solid var(--lume-rule-strong);
+  background: var(--lume-ink);
+  color: var(--lume-surface-canvas);
+  font: var(--type-record-data);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--lume-ink) 18%, transparent);
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+
+.mf-tooltip-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--lume-surface-canvas) 28%, transparent);
+  background: color-mix(in srgb, var(--lume-surface-canvas) 14%, transparent);
+  color: var(--lume-surface-canvas);
+  font: var(--type-record-label);
+  white-space: nowrap;
 }
 
 @theme {
@@ -1390,7 +1414,7 @@ html:root[data-lume] [data-command-bar='testata'] .mf-button-icon {
 .mf-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 1400;
   display: grid;
   place-items: center;
   padding: 1.25rem;

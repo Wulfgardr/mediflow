@@ -20,13 +20,16 @@ interface DrugAutocompleteProps {
     placeholder?: string;
     autoFocus?: boolean;
     defaultValue?: string;
+    onInvalidate?: () => void;
+    invalid?: boolean;
+    describedBy?: string;
 }
 
 const drugInputClassName = `mf-input mf-search-input h-11 text-sm ${styles.input}`;
 const drugPopoverClassName = 'absolute z-[100] mt-2 max-h-80 w-full overflow-y-auto rounded-[var(--lume-radius-control)] border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] p-2 shadow-[0_2px_8px_color-mix(in_srgb,var(--lume-ink)_10%,transparent)]';
 const drugRowClassName = 'w-full rounded-[calc(var(--lume-radius-control)_-_4px)] px-3 py-3 text-left transition-[background-color] duration-[var(--lume-dur-riga)] hover:bg-[color:var(--lume-surface-focal)] focus:bg-[color:var(--lume-surface-focal)] focus:outline-none';
 
-export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca per nome o principio attivo...", autoFocus = false, defaultValue = "" }: DrugAutocompleteProps) {
+export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca per nome o principio attivo...", autoFocus = false, defaultValue = "", onInvalidate, invalid = false, describedBy }: DrugAutocompleteProps) {
     const [query, setQuery] = useState(defaultValue);
     const [results, setResults] = useState<AifaDrug[]>([]);
     const [isOpen, setIsOpen] = useState(false);
@@ -122,11 +125,14 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                     aria-controls={listboxId}
                     aria-autocomplete="list"
                     aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={describedBy}
                     value={query}
                     onChange={(e) => {
                         hasUserTyped.current = true;
                         setResults([]); setIsOpen(false); setActiveIndex(-1);
                         commitDrugAutocompleteQueryChange(drugSearch, setQuery, e.target.value); // WUL-488
+                        onInvalidate?.();
                     }}
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
@@ -143,7 +149,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                 {!isLoading && query && (
                     <button
                         type="button"
-                        onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); }}
+                        onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); onInvalidate?.(); }}
                         className="mf-button-icon absolute right-0 top-1/2 -translate-y-1/2"
                         style={{ color: 'var(--lume-ink-muted)' }}
                         title="Cancella ricerca"
