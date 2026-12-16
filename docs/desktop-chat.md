@@ -6,13 +6,7 @@ Il server usa Node 24 su una postazione con MediFlow aperto. La ricerca del pazi
 
 Il pacchetto contiene il server, la carta e un registro con le impronte SHA-256 dei propri file. Non contiene chiavi, credenziali o dati dei pazienti. Vale per una postazione: fissa il percorso di Node 24, la revisione di MediFlow e la directory dell’archivio.
 
-1. Costruisci MediFlow da una revisione registrata, senza modifiche in sospeso (`npm run build`). Poi crea il pacchetto in una cartella nuova, indicando la directory fisica dell’archivio:
-
-   ```text
-   node scripts/package-desktop-chat.mjs crea /percorso/nuova-cartella /percorso/archivio
-   ```
-
-   Il comando stampa versione, revisione, impronta e i percorsi di ciò che ha creato.
+1. **Sul Mac.** Se hai già il pacchetto della versione aperta, usa quello. Altrimenti avvia **MediFlow.command**. Quando vedi i pazienti, fai doppio clic su **Prepara le chat.command** nella stessa cartella. Si apre il Finder. Scegli il passaggio per la tua app e poi crea il mandato.
 2. **Claude Desktop.** Apri le impostazioni delle estensioni ed installa il file `mediflow-desktop-<versione>.mcpb`. Autorizza gli strumenti quando Claude lo chiede.
 3. **Codex in ChatGPT.** Sul Mac apri **Installa in ChatGPT.command**. Digita **1** e premi Invio. La guida usa il gestore dei plugin di ChatGPT nella cartella Applicazioni. Se premi soltanto Invio annulli l’installazione. Tieni il pacchetto nella stessa cartella.
 
@@ -27,6 +21,22 @@ Il pacchetto contiene il server, la carta e un registro con le impronte SHA-256 
 5. Sul Mac dell’archivio apri **Collega Claude Desktop.command** o **Collega Codex in ChatGPT.command** nella cartella del pacchetto. Scrivi il numero di porta mostrato da MediFlow e premi Invio. Se hai già collegato la stessa app, la guida ti chiede se vuoi sostituire il collegamento. Lascia vuoto per annullare.
 6. In **Richieste di abbinamento** scegli **Aggiorna richieste**. Approva solo se app e codice coincidono con quelli della guida. Il codice di abbinamento resta sul Mac. Non copiarlo nella chat.
 7. Apri una nuova conversazione. Prima del collegamento e dopo una revoca, la chat vede soltanto **Apri in MediFlow**.
+
+### Se il Finder non si apre
+
+La preparazione controlla che la versione aperta e la cartella dell’archivio corrispondano. Se usi più copie di MediFlow, avvia entrambe le guide dalla stessa cartella. Per un archivio configurato a mano usa il metodo da terminale indicando il percorso della cartella.
+
+Il doppio clic riapre lo stesso pacchetto se i file sono intatti. Se un file manca o è cambiato, sposta la cartella indicata nel messaggio e ripeti la preparazione. Il comando non sostituisce la copia precedente, non installa estensioni e non concede accesso alle schede.
+
+### Dal terminale
+
+Costruisci MediFlow da una revisione registrata, senza modifiche in sospeso (`npm run build`). Poi crea il pacchetto in una cartella nuova, indicando la directory fisica dell’archivio:
+
+```text
+node scripts/package-desktop-chat.mjs crea /percorso/nuova-cartella /percorso/archivio
+```
+
+Il comando stampa versione, revisione, impronta e i percorsi di ciò che ha creato.
 
 Per chiedere l’abbinamento dal terminale puoi usare lo stesso pacchetto. Inserisci il numero di porta al posto di `PORTA`. Per Codex in ChatGPT sostituisci `claude_desktop` con `chatgpt_codex_local`.
 
