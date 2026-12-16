@@ -275,11 +275,11 @@ test('servizio assente o modello mancante: la pagina lo dice e non offre di regi
     await page.getByRole('link', { name: 'Registra la visita' }).click();
     const recorder = page.getByTestId('local-voice-recorder');
     await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Il servizio della voce non è attivo su questo computer.');
-    await expect(recorder.getByRole('button')).toHaveCount(0);
+    await expect(recorder.getByRole('button')).toHaveText(['Ricontrolla il servizio']);
     await capture(info, page, '9-servizio-assente.png');
 
     await startService('missing');
-    await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
+    await recorder.getByRole('button', { name: 'Ricontrolla il servizio' }).click();
     await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Manca il modello della voce su questo Mac.');
     await expect(recorder.getByRole('button')).toHaveCount(0);
     await openUnlockedDocument(page, '/patients/new#registrazione', pin);
@@ -484,8 +484,9 @@ test('file audio: errore, annullamento durante un blocco e nuovo tentativo non c
     const release = Promise.withResolvers<void>();
     await page.route('**/api/local-voice/*/audio?*', async route => {
         held.resolve();
+        const failed = page.waitForEvent('requestfailed', request => request === route.request());
         await release.promise;
-        await route.abort();
+        await failed;
     });
     await picker.setInputFiles(sample);
     await held.promise;

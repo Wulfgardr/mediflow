@@ -130,9 +130,19 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
     const recorder = page.getByTestId('local-voice-recorder');
     await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
     const started = performance.now();
+    const steps: object[] = [];
+    page.on('response', async response => {
+        const path = new URL(response.url()).pathname;
+        if (!path.startsWith('/api/local-voice')) return;
+        const { state, acceptedSamples, nextSequence, sequence, limitReached, fault, error } = await response.json().catch(() => ({}));
+        steps.push({ ms: Math.round(performance.now() - started), method: response.request().method(), status: response.status(),
+            state, acceptedSamples, nextSequence, sequence, limitReached, fault, error });
+    });
     await recorder.getByTestId('recorded-audio').setInputFiles(wavAudio(Buffer.from(visit.pcm16k, 'base64')));
     const review = recorder.getByTestId('local-voice-review');
-    await expect(review).toBeVisible({ timeout: 120_000 });
+    await expect(review.or(recorder.getByRole('alert')).first()).toBeVisible({ timeout: 120_000 });
+    await info.attach('passaggi.json', { body: JSON.stringify(steps), contentType: 'application/json' });
+    await expect(review, JSON.stringify(steps)).toBeVisible({ timeout: 1_000 });
     const text = await review.inputValue();
     await info.attach('file-locale.json', { body: JSON.stringify({ seconds: visit.seconds, ms: Math.round(performance.now() - started), text }), contentType: 'application/json' });
     expect(text).toMatch(/Zsample/iu);
