@@ -77,7 +77,8 @@ export async function POST(request: Request) {
         const parsed = await readTherapyJsonObject(request, 'web', 'create');
         if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
         const review = parsed.body.dossierReview === true;
-        if (review) delete parsed.body.dossierReview;
+        const dossier = parsed.body.dossierReview === 'commit';
+        if (review || dossier) delete parsed.body.dossierReview;
         const shape = validateTherapyInput(parsed.body, 'web', 'create');
         if (shape) return NextResponse.json({ error: shape.error }, { status: shape.status });
         const parsedBody = parseApiBody(therapyCreateSchema, parsed.body);
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
             version: 1, createdAt: new Date(), updatedAt: new Date(),
             deletedAt: null, deletionReason: null,
         };
-        if (review || newId.startsWith('dossier-')) {
+        if (review || dossier) {
             const { startDate, endDate } = therapyValues;
             const nonce = review ? randomBytes(8).toString('hex') : newId.slice(8, 24);
             const payload = JSON.stringify([nonce, patientId, drugName, activePrinciple, dosage, normalizedStatus, startDate, endDate]);
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
         const context = auditContextFromSession(session);
         const result = createTherapyOperation({
             patientId: body.patientId, therapyId: newId, values: therapyValues,
-            changedFields: therapyChangedFields(therapyValues, parsed.body), mode: 'web',
+            changedFields: therapyChangedFields(therapyValues, parsed.body), mode: 'web', dossier,
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
                 sourceSurface: context.sourceSurface, requestId: requestIdFromRequest(request),
                 flags: [`auth:${context.authContext}`] },
