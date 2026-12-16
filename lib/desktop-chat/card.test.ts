@@ -81,6 +81,7 @@ test('the card renders only the closed tool results of the desktop chat contract
 test('the card words every fact as the consent preview in the Web does', () => {
     for (const { value } of released.facts) assert.equal(cardFact(value), describeFact(value));
     for (const days of [-3650, -2, -1, 0, 1, 2, 365]) assert.equal(cardDay(days), describeDay(days));
+    assert.ok(values[6] && values[10]);
     for (const render of [describeFact, cardFact]) {
         assert.match(render(values[6]), /125 mmHg$/u);
         assert.match(render(values[10]), /36,5 °C$/u);
@@ -247,12 +248,14 @@ test('il codice e i dati spariscono alla scadenza anche se la chat rinvia lo ste
 });
 
 test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condivisibili', () => {
+    const [diagnosis, , treatment, , , , pressure, , , oxygen] = released.facts;
+    assert.ok(diagnosis && treatment && pressure && oxygen);
     for (const entry of [
-        { ...released.facts[6].value, unit: 'kg' }, { ...released.facts[9].value, value: 101 },
-        { ...released.facts[6].value, loinc: ['8480-6'] }, { ...released.facts[0].value, status: ['present'] },
-        { ...released.facts[2].value, dose: 0 }, { ...released.facts[2].value, dose: 0.0001 },
+        { ...pressure.value, unit: 'kg' }, { ...oxygen.value, value: 101 },
+        { ...pressure.value, loinc: ['8480-6'] }, { ...diagnosis.value, status: ['present'] },
+        { ...treatment.value, dose: 0 }, { ...treatment.value, dose: 0.0001 },
     ]) {
-        const projection = { ...released, facts: [{ ...released.facts[0], value: entry }] };
+        const projection = { ...released, facts: [{ ...diagnosis, value: entry }] };
         assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
         assert.equal(clinicalProjection.safeParse(projection).success, false);
     }
@@ -260,6 +263,7 @@ test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condi
 
 test('la chat e il Web rifiutano riferimenti doppi, dosi senza unità e fatti di un’altra sezione', () => {
     const therapy = released.facts[2];
+    assert.ok(therapy);
     for (const projection of [
         { ...released, facts: [therapy, therapy] },
         { ...released, facts: [{ ...therapy, value: { ...therapy.value, unit: null } }] },

@@ -18,7 +18,7 @@ const opaque = () => randomBytes(16).toString('hex');
 type Binding = ReturnType<ReturnType<typeof openDesktopChatTab>['bind']>;
 type WebEvent = 'read' | 'deposited' | 'closed';
 type View = { referenceDay: number; binding: Binding; current(): boolean; close(): void; webId: string; tabKey: string; read: () => ReturnType<typeof readDesktopSection>;
-    notify?: (event: WebEvent) => void;
+    notify: ((event: WebEvent) => void) | undefined;
     recording: string | null; label: CatalogLabel };
 type Entry = {
     host: DesktopRecipient; principal: AgentPrincipal; channel: string; operation: ReleaseRequest['operation'];
@@ -35,8 +35,11 @@ function forget(id: string) {
     entry?.closeChannel();
     entry?.view?.notify?.('closed');
 }
-export function reportDesktopResult(id: string, event: Exclude<WebEvent, 'closed'>) {
-    entries.get(id)?.view?.notify?.(event);
+export function desktopNotice(command: DesktopCommand, result: ReturnType<typeof desktopAgentCall>) {
+    if (command.tool === 'start' || result instanceof Response) return;
+    const notify = entries.get(command.args.request)?.view?.notify;
+    if ('projection' in result) return () => notify?.('read');
+    return result.status === 'deposited' ? () => notify?.('deposited') : undefined;
 }
 function live(id: string) {
     const entry = entries.get(id);

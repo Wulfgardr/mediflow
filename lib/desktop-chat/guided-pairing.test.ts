@@ -26,7 +26,7 @@ test('la procedura per ciascuna app mostra il codice locale, non cambia l’altr
         const command = path.join(directory, 'Collega ' + label + '.command');
         assert.equal(statSync(command).mode & 0o777, 0o755);
         assert.equal(verifyDesktopChatDelivery(directory).fingerprint, delivery.fingerprint);
-        for (const invalid of ['', '0', '65536', 'https://example.invalid', port + '/scheda', port + '; pwd']) {
+        for (const invalid of ['', '0', '65536', 'http://127.0.0.1:' + port, port + '/scheda', port + '; pwd']) {
             const refused = await session(command, invalid + '\n');
             assert.match(refused, /Annullato|Porta non valida/u);
             assert.equal(pending().length, 0);
@@ -34,6 +34,7 @@ test('la procedura per ciascuna app mostra il codice locale, non cambia l’altr
         const output = await session(command, port + '\n');
         assert.ok(output.includes(label));
         const [request] = pending();
+        assert.ok(request);
         assert.equal(request.name, label); assert.ok(output.includes(request.code));
         assert.match(output, /Impostazioni → Assistenti collegati/u); assert.match(output, /Aggiorna/u);
         assert.ok(!output.includes(request.id));
@@ -49,7 +50,9 @@ test('la procedura per ciascuna app mostra il codice locale, non cambia l’altr
     const unchanged = path.join(credentials, 'chatgpt_codex_local', delivery.fingerprint, 'link.json');
     const previous = readFileSync(unchanged);
     const changed = await session(command, port + '\nSOSTITUISCI\n');
-    assert.equal(pending().length, 1); assert.ok(changed.includes(pending()[0].code));
+    const requests = pending();
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0] && changed.includes(requests[0].code));
     assert.deepEqual(readFileSync(unchanged), previous);
     appendFileSync(command, '\n');
     assert.throws(() => verifyDesktopChatDelivery(directory));

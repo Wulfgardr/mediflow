@@ -68,7 +68,7 @@ export async function POST(request: Request) {
                 : whoCatalogEnabled() && Boolean(getWhoCatalogStore().findCode(code)), title, event => {
                     if (event === 'closed') lifetime.abort();
                     else if (!signal.aborted && !deposited) {
-                        try { write(event); } catch { lifetime.abort(); }
+                        try { write(event); } catch (error) { lifetime.abort(error); }
                         deposited = event === 'deposited';
                     }
                 });

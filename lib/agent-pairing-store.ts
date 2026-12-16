@@ -100,9 +100,9 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                 .get(agentBearerHash(token)) as { id: string; mandateRef: string; name: string; operations: string; expiresAt: number; revokedAt: number | null } | undefined;
             if (!row || row.revokedAt !== null || row.expiresAt <= now()) return null;
             try {
-                const operations = JSON.parse(row.operations) as AgentOperation[];
+                const operations: unknown = JSON.parse(row.operations);
                 if (!validAgentOperations(operations)) return null;
-                const mandate = mandates.admit(row.mandateRef, operations[0]!);
+                const mandate = mandates.admit(row.mandateRef, operations[0]);
                 if (row.expiresAt > mandate.expiresAt || !compatibleMandate(mandate, operations)) return null;
                 return { agentRef: row.id, mandateRef: mandate.id, actorRef: mandate.actorRef, name: row.name, operations, expiresAt: row.expiresAt,
                     modelProvider: mandate.provider, allowsClinicalEgress: mandate.allowsClinicalEgress, publicKey: mandate.publicKey, archiveGeneration: mandate.archiveGeneration };

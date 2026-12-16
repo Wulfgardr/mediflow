@@ -8,7 +8,7 @@ import { desktopChannels, desktopOperations, desktopCommand, startReceipt } from
 import { createAipOperationRpcHostV1 } from '../packages/aip/src/operation-rpc.ts';
 import { localUiArgumentsSchema, LOCAL_UI_RESULT } from '../packages/mcp/src/local-ui-contract.ts';
 import { desktopRpc } from '../packages/mcp/src/desktop-chat-ipc.ts';
-import { agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing } from '../packages/agent-client/src/agent-link.ts';
+import { AgentClientError, agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing } from '../packages/agent-client/src/agent-link.ts';
 import { agentPrivateDirectory, defaultAgentCredentialDirectory, readAgentCredential, readAgentRegistration } from '../packages/agent-client/src/credentials.ts';
 import { createLocalUiRuntimeNavigator } from './local-ui-runtime.mjs';
 
@@ -84,8 +84,10 @@ async function guidedPairing(target, hostDirectory, pair) {
         }
         const { code } = await pair(new URL('http://127.0.0.1:' + port).origin);
         console.log('Codice per ' + target.label + '   ' + code + '\nIn Impostazioni → Assistenti collegati scegli «Aggiorna richieste». Confronta app e codice prima di approvare.\nNon inserire il codice nella chat.');
-    } catch {
-        console.error('Richiesta non completata. Controlla che MediFlow sia aperto su questo Mac e verifica la porta. Poi riapri la guida.');
+    } catch (error) {
+        console.error(error instanceof AgentClientError && error.code === 'AGENT_ACCESS_DENIED'
+            ? 'MediFlow non ha autorizzato il collegamento. Sblocca MediFlow e controlla le autorizzazioni per gli assistenti.'
+            : 'Richiesta non completata. Controlla che MediFlow sia aperto su questo Mac e verifica la porta. Poi riapri la guida.');
         process.exitCode = 1;
     } finally {
         if (process.stdin.isTTY) await ask('Premi Invio per chiudere.');

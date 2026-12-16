@@ -16,11 +16,11 @@ type Step = { phase: 'enter' | 'closed' | 'loading' | 'read' | 'deposited' }
     | { phase: 'choose'; info: Choice }
     | { phase: 'preview' | 'confirming'; preview: z.infer<typeof packet>; shown: z.infer<typeof clinicalProjection> }
     | { phase: 'delivery'; code: string };
-const messages = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
+const messages: Partial<Record<Step['phase'], string>> = { closed: 'Richiesta chiusa o scaduta. Richiedi una nuova anteprima.', loading: 'Preparo l’anteprima…',
     read: 'Dati ritirati dalla chat. Lascia aperta la scheda per ricevere la proposta.',
     deposited: 'Proposta ricevuta. Apri «Da decidere» per rivederla. Puoi chiudere il collegamento.' };
 
-async function* frames(response: Response) {
+async function* frames(response: Response): AsyncGenerator<unknown> {
     if (!response.ok || !response.body) throw new Error();
     const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader();
     let buffer = '';
@@ -32,7 +32,7 @@ async function* frames(response: Response) {
             if (buffer.length > 100_000) throw new Error();
             const lines = buffer.split('\n');
             buffer = lines.pop()!;
-            for (const line of lines) yield JSON.parse(line) as unknown;
+            for (const line of lines) yield JSON.parse(line);
         }
     } finally { await reader.cancel().catch(() => {}); }
 }
@@ -167,7 +167,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
             <Button disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati</Button>
         </>}
         <div role="status">{step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat e lascia aperta la scheda.
-            <code ref={delivery}>{step.code}</code></> : step.phase in messages && messages[step.phase as keyof typeof messages]}</div>
+            <code ref={delivery}>{step.code}</code></> : messages[step.phase]}</div>
         {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
             if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
         }}>Seleziona il codice</Button>}

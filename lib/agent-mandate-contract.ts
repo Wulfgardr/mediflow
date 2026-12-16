@@ -26,7 +26,7 @@ export type AgentMandate = Omit<AgentMandateInput, 'durationMs'> & {
     expiresAt: number;
     revokedAt: number | null;
 };
-export function validAgentOperations(value: unknown): value is AgentOperation[] {
+export function validAgentOperations(value: unknown): value is [AgentOperation, ...AgentOperation[]] {
     return Array.isArray(value) && value.length > 0 && value.length <= MANDATE_OPERATIONS.length
         && new Set(value).size === value.length && value.every(operation => MANDATE_OPERATIONS.includes(operation));
 }
