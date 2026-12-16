@@ -595,7 +595,7 @@
     "no-unchecked-indexed-access": 6
   },
   "components/kree8/areas/incarico-area.tsx": {
-    "no-unchecked-indexed-access": 17,
+    "no-unchecked-indexed-access": 6,
     "type-assertion": 2
   },
   "components/kree8/areas/live-handoff-area.tsx": {
@@ -632,7 +632,7 @@
     "type-assertion": 1
   },
   "components/kree8/kree8-clinical-cockpit.tsx": {
-    "exact-optional-property-types": 7,
+    "exact-optional-property-types": 6,
     "type-assertion": 4
   },
   "components/kree8/kree8-command-center.tsx": {
@@ -688,7 +688,7 @@
   },
   "components/patient-entry-composer.tsx": {
     "catch-discards-error": 5,
-    "exact-optional-property-types": 5,
+    "exact-optional-property-types": 4,
     "no-misused-promises": 3,
     "type-assertion": 5
   },
@@ -1534,7 +1534,7 @@
   },
   "e2e/runtime-workbench.spec.ts": {
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 17
+    "no-unchecked-indexed-access": 13
   },
   "e2e/scales-read-states.spec.ts": {
     "no-unchecked-indexed-access": 47,
@@ -1655,7 +1655,7 @@
     "no-unchecked-indexed-access": 1
   },
   "e2e/web-gestures.spec.ts": {
-    "no-unchecked-indexed-access": 3,
+    "no-unchecked-indexed-access": 2,
     "type-assertion": 1
   },
   "e2e/web-graphic-cleanup.spec.ts": {
@@ -4532,7 +4532,6 @@
     "type-assertion": 1
   },
   "lib/patient-workspace.test.ts": {
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "lib/patient-workspace.ts": {
