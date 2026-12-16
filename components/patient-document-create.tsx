@@ -36,7 +36,7 @@ type Fields = { firstName: string; lastName: string; identifierType: PatientIden
 type Duplicate = 'possible' | 'identifier' | null;
 type Source = { fileName: string; size: number; converted: boolean; reduction: number };
 type Phase =
-    | { kind: 'idle'; notice?: { tone: 'info' | 'critical'; text: string } }
+    | { kind: 'idle'; notice?: { tone: 'info' | 'critical'; text: string; previous?: string } }
     | { kind: 'reading'; fileName: string }
     | { kind: 'review'; view: PatientDocumentView; source: Source; markerKept: boolean; duplicate: Duplicate }
     | { kind: 'confirm'; view: PatientDocumentView; source: Source; markerKept: boolean; duplicate: Duplicate }
@@ -128,20 +128,17 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
     const work = useRef<{ epoch: number; controller: AbortController; original: Uint8Array | null }>({ epoch: 0, controller: new AbortController(), original: null });
     const heading = useRef<HTMLHeadingElement>(null);
     const fileInput = useRef<HTMLInputElement>(null);
-    const dossierCreated = useRef(dossier?.onCreated);
-    dossierCreated.current = dossier?.onCreated;
-
-    const restart = useCallback(() => {
+    function restart() {
         work.current.controller.abort();
         work.current.original?.fill(0);
         work.current = { epoch: work.current.epoch + 1, controller: new AbortController(), original: null };
         setFields(EMPTY); setSeparate(false); setUndecided([]); setLeftOut([]); setPin(''); setPinSubmitError(null);
         return work.current;
-    }, []);
+    }
     const current = (token: { epoch: number }) => work.current.epoch === token.epoch && !work.current.controller.signal.aborted;
 
-    const settle = useCallback(async (receipt: PatientDocumentReceipt | null, commandId: string, token: { epoch: number }, reason = '') => {
-        if (work.current.epoch !== token.epoch) return;
+    async function settle(receipt: PatientDocumentReceipt | null, commandId: string, token: { epoch: number }, reason = '') {
+        if (!current(token)) return;
         if (!receipt || receipt.outcome === 'unknown') { setPhase({ kind: 'uncertain', commandId, text: UNCERTAIN }); return; }
         if (receipt.outcome === 'retired') {
             patientDocumentMarker.clear(scope.current, commandId);
@@ -152,38 +149,42 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
         let verified: 'matched' | 'opened' | 'failed' = 'failed';
         try { verified = await db.verifyPatientDocumentAttachment(receipt.attachmentId, receipt.patientId, work.current.original, work.current.controller.signal); }
         catch { verified = 'failed'; }
-        if (work.current.epoch !== token.epoch) return;
+        if (!current(token)) return;
         // A failed comparison keeps the original: «Rileggi esito e allegato» must compare again, not
         // settle for a PDF that merely opens. It is erased after success, abandonment or a new document.
         if (verified !== 'failed') {
             patientDocumentMarker.clear(scope.current, commandId);
             work.current.original?.fill(0); work.current.original = null;
-            // Il lotto dossier riprende con la scheda creata; l'allegato del comando viene riusato, non duplicato.
-            dossierCreated.current?.({ patientId: receipt.patientId, attachmentId: receipt.attachmentId });
+            if (verified === 'opened' && dossier) {
+                restart();
+                setPhase({ kind: 'idle', notice: { tone: 'info', previous: receipt.patientId, text: dossier.returnToVoice
+                    ? 'La ricevuta riguarda la scheda precedente. La nuova visita è ancora da rivedere.'
+                    : 'La ricevuta riguarda la scheda precedente. Il documento selezionato è ancora da rivedere.' } });
+                return;
+            }
+            dossier?.onCreated?.({ patientId: receipt.patientId, attachmentId: receipt.attachmentId });
         }
         setPin('');
         setPhase({ kind: 'applied', patientId: receipt.patientId, verified, commandId });
-    }, [restart]);
+    }
 
-    const readReceipt = useCallback(async (commandId: string, token: { epoch: number }, reason = '') => {
+    async function readReceipt(commandId: string, token: { epoch: number }, reason = '') {
         try {
             const response = await requestPatientDocument({ operation: 'receipt', commandId }, work.current.controller.signal);
             await settle(response.status === 200 ? parsePatientDocumentReceipt(response.body) : null, commandId, token, reason);
         } catch { await settle(null, commandId, token, reason); }
-    }, [settle]);
-
-    const reviewFirstVisit = useEffectEvent(() => {
-        if (dossier?.returnToVoice && phase.kind === 'idle' && !phase.notice) void choose(dossier.file);
+    }
+    function pending(resolved: string) {
+        const commandId = patientDocumentMarker.read(resolved);
+        if (commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
+        return commandId !== null;
+    }
+    const resume = useEffectEvent((resolved: string) => {
+        if (phase.kind === 'idle' && !phase.notice && !pending(resolved) && dossier?.returnToVoice) void choose(dossier.file);
     });
     useEffect(() => {
-        // The marker lives in browser storage, read after hydration so server and client render the same first frame.
         let live = true;
-        void resolveScope().then((resolved) => {
-            const commandId = patientDocumentMarker.read(resolved);
-            if (!live) return;
-            if (commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
-            else reviewFirstVisit();
-        });
+        void resolveScope().then(resolved => { if (live) resume(resolved); });
         const owned = work;
         return () => { live = false; owned.current.controller.abort(); owned.current.original?.fill(0); };
     }, [resolveScope]);
@@ -200,6 +201,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
         setPhase({ kind: 'reading', fileName: file.name });
         try {
             const stageScope = await resolveScope();
+            if (!current(token) || pending(stageScope)) return;
             const prepared = await preparePatientDocumentFile(file);
             // A document cancelled while it was being read is erased, never kept as the next work's original.
             if (!current(token)) { prepared.bytes.fill(0); return; }
@@ -219,7 +221,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             restart();
             setPhase({ kind: 'idle', notice: { tone: 'critical', text: `${stageRefusal(response.status, response.body?.status, response.body?.detail, prepared.converted)} Nessuna scheda creata.` } });
         } catch (error) {
-            if (work.current.epoch !== token.epoch) return;
+            if (!current(token)) return;
             restart();
             const text = error instanceof PatientDocumentFileRejected
                 ? error.reason === 'size' ? 'Il file supera il limite di 10 MiB. Nessuna scheda creata.'
@@ -244,7 +246,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             const response = await requestPatientDocument({ operation: 'revoke', commandId }, token.controller.signal);
             const receipt = response.status === 200 ? parsePatientDocumentReceipt(response.body) : null;
             if (receipt?.outcome === 'unknown') {
-                if (work.current.epoch !== token.epoch) return;
+                if (!current(token)) return;
                 setPhase({ kind: 'uncertain', commandId, forgettable: true, text: 'Questa sessione non può leggere né ritirare la lavorazione. Per verificare se la scheda è stata creata, cerca nome e cognome nell’elenco pazienti dell’ambulatorio in cui hai avviato la lavorazione.' });
                 return;
             }
@@ -291,13 +293,14 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                 return;
             }
             if (previewed.status !== 200) { setPin(''); await readReceipt(commandId, token, EXPIRED); return; }
+            if (patientDocumentMarker.read(scope.current) !== commandId) { setPin(''); setPhase({ ...back, markerKept: false }); return; }
             const executed = await requestPatientDocument({ operation: 'execute', commandId, pin }, token.controller.signal, pinEntry.headers);
             setPin('');
             if (executed.status === 200) await settle(parsePatientDocumentReceipt(executed.body), commandId, token);
             else await readReceipt(commandId, token, 'PIN non confermato o lavorazione scaduta.');
         } catch {
             setPin('');
-            if (work.current.epoch === token.epoch) await readReceipt(commandId, token);
+            if (current(token)) await readReceipt(commandId, token);
         }
     }
 
@@ -361,6 +364,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             {phase.kind === 'idle' && (
                 <>
                     {phase.notice && <div className={`mf-alert ${phase.notice.tone === 'critical' ? 'mf-alert-critical' : 'mf-alert-info'}`} role="alert">{phase.notice.text}</div>}
+                    {phase.notice?.previous && <Link className="mf-button-text" href={`/patients/${phase.notice.previous}`}>Apri la scheda precedente</Link>}
                     {dossier?.returnToVoice ? phase.notice ? (
                         <div className="flex flex-wrap gap-3">
                             <button type="button" className="mf-button-primary" onClick={() => void choose(dossier.file)}>Rivedi i dati della visita</button>
@@ -417,7 +421,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     </div>
                     {!phase.markerKept && (
                         <div className="mf-alert mf-alert-critical" role="alert">
-                            Il browser non ha conservato il riferimento della lavorazione: senza riferimento una risposta persa non sarebbe recuperabile. Conferma bloccata; puoi solo annullare.
+                            Il riferimento della lavorazione non è più disponibile in questa scheda. Annulla e verifica l’esito precedente prima di riprovare.
                         </div>
                     )}
                     {phase.duplicate === 'possible' && (

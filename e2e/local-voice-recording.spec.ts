@@ -259,6 +259,11 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await expect(create.locator('#patient-document-lastName-source')).toHaveText(/^Fonte: prima-visita-.*\.pdf$/u);
     await create.getByRole('button', { name: 'Prosegui alla conferma' }).click();
     await create.getByLabel('PIN di conferma').fill(pin);
+    const previous = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith('mediflow:patient-document-command:v2:'))!;
+        return { key, value: localStorage.getItem(key)! };
+    });
+    expect(previous.value).toBeTruthy();
     await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
     await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(create.getByRole('link', { name: 'Apri la scheda' })).toBeVisible();
@@ -329,6 +334,35 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await expect(page.getByTestId('dossier-bulk-panel')).toHaveCount(0);
     expect(await attachments()).toBe(3);
     expect(staged).toEqual([]);
+
+    await page.getByRole('button', { name: 'Nuova prima visita' }).click();
+    await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
+    await recorder.getByLabel('Data della visita', { exact: true }).fill('2025-03-06');
+    await recorder.getByTestId('local-voice-review').fill('Cognome Verdi. Nome Emilia. Nata il 16 luglio 1961. Prima visita.');
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), previous);
+    await recorder.getByTestId('local-voice-take').click();
+    await expect(create.getByRole('button', { name: 'Rileggi esito', exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(staged).toEqual([]);
+    await create.getByRole('button', { name: 'Rileggi esito', exact: true }).click();
+    await expect(create.getByRole('link', { name: 'Apri la scheda precedente' })).toHaveAttribute('href', patientRef!);
+    await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toHaveCount(0);
+    await expect(create).toContainText('La nuova visita è ancora da rivedere.');
+    const restore = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('mediflow:patient-document-command:v2:')));
+    expect(restore).toEqual([]);
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), previous);
+    const calls = staged.length;
+    await create.getByRole('button', { name: 'Rivedi i dati della visita' }).click();
+    await expect(create.getByRole('button', { name: 'Rileggi esito', exact: true })).toBeVisible();
+    expect(staged).toHaveLength(calls);
+    await create.getByRole('button', { name: 'Rileggi esito', exact: true }).click();
+    await create.getByRole('button', { name: 'Rivedi i dati della visita' }).click();
+    await expect(create.getByTestId('dossier-source')).toContainText('prima-visita-2025-03-06.pdf');
+    await expect(proposals).toContainText('Cognome Verdi');
+    await expect(proposals).not.toContainText('Bianchi');
+    expect(await attachments()).toBe(3);
+    await create.getByRole('button', { name: 'Annulla e ritira' }).click();
+    await expect(create.getByRole('button', { name: 'Torna alla registrazione' })).toBeVisible();
 });
 
 test('servizio assente o modello mancante: la pagina lo dice e non offre di registrare', async ({ page }, info) => {
