@@ -125,6 +125,7 @@ test('una preferenza di modello accetta solo la coppia ordinata di azioni e quat
         assert.throws(() => parsePreferences({ ...value, presets }), /invalid/);
     }
     const [first, ...others] = value.functions;
+    assert.ok(first?.options[0] && others[0]);
     for (const row of [{ ...first, id: ['patient_insight'] }, { ...first, options: [...first.options, first.options[0]] },
         { ...first, id: others[0].id }, { ...first, enabled: 1 }, { ...first, model: 'extra' }]) {
         assert.throws(() => parsePreferences({ ...value, functions: [row, ...others] }), /invalid/);

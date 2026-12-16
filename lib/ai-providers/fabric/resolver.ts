@@ -147,7 +147,7 @@ function snapshotHostResolution(value: unknown): HostResolutionSnapshot {
 type FabricRequest = Readonly<{
     descriptor: FabricCapabilityDescriptor;
     venue: FabricVenue;
-    generative?: LocalProviderBindingInput;
+    generative?: LocalProviderBindingInput | undefined;
 }>;
 export type HostResolvedFabricRequest = Readonly<{
     descriptor: FabricCapabilityDescriptor;

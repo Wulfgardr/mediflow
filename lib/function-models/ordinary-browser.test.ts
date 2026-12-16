@@ -134,6 +134,7 @@ test('le preferenze delle funzioni escludono oggetti ereditati, valori non testu
 
 for (const stage of ['preview', 'consent']) test('una risposta già iniziata non riapre la preparazione dopo il cambio paziente durante ' + stage, async t => {
     const id = ids[0], deferred = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+    assert.ok(id);
     const source = harness(id);
     const client = createOrdinaryBrowser(id, async (input, init) => {
         const response = await source.transport(input, init);

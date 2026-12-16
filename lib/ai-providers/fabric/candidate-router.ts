@@ -153,25 +153,17 @@ function snapshotCandidateDecisionContext(input: CandidateRoutingGateInput): Can
         throw new FabricPolicyError('policy_invalid');
     }
 
-    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability as FabricCapabilityId];
+    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
     if (!descriptor || requestedDescriptor !== descriptor) {
         throw new FabricPolicyError('policy_invalid');
     }
 
     return Object.freeze({
-        policy: Object.freeze({
-            ...policySnapshot,
-            requestId,
-            capability,
-        }) as FabricExecutionPolicy,
-        request: Object.freeze({
-            ...requestSnapshot,
-            descriptor,
-            venue: requestedVenue,
-        }) as FabricResolutionRequest,
+        policy: Object.freeze(policySnapshot),
+        request: Object.freeze(requestSnapshot),
         requestId,
         capability,
-        requestedVenue: requestedVenue as FabricVenue,
+        requestedVenue,
         descriptor,
     });
 }

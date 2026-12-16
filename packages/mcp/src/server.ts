@@ -22,8 +22,8 @@ const failures = {
 } as const;
 const toolError = (error: unknown) => {
   const code = error instanceof OperationClientError ? error.denialCode ?? error.code : 'operation_unavailable';
-  const safe = Object.hasOwn(failures, code) ? code as keyof typeof failures : 'operation_unavailable';
-  return { isError: true as const, ...workflowText('headless', failures[safe], `MediFlow operation denied: ${safe}.`) };
+  const [safe, step] = Object.entries(failures).find(([key]) => key === code) ?? ['operation_unavailable', failures.operation_unavailable];
+  return { isError: true as const, ...workflowText('headless', step, `MediFlow operation denied: ${safe}.`) };
 };
 
 const read = (output: { items: readonly unknown[]; truncated?: boolean }): WorkflowStep =>

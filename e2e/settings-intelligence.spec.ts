@@ -373,10 +373,11 @@ test('Intelligenza: preferenze disponibili durante la prova locale, richieste mi
 test('Intelligenza: la pagina legge le autorizzazioni e i canali OpenAI del server reale senza servizi remoti', async ({ page, baseURL }) => {
     requireSynthetic(baseURL);
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const paths = ['/api/agent-mandates/registrations?view=permissions', '/api/settings/ai/chatgpt/ordinary/settings'];
-    const responses = paths.map(path => page.waitForResponse(res => res.url() === baseURL + path));
-    await openUnlockedDocument(page, '/settings/intelligenza');
-    const [grants, settings] = await Promise.all(responses);
+    const [grants, settings] = await Promise.all([
+        page.waitForResponse(res => res.url() === baseURL + '/api/agent-mandates/registrations?view=permissions'),
+        page.waitForResponse(res => res.url() === baseURL + '/api/settings/ai/chatgpt/ordinary/settings'),
+        openUnlockedDocument(page, '/settings/intelligenza'),
+    ]);
     expect(grants.status()).toBe(200);
     expect(settings.status()).toBe(200);
     expect(await grants.json()).toEqual([]);
