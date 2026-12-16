@@ -88,6 +88,9 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         assert.equal((await chat.call('mediflow_leggi', { request, delivery: request })).isError, true);
         const read = await chat.call('mediflow_leggi', { request, delivery });
         assert.equal(read.content[0].text, preview.json);
+        assert.equal(read._meta['mediflow/workflow'].channel, 'desktop_chat');
+        assert.equal(read._meta['mediflow/workflow'].state, JSON.parse(preview.json).coverage === 'partial' ? 'partial' : 'read');
+        assert.ok(!JSON.stringify(read._meta).includes(JSON.parse(preview.json).patient));
         const profile: ClinicalProjection = JSON.parse(preview.json);
         assert.equal(profile.facts.length, 2);
         assert.equal((await chat.call('mediflow_leggi', { request, delivery })).isError, true);

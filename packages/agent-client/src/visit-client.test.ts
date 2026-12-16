@@ -393,6 +393,11 @@ test('MCP stdio uses the same deposit contract and opens no clinical database, m
         const confirmation = await send('tools/call', { name: 'mediflow_apri_conferma_visita', arguments: { agentRef: f.principal.agentRef, visitId } });
         const minimal = (confirmation.result as { structuredContent: { reference: string; status: string } }).structuredContent;
         assert.deepEqual(minimal, { reference: minimal.reference, status: 'waiting' });
+        const step = (confirmation.result as { _meta: Record<string, { channel: string; state: string; next: string }> })._meta['mediflow/workflow'];
+        assert.equal(step.channel, 'visit_agent');
+        assert.equal(step.state, 'waiting');
+        assert.equal(step.next, 'wait_for_review');
+        assert.ok(!JSON.stringify(step).includes(minimal.reference));
         assert.equal(f.pulls(), 2);
         saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
             origin: f.origin, token: f.token, expiresAt: Date.now() - 1000 });

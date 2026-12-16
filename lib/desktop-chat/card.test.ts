@@ -127,7 +127,7 @@ function card() {
     mount(view, host);
     const notify = (method: string, params: unknown = {}) => listeners.get('message')!({ source: host, data: { jsonrpc: '2.0', method, params } });
     const pending = () => [...timers.keys()].filter(id => id !== 1);
-    return { elements, notify, pending, hide: () => listeners.get('pagehide')!({}) };
+    return { elements, notify, pending, expire: () => timers.get(pending()[0])!(), hide: () => listeners.get('pagehide')!({}) };
 }
 
 const facts = (shown: ReturnType<typeof card>) => shown.elements.content.text.includes(cardFact(released.facts[0].value));
@@ -175,4 +175,61 @@ test('the card clears the rendered facts and the idle timer when the page is hid
     assert.deepEqual(shown.elements.content.children, []);
     assert.equal(shown.elements.status.textContent, '');
     assert.deepEqual(shown.pending(), []);
+});
+
+test('una nuova richiesta toglie dalla vista i dati precedenti prima dell’arrivo della risposta', () => {
+    const shown = card();
+    const begin = (n: number) => shown.notify('ui/notifications/tool-input', { arguments: { request: alias(n) } });
+    begin(1);
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(facts(shown));
+    begin(2);
+    assert.ok(!facts(shown));
+    assert.deepEqual(shown.pending(), []);
+    shown.notify('ui/notifications/tool-result', result({ ...released, facts: [] }));
+    assert.match(shown.elements.status.textContent, /Nessun fatto/);
+    assert.ok(!shown.elements.content.text.includes('Deposita'));
+});
+
+test('dopo la chiusura un risultato in ritardo non può riaprire la vista', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(1) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    shown.hide();
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(shown));
+    assert.deepEqual(shown.pending(), []);
+    const timed = card();
+    timed.notify('ui/notifications/tool-input', { arguments: { request: alias(8) } });
+    timed.notify('ui/notifications/tool-result', result(released));
+    timed.expire();
+    timed.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(timed));
+});
+
+test('la vista non accetta due destinazioni dello stesso fatto o un codice mascherato da elenco', () => {
+    const duplicate = { ...released, facts: [released.facts[0], released.facts[0]] };
+    for (const input of [duplicate, { ...released, source: [alias(2)] }, { ...released, facts: [
+        { ...released.facts[0], value: { kind: 'therapy', atc: 'A10BA02', status: 'active', dose: 10, unit: null } },
+    ] }]) assert.deepEqual(parseResult(result(input)), { kind: 'unavailable' });
+});
+
+test('il codice e i dati spariscono alla scadenza anche se la chat rinvia lo stesso risultato', () => {
+    const shown = card();
+    const code = result(startReceipt.parse({ request: alias(9), status: 'awaiting_web_consent' }));
+    shown.notify('ui/notifications/tool-result', code);
+    assert.equal(shown.elements.title.text, 'Codice per MediFlow');
+    assert.equal(shown.pending().length, 1);
+    shown.expire();
+    shown.notify('ui/notifications/tool-result', code);
+    assert.equal(shown.elements.title.text, 'Codice scaduto');
+    assert.equal(shown.elements.content.children.length, 0);
+});
+
+test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condivisibili', () => {
+    for (const entry of [
+        { ...released.facts[6].value, unit: 'kg' }, { ...released.facts[9].value, value: 101 },
+        { ...released.facts[6].value, loinc: ['8480-6'] }, { ...released.facts[0].value, status: ['present'] },
+        { ...released.facts[2].value, dose: 0 }, { ...released.facts[2].value, dose: 0.0001 },
+    ]) assert.deepEqual(parseResult(result({ ...released, facts: [{ ...released.facts[0], value: entry }] })), { kind: 'unavailable' });
 });

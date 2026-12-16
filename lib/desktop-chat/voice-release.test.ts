@@ -20,7 +20,7 @@ import { startFakeLocalVoice } from '../local-voice/fake-service.test-support.ts
 import { createLocalVoiceBridge } from '../local-voice/web-bridge';
 import { readVoiceSource, shareVoiceSource } from './voice-release';
 import type { ClinicalProjection } from './release-contract';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
+import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 
 const cli = fileURLToPath(new URL('../../scripts/desktop-chat-mcp-stdio.mjs', import.meta.url));
 function stdio(t: TestContext, args: string[], env: NodeJS.ProcessEnv) {
