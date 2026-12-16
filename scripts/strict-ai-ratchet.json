@@ -3211,15 +3211,15 @@
   },
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 284,
-    "type-assertion": 28
+    "no-unchecked-indexed-access": 282,
+    "type-assertion": 27
   },
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
     "no-unchecked-indexed-access": 25,
-    "switch-default-over-union": 2,
-    "type-assertion": 9
+    "switch-default-over-union": 1,
+    "type-assertion": 2
   },
   "lib/document-synthesis-gpui-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -3444,7 +3444,7 @@
   "lib/domain/documents/dossier-import.ts": {
     "catch-discards-error": 2,
     "no-unchecked-indexed-access": 39,
-    "switch-default-over-union": 5,
+    "switch-default-over-union": 4,
     "type-assertion": 3
   },
   "lib/domain/documents/dossier-origin-host.ts": {
@@ -3462,7 +3462,7 @@
   "lib/domain/documents/dossier-prepared.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 33,
+    "no-unchecked-indexed-access": 29,
     "switch-default-over-union": 4,
     "type-assertion": 4
   },

@@ -26,7 +26,7 @@ import {
     REPORT_UNITS, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
     legacyQualifiersOf, parseMedicationItem, prostheticStatusOf, qualifiersOf, reportedObservationCode, segmentDossierSections, splitSectionItems, type DossierSection,
 } from './dossier-sections';
-import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './dossier-clinical-equality';
+import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameDrug, sameOptional, sameUnit } from './dossier-clinical-equality';
 import {
     DOCUMENT_PARSE_EVIDENCE_ARTIFACT_SCHEMA_VERSION,
     buildDocumentParseEvidenceArtifact,
@@ -735,17 +735,12 @@ const EXEMPTION_LINE = /\besen(?:zione|zioni|te)\b/iu;
 const CODE_TOKEN = /\b[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,4})?\b/giu;
 
 function entryKindForClass(classification: DocumentDecisionClassification): { kind: DossierFactKind; title: string } {
-    switch (classification) {
-        case 'imaging_report': return { kind: 'imaging_report', title: 'Referto di imaging' };
-        case 'lab_report': return { kind: 'document_entry', title: 'Referto di laboratorio' };
-        case 'specialist_report': return { kind: 'document_entry', title: 'Referto specialistico' };
-        case 'prosthetic_prescription': return { kind: 'document_entry', title: 'Documentazione protesica' };
-        case 'administrative': return { kind: 'document_entry', title: 'Documento amministrativo' };
-        case 'specialist_service_prescription': case 'lab_prescription': case 'imaging_prescription':
-            return { kind: 'document_entry', title: 'Richiesta di prestazioni' };
-        case 'medication_prescription': return { kind: 'document_entry', title: 'Prescrizione farmaci' };
-        default: return { kind: 'document_entry', title: 'Documento' };
-    }
+    const titles: Partial<Record<DocumentDecisionClassification, string>> = {
+        imaging_report: 'Referto di imaging', lab_report: 'Referto di laboratorio', specialist_report: 'Referto specialistico',
+        prosthetic_prescription: 'Documentazione protesica', administrative: 'Documento amministrativo', medication_prescription: 'Prescrizione farmaci',
+        specialist_service_prescription: 'Richiesta di prestazioni', lab_prescription: 'Richiesta di prestazioni', imaging_prescription: 'Richiesta di prestazioni',
+    };
+    return { kind: classification === 'imaging_report' ? classification : 'document_entry', title: titles[classification] ?? 'Documento' };
 }
 
 export interface DossierCandidateInput {
@@ -1034,7 +1029,7 @@ export function createManualDossierFact(kind: DossierFactKind, values: DossierFa
 // ---------------------------------------------------------------------------
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
-function validIsoDate(value: string | undefined): boolean {
+export function validIsoDate(value: string | undefined): value is string {
     if (!value || !ISO_DATE.test(value)) return false;
     const [y, m, d] = value.split('-');
     return isoDate(d, m, y) === value;
@@ -1071,6 +1066,7 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     for (const field of DATE_FIELDS) {
         const value = (fact.values[field] ?? '').trim();
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
+        if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
     if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
         blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
@@ -1099,7 +1095,7 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
     exemptions: readonly string[];
-    therapies: ReadonlyArray<{ id: string; drugName: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
+    therapies: ReadonlyArray<{ id: string; drugName: string; activePrinciple?: string | null; dosage: string; status: string; startDate?: string; endDate?: string }>;
     observations: ReadonlyArray<{ id: string; code?: string; display: string; value: string; unitCode?: string; observedAt?: string }>;
     entries: ReadonlyArray<{ id: string; dossierFactRef?: string }>;
     servicePrescriptions: ReadonlyArray<{ id: string; serviceName: string; prescribedAt?: string; requestReference?: string; priority?: string; clinicalQuestion?: string }>;
@@ -1117,7 +1113,7 @@ function identityKey(fact: DossierFact): string | null {
     switch (fact.kind) {
         case 'diagnosis': return v.code ? `dx:${(v.system ?? '').toUpperCase()}:${v.code.toUpperCase()}` : v.description ? `dx-text:${identityName(v.description)}` : null;
         case 'exemption': return v.code ? `ex:${v.code.toUpperCase()}` : null;
-        case 'therapy': return v.drugName ? `rx:${identityName(v.drugName)}:${clinicalDay(v.startDate)}` : null;
+        case 'therapy': return v.drugName ? `rx:${identityName(v.drugName)}:${clinicalDay(v.startDate) || `${fact.origin}:${clinicalDay(v.proposedStartDate)}`}` : null;
         case 'observation': return (v.code || v.display) ? `obs:${identityName(v.code || v.display)}:${clinicalDay(v.observedAt)}` : null;
         case 'service_prescription': return v.requestReference ? `sp-ref:${identityName(v.requestReference)}` : v.serviceName ? `sp:${identityName(v.serviceName)}:${clinicalDay(v.prescribedAt)}` : null;
         case 'prosthetic': return v.description ? `pr:${identityName(v.description)}:${clinicalDay(v.prescribedAt)}` : null;
@@ -1199,10 +1195,11 @@ export function reconcileDossierFacts(
     return result;
 }
 
-function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords): DossierFactAssessment | null {
+type Presence = DossierFactAssessment & { status: 'already_present' | 'conflict' };
+export function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords): Presence | null {
     const v = fact.values;
-    const present = (detail: string): DossierFactAssessment => ({ status: 'already_present', detail, relatedFactRefs: [] });
-    const conflict = (detail: string): DossierFactAssessment => ({ status: 'conflict', detail, relatedFactRefs: [] });
+    const present = (detail: string): Presence => ({ status: 'already_present', detail, relatedFactRefs: [] });
+    const conflict = (detail: string): Presence => ({ status: 'conflict', detail, relatedFactRefs: [] });
     switch (fact.kind) {
         case 'diagnosis': {
             const match = current.diagnoses.find((diagnosis) => v.code
@@ -1213,12 +1210,12 @@ function currentPresence(fact: DossierFact, ref: string, current: DossierCurrent
         case 'exemption':
             return current.exemptions.some((code) => code.toUpperCase() === (v.code ?? '').toUpperCase()) ? present('Esenzione già in scheda.') : null;
         case 'therapy': {
-            const sameDrug = current.therapies.filter((therapy) => identityName(therapy.drugName) === identityName(v.drugName));
-            if (!sameDrug.length) return null;
-            const identical = sameDrug.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
+            const matches = current.therapies.filter(therapy => sameDrug(therapy, v));
+            if (!matches.length) return null;
+            const identical = matches.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
                 && sameDay(therapy.startDate, v.startDate) && sameDay(therapy.endDate, v.endDate));
             if (identical) return present('Terapia già in scheda con stessa posologia, stato e date.');
-            const other = sameDrug[0];
+            const other = matches[0];
             return conflict(`Farmaco già in scheda (stato ${other.status}, posologia ${other.dosage}) con posologia, stato o date diversi. Valuta se è una terapia storica.`);
         }
         case 'observation': {
@@ -1280,6 +1277,7 @@ export interface DossierRecord {
     storage?: { originalCiphertextChars: number; measuredAt: string };
     separation?: DossierSeparationReceipt;
     extractionAttempts?: DossierExtractionAttempt[];
+    reviewedTherapies?: Record<string, string>;
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
     cda?: DossierCda;

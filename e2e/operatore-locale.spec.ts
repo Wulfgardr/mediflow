@@ -75,7 +75,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const diagnosisQuote = (code: string) => `Diagnosi: ${code === P ? 'I10 ' : ''}Ipertensione arteriosa essenziale`;
         const letter = (person: { code: string; birth: string }, name: string, drug: string) => textPdf(['Lettera di dimissione sintetica',
             `Paziente: ${name}`, `Nato il ${person.birth}`, `Codice fiscale paziente: ${person.code}`, `Data referto: ${day}`,
-            diagnosisQuote(person.code), `Terapia: ${drug}`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+            diagnosisQuote(person.code), `Terapia: ${drug} inizio 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const a = await letter(personP, 'Inventata Prima', 'Ramipril 5 mg 1 cp al mattino');
         const b = await letter(personQ, 'Inventato Secondo', 'Bisoprololo 2,5 mg 1 cp');
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
@@ -90,7 +90,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale',
                     ...(person.code === P ? { code: 'I10', system: 'ICD-10', proposedCode: 'BA00', proposedSystem: 'ICD-11', codeStatus: 'proposto' } : {}) },
                     quote: diagnosisQuote(person.code) },
-                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active' }, quote },
+                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active', startDate: '2026-09-01' }, quote },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ],
         });
@@ -117,12 +117,12 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const created = (code: string) => patients.find(patient => patient.taxCode === code);
         expect(created(P)).toBeTruthy();
         expect(created(Q)).toBeTruthy();
-        for (const [code, drug] of [[P, 'Ramipril'], [Q, 'Bisoprololo']] as const) {
+        for (const code of [P, Q]) {
             const id = String(created(code)!.id);
             const attachments = (await rows(page, 'attachments', id)).filter(row => row.patientId === id);
             expect(attachments).toHaveLength(1);
             const therapies = (await rows(page, 'therapies', id)).filter(row => row.patientId === id && !row.deletedAt);
-            expect(therapies.map(row => row.drugName)).toEqual([drug]);
+            expect(therapies).toEqual([]);
             const entries = (await rows(page, 'entries', id)).filter(row => row.patientId === id && !row.deletedAt);
             expect(entries.map(row => row.type)).toEqual(['exam']);
         }
