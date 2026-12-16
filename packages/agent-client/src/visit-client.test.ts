@@ -391,8 +391,19 @@ test('MCP stdio uses the same deposit contract and opens no clinical database, m
         saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
             origin: f.origin, token: 'mfa_' + 'Y'.repeat(43), expiresAt: Date.now() + 3600000 });
         const confirmation = await send('tools/call', { name: 'mediflow_apri_conferma_visita', arguments: { agentRef: f.principal.agentRef, visitId } });
-        const minimal = (confirmation.result as { structuredContent: { reference: string; status: string } }).structuredContent;
+        const { structuredContent: minimal, _meta, content } = confirmation.result as {
+            structuredContent: { reference: string; status: string };
+            _meta: { 'mediflow/workflow': { channel: string; state: string; next: string; hint: string } };
+            content: { type: string; text: string }[];
+        };
         assert.deepEqual(minimal, { reference: minimal.reference, status: 'waiting' });
+        const step = _meta['mediflow/workflow'];
+        assert.equal(step.channel, 'visit_agent');
+        assert.equal(step.state, 'waiting');
+        assert.equal(step.next, 'wait_for_review');
+        assert.deepEqual(content, [{ type: 'text', text: JSON.stringify(minimal) }, { type: 'text', text: step.hint }]);
+        assert.match(step.hint, /revisione/u);
+        assert.ok(!JSON.stringify(step).includes(minimal.reference));
         assert.equal(f.pulls(), 2);
         saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
             origin: f.origin, token: f.token, expiresAt: Date.now() - 1000 });
@@ -553,7 +564,18 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         assert.equal(spawnSync('pdftotext', ['-v']).status, 0, 'Install poppler-utils for the Ambulatorio acceptance test');
         const acquired = await send('mediflow_acquisisci_visita', { dettato, inizio: new Date(Date.now() - 60000).toISOString() });
         const { visitId } = acquired;
+        const expectStep = (state: string, next: string) => {
+            const step = f.step();
+            assert.ok(step);
+            assert.deepEqual(step, { version: 1, channel: 'visit_agent', state, next, hint: f.hint() });
+            assert.ok(step.hint.length > 10);
+            for (const secret of [visitId, physician, cf, cf.slice(-4), quote, 'Documento sintetico', 'Ada Sintetica', f.token]) {
+                assert.ok(!JSON.stringify(step).includes(secret));
+            }
+        };
+        expectStep('identity_pending', 'confirm_identity');
         assert.deepEqual(await send('mediflow_apri_conferma_visita', { visitId }), { error: 'DEPOSITO_NON_AVVIATO' });
+        expectStep('denied', 'check_request');
         assert.equal(acquired.stato, 'CF da confermare');
         assert.deepEqual(acquired.pdf_accettati, []);
         assert.equal(acquired.cf_proposto_suffisso, cf.slice(-4));
@@ -568,6 +590,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         assert.deepEqual(await send('mediflow_aggiorna_visita', { visitId, conferma: physician }), { error: 'CF_CONFERMATO_NON_VALIDO_O_DISCORDANTE' });
         const confirmed = await send('mediflow_aggiorna_visita', { visitId, conferma: cf });
         assert.equal(confirmed.pdf_accettati.length, 1);
+        expectStep('sources', 'review_sources');
         assert.match(confirmed.pdf_accettati[0].testo, /Documento sintetico consentito/);
         assert.doesNotMatch(JSON.stringify(confirmed), /DOCUMENTO_DA_ESCLUDERE/);
         assert.deepEqual(await send('mediflow_aggiorna_visita', { visitId, conferma: foreign }), { error: 'CF_CONFERMATO_NON_VALIDO_O_DISCORDANTE' });
@@ -577,12 +600,15 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         const dossier = await send('mediflow_prepara_dossier', { visitId, scheda, fatti: [therapy], identita: { nome: 'Ada', cognome: 'Sintetica' } });
         assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
         assert.equal(dossier.rifiutati, 0);
+        expectStep('verified', 'deposit_visit');
         f.drop();
         const interrupted = await send('mediflow_deposita_visita', { visitId });
         assert.equal(interrupted.error, 'AGENT_HTTP_UNAVAILABLE');
+        expectStep('interrupted', 'check_deposit');
         assert.equal(f.rows()[0].status, 'open');
         const receipt = await send('mediflow_riprendi_visita', { visitId });
         assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        expectStep('deposited', 'review_in_mediflow');
         assert.deepEqual(receipt.proposteInArrivo, { stato: 'da_verificare_in_mediflow', elementi: [{ tipo: 'nota', fonte: 'nota-visita.pdf' }, { tipo: 'terapia', fonte: 'trascrizione-visita.pdf' }] });
         assert.deepEqual(await send('mediflow_deposita_visita', { visitId }), receipt);
         assert.equal(f.rows().length, 1);
@@ -599,6 +625,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         const opened = await send('mediflow_apri_conferma_visita', { visitId });
         assert.ok(/^[a-f0-9-]{36}$/u.test(opened.reference));
         assert.deepEqual(opened, { reference: opened.reference, status: 'waiting' });
+        expectStep('waiting', 'wait_for_review');
         assert.deepEqual(await send('mediflow_esito_conferma_visita', { visitId, reference: opened.reference }), opened);
         assert.equal(f.pulls(), 1);
         assert.ok(f.bodies.every(body => ![dettato, cf, quote, f.token].some(secret => body.includes(secret))));

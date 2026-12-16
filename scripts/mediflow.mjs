@@ -38,6 +38,7 @@ export function parseArguments(args) {
     else if (arg === '--senza-browser') options.noBrowser = true;
     else if (arg === '--riusa') options.reuseOnly = true;
     else if (arg === 'install-desktop-entry') options.desktop = true;
+    else if (arg === '--prepara-chat' && args.length === 1 && process.platform === 'darwin') options.prepareChat = true;
     else if (arg === '--installa-voce') options.installVoice = true;
     else if (arg === '--scelta' && CHOICES.includes(args[index + 1])) options.choice = args[++index];
     else throw new Error(`Argomento non valido: ${arg}. Usa --scegli, --scelta web|agenti|sviluppo, --senza-browser o --installa-voce.`);
@@ -431,6 +432,15 @@ export function installDesktopEntry(root = ROOT, home = os.homedir()) {
   return output;
 }
 
+export async function requireChatLauncher(directory, identity, dataDir) {
+  const { owner, receipt } = launcherPathExists(directory) ? launcherState(directory) : {};
+  if (!owner || !receipt.dataDir) throw new Error('Apri MediFlow.command da questa cartella prima di preparare le chat.');
+  if (receipt.dataDir !== dataDir) throw new Error('È aperto un altro archivio. Usa la stessa configurazione con cui hai avviato MediFlow.');
+  const active = typeof owner.processIdentity === 'string' && owner.processIdentity === launcherProcessIdentity(owner.pid)
+    && await findExistingInstance(receipt, identity);
+  if (!active || active.url === active.choiceUrl) throw new Error('Attendi che compaia la pagina dei pazienti in questa copia di MediFlow e riprova.');
+}
+
 export async function main(args = process.argv.slice(2)) {
   const options = parseArguments(args);
   process.chdir(ROOT);
@@ -446,6 +456,14 @@ export async function main(args = process.argv.slice(2)) {
     ? path.join(os.homedir(), 'Library/Application Support/MediFlow') : path.join(os.homedir(), '.mediflow'));
   const dataDir = fs.existsSync(configuredDataDir) ? fs.realpathSync(configuredDataDir) : path.resolve(configuredDataDir);
   const { preferencesFile, lockDirectory } = prepareLauncherState(ROOT);
+  if (options.prepareChat) {
+    await requireChatLauncher(lockDirectory, identity, dataDir);
+    const { packageDesktopChat } = await import('./package-desktop-chat.mjs');
+    const support = path.join(os.homedir(), 'Library/Application Support');
+    const result = await packageDesktopChat(support, dataDir, { finder: true });
+    process.stdout.write(path.dirname(result.mcpb) + '\n');
+    return;
+  }
   const pluginChannel = options.reuseOnly && process.connected;
   const ownership = claimLauncher(lockDirectory, identity, { reuseLive: true });
   if (!ownership.claimed && ownership.receipt.dataDir && ownership.receipt.dataDir !== dataDir) {

@@ -180,6 +180,10 @@ function functionPanel(state: unknown) {
 for (const state of Object.keys(FUNCTION_STATE_LABELS) as FunctionState[]) {
     test(`function status ${state}: preserves status/reason/action and does not infer execution or account readiness`, () => {
         const snapshot = functionSnapshot(state), tree = functionPanel({ kind: 'ready', snapshot }).render();
+        const visible = text(tree, false);
+        assert.equal(visible.match(/Questo controllo non esegue modelli\./g)?.length, 1);
+        assert.match(visible, /«Da provare» indica che puoi fare una prova nella scheda\. Confronta sempre il risultato con la fonte\./);
+        assert.equal(find(tree, node => node.type === 'time').props.dateTime, snapshot.checkedAt);
         assert.equal(flatten(tree).filter(node => node.type === 'li').length, 5);
         assert.equal(flatten(tree).filter(node => node.props['data-testid'] === 'function-state-icd11').length, 0);
         for (const id of FUNCTION_IDS.filter(id => id !== 'icd11')) {
@@ -188,7 +192,8 @@ for (const state of Object.keys(FUNCTION_STATE_LABELS) as FunctionState[]) {
             assert.ok(text(card).includes(FUNCTION_STATE_LABELS[state])); assert.ok(text(card).includes(`synthetic-reason-${id}`));
             const link = find(card, node => node.type === 'a');
             assert.equal(link.props.href, state === 'off' ? '/settings/intelligenza#chi-fa-cosa' : FUNCTION_META[id].href);
-            assert.match(text(card), /non prova il funzionamento/);
+            assert.match(text(card, false), /Servizio e modello configurati\s+synthetic-provider\s+· synthetic-model/);
+            assert.doesNotMatch(text(card, false), /pronta all’uso clinico|account collegato|ultima esecuzione/i);
         }
     });
 }

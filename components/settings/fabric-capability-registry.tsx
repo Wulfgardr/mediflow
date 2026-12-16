@@ -17,7 +17,7 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-capability-registry">
             <header className={styles.fabricBlockHeader}>
                 <h2>Registro delle capacità</h2>
-                <p>Il registro distingue ciò che prepara una proposta da ciò che applica regole locali, così sai quando serve la tua decisione.</p>
+                <p>Per ogni funzione vedi dove può essere eseguita e quando serve la tua conferma.</p>
             </header>
 
             <div className={styles.fabricRegistryGroups}>
@@ -80,7 +80,7 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
 
                                     <div className={styles.fabricKillSwitch}>
                                         {availability.terminalUnavailable ? (
-                                            <span>{capability.id === 'ocr' ? 'Il registro OCR Fabric e ritirato. La lettura PDF con AnyDoc e Apple Vision usa il percorso documentale separato.' : 'Stato terminale: nessun interruttore può riattivarla'}</span>
+                                            <span>{capability.id === 'ocr' ? 'Il registro non esegue il riconoscimento del testo. La lettura PDF con AnyDoc e Apple Vision usa il percorso documentale separato.' : 'Stato terminale: nessun interruttore può riattivarla'}</span>
                                         ) : capability.killSwitch ? (
                                             <>
                                                 <Link href="/settings/intelligenza#chi-fa-cosa">Vai agli interruttori delle funzioni</Link>

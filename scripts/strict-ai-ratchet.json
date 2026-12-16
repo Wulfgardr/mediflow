@@ -1740,14 +1740,14 @@
   },
   "lib/agent-pairing-store.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "lib/agent-registration-schema.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "lib/agent-registration-store.ts": {
-    "type-assertion": 8
+    "type-assertion": 7
   },
   "lib/agent-visit-application.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -1838,7 +1838,7 @@
   },
   "lib/ai-providers/fabric/candidate-router.ts": {
     "exact-optional-property-types": 1,
-    "type-assertion": 7
+    "type-assertion": 4
   },
   "lib/ai-providers/fabric/catalog.ts": {
     "type-assertion": 1
@@ -2124,7 +2124,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/patient-insight-host-capability.ts": {
-    "catch-discards-error": 9,
+    "catch-discards-error": 8,
     "type-assertion": 6
   },
   "lib/ai-providers/fabric/patient-insight-host-projection.test.ts": {
@@ -2139,7 +2139,7 @@
     "type-assertion": 5
   },
   "lib/ai-providers/fabric/patient-insight-preview-contract.ts": {
-    "catch-discards-error": 3
+    "catch-discards-error": 2
   },
   "lib/ai-providers/fabric/patient-insight-rejected-replay.test.ts": {
     "no-unchecked-indexed-access": 3,
@@ -2155,9 +2155,6 @@
   },
   "lib/ai-providers/fabric/patient-summary-synthesis-operation.ts": {
     "catch-discards-error": 1
-  },
-  "lib/ai-providers/fabric/provider-disclosure.test.ts": {
-    "no-unchecked-indexed-access": 5
   },
   "lib/ai-providers/fabric/provider-disclosure.ts": {
     "catch-discards-error": 2
@@ -2196,7 +2193,7 @@
   },
   "lib/ai-providers/fabric/resolver.ts": {
     "catch-discards-error": 3,
-    "type-assertion": 9
+    "type-assertion": 7
   },
   "lib/ai-providers/fabric/routing-observability.test.ts": {
     "type-assertion": 4
@@ -2904,9 +2901,6 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 13
   },
-  "lib/chatgpt-execution/quota-view.ts": {
-    "type-assertion": 6
-  },
   "lib/chatgpt-product/browser-oracle-provenance.test.ts": {
     "type-assertion": 7
   },
@@ -2949,22 +2943,20 @@
   },
   "lib/chatgpt-product/ordinary-settings.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/chatgpt-product/ordinary-wire.test.ts": {
     "no-unchecked-indexed-access": 2
   },
   "lib/chatgpt-product/ordinary-wire.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 2
+    "catch-discards-error": 1
   },
   "lib/chatgpt-product/product-browser.test.ts": {
-    "no-unchecked-indexed-access": 8,
-    "type-assertion": 9
+    "type-assertion": 3
   },
   "lib/chatgpt-product/product-browser.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 7
+    "type-assertion": 1
   },
   "lib/chatgpt-product/product-consent.ts": {
     "catch-discards-error": 1
@@ -3127,14 +3119,10 @@
     "no-unchecked-indexed-access": 2,
     "type-assertion": 14
   },
-  "lib/desktop-chat/card.test.ts": {
-    "no-unchecked-indexed-access": 8
-  },
   "lib/desktop-chat/deposit.ts": {
     "type-assertion": 1
   },
   "lib/desktop-chat/package.test.ts": {
-    "no-unchecked-indexed-access": 4,
     "type-assertion": 2
   },
   "lib/desktop-chat/proposal-intake.test.ts": {
@@ -3463,7 +3451,7 @@
     "no-unchecked-indexed-access": 33
   },
   "lib/domain/documents/dossier-sections.ts": {
-    "no-unchecked-indexed-access": 23
+    "no-unchecked-indexed-access": 9
   },
   "lib/domain/documents/dossier-step-entries-candidates.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3715,12 +3703,11 @@
     "type-assertion": 1
   },
   "lib/fabric-settings-view.test.ts": {
-    "no-unchecked-indexed-access": 18,
+    "no-unchecked-indexed-access": 15,
     "type-assertion": 5
   },
   "lib/fabric-settings-view.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 12
+    "type-assertion": 1
   },
   "lib/fhir/bundle-mapper.test.ts": {
     "no-unchecked-indexed-access": 24,
@@ -3773,7 +3760,7 @@
     "type-assertion": 3
   },
   "lib/function-models/browser.ts": {
-    "type-assertion": 9
+    "type-assertion": 1
   },
   "lib/function-models/ordinary-activation.test.ts": {
     "no-unchecked-indexed-access": 7,
@@ -3784,10 +3771,10 @@
   },
   "lib/function-models/ordinary-browser.ts": {
     "catch-discards-error": 2,
-    "empty-catch": 2,
+    "empty-catch": 1,
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 22
+    "type-assertion": 6
   },
   "lib/function-models/preview-client-reprepare.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3800,7 +3787,7 @@
     "type-assertion": 1
   },
   "lib/function-status.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/gliner-redaction-runner.test.ts": {
     "no-unchecked-indexed-access": 9,
@@ -3856,9 +3843,6 @@
   "lib/hooks/effects/use-intelligence-readings.ts": {
     "catch-discards-error": 1
   },
-  "lib/hooks/effects/use-local-voice-model-install.ts": {
-    "type-assertion": 1
-  },
   "lib/hooks/effects/use-network-devices.ts": {
     "catch-discards-error": 3,
     "type-assertion": 2
@@ -3892,7 +3876,7 @@
     "type-assertion": 4
   },
   "lib/intelligence-overview.ts": {
-    "type-assertion": 9
+    "type-assertion": 1
   },
   "lib/legacy-ocr-extraction-retired-route.test.ts": {
     "type-assertion": 6
@@ -3935,10 +3919,6 @@
   "lib/local-voice/fake-service.test-support.ts": {
     "type-assertion": 1
   },
-  "lib/local-voice/first-visit-source.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 1
-  },
   "lib/local-voice/microphone.ts": {
     "catch-discards-error": 1
   },
@@ -3950,7 +3930,6 @@
     "type-assertion": 6
   },
   "lib/local-voice/recorder.ts": {
-    "catch-discards-error": 4,
     "exact-optional-property-types": 1,
     "type-assertion": 7
   },
@@ -5662,7 +5641,7 @@
     "type-assertion": 1
   },
   "lib/smart-import-fabric-wire.ts": {
-    "catch-discards-error": 3,
+    "catch-discards-error": 2,
     "type-assertion": 2
   },
   "lib/smart-import-gpui-contract.test.ts": {
@@ -5674,7 +5653,6 @@
     "type-assertion": 1
   },
   "lib/smart-import-preview-wire.ts": {
-    "catch-discards-error": 1,
     "type-assertion": 2
   },
   "lib/smart-import-projection-attachment-host.test.ts": {
@@ -6194,11 +6172,8 @@
   "packages/mcp/src/desktop-chat-ipc.ts": {
     "catch-discards-error": 2
   },
-  "packages/mcp/src/desktop-chat-proposal-tools.ts": {
-    "catch-discards-error": 1
-  },
   "packages/mcp/src/desktop-chat-server.ts": {
-    "catch-discards-error": 4
+    "catch-discards-error": 1
   },
   "packages/mcp/src/local-ui-client.ts": {
     "catch-discards-error": 2,
@@ -6210,7 +6185,7 @@
     "type-assertion": 2
   },
   "packages/mcp/src/operation-client.ts": {
-    "catch-discards-error": 4,
+    "catch-discards-error": 3,
     "empty-catch": 2,
     "exact-optional-property-types": 1,
     "type-assertion": 2

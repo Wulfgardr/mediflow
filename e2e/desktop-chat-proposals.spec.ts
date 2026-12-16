@@ -99,17 +99,20 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         expect(database.prepare('SELECT COUNT(*) FROM agent_cassettes').pluck().get()).toBe(1);
         for (const local of ['Sintetica', 'RSSMRA80A01F205X', 'Metformina sintetica', 'Synthetic amber condition', id]) expect(wire.join('\n')).not.toContain(local);
 
-        await dialog.getByRole('button', { name: 'Chiudi e revoca' }).click();
-        await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere', exact: true }).click();
+        await expect(dialog.getByRole('status')).toContainText('Proposta ricevuta');
+        const inbox = dialog.getByRole('link', { name: 'Rivedi la proposta' });
+        await expect(inbox).toBeVisible();
+        await dialog.screenshot({ path: info.outputPath('proposta-ricevuta.png') });
+        await inbox.click();
         const visit = page.getByRole('region', { name: /^Visita / });
         const applyVisit = visit.getByRole('button', { name: 'Applica la visita', exact: true });
         await expect(visit.getByText('Decidi una per una le ipotesi del modello.', { exact: true })).toBeVisible({ timeout: 30000 });
         await expect(applyVisit).toBeDisabled();
         const voce = (heading: string) => visit.locator('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
-        await expect(voce('Nota')).toContainText('131 mm[Hg]');
+        await expect(voce('Nota')).toContainText('131 mmHg');
         const therapy = voce('Terapia proposta'), checkup = voce('Controllo proposto'), diagnosis = voce('Diagnosi proposta');
         await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('Dai fatti in scheda');
-        await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('131 mm[Hg]');
+        await expect(therapy.getByRole('complementary', { name: 'Fonte' })).toContainText('131 mmHg');
         await expect(therapy).toContainText('Metformina sintetica · 500 mg');
         await expect(checkup.getByRole('complementary', { name: 'Fonte' })).toContainText('Ipotesi del modello');
         await expect(diagnosis).toContainText('AA00 · Synthetic amber condition');

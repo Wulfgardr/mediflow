@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { VoiceVisit } from './visit';
 import { prepareVoiceModelText } from './model-text';
 import { LocalVoiceError, localVoiceClient, localVoiceEndpointFromEnv, type LocalVoiceEndpoint, type LocalVoiceSnapshot } from './client.mjs';
@@ -9,11 +10,11 @@ export type LocalVoiceForeign =
     | { kind: 'first-visit'; subject: string }
     | { kind: 'other-user' };
 export type LocalVoicePageSnapshot = Pick<LocalVoiceSnapshot, 'id' | 'subject' | 'mode' | 'state' | 'fault' | 'visible' | 'elapsedMs' | 'limitReached' | 'allowed' | 'live' | 'review'>
-    & { nextSequence: number };
+    & { nextSequence: number; acceptedSamples: number };
 export type LocalVoiceReply = { status: number; body: unknown };
 
 type Client = ReturnType<typeof localVoiceClient>;
-type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; queue: Promise<unknown>; retire: Set<() => void> };
+type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; lastBlock?: string; queue: Promise<unknown>; retire?: () => void };
 
 const SUBJECT = /^(paziente|prima-visita):[A-Za-z0-9-]{8,64}$/u;
 const SESSION = /^[a-f0-9]{32}$/u;
@@ -32,7 +33,7 @@ function foreignOf(owner: Owner | undefined, caller: VoiceVisit, subject: string
 
 function pageSnapshot(snapshot: LocalVoiceSnapshot, nextSequence: number): LocalVoicePageSnapshot {
     const { id, subject, mode, state, fault, visible, elapsedMs, limitReached, allowed, live, review } = snapshot;
-    return { id, subject, mode, state, fault, visible, elapsedMs, limitReached, allowed, live, review, nextSequence };
+    return { id, subject, mode, state, fault, visible, elapsedMs, limitReached, allowed, live, review, nextSequence, acceptedSamples: snapshot.acceptedSamples };
 }
 
 function vocabularyOf(value: unknown): string[] {
@@ -83,9 +84,8 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
         if (owners.get(id) === owner) owners.delete(id);
         for (const block of owner.blocks) block.fill(0);
         owner.blocks.clear();
-        const retire = [...owner.retire];
-        owner.retire.clear();
-        for (const callback of retire) callback();
+        owner.retire?.();
+        delete owner.retire;
     };
     const matching = (id: string, owner: Owner, snapshot: LocalVoiceSnapshot): LocalVoiceReply => owners.get(id) === owner
         && snapshot.id === id && snapshot.subject === owner.subject
@@ -135,7 +135,7 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                     void voice.discard(created.id).catch(() => undefined);
                 }, leaseMs);
                 lease.unref();
-                const owner: Owner = { deleting: false, caller, lease, subject, blocks: new Set(), next: 0, queue: Promise.resolve(), retire: new Set() };
+                const owner: Owner = { deleting: false, caller, lease, subject, blocks: new Set(), next: 0, queue: Promise.resolve() };
                 owners.set(created.id, owner);
                 return { voice, id: created.id, owner };
             });
@@ -188,9 +188,12 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             owner.blocks.add(pcm);
             const run = owner.queue.then(async (): Promise<LocalVoiceReply> => {
                 if (owners.get(id as string) !== owner) return { status: 404, body: { error: 'session-not-found' } };
-                if (seq < owner.next) return { status: 202, body: { sequence: seq, repeated: true, expected: owner.next } };
                 if (seq > owner.next) return { status: 409, body: { error: 'out-of-order', expected: owner.next } };
+                const digest = createHash('sha256').update(pcm).digest('base64');
+                if (seq < owner.next) return { status: 202, body: { sequence: seq, repeated: true, expected: owner.next,
+                    confirmed: seq === owner.next - 1 && owner.lastBlock === digest ? true : undefined } };
                 await voice.audio(id as string, pcm);
+                owner.lastBlock = digest;
                 owner.next += 1;
                 return { status: 202, body: { sequence: seq } };
             });
@@ -224,7 +227,8 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                 const reply = matching(id, owner, snapshot);
                 if (reply.status !== 200) return reply;
                 if (snapshot.state !== 'review' || !snapshot.review || owners.get(id) !== owner) return { status: 409, body: { error: 'review-required' } };
-                owner.retire.add(retire);
+                owner.retire?.();
+                owner.retire = retire;
                 return { status: 200, body: null };
             } catch (error) { return failure(error); }
         },
@@ -236,8 +240,8 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             if (!owner) return { status: 404, body: { error: 'session-not-found' } };
             const voice = connect();
             if (!voice) return { status: 503, body: { error: 'off' } };
-            const deleting = { ...owner, deleting: true };
             revoke(id, owner);
+            const deleting = { ...owner, deleting: true };
             owners.set(id, deleting);
             try {
                 const discarded = await voice.discard(id);

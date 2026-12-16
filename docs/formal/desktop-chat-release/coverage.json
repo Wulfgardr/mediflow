@@ -3,13 +3,13 @@
     "docs/formal/desktop-chat-release/DesktopChatRelease.tla": "8df88947c70844375af8cc3bd6b390ac1af2d83402fd5c54d3f3470d8a2f4917",
     "docs/formal/desktop-chat-release/MC.cfg": "a22de0907052f6b5eac95e9e1c18af884079171d7a21cb945c3a721297158ba2",
     "lib/bounded-request-body.ts": "53f1298725cb06b18edd039f25745c45f8ccf8ffe92f59b55fc4991692c0fcda",
-    "lib/desktop-chat/release-contract.ts": "f05ad17fec59028eacf6159d551dcae26d51f68f294647a4d9cd25a3b5661699",
+    "lib/desktop-chat/release-contract.ts": "18f598a91d6e9ff92bbf6b81f8583e4aa832160bccddde2d079bf80034ef3d2c",
     "lib/desktop-chat/release-owner.test.ts": "155068a044672eae383e113f281687249935c1df5a17382d83f2fbb4c0795aea",
     "lib/desktop-chat/release-owner.ts": "96710c9b056dbc6973efb41fea914bcd887167b2f6cc14d142655a85875c0a50",
     "lib/desktop-chat/return-references.ts": "761c709d07ac93f657b7356a045ce3a47253bcdc76cfff6742f904bb9dcde861",
     "lib/security/web-auth-lifecycle-owner-adapter.ts": "19fd8d0e78fb809887454d159ee66c6daf4c9547ddfd7d4a52adacd41ab30eb3",
     "lib/terminology.ts": "c5c486db15d977e8d3662dfbc45b34c348c4ed5dfde335b297d6dff46c672d20",
-    "packages/aip/src/desktop-chat-channel.ts": "6fe2026613b0a32ef6e6edb2a0555f30775074f982f25c1b74dbd1f613b60cbf"
+    "packages/aip/src/desktop-chat-channel.ts": "b69ef4f602847bc645a7930407e627e1844950c012785908255750ed0dca2030"
   },
-  "filesSha256": "ced75cf36f65ba2484dc42122be0d1580fbbf2475b1d2085449cf2225a5bc871"
+  "filesSha256": "120225e58892a490f4c46a51ff8698760e4a9a967acf9a1da74a84d6c6325355"
 }

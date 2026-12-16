@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { MANDATE_OPERATIONS, type AgentOperation } from './agent-mandate-contract';
+import { compatibleMandate, validAgentOperations, type AgentOperation } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import { readSqliteArchiveGeneration } from './archive-generation';
@@ -25,10 +25,7 @@ function requestFrom(row: unknown): AgentPairingRequest | null {
     const value = row as Omit<AgentPairingRequest, 'operations'> & { operations: string };
     return { ...value, operations: JSON.parse(value.operations) };
 }
-export function validAgentOperations(value: unknown): value is AgentOperation[] {
-    return Array.isArray(value) && value.length > 0 && value.length <= MANDATE_OPERATIONS.length
-        && new Set(value).size === value.length && value.every(operation => MANDATE_OPERATIONS.includes(operation));
-}
+export { validAgentOperations };
 function audit(database: Database.Database, actor: string, ref: string, event: string, now: number): void {
     database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,created_at)
         VALUES (?,1,?,?,'success','user',?,'agent_operation',?,'web',?)`).run(randomUUID(), event, now, actor, ref, Math.floor(now / 1000));
@@ -60,7 +57,7 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                 if (!request || request.status !== 'pending' || request.code !== code || request.expiresAt <= now()
                     || request.createdAt > now() || generation !== readSqliteArchiveGeneration(database)) throw new AgentMandateDenied();
                 const mandate = mandates.admit(mandateRef, request.operations[0]!);
-                if (mandate.actorRef !== actorRef || !request.operations.every(operation => mandate.operations.includes(operation))) throw new AgentMandateDenied();
+                if (mandate.actorRef !== actorRef || !compatibleMandate(mandate, request.operations)) throw new AgentMandateDenied();
                 const approved = database.prepare("UPDATE agent_pairing_requests SET status='approved',mandate_ref=? WHERE id=? AND status='pending'").run(mandate.id, request.id);
                 if (approved.changes !== 1) throw new AgentMandateDenied();
                 if (renewOnUnlock) createAgentRegistrationStore(database, now).register(request, mandate);
@@ -103,10 +100,10 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                 .get(agentBearerHash(token)) as { id: string; mandateRef: string; name: string; operations: string; expiresAt: number; revokedAt: number | null } | undefined;
             if (!row || row.revokedAt !== null || row.expiresAt <= now()) return null;
             try {
-                const operations = JSON.parse(row.operations) as AgentOperation[];
+                const operations: unknown = JSON.parse(row.operations);
                 if (!validAgentOperations(operations)) return null;
-                const mandate = mandates.admit(row.mandateRef, operations[0]!);
-                if (row.expiresAt > mandate.expiresAt || !operations.every(operation => mandate.operations.includes(operation))) return null;
+                const mandate = mandates.admit(row.mandateRef, operations[0]);
+                if (row.expiresAt > mandate.expiresAt || !compatibleMandate(mandate, operations)) return null;
                 return { agentRef: row.id, mandateRef: mandate.id, actorRef: mandate.actorRef, name: row.name, operations, expiresAt: row.expiresAt,
                     modelProvider: mandate.provider, allowsClinicalEgress: mandate.allowsClinicalEgress, publicKey: mandate.publicKey, archiveGeneration: mandate.archiveGeneration };
             } catch { return null; }

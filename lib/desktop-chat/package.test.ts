@@ -81,17 +81,23 @@ test('the package is reproducible, verifies its own bytes and carries no key, id
     const codex = path.join(first.codexMarketplace, 'plugins/mediflow-desktop');
     assert.deepEqual(tree(first.codexMarketplace), ['.agents/plugins/marketplace.json', ...['.codex-plugin/plugin.json', '.mcp.json', 'bin/mediflow-desktop',
         ...server.map(file => 'server/' + file)].map(file => 'plugins/mediflow-desktop/' + file)].sort());
-    for (const file of server) assert.deepEqual(readFileSync(path.join(codex, 'server', file)), Buffer.from(archive['server/' + file]), file);
+    const entry = (file: string) => {
+        const bytes = archive[file];
+        assert.ok(bytes, file);
+        return Buffer.from(bytes);
+    };
+    for (const file of server) assert.deepEqual(readFileSync(path.join(codex, 'server', file)), entry('server/' + file), file);
     assert.equal(statSync(path.join(codex, 'bin/mediflow-desktop')).mode & 0o777, 0o755);
-    const manifest = JSON.parse(Buffer.from(archive['manifest.json']).toString()), template = plugin('claude/manifest.json');
+    const manifest = JSON.parse(entry('manifest.json').toString()), template = plugin('claude/manifest.json');
     template.server.mcp_config.command = realpathSync(process.execPath);
     assert.deepEqual(manifest, template);
-    assert.deepEqual(JSON.parse(Buffer.from(archive['server/runtime.json']).toString()),
+    assert.deepEqual(JSON.parse(entry('server/runtime.json').toString()),
         { schemaVersion: 1, nodePath: realpathSync(process.execPath), sourceRoot: realpathSync('.'), revision: revisions.first, dataDir: data });
     assert.equal(JSON.parse(readFileSync(path.join(codex, '.codex-plugin/plugin.json'), 'utf8')).mcpServers, './.mcp.json');
 
     for (const [file, bytes] of Object.entries(archive)) {
         const text = Buffer.from(bytes).toString();
+        assert.doesNotMatch(text, /identity_pending|review_sources|prepare_visit|approve_pairing|retrieve_mandate/u, file);
         assert.doesNotMatch(text, /mf[ar]_[A-Za-z0-9_-]{43}|-----BEGIN|fiscalCode|taxCode|tax_code|codice_fiscale|dossier|mediflow_(?:acquisisci|deposita|collega)|\.registration\.json"/iu, file);
         if (!['manifest.json', 'server/runtime.json'].includes(file)) for (const local of [homedir(), work, realpathSync('.')]) assert.equal(text.includes(local), false, file);
     }
@@ -133,7 +139,9 @@ test('an installed package starts without keys, pairs one registration per host,
         await chat.close();
         return names;
     };
-    const run = (...args: string[]) => promisify(execFile)(launch.command, [launch.args[0], ...args], { env }).then(result => JSON.parse(result.stdout));
+    const [launcher] = launch.args;
+    assert.ok(launcher);
+    const run = (...args: string[]) => promisify(execFile)(launch.command, [launcher, ...args], { env }).then(result => JSON.parse(result.stdout));
     const pair = async () => {
         const pairing = await run('collega', 'claude_desktop', fixture.origin);
         return fixture.approve('anthropic', pairing.requestId, pairing.code);
@@ -191,4 +199,93 @@ test('an installed package starts without keys, pairs one registration per host,
     assert.deepEqual((await local.send('tools/list', {})).result.tools.map((tool: { name: string }) => tool.name), ['mediflow_apri']);
     await local.close();
     assert.deepEqual(local.output.filter(line => !line.startsWith('{')), []);
+});
+
+test('il pacchetto installa il plugin di ChatGPT solo dopo conferma e distingue i due errori', posix, async t => {
+    const work = workspace(t);
+    const folder = path.join(work, 'Cartella della chat');
+    const data = path.join(work, 'data');
+    await packageDesktopChat(folder, data, { admit: () => revisions.first });
+    const command = path.join(folder, 'Installa in ChatGPT.command');
+    assert.equal(statSync(command).mode & 0o777, 0o755);
+    const cli = path.join(work, 'codex');
+    const calls = path.join(work, 'chiamate');
+    writeFileSync(cli, '#!/bin/sh\nprintf "%s\\n" "$@" >> "$LOG"\n[ "$2" != "$FAIL" ]\n', { mode: 0o755 });
+    const app = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+    const original = readFileSync(command, 'utf8');
+    assert.ok(original.includes(app));
+    const guide = path.join(folder, 'prova.command');
+    writeFileSync(guide, original.replace(app, '"$CLI"'), { mode: 0o755 });
+    const invoke = (answer: string, fail = '', executable = cli) => {
+        writeFileSync(calls, '');
+        const result = spawnSync(guide, [], { encoding: 'utf8', cwd: work, timeout: 5000,
+            env: { NODE_ENV: 'test', HOME: work, CLI: executable, LOG: calls, FAIL: fail }, input: answer + '\n' });
+        assert.equal(result.stderr, '');
+        return { status: result.status, message: result.stdout, args: readFileSync(calls, 'utf8').trim().split('\n') };
+    };
+    for (const answer of ['', 'no', 'SÌ', '1; exit 0']) {
+        const cancel = invoke(answer);
+        assert.equal(cancel.status, 0);
+        assert.match(cancel.message, /annullata/u);
+        assert.deepEqual(cancel.args, ['']);
+    }
+    const addFolder = ['plugin', 'marketplace', 'add', path.join(folder, 'codex')];
+    const addPlugin = [...addFolder, 'plugin', 'add', 'mediflow-desktop@mediflow-desktop-local'];
+    const missing = invoke('1', '', path.join(work, 'assente'));
+    assert.equal(missing.status, 1);
+    assert.deepEqual(missing.args, ['']);
+    assert.match(missing.message, /Applicazioni/u);
+    for (const step of ['marketplace', 'add']) {
+        const failure = invoke('1', step);
+        assert.equal(failure.status, 1);
+        assert.match(failure.message, step === 'marketplace' ? /cartella del plugin/u : /Riprova/u);
+        assert.deepEqual(failure.args, step === 'marketplace' ? addFolder : addPlugin);
+        assert.doesNotMatch(failure.message, /Plugin installato/u);
+    }
+    const installed = invoke('1');
+    assert.equal(installed.status, 0);
+    assert.match(installed.message, /Plugin installato.*Assistenti collegati/u);
+    assert.deepEqual(installed.args, addPlugin);
+    rmSync(guide);
+    assert.doesNotThrow(() => verifyDesktopChatDelivery(folder));
+    appendFileSync(command, '\n');
+    assert.throws(() => verifyDesktopChatDelivery(folder));
+});
+
+test('la preparazione dal Finder riapre solo la stessa consegna integra per archivio e versione', posix, async t => {
+    const work = workspace(t);
+    const data = path.join(work, 'data');
+    const another = path.join(work, 'altra cartella');
+    mkdirSync(another);
+    const options = { finder: true, admit: () => revisions.first };
+    const first = await packageDesktopChat(work, data, options);
+    const folder = path.dirname(first.mcpb);
+    assert.equal(path.dirname(folder), work);
+    assert.match(path.basename(folder), /^Chat MediFlow [0-9a-f]{12}$/u);
+    assert.equal(statSync(folder).mode & 0o777, 0o700);
+    assert.equal(verifyDesktopChatDelivery(folder).fingerprint, first.fingerprint);
+    assert.deepEqual(await packageDesktopChat(work, data, options), first);
+    await assert.rejects(packageDesktopChat(folder, data, { admit: options.admit }));
+    writeFileSync(path.join(folder, '.DS_Store'), 'finder');
+    assert.deepEqual(await packageDesktopChat(work, data, options), first);
+    const other = await packageDesktopChat(work, another, options);
+    assert.notEqual(path.dirname(other.mcpb), folder);
+    const updated = await packageDesktopChat(work, data, { ...options, admit: () => revisions.second });
+    assert.notEqual(path.dirname(updated.mcpb), folder);
+    assert.deepEqual(readdirSync(data), []);
+    const installer = path.join(folder, 'Installa in ChatGPT.command');
+    const expected = readFileSync(installer);
+    appendFileSync(installer, 'modifica');
+    await assert.rejects(packageDesktopChat(work, data, options));
+    assert.deepEqual(readFileSync(installer), Buffer.concat([expected, Buffer.from('modifica')]));
+    writeFileSync(installer, expected);
+    rmSync(installer);
+    await assert.rejects(packageDesktopChat(work, data, options), /incompleto/u);
+    writeFileSync(installer, expected, { mode: 0o644 });
+    await assert.rejects(packageDesktopChat(work, data, options), /incompleto/u);
+    rmSync(installer);
+    writeFileSync(installer, expected, { mode: 0o755 });
+    writeFileSync(path.join(folder, 'Collega altra chat.command'), 'altro');
+    await assert.rejects(packageDesktopChat(work, data, options));
+    assert.deepEqual(await packageDesktopChat(work, another, options), other);
 });

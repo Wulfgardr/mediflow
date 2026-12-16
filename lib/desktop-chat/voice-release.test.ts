@@ -19,8 +19,9 @@ import { confirmDesktopRequest, inspectDesktopRequest, previewDesktopRequest } f
 import { startFakeLocalVoice } from '../local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge } from '../local-voice/web-bridge';
 import { readVoiceSource, shareVoiceSource } from './voice-release';
+import { clinicalDayInRome } from '../clinical-date';
 import type { ClinicalProjection } from './release-contract';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
+import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 
 const cli = fileURLToPath(new URL('../../scripts/desktop-chat-mcp-stdio.mjs', import.meta.url));
 function stdio(t: TestContext, args: string[], env: NodeJS.ProcessEnv) {
@@ -118,6 +119,19 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
     assert.deepEqual(await share(reviewed, { ...caller, visit: randomUUID() }), { status: 404, body: { error: 'session-not-found' } });
     assert.deepEqual(await share(reviewed, caller, 'paziente:' + otherPatient), { status: 404, body: { error: 'session-not-found' } });
     assert.equal(readVoiceSource(caller.session), null);
+    const ago = (days: number) => new Date(Date.parse(clinicalDayInRome()) - days * 86_400_000).toISOString().slice(0, 10);
+    for (const day of ['2025-02-29', '2025-07-17T10:00', ago(-1), ago(3651)]) {
+        const reply = await shareVoiceSource(database, bridge, caller, voiceId, { subject, text: reviewed, day }, catalog);
+        assert.notEqual(reply.status, 204);
+        assert.equal(readVoiceSource(caller.session), null);
+    }
+    for (const days of [1, 3650]) {
+        const reply = await shareVoiceSource(database, bridge, caller, voiceId, { subject, text: reviewed, day: ago(days) }, catalog);
+        assert.equal(reply.status, 204);
+        assert.deepEqual(readVoiceSource(caller.session)?.candidates.map(item => item.kind === 'candidate' && item.dayOffset), Array(3).fill(-days));
+    }
+    assert.deepEqual(await share('Buongiorno'), { status: 422, body: { error: 'no-facts' } });
+    assert.equal(readVoiceSource(caller.session), null);
     assert.deepEqual(await share(reviewed), { status: 204, body: null });
     assert.equal(readVoiceSource('another-web-session'), null);
     const first = readVoiceSource(caller.session)!;
@@ -174,8 +188,11 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
 
     const proposal = { version: 1, type: 'visit_note', action: 'refine', draftRevision: 0, patient: projection.patient, source: projection.source,
         revision: projection.revision, items: projection.facts.map(({ fact, reporters }) => ({ fact, reporters, routing: { disposition: 'patient_fact', section: 'findings' } })) };
+    const awaitingChoice = await ask();
+    assert.deepEqual(inspectDesktopRequest(awaitingChoice, session.projection, generation, patientId).segments, first.candidates);
     assert.deepEqual(await share(reviewed.replace('anzi 10', 'anzi 20')), { status: 204, body: null });
     assert.notEqual(readVoiceSource(caller.session)!.ref, first.ref);
+    await assert.rejects(prepare(awaitingChoice, [0]), 'la scelta è legata al fatto che il medico ha visto, non alla posizione nella nuova revisione');
     assert.equal((await chat.call('mediflow_bozza_visita', { request, proposal })).isError, true);
 
     const unread = await ask();

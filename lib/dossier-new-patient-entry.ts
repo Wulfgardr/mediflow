@@ -1,5 +1,5 @@
 import { evaluateDraftGroupIdentity, type DossierDraftGroup, type DossierDraftSource, type DossierPatient } from './document-dossier-session';
-import { proposeIdentityFields, proposeSpokenIdentityFields, type DossierIdentityProposal } from './domain/documents/dossier-sections';
+import { proposeIdentityFields, proposeSpokenIdentityFields, sameIdentityValue, type DossierIdentityProposal } from './domain/documents/dossier-identity';
 import { collectDossierPatientNames, patientNameWords } from './domain/documents/dossier-import';
 import type { DossierBatchIdentity } from './patient-document-batch-contract';
 import { birthDateMatchesTaxCode } from './patient-identity';
@@ -48,10 +48,7 @@ function sourceIdentityProposals(source: DossierDraftSource): DossierIdentityPro
     return [...found, ...prepared];
 }
 
-export function sameIdentityValue(a: string, b: string): boolean {
-    const normal = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleUpperCase('it-IT');
-    return normal(a) === normal(b);
-}
+export { sameIdentityValue };
 
 export function groupIdentityProposals(group: DossierDraftGroup, firstSourceKey: string): SourcedIdentityProposal[] {
     const sources = group.sources.filter((source) => source.status === 'ready');

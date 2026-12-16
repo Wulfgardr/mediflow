@@ -4348,3 +4348,43 @@ function observeBonjourService(t, pin) {
         },
     };
 }
+
+test('la cartella per le chat richiede lo stesso archivio e la versione Web attiva, senza aprire una seconda istanza', async t => {
+    const { requireChatLauncher } = await import('./mediflow.mjs');
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mediflow-chat ')));
+    const directory = path.join(root, 'lock');
+    const identity = { checkoutPath: root, sourceFingerprint: 'main@abc123:clean' };
+    const dataDir = path.join(root, 'data');
+    const check = () => requireChatLauncher(directory, identity, dataDir);
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    assert.throws(() => parseArguments(['--prepara-chat', '--scelta', 'web']));
+    if (process.platform === 'darwin') assert.equal(parseArguments(['--prepara-chat']).prepareChat, true);
+    await assert.rejects(check(), /Apri MediFlow/u);
+    assert.equal(existsSync(directory), false);
+    const owner = claimLauncher(directory, identity);
+    const web = createHttpServer((request, response) => {
+        assert.equal(request.url, '/api/system/revision');
+        response.end(JSON.stringify({ revision: 'abc123', sourceFingerprint: identity.sourceFingerprint, fingerprint: 'runtime' }));
+    });
+    web.listen(0, '127.0.0.1');
+    await once(web, 'listening');
+    let ready = false;
+    const url = 'http://127.0.0.1:' + web.address().port;
+    const chooser = await createChoiceServer({ root, state: () => ({ ready, url }), choose() {}, install() {}, stop() {} });
+    try {
+        const receipt = { ...owner.receipt, dataDir, choiceUrl: chooser.url };
+        atomicJson(owner.receiptFile, receipt);
+        await assert.rejects(check(), /pagina dei pazienti/u);
+        ready = true;
+        await assert.rejects(requireChatLauncher(directory, identity, root), /altro archivio/u);
+        await assert.rejects(requireChatLauncher(directory, { ...identity, sourceFingerprint: 'differente' }, dataDir), /sorgenti/u);
+        await assert.rejects(requireChatLauncher(directory, { ...identity, checkoutPath: dataDir }, dataDir));
+        await check();
+        assert.deepEqual(JSON.parse(readFileSync(owner.receiptFile, 'utf8')), receipt);
+        assert.equal(existsSync(dataDir), false);
+    } finally {
+        chooser.close();
+        web.close();
+        releaseLauncher(owner);
+    }
+});

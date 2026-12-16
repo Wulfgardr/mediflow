@@ -1,4 +1,5 @@
 import 'server-only';
+import { previewTimestamp as iso } from './preview-fields';
 import { nativeOrdinaryHostSourcesAreCurrent, readNativeOrdinaryHostSource, type NativeOrdinaryHostSourceCapture } from '../../security/server-session-clinical-context-native-sources';
 import { getNativeOrdinaryApplicationContext } from '../../chatgpt-product/native-ordinary-composition';
 import { isOrdinaryFunctionSelected, bindOrdinaryApplicationContext } from '../../chatgpt-product/ordinary-flow';
@@ -46,10 +47,6 @@ const common = Object.freeze({ writesPerformed: 0 as const, apply: 'denied' as c
 const deny = (code: 'input_invalid' | 'projection_unavailable' | 'source_stale'): PatientInsightHostCapabilityResult =>
     Object.freeze({ ...common, status: 'denied', code, proposal: null, receipt: null, provenance: null, reviewRef: null });
 const fail = (code: AuthenticatedPatientInsightPreviewErrorCode): never => { throw new AuthenticatedPatientInsightPreviewError(code); };
-function iso(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= 32 && Number.isFinite(Date.parse(value))
-        && new Date(value).toISOString() === value ? value : null;
-}
 function freshCapture(capturedAt: string, verifiedAt: string): boolean {
     const age = Date.parse(verifiedAt) - Date.parse(capturedAt);
     return Number.isFinite(age) && age >= -5 * 60_000 && age <= 30 * 60_000;

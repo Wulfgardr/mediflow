@@ -10,10 +10,30 @@ async function ready(f: ReturnType<typeof createProductFixture>) {
     await f.browser.run('login/complete'); await f.browser.run('models');
     assert.equal(f.browser.snapshot().snapshot?.state, 'ready', JSON.stringify(f.browser.snapshot()));
 }
+test('catalogo e riferimenti della proposta restano legati alle fonti mostrate', async t => {
+    const f = createProductFixture(t); await ready(f);
+    const original = f.browser.snapshot().snapshot!;
+    const choice = original.catalog?.choices[0];
+    assert.ok(choice);
+    await f.browser.select(choice.optionId); await f.browser.run('generate');
+    const completed = f.browser.snapshot().snapshot!;
+    const cited = completed.result?.citations[0];
+    assert.ok(cited);
+    for (const snapshot of [
+        { ...original, catalog: { ...original.catalog, choices: [{ ...choice, effort: [choice.effort] }] } },
+        { ...completed, result: { ...completed.result, citations: [{ ...cited, quote: 'Citazione assente' }] } },
+        { ...completed, result: { ...completed.result, citations: [{ ...cited, sourceSha256: '0'.repeat(64) }] } },
+    ]) {
+        const browser = createProductBrowser(async () => Response.json({ snapshot }));
+        t.after(() => browser.dispose()); browser.setActive(true); await browser.run('status');
+        assert.equal(browser.snapshot().snapshot, null); assert.ok(browser.snapshot().error);
+    }
+});
 test('browser preserves a supported prolite account through catalog and proposal review', async t => {
     const f = createProductFixture(t); f.transport.plan = 'prolite'; await ready(f);
     assert.equal(f.browser.snapshot().snapshot?.plan, 'prolite');
-    const choice = f.browser.snapshot().snapshot!.catalog!.choices[0];
+    const choice = f.browser.snapshot().snapshot?.catalog?.choices[0];
+    assert.ok(choice);
     await f.browser.select(choice.optionId); await f.browser.run('generate');
     const snapshot = f.browser.snapshot().snapshot!;
     assert.equal(snapshot.state, 'completed'); assert.equal(snapshot.plan, 'prolite');
@@ -23,22 +43,26 @@ test('full browser chain uses dedicated real routes and never auto-selects or au
     const f = createProductFixture(t); await ready(f);
     assert.equal(f.browser.snapshot().selection, null); assert.equal(f.browser.snapshot().login, null);
     await f.browser.run('generate'); assert.equal(f.transport.calls.filter(x => x.method === 'turn/start').length, 0);
-    const choice = f.browser.snapshot().snapshot!.catalog!.choices[1]; await f.browser.select(choice.optionId);
+    const choice = f.browser.snapshot().snapshot?.catalog?.choices[1];
+    assert.ok(choice); await f.browser.select(choice.optionId);
     assert.equal(f.transport.calls.filter(x => x.method === 'turn/start').length, 0);
     await f.browser.run('status'); assert.equal(f.browser.snapshot().selection?.modelOptionId, choice.optionId);
     await f.browser.run('generate'); const result = f.browser.snapshot().snapshot!.result!;
     assert.ok(result, JSON.stringify(f.browser.snapshot())); assert.equal(result.provenance.effort, 'xhigh');
-    assert.ok(result.citations[0].sourceSha256); assert.equal(result.proposalOnly, true); assert.equal(result.clinicalWrites, 0);
+    assert.ok(result.citations[0]?.sourceSha256); assert.equal(result.proposalOnly, true); assert.equal(result.clinicalWrites, 0);
     assert.ok(f.paths.every(path => path.startsWith(PRODUCT_NAMESPACE))); assert.ok(f.responses.every(status => status === 200));
     await f.browser.run('logout'); assert.equal(f.browser.snapshot().snapshot!.result, null);
 });
 test('catalog refresh erases explicit choice, no silent replacement', async t => {
-    const f = createProductFixture(t); await ready(f); await f.browser.select(f.browser.snapshot().snapshot!.catalog!.choices[0].optionId);
+    const f = createProductFixture(t); await ready(f);
+    const choice = f.browser.snapshot().snapshot?.catalog?.choices[0];
+    assert.ok(choice); await f.browser.select(choice.optionId);
     await f.browser.run('models'); assert.equal(f.browser.snapshot().selection, null);
     await f.browser.run('generate'); assert.equal(f.transport.calls.filter(x => x.method === 'turn/start').length, 0);
 });
 test('selection change during generation cancels without a replacement turn', async t => {
     const f = createProductFixture(t); await ready(f); const choices = f.browser.snapshot().snapshot!.catalog!.choices;
+    assert.ok(choices[0] && choices[1]);
     await f.browser.select(choices[0].optionId); f.transport.autoFinish = false;
     const reached = deferred<void>(); f.transport.override = method => { if (method === 'turn/start') reached.resolve(); };
     const work = f.browser.run('generate'); await reached.promise; await tick(); await f.browser.select(choices[1].optionId); await work;
@@ -47,7 +71,9 @@ test('selection change during generation cancels without a replacement turn', as
     assert.ok(f.paths.includes(PRODUCT_NAMESPACE + 'cancel'));
 });
 test('lock/unmount withdraws only through cancel and cannot revive delayed results', async t => {
-    const f = createProductFixture(t); await ready(f); await f.browser.select(f.browser.snapshot().snapshot!.catalog!.choices[0].optionId);
+    const f = createProductFixture(t); await ready(f);
+    const choice = f.browser.snapshot().snapshot?.catalog?.choices[0];
+    assert.ok(choice); await f.browser.select(choice.optionId);
     f.transport.autoFinish = false; const reached = deferred<void>(); f.transport.override = method => { if (method === 'turn/start') reached.resolve(); };
     const work = f.browser.run('generate'); await reached.promise; await tick(); f.browser.setActive(false); await work; f.transport.finish(); await tick();
     assert.equal(f.browser.snapshot().active, false); assert.equal(f.browser.snapshot().snapshot, null); assert.equal(f.browser.snapshot().login, null);
@@ -71,13 +97,22 @@ test('malformed and oversized responses expose no response body or upstream erro
         assert.doesNotMatch(JSON.stringify(browser.snapshot()), /PRIVATE_RESPONSE_SENTINEL/);
     }
 });
-for (const corruption of ['missing-array', 'receipt', 'source', 'egress', 'qualifier'] as const) test(`invalid DTO ${corruption} is rejected before rendering`, async t => {
-    const f = createProductFixture(t); const reply = structuredClone(await f.request('status')) as unknown as { snapshot: Record<string, unknown> };
-    if (corruption === 'missing-array') delete (reply.snapshot.qualification as Record<string, unknown>).missing;
-    if (corruption === 'receipt') reply.snapshot.receipt = null;
-    if (corruption === 'source') (reply.snapshot.disclosure as Record<string, unknown>).sources = [null];
-    if (corruption === 'egress') (reply.snapshot.disclosure as Record<string, unknown>).egress = ['https://other.invalid'];
-    if (corruption === 'qualifier') (reply.snapshot.qualification as Record<string, unknown>).state = 'whatever';
+for (const corruption of ['missing-array', 'receipt', 'source', 'egress', 'qualifier', 'array-state', 'extra-disclosure', 'extra-snapshot', 'array-receipt', 'unknown-notice'] as const) test(`invalid DTO ${corruption} is rejected before rendering`, async t => {
+    const f = createProductFixture(t);
+    const reply = structuredClone(await f.request('status'));
+    const snapshot: Record<string, unknown> = reply.snapshot;
+    const { qualification, disclosure, receipt } = snapshot;
+    assert.ok(qualification && typeof qualification === 'object' && disclosure && typeof disclosure === 'object' && receipt && typeof receipt === 'object');
+    if (corruption === 'missing-array') Reflect.deleteProperty(qualification, 'missing');
+    if (corruption === 'receipt') snapshot.receipt = null;
+    if (corruption === 'source') Object.assign(disclosure, { sources: [null] });
+    if (corruption === 'egress') Object.assign(disclosure, { egress: ['https://other.invalid'] });
+    if (corruption === 'qualifier') Object.assign(qualification, { state: 'whatever' });
+    if (corruption === 'array-state') snapshot.state = ['ready'];
+    if (corruption === 'extra-disclosure') Object.assign(disclosure, { clinical: 'PRIVATE_RESPONSE_SENTINEL' });
+    if (corruption === 'extra-snapshot') snapshot.raw = 'PRIVATE_RESPONSE_SENTINEL';
+    if (corruption === 'array-receipt') Object.assign(receipt, { cleanup: ['confirmed'] });
+    if (corruption === 'unknown-notice') snapshot.notice = 'PRIVATE_RESPONSE_SENTINEL';
     const browser = createProductBrowser(async () => Response.json(reply)); t.after(() => browser.dispose()); browser.setActive(true); await browser.run('status');
     assert.equal(browser.snapshot().snapshot, null); assert.ok(browser.snapshot().error);
 });
