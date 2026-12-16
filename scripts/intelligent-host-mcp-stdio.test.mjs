@@ -693,3 +693,24 @@ test('una risposta limitata e una selezione vuota danno indicazioni diverse senz
     await server.stop();
     assert.equal(server.stderr(), '');
 });
+
+for (const mismatch of ['system', 'limit']) test('lettura combinata, il risultato terminologico rispetta ' + mismatch + ' richiesto', async context => {
+    let reply = semanticOutput;
+    const server = startServer(true, { semantic: async () => reply });
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    const args = structuredClone(semanticArguments);
+    if (mismatch === 'system') args.steps[0].input.system = 'UCUM';
+    else {
+        args.steps[0].input.limit = 1;
+        const original = semanticOutput.steps[0].output;
+        const output = { ...original, items: [...original.items, { ...original.items[0], code: 'synthetic-second' }],
+            receipt: { ...original.receipt, resultCount: 2 } };
+        assert.ok(output.items.length > args.steps[0].input.limit);
+        reply = { ...semanticOutput, steps: [{ ...semanticOutput.steps[0], output }, semanticOutput.steps[1]] };
+    }
+    const response = await server.send('tools/call', { name: 'mediflow.semantic_query_plan.execute.v1', arguments: args });
+    assert.equal(response.result.isError, true);
+    assert.equal(response.result.structuredContent, undefined);
+    assert.doesNotMatch(JSON.stringify(response.result), /synthetic-(?:code|second)/u);
+    await server.stop();
+});
