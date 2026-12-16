@@ -74,6 +74,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
 }) {
     const [query, setQuery] = useState(request.query);
     const [drug, setDrug] = useState<AifaDrug | null>(null);
+    const [reported, setReported] = useState(false);
     const [dosage, setDosage] = useState('');
     const [exemption, setExemption] = useState<{ code: string; description: string; updatedAt: string | null } | null>(null);
     const [startDate, setStartDate] = useState(today);
@@ -155,14 +156,15 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
         const meta = catalog.payload.drugCatalog;
         body = <>
             <p className={styles.chosen}><b>{drug.name}</b> <span className="lume-code">{[drug.packaging, drug.atc ? `ATC ${drug.atc}` : undefined, `AIC ${drug.aic}`].filter(Boolean).join(' · ')}</span></p>
+            <label><input type="checkbox" checked={reported} onChange={event => setReported(event.target.checked)} /> Già assunta secondo il paziente, inizio non noto</label>
             <label className={styles.field}><span>Posologia (obbligatoria)</span>
                 <input type="text" value={dosage} required aria-required="true" onChange={event => setDosage(event.target.value)} /></label>
             <div className={styles.finderActions}>
-                <button type="button" className="mf-button-text" onClick={() => setDrug(null)}>Cambia scelta</button>
+                <button type="button" className="mf-button-text" onClick={() => { setReported(false); setDrug(null); }}>Cambia scelta</button>
                 <button type="button" className="mf-button-secondary" onClick={() => {
                     if (!meta) { setError('Catalogo dei farmaci non verificato: la terapia non può entrare nella bozza.'); return; }
                     if (!dosage.trim()) { setError('Scrivi la posologia.'); return; }
-                    onAccept({ ...base, kind: 'therapy', label: drug.activePrinciple || drug.name, aic: drug.aic, drugName: drug.name,
+                    onAccept({ ...base, kind: 'therapy', reported, label: drug.activePrinciple || drug.name, aic: drug.aic, drugName: drug.name,
                         ...(drug.atc ? { atc: drug.atc } : {}), ...(drug.packaging ? { packaging: drug.packaging } : {}),
                         catalogVersion: meta.version, catalogSha256: meta.sha256, dosage: dosage.trim() });
                 }}>Aggiungi alla bozza</button>

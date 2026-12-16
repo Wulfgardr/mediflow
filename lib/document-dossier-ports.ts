@@ -189,9 +189,9 @@ export function createDossierPorts(): DossierPorts {
             const record = (rows as unknown as Array<Record<string, unknown>>).find((row) => row.id === id);
             return record && record.patientId === patientId ? record : undefined;
         },
-        async confirmTherapy({ patientId, drugName, activePrinciple, dosage, startDate, endDate, status }, signal) {
+        async confirmTherapy({ patientId, drugName, activePrinciple, dosage, startDate, endDate, status, reportedOn, reportSource }, signal) {
             const response = await fetch('/api/therapies', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ dossierReview: true, patientId, drugName, activePrinciple, dosage, startDate, endDate, status }) });
+                body: JSON.stringify({ dossierReview: true, patientId, drugName, activePrinciple, dosage, startDate, endDate, status, reportedOn, reportSource }) });
             if (!response.ok) throw new DossierWriteRejected(response.status);
             return (await response.json()).id;
         },

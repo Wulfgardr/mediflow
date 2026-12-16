@@ -286,6 +286,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     var editTherapyStatusOptions: [PairedTherapyStatus] {
         editTherapySavedStatus?.allowedTargets ?? PairedTherapyStatus.allCases
     }
+    @Published var editTherapyHasStart = true
     @Published var editTherapyStartDate = Date()
     @Published var editTherapyHasEndDate = false
     @Published var editTherapyEndDate = Date()
@@ -3146,7 +3147,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapySavedEndDate = therapy.endDate
         editTherapySavedStatus = PairedTherapyStatus(rawValue: therapy.status)
         editTherapyStatus = editTherapySavedStatus ?? .active
-        editTherapyStartDate = therapy.startDate
+        editTherapyHasStart = therapy.startDate != nil
+        editTherapyStartDate = therapy.startDate ?? Date()
         editTherapyHasEndDate = therapy.endDate != nil
         editTherapyEndDate = therapy.endDate ?? Date()
         editTherapyDiagnosisCode = therapy.diagnosisCode ?? ""
@@ -3206,7 +3208,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     diagnosisName: diagnosisName,
                     dosage: dosage,
                     status: self.editTherapyStatus.rawValue,
-                    startDate: self.editTherapyStartDate,
+                    startDate: self.editTherapyHasStart ? self.editTherapyStartDate : nil,
                     endDate: self.editTherapyHasEndDate ? self.editTherapyEndDate : nil,
                     shouldEncodeEndDate: true,
                     motivation: try self.sealEditedField(motivation, .motivation, lockedIn: locked)
