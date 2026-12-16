@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { isValidItalianTaxCode } from '../../../lib/patient-identity';
 import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, readPrivateRecord, writePrivateFile } from './credentials.ts';
 import { agentCommandFailure } from './commands.ts';
-import { registerAgentMandateTool } from './mcp.ts';
+import { registerAgentMandateTool, visitFailure, visitReply } from './mcp.ts';
 import {
     AgentVisitOpenedUnderPreviousMandate, agentOrigin, completeAgentPairing, depositPreparedAgentVisit, loadAgentVisitContext,
     requestAgentPairing, requestAgentVisitConfirmation, resumeAgentReference, resumeAgentVisit, retrieveAgentMandate,
@@ -95,13 +95,12 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
     };
     const run = async (action: () => Promise<Record<string, unknown>>) => {
         try {
-            const result = await action();
-            return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+            return visitReply(await action());
         } catch (error) {
             const result = error instanceof AmbulatorioError ? { error: error.message }
                 : error instanceof AgentVisitOpenedUnderPreviousMandate ? { error: 'VISITA_APERTA_COL_MANDATO_PRECEDENTE', visitId: error.visitId }
                     : agentCommandFailure(error);
-            return { isError: true as const, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+            return visitFailure(result);
         }
     };
 

@@ -9,6 +9,10 @@ const steps = {
     pending: ['approve_pairing', 'In Impostazioni → Assistenti collegati confronta il codice nelle richieste di abbinamento. Approva solo la richiesta della tua app.'],
     registered: ['retrieve_mandate', 'Sblocca MediFlow e ritira il mandato per questa sessione.'],
     approved: ['prepare_visit', 'Controlla la visita e prepara le proposte da depositare.'],
+    identity_pending: ['confirm_identity', 'Controlla il codice fiscale della persona prima di procedere con la visita.'],
+    sources: ['review_sources', 'Verifica i documenti e le fonti della visita prima di preparare il dossier.'],
+    corrected: ['review_draft', 'Correzione salvata. Rivedi il testo e prepara di nuovo il dossier.'],
+    verified: ['deposit_visit', 'Dossier verificato. Controlla la visita prima del deposito in MediFlow.'],
     awaiting_web_consent: ['authorize_preview', 'Incolla il codice nella scheda da Azioni, Collega questa chat. Controlla l’anteprima prima di autorizzare.'],
     refined: ['review_draft', 'Controlla la bozza prima di depositarla.'],
     deposited: ['review_in_mediflow', 'Apri Da decidere in MediFlow. La visita attende la tua conferma.'],
@@ -30,4 +34,12 @@ export type WorkflowChannel = 'headless' | 'desktop_chat' | 'visit_agent';
 export function workflow(channel: WorkflowChannel, state: WorkflowStep) {
     const [next, hint] = steps[state];
     return { _meta: { 'mediflow/workflow': { version: 1, channel, state, next, hint } } };
+}
+
+export function workflowText(channel: WorkflowChannel, state: WorkflowStep, text: string) {
+    const meta = workflow(channel, state);
+    return { ...meta, content: [
+        { type: 'text' as const, text },
+        { type: 'text' as const, text: meta._meta['mediflow/workflow'].hint },
+    ] };
 }
