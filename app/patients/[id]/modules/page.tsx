@@ -10,7 +10,7 @@ import { projectFollowupReadState } from '@/lib/followup-read-state';
 import { ViewState } from '@/components/ui/view-state';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useRuntimeTwinDesign, useRuntimeTwinFolder } from '@/components/runtime-twin-design';
+import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -128,15 +128,16 @@ function FolderTray({ children, kind }: { children: ReactNode; kind: 'diario' | 
 
 export default function PatientDetailPage() {
     const { id } = useParams<{ id: string }>();
-    const writing = useSearchParams().get('voce') === 'nuova';
-    return <PatientDetail key={id} id={id} writing={writing} />;
+    const entryParam = useSearchParams().get('voce');
+    return <PatientDetail key={id} id={id} entryParam={entryParam} />;
 }
 
-function PatientDetail({ id, writing: requested }: { id: string; writing: boolean }) {
-    const { proposal } = useRuntimeTwinDesign();
-    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id, proposal);
+function PatientDetail({ id, entryParam }: { id: string; entryParam: string | null }) {
+    const requested = entryParam === 'nuova';
+    const entryId = requested ? null : entryParam;
+    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id);
     const [surfaceOpening, setSurfaceOpening] = useState<EntrySurfaceOpening | null>(null);
-    const writing = requested || draftOnOpen || surfaceOpening !== null;
+    const writing = requested || (draftOnOpen && !entryId) || surfaceOpening !== null;
     const savedDraft = useEntryDraftMarker(id);
     const [fullDiary, setFullDiary] = useState(false);
     const diaryControl = useRef<HTMLButtonElement>(null);
@@ -152,7 +153,12 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         setFullDiary(false);
         requestAnimationFrame(() => composerFocus.current?.resume());
     };
-    const [openSource, setOpenSource] = useState<SheetSource | null>(null);
+    const [previousEntryId, setPreviousEntryId] = useState(entryId);
+    const [openSource, setOpenSource] = useState<SheetSource | null>(() => entryId ? { kind: 'entry', id: entryId } : null);
+    if (previousEntryId !== entryId) {
+        setPreviousEntryId(entryId);
+        setOpenSource(entryId ? { kind: 'entry', id: entryId } : null);
+    }
     const sourceTrigger = useRef<HTMLElement | null>(null);
     const sourceSelection = {
         source: openSource,
@@ -199,6 +205,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         [id], undefined, ['entries'],
     );
     const entries = diarySnapshot?.entries;
+    const loadingSource = openSource?.kind === 'entry' && !entriesError && (entriesLoading || entries === undefined);
     const [visitReference, setVisitReference] = useState<ReturnType<typeof projectVisitReference>>();
     if (!visitReference && diarySnapshot && !entriesLoading && !entriesError) {
         setVisitReference(projectVisitReference(id, diarySnapshot.entries, diarySnapshot.readAt));
@@ -275,7 +282,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const prestazioniCount = servicePrescriptions?.length;
     const protesicaCount = prostheticPrescriptions?.length;
     const territorialPacks = useTerritorialPacks();
-    const sissHandoffCount = useLiveQuery(() => db.sissHandoffs.query({ patientId: id }).count(), [id], undefined, ['siss_handoff_events']);
+    const sissHandoffCount = useLiveQuery(
+        () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
+        [id, territorialPacks.lombardy], undefined, ['siss_handoff_events'],
+    );
     const { data: documentSynthesisKillSwitch, loading: documentSynthesisKillSwitchLoading } = useLiveQueryState(
         () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
         [], undefined, ['settings'],
@@ -728,18 +738,19 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 </>
             )}
         >
-            {proposal && savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
+            {savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
             <div className={workspaceStyles.clinicalStack}>
+                {writing && loadingSource ? <p role="status">Caricamento della voce…</p> : null}
                 <EntrySurface writing={writing} hasDraft={savedDraft} opening={surfaceOpening} onOpen={setSurfaceOpening} focusRef={composerFocus}
-                    sources={sourceSelection} entries={entriesError ? undefined : entries}
+                    sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
                 <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
-                            {!proposal ? <p className={workspaceStyles.sectionLabel}>Attenzione</p> : null}
+
                             <span className={`${surface.islandIcon} ${disclosure.folderOnly}`} aria-hidden="true"><Activity size={16} /></span>
-                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{proposal ? 'Da rivedere' : 'Cosa fare adesso'}</h2>
+                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{'Da rivedere'}</h2>
                             <span className={disclosure.folderOnly}>
                                 {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi')}
                             </span>
@@ -818,7 +829,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     }} />}
                     writing={writing}
                     diaryTools={writing ? { full: fullDiary, control: diaryControl, show: showFullDiary, resume: returnFromDiary } : undefined}
-                    sources={<PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
+                    sources={loadingSource ? <p role="status">Caricamento della voce…</p> : <PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
                         onRefresh={refreshAttachments} archiveLink />}
                     activity={<PatientSheetActivity patientId={id} reference={visitReference} now={comparisonReadAt}
                         entries={entriesError ? undefined : entries} therapies={therapiesError ? undefined : therapies}

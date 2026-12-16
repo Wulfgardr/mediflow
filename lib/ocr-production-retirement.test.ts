@@ -30,7 +30,7 @@ test('system diagnostics do not expose a runnable OCR health check', () => {
 });
 
 test('current review surfaces do not advertise an available OCR workflow', () => {
-    const reviewArea = source('../components/kree8/areas/revisione-area.tsx');
+    const reviewArea = source('../components/kree8/areas/live-document-review-area.tsx');
     const nativeDocuments = source('../native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/PairedPatientDocumentsSection.swift');
     const reviewQueue = source('./domain/documents/patient-review-queue-summary.ts');
 

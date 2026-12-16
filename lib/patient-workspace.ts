@@ -13,7 +13,6 @@ import type {
   Therapy,
 } from '@/lib/db';
 import type {
-  AgendaFilter,
   AgendaFilterCategory,
   LegacySemanticSignalAlias,
   SemanticSignal,
@@ -73,6 +72,11 @@ export type Kree8AgendaRow = {
      appointment quietly missing from a clinical agenda is not a rendering
      detail. */
   id: string;
+  patientId?: string;
+  patientHref?: string | undefined;
+  checkupVersion?: number | undefined;
+  dateLabel?: string | undefined;
+  rawDate?: string;
   time: string;
   title: string;
   sub: string;
@@ -84,6 +88,7 @@ export type Kree8AgendaRow = {
 export type Kree8CheckupSource = {
   id: string;
   patientId: string;
+  version?: number;
   date: string | Date;
   title: string;
   notes?: string | null;
@@ -124,62 +129,54 @@ export function isSameCalendarDay(left: Date, right: Date): boolean {
     && left.getDate() === right.getDate();
 }
 
-export function classifyCheckupPill(checkup: Kree8CheckupSource): Pick<Kree8AgendaRow, 'pill' | 'pillLabel'> {
-  const status = checkup.status;
-  const date = new Date(checkup.date);
-  const now = new Date();
+const shortDate = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
+const agendaPills = {
+  overdue: { pill: 'critical', pillLabel: 'Scaduto' },
+  today: { pill: 'neutral', pillLabel: 'Oggi' },
+  upcoming: { pill: 'neutral', pillLabel: 'Prossimi' },
+} as const;
 
-  if (status === 'completed') return { pill: 'success', pillLabel: 'Completato' };
-  if (status === 'cancelled') return { pill: 'neutral', pillLabel: 'Annullato' };
-  if (date < now && !isSameCalendarDay(date, now)) {
-    return { pill: 'warning', pillLabel: 'Scaduto' };
-  }
-  if (isSameCalendarDay(date, now)) {
-    return { pill: 'neutral', pillLabel: 'Oggi' };
-  }
-  return { pill: 'neutral', pillLabel: 'Pianificato' };
+function category(date: Date, start: Date): AgendaFilterCategory {
+  return date < start ? 'overdue' : isSameCalendarDay(date, start) ? 'today' : 'upcoming';
 }
 
-export function mapCheckupsForKree8(
-  checkups: Kree8CheckupSource[],
-  patients: Kree8Patient[],
-  filter: AgendaFilter = 'all',
-  midnight = new Date().setHours(0, 0, 0, 0),
-) {
+export function classifyCheckupPill(checkup: Kree8CheckupSource, midnight = new Date().setHours(0, 0, 0, 0)): Pick<Kree8AgendaRow, 'pill' | 'pillLabel'> {
+  if (checkup.status === 'completed') return { pill: 'success', pillLabel: 'Completato' };
+  if (checkup.status === 'cancelled') return { pill: 'neutral', pillLabel: 'Annullato' };
+  return agendaPills[category(new Date(checkup.date), new Date(midnight))];
+}
+
+export function mapCheckupsForKree8(checkups: Kree8CheckupSource[], patients: Kree8Patient[], midnight = new Date().setHours(0, 0, 0, 0)) {
   const start = new Date(midnight);
+  const byId = new Map(patients.map(patient => [patient.id, patient]));
+  const rows: Kree8AgendaRow[] = [];
   let todayCount = 0;
-  let plannedCount = 0;
-  const upcoming: { checkup: Kree8CheckupSource; time: number; filterCategory: AgendaFilterCategory }[] = [];
   for (const checkup of checkups) {
     if (checkup.status === 'cancelled' || checkup.status === 'completed') continue;
     const date = new Date(checkup.date);
-    const time = date.getTime();
-    if (!Number.isFinite(time) || time < start.getTime()) continue;
-    plannedCount++;
-    const today = isSameCalendarDay(date, start);
-    if (today) todayCount++;
-    const filterCategory = today ? 'urgent' : 'manual';
-    if (filter !== 'all' && filter !== filterCategory) continue;
-    const last = upcoming[5];
-    if (last && time >= last.time) continue;
-    const index = upcoming.findIndex(item => item.time > time);
-    upcoming.splice(index < 0 ? upcoming.length : index, 0, { checkup, time, filterCategory });
-    if (upcoming.length > 6) upcoming.pop();
-  }
-  const rows = upcoming.map(({ checkup, filterCategory }): Kree8AgendaRow => {
-    const patient = patients.find(item => item.id === checkup.patientId);
-    return {
-      id: checkup.id,
-      time: formatCheckupTime(checkup.date),
+    if (!Number.isFinite(date.getTime())) continue;
+    const filterCategory = category(date, start);
+    if (filterCategory === 'today') todayCount++;
+    const patient = byId.get(checkup.patientId);
+    rows.push({
+      id: checkup.id, patientId: checkup.patientId, checkupVersion: checkup.version,
+      patientHref: patient ? `/patients/${encodeURIComponent(patient.id)}/modules#follow-up` : undefined,
+      rawDate: date.toISOString(),
+      dateLabel: filterCategory === 'today' ? undefined : shortDate.format(date),
+      time: checkupTime.format(date),
       title: checkup.title || 'Appuntamento clinico',
-      sub: patient
-        ? `${patient.name} · ${patient.code}`
-        : 'Paziente non presente nell’elenco pazienti',
-      ...classifyCheckupPill(checkup),
-      filterCategory,
-    };
-  });
-  return { rows, todayCount, plannedCount };
+      sub: patient ? `${patient.name} · ${patient.code}` : 'Paziente non presente nell’elenco pazienti',
+      ...agendaPills[filterCategory], filterCategory,
+    });
+  }
+  rows.sort((a, b) => a.rawDate!.localeCompare(b.rawDate!));
+  return { rows, todayCount, plannedCount: rows.length };
+}
+
+export function matchesOpenCheckup(row: Kree8AgendaRow, current: Checkup): boolean {
+  return current.id === row.id && current.patientId === row.patientId && current.status === 'pending'
+    && current.date.toISOString() === row.rawDate && (current.title || 'Appuntamento clinico') === row.title
+    && !!current.version && (row.checkupVersion === undefined || current.version === row.checkupVersion);
 }
 
 const workspaceDate = new Intl.DateTimeFormat('it-IT', {

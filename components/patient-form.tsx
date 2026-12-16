@@ -24,6 +24,7 @@ interface PatientFormProps {
     isEditMode?: boolean;
     disabled?: boolean;
     thresholdStart?: ReactNode;
+    prioritizeBirthOrder?: boolean;
 }
 
 type DiagnosisSystem = 'ICD-9' | 'ICD-10' | 'ICD-11';
@@ -190,7 +191,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     </section>;
 }
 
-export default function PatientForm({ defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart }: PatientFormProps) {
+export default function PatientForm({ defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
     const submittingRef = useRef(false);
@@ -212,8 +213,56 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
     const identifierType = watchedIdentifierType ?? 'cf';
     const birthPrecision = watchedPrecision ?? 'unknown';
 
+    const identifierFields = <>
+        <div className="min-w-0">
+            <label className={FORM_LABEL_CLASS} htmlFor="patient-identifierType">Identificativo</label>
+            <select id="patient-identifierType" {...register('identifierType', { onChange: event => {
+                if (event.target.value === 'none') setValue('taxCode', '', { shouldDirty: true });
+            } })} className={FORM_INPUT_CLASS}>
+                {IDENTIFIER_TYPES.map(type => <option key={type} value={type}>{IDENTIFIER_LABELS[type]}</option>)}
+            </select>
+        </div>
+        <div className="min-w-0">
+            {identifierType !== 'none' && <>
+                <label className={FORM_LABEL_CLASS} htmlFor="patient-taxCode">{IDENTIFIER_LABELS[identifierType]}</label>
+                <input id="patient-taxCode" aria-invalid={!!errors.taxCode} {...register('taxCode')} className={FORM_INPUT_CLASS} maxLength={['cf', 'stp', 'eni'].includes(identifierType) ? 16 : 128} />
+            </>}
+            {errors.taxCode && <p className="mf-field-error" role="alert">{errors.taxCode.message}</p>}
+        </div>
+    </>;
+
+    const birthFields = (
+        <div className={`min-w-0 ${styles.spanAll}`}>
+            {birthPrecision !== 'estimated' ? <label className={FORM_LABEL_CLASS} htmlFor="patient-birthDate">Data di nascita</label>
+                : <label className={FORM_LABEL_CLASS} htmlFor="patient-birthYear">Anno di nascita stimato</label>}
+            <div className={styles.birthRow}>
+                <label className={styles.choice}>
+                    <input type="checkbox" checked={birthPrecision === 'estimated'} onChange={event => {
+                        if (event.target.checked) requestAnimationFrame(() => document.getElementById('patient-birthYear')?.focus());
+                        setValue('birthDate', '', { shouldDirty: true });
+                        setValue('birthYear', null, { shouldDirty: true });
+                        setValue('birthDatePrecision', event.target.checked ? 'estimated' : 'unknown', { shouldDirty: true });
+                    }} />
+                    Conosco solo l’anno
+                </label>
+                {birthPrecision !== 'estimated'
+                    ? <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
+                        setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
+                    } })} className={FORM_INPUT_CLASS} />
+                    : <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />}
+                <PatientBirthAgeHint control={control} />
+            </div>
+            {errors.birthDate && <p className="mf-field-error" role="alert">{errors.birthDate.message}</p>}
+            {errors.birthYear && <p className="mf-field-error" role="alert">{errors.birthYear.message}</p>}
+        </div>
+    );
+
     return (
-        <form onSubmit={handleSubmit(submitOnce)} className={styles.patientForm}>
+        <form onKeyDown={event => {
+            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.requestSubmit();
+        }} onSubmit={handleSubmit(submitOnce)} className={styles.patientForm}>
             <fieldset disabled={disabled || submitting} className={styles.patientFields}>
             <section aria-labelledby="patient-section-identity" className={styles.patientSection}>
                 <SectionHeading id="patient-section-identity" title="Anagrafica" />
@@ -242,43 +291,7 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
                         />
                         {errors.lastName && <p id="patient-lastName-error" className="mf-field-error" role="alert">{errors.lastName.message}</p>}
                     </div>
-                    <div className="min-w-0">
-                        <label className={FORM_LABEL_CLASS} htmlFor="patient-identifierType">Identificativo</label>
-                        <select id="patient-identifierType" {...register('identifierType', { onChange: event => {
-                            if (event.target.value === 'none') setValue('taxCode', '', { shouldDirty: true });
-                        } })} className={FORM_INPUT_CLASS}>
-                            {IDENTIFIER_TYPES.map(type => <option key={type} value={type}>{IDENTIFIER_LABELS[type]}</option>)}
-                        </select>
-                    </div>
-                    <div className="min-w-0">
-                        {identifierType !== 'none' && <>
-                            <label className={FORM_LABEL_CLASS} htmlFor="patient-taxCode">{IDENTIFIER_LABELS[identifierType]}</label>
-                            <input id="patient-taxCode" aria-invalid={!!errors.taxCode} {...register('taxCode')} className={FORM_INPUT_CLASS} maxLength={['cf', 'stp', 'eni'].includes(identifierType) ? 16 : 128} />
-                        </>}
-                        {errors.taxCode && <p className="mf-field-error" role="alert">{errors.taxCode.message}</p>}
-                    </div>
-                    <div className={`min-w-0 ${styles.spanAll}`}>
-                        {birthPrecision !== 'estimated' ? <label className={FORM_LABEL_CLASS} htmlFor="patient-birthDate">Data di nascita</label>
-                            : <label className={FORM_LABEL_CLASS} htmlFor="patient-birthYear">Anno di nascita stimato</label>}
-                        <div className={styles.birthRow}>
-                            {birthPrecision !== 'estimated'
-                                ? <input type="date" id="patient-birthDate" {...register('birthDate', { onChange: event => {
-                                    setValue('birthDatePrecision', event.target.value ? 'exact' : 'unknown', { shouldDirty: true });
-                                } })} className={FORM_INPUT_CLASS} />
-                                : <input type="number" id="patient-birthYear" inputMode="numeric" {...register('birthYear', { setValueAs: value => value === '' || value === null ? null : Number(value) })} className={FORM_INPUT_CLASS} />}
-                            <label className={styles.choice}>
-                                <input type="checkbox" checked={birthPrecision === 'estimated'} onChange={event => {
-                                    setValue('birthDate', '', { shouldDirty: true });
-                                    setValue('birthYear', null, { shouldDirty: true });
-                                    setValue('birthDatePrecision', event.target.checked ? 'estimated' : 'unknown', { shouldDirty: true });
-                                }} />
-                                Conosco solo l’anno
-                            </label>
-                            <PatientBirthAgeHint control={control} />
-                        </div>
-                        {errors.birthDate && <p className="mf-field-error" role="alert">{errors.birthDate.message}</p>}
-                        {errors.birthYear && <p className="mf-field-error" role="alert">{errors.birthYear.message}</p>}
-                    </div>
+                    {prioritizeBirthOrder ? <>{birthFields}{identifierFields}</> : <>{identifierFields}{birthFields}</>}
                 </div>
             </section>
 
@@ -359,7 +372,8 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
                     {thresholdStart}
                     <p className="type-meta">{disabled ? 'Compilazione sospesa: verifica l’esito prima di continuare.' : <><Required /> campi obbligatori</>}</p>
                 </div>
-                <button type="submit" disabled={disabled || submitting} className="mf-button-primary">
+                <button type="submit" disabled={disabled || submitting} className="mf-button-primary"
+                    data-tooltip="Salva e apri la scheda paziente" data-tooltip-shortcut="⌘↵">
                     {submitting ? 'Salvataggio in corso…' : (isEditMode ? 'Aggiorna scheda' : 'Crea scheda')}
                 </button>
             </div>

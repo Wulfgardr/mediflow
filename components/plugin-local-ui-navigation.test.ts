@@ -41,6 +41,7 @@ function fixture(pluginRuntime = true) {
   const privacyModule: any = { exports: {}, require(name: string) {
     if (name === '@/components/privacy-provider') return { usePrivacy: () => ({ isPrivacyMode: privacy }) };
     if (name === '@/lib/utils') return { cn: (...items: unknown[]) => items.filter(Boolean).join(' ') };
+    if (name === '@/lib/ui/tooltip') return { tooltipProps: (text: string, shortcut?: string) => ({ 'data-tooltip': text, ...(shortcut ? { 'data-tooltip-shortcut': shortcut } : {}) }) };
     return common(name);
   } };
   vm.runInNewContext(compile('./privacy-blur.tsx'), privacyModule, { timeout: 2_000 });
