@@ -39,7 +39,7 @@ export function buildAgentPatientContextPayload(input: {
         }));
 
     const therapies = input.therapies
-        .filter(item => !item.deletedAt && Boolean(item.drugName?.trim()) && Boolean(item.dosage?.trim()))
+        .filter(item => item.status !== 'unverified' && !item.deletedAt && Boolean(item.drugName?.trim()) && Boolean(item.dosage?.trim()))
         .slice()
         .sort((left, right) => {
             if (left.status === 'active' && right.status !== 'active') return -1;

@@ -1,9 +1,10 @@
-export type TherapyStatus = 'active' | 'suspended' | 'completed';
+export type TherapyStatus = 'active' | 'unverified' | 'suspended' | 'completed';
 export type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 
 const THERAPY_STATUS_MAP: Record<string, TherapyStatus> = {
     active: 'active',
     suspended: 'suspended',
+    unverified: 'unverified',
     paused: 'suspended',
     completed: 'completed',
     stopped: 'completed',
@@ -48,30 +49,12 @@ export function therapyStatusFilterValues(value: string): string[] {
     const normalized = parseTherapyStatus(value);
     if (!normalized) return [value.trim()];
 
-    switch (normalized) {
-        case 'active':
-            return ['active'];
-        case 'suspended':
-            return ['suspended', 'paused'];
-        case 'completed':
-            return ['completed', 'stopped', 'interrupted'];
-        default:
-            return [value.trim()];
-    }
+    return Object.keys(THERAPY_STATUS_MAP).filter(key => THERAPY_STATUS_MAP[key] === normalized);
 }
 
 export function checkupStatusFilterValues(value: string): string[] {
     const normalized = parseCheckupStatus(value);
     if (!normalized) return [value.trim()];
 
-    switch (normalized) {
-        case 'pending':
-            return ['pending'];
-        case 'completed':
-            return ['completed', 'done'];
-        case 'cancelled':
-            return ['cancelled', 'canceled'];
-        default:
-            return [value.trim()];
-    }
+    return Object.keys(CHECKUP_STATUS_MAP).filter(key => CHECKUP_STATUS_MAP[key] === normalized);
 }
