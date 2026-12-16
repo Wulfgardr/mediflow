@@ -60,7 +60,7 @@ test('a patient read completing during navigation cannot restore the previous ar
     await navigation.getByRole('link', { name: 'Pazienti', exact: true }).click();
     await navigationReceived.promise;
     releasePatients.release();
-    await expect(page.getByText(/(?:scheda pronta|schede pronte) nell’archivio locale\.$/u)).toBeVisible();
+    await expect(page.getByText(/(?:paziente|pazienti) in carico/u)).toBeVisible();
     releaseNavigation.release();
     delayNavigation = false;
     await expect(page.getByRole('heading', { name: /^Pazienti$/u, level: 1 })).toBeVisible();

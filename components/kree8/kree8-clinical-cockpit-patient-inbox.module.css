@@ -220,7 +220,7 @@ button.directoryAction {
 
 .patientTodo { display: flex; align-items: baseline; gap: 4px; min-width: 0; font: var(--type-meta); }
 .patientTodo > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.todoEmpty { color: var(--record-hint); }
+.todoEmpty { color: var(--lume-ink-muted); }
 .todoDetail { flex: none; color: var(--lume-ink-muted); white-space: nowrap; }
 
 .caseLens {
