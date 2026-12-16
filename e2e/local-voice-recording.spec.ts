@@ -262,6 +262,14 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
     await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(create.getByRole('link', { name: 'Apri la scheda' })).toBeVisible();
+    const patientRef = await create.getByRole('link', { name: 'Apri la scheda' }).getAttribute('href');
+    const patientId = new URL(patientRef!, page.url()).pathname.split('/')[2]!;
+    const attachments = () => page.evaluate(async (id) => {
+        const reply = await fetch('/api/attachments?metadata=true&patientId=' + encodeURIComponent(id), { cache: 'no-store' });
+        if (!reply.ok) throw new Error('Lettura allegati non riuscita.');
+        return (await reply.json() as { patientId: string }[]).filter(row => row.patientId === id).length;
+    }, patientId);
+    expect(await attachments()).toBe(1);
     await expect(page.getByText('Salva 1 originale nella scheda')).toHaveCount(0);
     await capture(info, page, '8-scheda-creata.png');
     const staged: string[] = [];
@@ -273,12 +281,27 @@ test('da «Nuova scheda»: registro una prima visita, l’anagrafica detta è pr
     await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(3, 16_000, 1));
     await recorder.getByLabel('Data della visita', { exact: true }).fill('2025-03-04');
     await recorder.getByTestId('local-voice-take').click();
-    await expect(group.getByLabel('Scheda di destinazione')).toBeVisible({ timeout: 30_000 });
-    await expect(group.getByLabel('Scheda di destinazione')).not.toHaveValue('');
+    await expect(group.getByTestId('dossier-patient-match')).toBeVisible({ timeout: 30_000 });
+    await expect(group.getByTestId('dossier-patient-match')).toContainText('Scheda di destinazione');
+    await expect(group.getByTestId('dossier-patient-match')).toContainText(taxCode);
     await expect(group.getByTestId('patient-document-create')).toHaveCount(0);
     await expect(group.getByTestId('dossier-source')).toContainText(taxCode);
     expect(staged).toEqual([]);
+    await expect(group.getByRole('button', { name: 'Crea nuova scheda' })).toHaveCount(0);
+    await expect(group.getByRole('table')).toHaveCount(0);
+    await expect(group.getByTestId('dossier-patient-match')).toContainText('Zsample Xone');
+    const attach = group.getByRole('button', { name: 'Allega la trascrizione alla scheda' });
+    await expect(attach).toBeDisabled();
     await capture(info, page, '9-paziente-gia-presente.png');
+    expect(await attachments()).toBe(1);
+    await group.getByRole('checkbox', { name: /trascrizione appartiene/u }).check();
+    await attach.click();
+    await expect(group.getByTestId('dossier-acquire-outcome')).toContainText('Trascrizione allegata', { timeout: 30_000 });
+    await expect(group.getByRole('link', { name: 'Apri la scheda' })).toHaveAttribute('href', patientRef!);
+    await expect(attach).toHaveCount(0);
+    expect(await attachments()).toBe(2);
+    expect(staged).toEqual([]);
+    await capture(info, page, '10-prima-visita-allegata.png');
 });
 
 test('servizio assente o modello mancante: la pagina lo dice e non offre di registrare', async ({ page }, info) => {

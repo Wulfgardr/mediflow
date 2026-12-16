@@ -479,14 +479,13 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         ? dossierFolderDeletionAdvice(dossierFolderSettlement(groups, outcomes, folderUnread)) : null;
     const fsePatient = patients.find((patient) => patient.id === initialPatientId) ?? null;
     const first = newPatient?.source === 'voice' && groups.length === 1 && !backupProposed ? groups[0] : null;
-    if (first && creating && first.key === creating.groupKey && first.sources.length === 1) {
+    if (first && first.sources.length === 1 && first.sources[0].file.origin === 'visit-transcript') {
         const source = first.sources[0];
         const identity = evaluateDraftGroupIdentity(first, patients, null);
-        if (!identity.blocking && !identity.candidatePatientIds.length && source?.key === creating.sourceKey
-            && source.file.origin === 'visit-transcript' && dossierCreationCandidates(first).includes(source)) {
+        if (!identity.blocking && !identity.candidatePatientIds.length && first.key === creating?.groupKey
+            && source.key === creating.sourceKey && dossierCreationCandidates(first).includes(source)) {
             return <div className={styles.embeddedPanel} data-testid="dossier-import">
-                <article className={styles.section} data-testid="dossier-group" data-group={first.key} data-identity={identity.status}>
-                    <p className="mf-field-helper" data-testid="dossier-source">Prima visita · {source.fileName}</p>
+                <article data-testid="dossier-group" data-group={first.key} data-identity={identity.status}>
                     <ReviewDossierSource group={first} source={source} onCancel={clearSelection} firstVisit />
                 </article>
             </div>;
@@ -542,7 +541,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
                 {groups.length ? (
                     <section className={styles.section} aria-labelledby={`${ids}-groups`}>
-                        <h2 id={`${ids}-groups`}>{newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
+                        <h2 id={`${ids}-groups`}>{first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
                         {backupProposed ? <DossierBackupProposal patients={dossierWritablePatientCount(groups)} disabled={Boolean(busy)} onChoice={setBackupChoice} />
                             : backupChoice.kind === 'made' ? <p role="status" data-testid="dossier-backup-made">Backup creato: {backupChoice.fileName}.</p> : null}
                         {!backupProposed && !creating && <DossierBatchPatients key={batchSelection} proposals={batchProposals}
@@ -563,13 +562,18 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             const fresh = effectiveGroup.sources.filter((source) => source.status === 'ready').length;
                             const knownCount = effectiveGroup.sources.filter((source) => source.status === 'already_imported' || source.status === 'duplicate_in_selection').length;
                             const match = identity.status === 'matched' ? patients.find((patient) => patient.id === linked) : undefined;
+                            const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size && effectiveGroup.sources.length === 1
+                                && !effectiveGroup.sources[0].admission && !effectiveGroup.sources[0].unverifiedIdentity ? effectiveGroup.sources[0] : null;
+                            const result = transcript && outcomes[transcript.key];
+                            const saved = result && 'verified' in result && result.verified;
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>
-                                    <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>
+                                    {transcript ? <p data-testid="dossier-source"><PrivacyBlur>{transcript.fileName} · Codice fiscale letto {identity.documentPatientCodes.join(', ')}</PrivacyBlur></p>
+                                        : <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>}
                                     {knownCount ? <p className={styles.notice} role="alert" data-testid="dossier-known"><strong>ATTENZIONE: stai importando documenti già noti.</strong> {fresh
                                         ? `${formatCountLabel(knownCount, 'già presente (saltato automaticamente)', 'già presenti (saltati automaticamente)')} · ${formatCountLabel(fresh, 'nuovo selezionato', 'nuovi selezionati')} per l’importazione.`
                                         : formatCountLabel(knownCount, 'Il documento è già presente in cartella: nulla da importare.', 'Tutti i {count} documenti sono già presenti in cartella: nulla da importare.', { template: true })}</p> : null}
-                                    <table className={styles.table} role="table">
+                                    {transcript && !(result?.status === 'skipped' && result.admission) ? null : <table className={styles.table} role="table">
                                         <caption>Inventario: ogni file selezionato ha uno stato.</caption>
                                         <thead><tr><th scope="col">N.</th><th scope="col">File</th><th scope="col">Lettura</th><th scope="col">Esito</th></tr></thead>
                                         <tbody>{effectiveGroup.sources.map((source, index) => {
@@ -622,14 +626,14 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 </td>
                                             </tr>;
                                         })}</tbody>
-                                    </table>
+                                    </table>}
                                     {effectiveGroup.sources.some(source => !source.admission) ? <>
                                     <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
-                                        {identity.message}
+                                        {transcript ? 'Il codice fiscale coincide con una scheda esistente. Controlla anche il nome e la data di nascita.' : identity.message}
                                         {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
                                     </p>
-                                    {match ? <p role="status" data-testid="dossier-patient-match">Scheda già presente trovata: <PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
-                                    <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
+                                    {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
+                                    {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
                                         creating={dossierCreationSource(creating, group.key, backupProposed)}
                                         onStart={(sourceKey) => setCreating({ groupKey: group.key, sourceKey })}
                                         onCancel={() => setCreating(null)}
@@ -637,9 +641,15 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                             await refreshPatients();
                                             relink(group.key, patientId);
                                             setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
-                                        }} />
-                                    <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
-                                            onChange={(value) => { void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />
+                                        }} />}
+                                    {transcript ? null : <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
+                                            onChange={(value) => { void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
+                                    {result && <p role="status" data-testid="dossier-acquire-outcome">{saved
+                                        ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
+                                        : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
+                                    {transcript && (saved || knownCount > 0) ? <div className={styles.actions}>
+                                        <Link className="mf-button-primary" href={`/patients/${linked}`}>Apri la scheda</Link>
+                                    </div> : <>
                                     <label className={styles.consent}>
                                         <input type="checkbox" checked={confirmations[group.key] === true} disabled={!linked || identity.blocking || Boolean(busy)}
                                             onChange={(event) => {
@@ -647,13 +657,14 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 setLinks((current) => ({ ...current, [group.key]: linked }));
                                                 setConfirmations((current) => ({ ...current, [group.key]: checked }));
                                             }} />
-                                        <span>Ho controllato le fonti e confermo che appartengono alla scheda scelta.</span>
+                                        <span>{transcript ? 'Confermo che la trascrizione appartiene a questa persona.' : 'Ho controllato le fonti e confermo che appartengono alla scheda scelta.'}</span>
                                     </label>
                                     <div className={styles.actions}>
                                         <button type="button" className="mf-button-primary" disabled={!linked || identity.blocking || !confirmations[group.key] || !acquirable || Boolean(busy) || backupProposed}
-                                            onClick={() => { void acquire(effectiveGroup, linked); }}>{!knownCount ? `Salva ${formatCountLabel(acquirable, 'originale', 'originali')} nella scheda`
+                                            onClick={() => { void acquire(effectiveGroup, linked); }}>{transcript ? 'Allega la trascrizione alla scheda' : !knownCount ? `Salva ${formatCountLabel(acquirable, 'originale', 'originali')} nella scheda`
                                                 : fresh ? formatCountLabel(acquirable, 'Importa solo 1 nuovo documento', 'Importa solo i {count} nuovi documenti', { template: true }) : 'Nulla da importare'}</button>
                                     </div>
+                                    </>}
                                     </> : null}
                                 </article>
                             );
@@ -1072,7 +1083,7 @@ function ReviewDossierSource({ group, source, onCancel, onCreated }: {
         });
         return () => { live = false; };
     }, [source]);
-    return <div className={styles.section} data-testid="dossier-new-patient">
+    return <div className={onCreated ? styles.section : undefined} data-testid="dossier-new-patient">
         {file ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
             ...(onCreated ? { onCreated: ({ patientId }) => { void onCreated(patientId); } } : { returnToVoice: onCancel }),
         }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
