@@ -99,7 +99,7 @@
     background: var(--lume-surface-field);
     border-radius: var(--lume-radius-control);
 }
-.files label { display: grid; gap: 6px; min-width: 0; color: var(--lume-ink); font-size: 0.8125rem; font-weight: 500; }
+.files label { display: grid; gap: 6px; min-width: 0; color: var(--lume-ink); font-size: 0.8125rem; font-weight: 600; }
 .files select, .files input {
     min-height: 40px;
     max-width: 100%;
@@ -124,7 +124,7 @@
     border: 1px solid color-mix(in srgb, var(--lume-signal-warning) 46%, transparent);
     border-radius: var(--lume-radius-control);
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: 600;
     min-height: 34px;
     max-width: 100%;
     overflow-wrap: anywhere;

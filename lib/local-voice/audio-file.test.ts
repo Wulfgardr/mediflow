@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AudioFileError, pcmBlocks, validateRecording, VOICE_SAMPLE_RATE } from './audio-file.ts';
+import { AudioFileError, pcmBlocks, validateRecording, verifyRecordingEnd, VOICE_SAMPLE_RATE } from './audio-file.ts';
+
+test('il limite del servizio coincide con la fine del file solo a un’ora e con tutti i campioni', () => {
+    const hour = 3600 * VOICE_SAMPLE_RATE;
+    verifyRecordingEnd(hour, hour, true);
+    verifyRecordingEnd(hour - 1, hour - 1, false);
+    assert.throws(() => verifyRecordingEnd(hour, hour - 1, true), /file-incomplete/u);
+    assert.throws(() => verifyRecordingEnd(hour - 1, hour - 1, true), /file-incomplete/u);
+    assert.throws(() => verifyRecordingEnd(hour - 1, hour, false), /file-incomplete/u);
+});
 
 test('audio stereo in blocchi PCM mono limitati, con saturazione e pulizia anche dopo il primo blocco', () => {
     const size = VOICE_SAMPLE_RATE * 12;
