@@ -19,7 +19,7 @@ export function visitReply(result: Record<string, unknown>) {
     return { ...workflowText('visit_agent', state, JSON.stringify(result)), structuredContent: result };
 }
 
-export function visitFailure(failure: { error: string; visitId?: string; status?: number }) {
+export function visitFailure(failure: { error: string; visitId?: string | undefined; status?: number }) {
     const state = failure.error === 'CF_DA_CONFERMARE' ? 'identity_pending' : failure.visitId ? 'interrupted' : 'denied';
     return { isError: true as const, ...workflowText('visit_agent', state, JSON.stringify(failure)) };
 }

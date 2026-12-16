@@ -391,13 +391,18 @@ test('MCP stdio uses the same deposit contract and opens no clinical database, m
         saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
             origin: f.origin, token: 'mfa_' + 'Y'.repeat(43), expiresAt: Date.now() + 3600000 });
         const confirmation = await send('tools/call', { name: 'mediflow_apri_conferma_visita', arguments: { agentRef: f.principal.agentRef, visitId } });
-        const minimal = (confirmation.result as { structuredContent: { reference: string; status: string } }).structuredContent;
+        const { structuredContent: minimal, _meta, content } = confirmation.result as {
+            structuredContent: { reference: string; status: string };
+            _meta: { 'mediflow/workflow': { channel: string; state: string; next: string; hint: string } };
+            content: { type: string; text: string }[];
+        };
         assert.deepEqual(minimal, { reference: minimal.reference, status: 'waiting' });
-        const step = (confirmation.result as { _meta: Record<string, { channel: string; state: string; next: string }> })._meta['mediflow/workflow'];
+        const step = _meta['mediflow/workflow'];
         assert.equal(step.channel, 'visit_agent');
         assert.equal(step.state, 'waiting');
         assert.equal(step.next, 'wait_for_review');
-        assert.equal((confirmation.result as { content: { text: string }[] }).content[1]?.text, Reflect.get(step, 'hint'));
+        assert.deepEqual(content, [{ type: 'text', text: JSON.stringify(minimal) }, { type: 'text', text: step.hint }]);
+        assert.match(step.hint, /revisione/u);
         assert.ok(!JSON.stringify(step).includes(minimal.reference));
         assert.equal(f.pulls(), 2);
         saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,

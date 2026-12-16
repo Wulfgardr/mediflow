@@ -76,10 +76,11 @@
         "path": "components/patient-smart-import-fabric-preview-card.tsx",
         "requestBindingLiteral": "createSmartImportReviewBrowserController",
         "requiredLiterals": [
-          "Modello usato:",
+          "proposalModel(preview.receipt)",
+          "proposalData(preview.receipt.provider)",
           "Provenienza",
           "preview.receipt",
-          "preview.provenance"
+          "proposalSteps(preview.provenance.preprocessing)"
         ]
       }
     },
@@ -112,10 +113,11 @@
         "path": "components/document-synthesis-fabric-review-card.tsx",
         "requestBindingLiteral": "createDocumentSynthesisReviewBrowserController",
         "requiredLiterals": [
-          "Receipt",
+          "proposalModel(providerBindingReceipt)",
+          "proposalData(providerBindingReceipt.provider)",
           "Provenienza",
           "publication.receipt",
-          "publication.provenance"
+          "proposalSteps(publication.provenance.fabricProvenance.preprocessing)"
         ]
       }
     },
