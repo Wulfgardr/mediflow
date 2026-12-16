@@ -65,9 +65,12 @@ test('S/O/A/P conserva il testo intero, sposta i suggerimenti e non si ripete', 
 test('nel contesto locale i farmaci della scheda hanno precedenza e le unità restano distinte dai nomi', () => {
     const words = buildLocalVoiceVocabulary(['LORAZEPAM', 'Farmaco di prova', 'Lorazepam']);
     const sent = recognitionVocabulary(words);
-    assert.deepEqual(sent.slice(0, 2), ['LORAZEPAM', 'Farmaco di prova']);
+    assert.match(sent[0]!, /milligrammi o microgrammi/u);
+    assert.deepEqual(sent.slice(1, 3), ['LORAZEPAM', 'Farmaco di prova']);
     assert.equal(sent.at(-1), 'Dose in milligrammi o microgrammi.');
     assert.ok(sent.join(', ').length <= PROMPT_CHARACTERS);
+    assert.deepEqual(recognitionVocabulary(['A'.repeat(81), ...words]), sent);
+    assert.ok(recognitionVocabulary(Array(300).fill('X')).length <= 200);
     assert.ok(words.includes('Alprazolam'));
     assert.ok(words.every(term => !term.includes('grammi')));
     assert.deepEqual(drugSuggestions('Miligrammi e microgrami.', words), []);
@@ -77,7 +80,7 @@ test('punti da rivedere e inizio delle frasi restano riferiti al testo esatto an
     const text = 'Medico: Pressione 120 su 80.\nPaziente: Non prendo 75 mg, ma 75 μg. Nega allergie. Saturazione 97%.';
     const lines = [{ text: 'Pressione 120 su 80.', startMs: 0 }, { text: text.slice(text.indexOf('Non')), startMs: 4240 }];
     const cues = reviewCues(text, lines);
-    assert.deepEqual(cues.map(cue => cue.seconds), [0, 4.24]);
+    assert.deepEqual(cues.map(cue => cue.seconds), [0, 4.24, 4.24, 4.24, 4.24, 4.24]);
     const checks = reviewChecks(text);
     assert.deepEqual(checks.map(x => x.value), ['120 su 80', 'Non', '75 mg', '75 μg', 'Nega', '97%']);
     for (const { start, end, value } of checks) assert.equal(text.slice(start, end), value);
@@ -85,6 +88,31 @@ test('punti da rivedere e inizio delle frasi restano riferiti al testo esatto an
         ['mai', '1,25 mg', '2,5 miligrammi', '25 mcg', '10 µg', 'Nessuna']);
     const after = text.replace('120', 'centoventi');
     const moved = rebaseSuggestions(text, after, cues);
-    assert.equal(moved.length, 1);
+    assert.deepEqual(moved.map(cue => cue.original), ['Non', '75 mg', '75 μg', 'Nega', '97%']);
     for (const cue of moved) assert.equal(after.slice(cue.start, cue.end), cue.original);
+});
+
+test('un nome spezzato compare tra i suggerimenti solo se il vocabolario lo conferma per intero', () => {
+    const text = 'Detto rami, pril e poi metfor mina, altra riga rami\npril. Rami: pril. Rami o pril. 5 mg.';
+    const split = drugSuggestions(text, ['Ramipril', 'Metformina']);
+    assert.deepEqual(split.map(s => [s.original, s.replacement]), [['rami, pril', 'Ramipril'], ['metfor mina', 'Metformina']]);
+    assert.equal(applySuggestion(text, split, 0)?.text, text.replace('rami, pril', 'Ramipril'));
+    assert.deepEqual(drugSuggestions('rami, pri. rami? pril. rami. pril. esame. rami\npril', ['Ramipril']), []);
+    assert.deepEqual(drugSuggestions('rami, pril', []), []);
+});
+
+test('numeri e forme estese restano un singolo punto di controllo con la loro unità', () => {
+    assert.deepEqual(reviewChecks('5.000 grammi, 2,5 millilitri. Nega febbre, sospeso ieri. 0,5 g. 1 grammo.').map(s => s.value),
+        ['5.000 grammi', '2,5 millilitri', 'Nega', 'sospeso', '0,5 g', '1 grammo']);
+});
+
+test('solo i punti di controllo immutati conservano il tempo del parlato dopo aver corretto un nome', () => {
+    const text = 'Medico: Non prenda rami pril 5 mg.\nPaziente: 3 gocce.';
+    const lines = [{ text: 'Non prenda rami pril 5 mg.', startMs: 2310 }, { text: '3 gocce.', startMs: 9400 }];
+    const after = text.replace('rami pril', 'Ramipril');
+    const cues = rebaseSuggestions(text, after, reviewCues(text, lines));
+    assert.deepEqual(cues.filter(c => c.seconds === 2.31).map(c => after.slice(c.start, c.end)), ['Non', '5 mg']);
+    const changed = rebaseSuggestions(after, after.replace('5 mg', '10 ml'), cues);
+    assert.deepEqual(changed.map(c => c.original), ['Non', '3 gocce']);
+    assert.deepEqual(reviewCues('Testo 1 g', [{ text: 'Testo 1 g' }]), []);
 });

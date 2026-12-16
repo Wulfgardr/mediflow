@@ -42,10 +42,22 @@ export function drugSuggestions(text: string, names: readonly (string | null)[],
         matches.set(key, result);
         return result;
     }
-    return [...engine, ...[...text.matchAll(WORD)].map(({ 0: original, index: start }) => ({ original, start, end: start + original.length, key: folded(original) }))
-        .filter(({ key, start, end }) => eligible(key, vocabulary) && !engine.some((own) => Math.max(own.start, start) < Math.min(own.end, end))).flatMap(({ original, start, end, key }) => {
-            return (matches.get(key) ?? closest(key)).map(replacement => ({ start, end, original, replacement }));
-        })].map((item) => ({ ...item }));
+    const result = engine.map(item => ({ ...item }));
+    const words = [...text.matchAll(WORD)].map(({ 0: original, index: start }) => ({ original, start, end: start + original.length, key: folded(original) }));
+    for (let i = 0; i < words.length; i++) {
+        const { start, end, key } = words[i]!;
+        if (key.length < 3 || vocabulary.has(key)) continue;
+        const next = words[i + 1];
+        const joined = next && next.key.length >= 3 && key.length + next.key.length >= 7
+            && !vocabulary.has(next.key) && /^(?:,? +|-)$/u.test(text.slice(end, next.start))
+            ? vocabulary.get(key + next.key) : undefined;
+        const until = joined ? next!.end : end;
+        if (engine.some(own => own.start < until && own.end > start)) continue;
+        const replacement = joined ?? (eligible(key, vocabulary) ? (matches.get(key) ?? closest(key))[0] : undefined);
+        if (replacement) result.push({ start, end: until, original: text.slice(start, until), replacement });
+        if (joined) i++;
+    }
+    return result;
 }
 
 export const soapStructured = (text: string) => text.startsWith(SOAP_HEAD);
@@ -89,17 +101,19 @@ export function applySuggestion(text: string, suggestions: readonly ReviewSugges
     return { text: next, suggestions: rebaseSuggestions(text, next, suggestions.filter((_, position) => position !== index)) };
 }
 
-export function reviewCues(text: string, lines: readonly { text: string }[]) {
+export function reviewCues(text: string, lines: readonly { text: string; startMs?: number }[]) {
     let from = 0;
     return lines.flatMap(line => {
         const start = text.indexOf(line.text, from);
-        if (!line.text || start < 0 || !('startMs' in line) || typeof line.startMs !== 'number' || !(line.startMs >= 0)) return [];
+        if (!line.text || start < 0) return [];
         from = start + line.text.length;
-        return [{ start, end: from, original: line.text, seconds: line.startMs / 1000 }];
+        const seconds = (line.startMs ?? NaN) / 1000;
+        if (!Number.isFinite(seconds) || seconds < 0) return [];
+        return reviewChecks(line.text).map(part => ({ start: start + part.start, end: start + part.end, original: part.value, seconds }));
     });
 }
 
-const CHECK = /(?<![\p{L}\d])(?:(?:\d+(?:[.,]\d+)?[ \t]*)?(?:mcg|[µμu]g|mg|ml|ui|g|mill?igramm[oi]|microgramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae])|non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie]|\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+|[ \t]*%|[ \t]*kg)?)(?![\p{L}\d])/giu;
+const CHECK = /(?<![\p{L}\d])(?:(?:\d+(?:[.,]\d+)?[ \t]*)?(?:mcg|[µμu]g|mg|ml|ui|g|(?:mill?i|micro|chilo)?gramm[oi]|millilitr[oi]|unità|gocc[ei]|compress[ae])|non|nega(?:no|to|ta)?|senza|nessun[oa]?|mai|sospes[oaie]|interrott[oaie]|\d+(?:[.,]\d+)?(?:[ \t]*(?:su|\/)[ \t]*\d+|[ \t]*%|[ \t]*kg)?)(?![\p{L}\d])/giu;
 
 export function reviewChecks(text: string) {
     return [...text.matchAll(CHECK)].map(({ index: start, 0: value }) => ({ start, end: start + value.length, value }));

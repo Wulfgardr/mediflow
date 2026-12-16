@@ -93,7 +93,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const params = useParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
-    const { proposal } = useRuntimeTwinDesign();
+    const { proposal, pendingVoice } = useRuntimeTwinDesign();
     const id = params.id as string;
 
     const now = new Date();
@@ -1127,8 +1127,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        data-lume-primary="true"
-                        className={cn("ui-btn-primary px-8 py-3 disabled:cursor-not-allowed disabled:opacity-50", proposal && composerStyles.saveButton)}
+                        data-lume-primary={!pendingVoice}
+                        className={cn(pendingVoice ? "mf-button-secondary" : "ui-btn-primary px-8 py-3", "disabled:cursor-not-allowed disabled:opacity-50", proposal && composerStyles.saveButton)}
                     >
                         {isSubmitting ? (
                             <>

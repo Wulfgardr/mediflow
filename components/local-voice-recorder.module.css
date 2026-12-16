@@ -131,6 +131,9 @@
 .spots button:focus-visible, .files :is(input, select):focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 2px; }
 .take { margin-inline-start: auto; }
 @media (max-width: 580px) {
-    .take, .files label { flex: 1 1 100%; }
+    .take { flex: 1 1 100%; }
+    .files label { flex: 1 1 11rem; }
+    .files { gap: 8px; }
+    .files input { width: 100%; }
     .actions { gap: 6px; }
 }

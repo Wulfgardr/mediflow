@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -144,10 +144,15 @@ for (const first of [false, true]) test('servizio vero, registrazione differita 
     await info.attach('passaggi.json', { body: JSON.stringify(steps), contentType: 'application/json' });
     await expect(review, JSON.stringify(steps)).toBeVisible({ timeout: 1_000 });
     const text = await review.inputValue();
-    await info.attach('file-locale.json', { body: JSON.stringify({ seconds: visit.seconds, ms: Math.round(performance.now() - started), text }), contentType: 'application/json' });
+    const metrics = info.outputPath('file-locale.json');
+    writeFileSync(metrics, JSON.stringify({ seconds: visit.seconds, ms: Math.round(performance.now() - started), text, steps }));
+    await info.attach('file-locale.json', { path: metrics, contentType: 'application/json' });
+    expect(steps).toContainEqual(expect.objectContaining({ state: 'review', acceptedSamples: Math.round(visit.seconds * 16_000) }));
     expect(text).toMatch(/Bianchi/iu);
     expect(text).toMatch(/capogir/iu);
     expect(text).toMatch(/pressione/iu);
+    expect(text).toMatch(/ramipril da 5 (mg|milligrammi)\b/iu);
+    expect(text).toMatch(/non ho più capogiri/iu);
     await recorder.getByLabel(first ? 'Data della visita' : 'Data e ora della visita', { exact: true }).fill(first ? '2025-03-04' : '2025-03-04T15:30');
     await capture(info, page, 'file-vero.png');
     await recorder.getByTestId('local-voice-take').click();
