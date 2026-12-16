@@ -67,7 +67,7 @@ test('saved model missing in new catalog is not replaced by first available choi
 for(const error of ['model_unavailable','catalog_stale','quota_exhausted','limits_unavailable','revoked'])test(`${error}: no provider fallback and no automatic turn retry`,async t=>{
     const h=harness('smart_import');t.after(()=>h.client.cancel());const {final}=await prepare(h,'smart_import');await ready(h);h.client.choose('current-1');h.fail(error);await h.client.action('generate');
     await assert.rejects(final);assert.equal(h.history.filter(x=>x.path.endsWith('/generate')).length,1);assert.equal(h.history.some(x=>/ollama|athena/.test(x.path)),false);
-    assert.match(h.client.getSnapshot().error??'',/Nessun fallback/);
+    assert.match(h.client.getSnapshot().error ?? '', /Nessun altro modello è stato usato/);
 });
 test('cancel while generation ignores browser abort still suppresses late response',async t=>{
     const h=harness('document_synthesis');t.after(()=>h.client.cancel());const {final}=await prepare(h,'document_synthesis');await ready(h);h.client.choose('current-1');h.suspend();
@@ -81,6 +81,27 @@ test('source/patient abort while waiting login cancels owned attempt and discard
 for(const url of [loginFixtureURL('evil.invalid'),loginFixtureURL('auth.openai.com', 'http:'),loginFixtureURL('auth.openai.com', 'https:', '', true),loginFixtureURL('auth.openai.com', 'https:', '8443')])test(`official login URL rejects ${url}`,async t=>{
     const h=harness('patient_insight');t.after(()=>h.client.cancel());const {final}=await prepare(h,'patient_insight');await h.client.action('consent');h.url(url);await h.client.action('login/start');await assert.rejects(final);
 });
+test('un errore non riconosciuto del servizio non diventa testo per la visita', async t => {
+    const h = harness('smart_import'); t.after(() => h.client.cancel());
+    const { final } = await prepare(h, 'smart_import'); await ready(h);
+    h.client.choose('current-1'); h.fail('PRIVATE_ERROR_SENTINEL'); await h.client.action('generate');
+    await assert.rejects(final, error => !JSON.stringify(error).includes('PRIVATE_ERROR_SENTINEL'));
+    assert.doesNotMatch(JSON.stringify(h.client.getSnapshot()), /PRIVATE_ERROR_SENTINEL/);
+    assert.match(h.client.getSnapshot().error ?? '', /nuova preparazione/i);
+});
+test('una risposta al consenso non può esporre la generazione o saltare l’accesso', async t => {
+    const h = harness('patient_insight');
+    const client = createOrdinaryBrowser('patient_insight', async (input, init) => {
+        const reply = await h.transport(input, init);
+        return String(input).endsWith('/consent') ? Response.json({ ...await reply.json(), phase: 'ready' }) : reply;
+    }, () => {});
+    t.after(() => client.cancel());
+    const { final } = await prepare({ ...h, client }, 'patient_insight');
+    await client.action('consent');
+    assert.equal(client.getSnapshot().state, null);
+    await assert.rejects(final);
+    assert.equal(h.history.filter(item => item.path.endsWith('/cancel')).length, 1);
+});
 test('bad settings and catalog contracts fail closed; ephemeral options cannot enter preference record',()=>{
     assert.throws(()=>parseOrdinaryBrowserSettings({...settings(),approved:true}));
     assert.throws(()=>parseOrdinaryBrowserSettings({...settings(),retention:'zero'}));
@@ -93,7 +114,8 @@ test('official login still pending preserves the same owned attempt and permits 
     const h=harness('patient_insight');t.after(()=>h.client.cancel());const {final}=await prepare(h,'patient_insight');
     await h.client.action('consent');await h.client.action('login/start');h.pending();await h.client.action('login/complete');
     assert.equal(h.client.getSnapshot().state?.phase,'awaiting_login');assert.equal(h.history.some(x=>x.path.endsWith('/cancel')),false);
-    await h.client.action('login/complete');await h.client.action('models');h.client.choose('current-1');await h.client.action('generate');
+    await h.client.action('login/complete'); assert.equal(h.client.getSnapshot().challenge, null);
+    await h.client.action('models'); h.client.choose('current-1'); await h.client.action('generate');
     assert.deepEqual(await (await final).json(),h.expected);assert.equal(h.history.filter(x=>x.path.endsWith('/login/start')).length,1);
 });
 

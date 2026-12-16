@@ -1,5 +1,6 @@
 /* content/provenance DTOs only. No DTO authorizes execution. */
 import { z } from 'zod';
+import { MODEL_EFFORTS } from '../chatgpt-execution/execution-contract';
 import { FUNCTION_MODEL_IDS, type FunctionModelId } from '../ai-function-availability';
 export type OrdinaryFunction = FunctionModelId;
 export function ordinaryWireObject(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
@@ -11,7 +12,7 @@ export function ordinaryWireObject(value: unknown, keys: readonly string[]): Rec
         return v;
     } catch { return null; }
 }
-export const modelEffort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export const modelEffort = z.enum(MODEL_EFFORTS);
 export const modelName = z.string().max(160).regex(/^[^\x00-\x1f\x7f]+$/u).refine(value => !!value.trim());
 const preference = z.preprocess(value => ordinaryWireObject(value, ['use', 'model', 'effort']), z.strictObject({
     use: z.enum(['local', 'chatgpt_subscription']), model: modelName.nullable(), effort: modelEffort.nullable(),
