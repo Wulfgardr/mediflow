@@ -1,14 +1,17 @@
-import { expect, test, type Page, type Request } from '@playwright/test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import type { Page, Request } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
 import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
 import { addCatalogTherapy, readCatalogTherapy, seedCatalogDrug } from './fixtures/clinical-gestures';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 import { measuredRevision } from './fixtures/gesture-ratchet';
 
+const pin = process.env.E2E_PIN || '1234';
 test.describe.configure({ retries: 0 });
-test.use({ screenshot: 'off', video: 'off', trace: 'off' });
+test.use({ existingPin: pin, screenshot: 'off', video: 'off', trace: 'off' });
 
 type Mode = 'strict' | 'observe' | 'baseline';
 type Check = { id: string; sonda: string; ok: boolean; observed: unknown; expected?: unknown };
@@ -16,9 +19,20 @@ type Probe = { kind: string; arg: string; t0: number | null; result?: { ms: numb
 type Seeded = { id: string; firstName: string; lastName: string };
 
 const mode: Mode = process.env.UX_AUDIT_MODE === 'observe' || process.env.UX_AUDIT_MODE === 'baseline' ? process.env.UX_AUDIT_MODE : 'strict';
-const reportPath = process.env.UX_HILLCLIMB_REPORT || '/tmp/mf-ui-hillclimb-baseline/audit-baseline.json';
-const shotsDir = process.env.UX_HILLCLIMB_SHOTS || path.join(path.dirname(reportPath), 'shots');
-const pin = process.env.E2E_PIN || '1234';
+const expectedWave2Checks = [
+  'omonimi-interi', 'comandi-unici', 'barra-senza-tagli', 'revisione-paziente-corretto',
+  'diario-vuoto', 'diario-privacy', 'diario-riga-apre-voce',
+  'terapia-testo-cambiato', 'terapia-rapida', 'toast-errore',
+] as const;
+
+function currentHeadRevision(): string | null {
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
 
 function installUxProbe() {
   const key = 'mediflow-ux-probe';
@@ -206,9 +220,11 @@ function stats(samples: number[]) {
   return { samples, medianMs: sorted[Math.floor(sorted.length / 2)], maxMs: sorted[sorted.length - 1] };
 }
 
-test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async ({ page }) => {
+test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async ({ page, isolatedRuntime }, testInfo) => {
   test.setTimeout(300_000);
   const started = performance.now();
+  const reportPath = process.env.UX_HILLCLIMB_REPORT || testInfo.outputPath('audit-ux-hillclimb.json');
+  const shotsDir = process.env.UX_HILLCLIMB_SHOTS || path.join(path.dirname(reportPath), 'shots');
   const checks: Check[] = [];
   const timings: Record<string, ReturnType<typeof stats> & { domMs: number[]; note?: string }> = {};
   const shots: string[] = [];
@@ -226,10 +242,9 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   const shot = async (name: string) => { const file = path.join(shotsDir, `${name}.png`); await page.screenshot({ path: file, animations: 'disabled' }); shots.push(file); };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(installUxProbe);
+  writeFileSync(path.join(isolatedRuntime.dataDirectory, 'SYNTHETIC_ONLY'), 'Synthetic UX hillclimb fixture.\n');
+  seedCatalogDrug(isolatedRuntime.dataDirectory);
   await bootstrapUnlockedSession(page, pin);
-  const data = process.env.MEDIFLOW_DATA_DIR;
-  if (!data || !existsSync(path.join(data, 'SYNTHETIC_ONLY'))) throw new Error('Archivio E2E sintetico richiesto');
-  seedCatalogDrug(data);
   const suffix = Array.from({ length: 5 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
   const people = [
     ['Ada', 'Ventura'], ['Bruno', 'Galli'], ['Carla', 'Ferri'], ['Dario', 'Moretti'], ['Elisa', 'Conti'], ['Fabio', 'Riva'],
@@ -853,8 +868,8 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   } finally {
     const failures = checks.filter(item => !item.ok);
     const report = {
-      schemaVersion: 1, mode, baseSHA: measuredRevision(), generatoIl: new Date().toISOString(), durationMs: Math.round(performance.now() - started),
-      condizioni: { viewport: '1440x900', node: process.versions.node, baseURL: test.info().project.use.baseURL ?? null, sintetico: true },
+      schemaVersion: 1, mode, baseSHA: measuredRevision(), headSHA: currentHeadRevision(), generatoIl: new Date().toISOString(), durationMs: Math.round(performance.now() - started),
+      condizioni: { viewport: '1440x900', node: process.versions.node, baseURL: isolatedRuntime.url, sintetico: true, isolato: true },
       seed, riepilogo: { controlli: checks.length, superati: checks.length - failures.length, difetti: failures.length },
       difetti: failures.map(item => `${item.sonda}/${item.id}`), checks, timings, surfaces, shots,
     };
@@ -863,5 +878,10 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     console.log(`Rapporto UX: ${reportPath}`);
     console.log(JSON.stringify({ riepilogo: report.riepilogo, difetti: report.difetti, timings: Object.fromEntries(Object.entries(timings).map(([key, value]) => [key, { mediana: value.medianMs, max: value.maxMs }])) }, null, 2));
   }
-  if (mode === 'strict') expect(checks.filter(item => !item.ok).map(item => `${item.sonda}/${item.id}`)).toEqual([]);
+  if (mode === 'strict') {
+    expect(checks.filter(item => !item.ok).map(item => `${item.sonda}/${item.id}`)).toEqual([]);
+    expect(checks.length).toBeGreaterThanOrEqual(69);
+    const seen = new Set(checks.map(item => item.id));
+    expect(expectedWave2Checks.filter(id => !seen.has(id))).toEqual([]);
+  }
 });

@@ -84,8 +84,7 @@ export async function addCatalogTherapy(page: Page, mode: Mode) {
   }
   await expect(page.getByRole('combobox', { name: /Farmaco/ })).toHaveValue('MISURASTATINA 20 mg');
   const dosage = page.getByRole('textbox', { name: 'Posologia', exact: true });
-  if (mode === 'tastiera') await expect(dosage).toBeFocused();
-  else await dosage.click();
+  await expect(dosage).toBeFocused();
   await page.keyboard.type('1 compressa la sera');
   if (mode === 'puntatore') await page.getByRole('button', { name: 'Salva terapia', exact: true }).click();
   else await page.keyboard.press('ControlOrMeta+Enter');
