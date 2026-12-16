@@ -185,7 +185,13 @@ test.describe('toolbar mobile', () => {
     await page.setViewportSize({ width: 320, height: 812 });
     await page.goto('/settings');
     await page.getByText('Altro', { exact: true }).tap();
-    await expect(page.getByRole('button', { name: 'Comandi e aiuto', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Comandi e aiuto', exact: true }).tap();
+    const help = page.getByRole('dialog', { name: 'Aiuto e scorciatoie', exact: true });
+    await expect(help).toBeVisible();
+    await expect(help.getByRole('button', { name: 'Chiudi comandi' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(help).toBeHidden();
+    await expect(page.getByRole('navigation', { name: 'Navigazione principale' }).locator('summary')).toBeFocused();
     expect(errors).toEqual([]);
   });
 });

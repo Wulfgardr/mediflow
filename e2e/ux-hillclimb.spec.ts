@@ -1,10 +1,13 @@
-import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, test, type Page, type Request } from '@playwright/test';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
 import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
+import { addCatalogTherapy, readCatalogTherapy, seedCatalogDrug } from './fixtures/clinical-gestures';
+import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 import { measuredRevision } from './fixtures/gesture-ratchet';
 
+test.describe.configure({ retries: 0 });
 test.use({ screenshot: 'off', video: 'off', trace: 'off' });
 
 type Mode = 'strict' | 'observe' | 'baseline';
@@ -215,7 +218,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   const check = (sonda: string, id: string, ok: boolean, observed: unknown, expected?: unknown) => checks.push({ sonda, id, ok, observed, expected });
   const soft = async <T>(label: string, action: () => Promise<T>): Promise<T | undefined> => {
     try { return await action(); } catch (error) {
-      check('esecuzione', label, false, error instanceof Error ? error.message.split('\n')[0].slice(0, 240) : String(error));
+      check('esecuzione', label, false, error instanceof Error ? error.message.slice(0, 1200) : String(error));
       return undefined;
     }
   };
@@ -224,6 +227,9 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(installUxProbe);
   await bootstrapUnlockedSession(page, pin);
+  const data = process.env.MEDIFLOW_DATA_DIR;
+  if (!data || !existsSync(path.join(data, 'SYNTHETIC_ONLY'))) throw new Error('Archivio E2E sintetico richiesto');
+  seedCatalogDrug(data);
   const suffix = Array.from({ length: 5 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
   const people = [
     ['Ada', 'Ventura'], ['Bruno', 'Galli'], ['Carla', 'Ferri'], ['Dario', 'Moretti'], ['Elisa', 'Conti'], ['Fabio', 'Riva'],
@@ -231,13 +237,13 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     ['Paola', 'Grasso'], ['Remo', 'Villa'], ['Sara', 'Pellegrini'], ['Tito', 'Marchi'], ['Ugo', 'Sala'], ['Vera', 'Longo'],
     ['Zeno', 'Bellini'], ['Alba', 'Gentile'], ['Enzo', 'Farina'], ['Irma', 'Basile'],
   ].map(([firstName, lastName], index) => ({ firstName, lastName: lastName + suffix, birthDate: `${1940 + index * 2}-0${1 + (index % 9)}-1${index % 9}T00:00:00.000Z` }));
-  const focusPerson = { firstName: 'Teresa', lastName: 'Agenda' + suffix, birthDate: '1949-06-15T00:00:00.000Z' };
+  const focusPerson = { taxCode: syntheticTaxCode(suffix), firstName: 'Teresa', lastName: 'Agenda' + suffix, birthDate: '1949-06-15T00:00:00.000Z' };
   const twins = [{ firstName: 'Clelia', lastName: 'Omonima' + suffix, birthDate: '1958-03-02T00:00:00.000Z' }, { firstName: 'Clelia', lastName: 'Omonima' + suffix, birthDate: '1987-09-20T00:00:00.000Z' }];
   const archivedPerson = { firstName: 'Ottavia', lastName: 'Archiviata' + suffix, birthDate: '1966-11-05T00:00:00.000Z' };
   const created = await page.evaluate(async list => {
     const out: Seeded[] = [];
     for (const person of list) {
-      const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...person, identifierType: 'none' }) });
+      const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...person, identifierType: 'taxCode' in person ? 'cf' : 'none' }) });
       if (!response.ok) throw new Error(`Paziente sintetico: ${response.status}`);
       out.push({ id: (await response.json()).id, firstName: person.firstName, lastName: person.lastName });
     }
@@ -277,10 +283,16 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     }
     return statuses;
   }, focus.id);
+  let entryId = '';
   const entryStatuses: number[] = [];
   for (const [date, title] of [['2026-11-20', 'Visita sintetica di controllo'], ['2026-12-01', 'Telefonata sintetica']]) {
-    const sealed = await sealDiaryEntry(page, { patientId: focus.id, type: 'note', date, title, content: `${title}: testo inventato per la sonda.` });
-    entryStatuses.push(await page.evaluate(async body => (await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, sealed));
+    const sealed = await sealDiaryEntry(page, { patientId: focus.id, type: 'note', date, title, metadata: { authorName: 'Autore sintetico' }, content: `${title}: testo inventato per la sonda.` });
+    const result = await page.evaluate(async body => {
+      const response = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, id: (await response.json()).id };
+    }, sealed);
+    entryStatuses.push(result.status);
+    entryId = result.id;
   }
   seed.diario = entryStatuses;
   const scheda = `/patients/${focus.id}/modules`;
@@ -336,6 +348,20 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       check('ricerca', 'multi-parola-cognome-nome', reversed === 1, reversed, 1);
       const twinsFound = await matches(twins[0].lastName, twins[0].lastName);
       check('ricerca', 'omonimi-distinti', twinsFound === 2, twinsFound, 2);
+      const geometry = await options.filter({ hasText: twins[0].lastName }).evaluateAll(rows => rows.map(row => {
+        const rect = row.getBoundingClientRect();
+        const name = row.querySelector('[data-open-record]');
+        const birth = name?.nextElementSibling;
+        return { top: rect.top, bottom: rect.bottom, name: name?.textContent, birth: birth?.textContent,
+          fits: [name, birth, name?.parentElement].every(el => el && el.scrollHeight <= el.clientHeight + 2 &&
+            el.getBoundingClientRect().top >= rect.top - 1 && el.getBoundingClientRect().bottom <= rect.bottom + 1) };
+      }));
+      check('ondata2', 'omonimi-interi', geometry.length === 2 && geometry[0].bottom <= geometry[1].top + 1 &&
+        geometry.every(item => item.fits && item.name?.includes('Clelia')) &&
+        twins.every(twin => geometry.some(item => item.birth === new Date(twin.birthDate).toLocaleDateString('it-IT'))), geometry);
+      const help = await page.getByRole('button', { name: /Aiuto e scorciatoie|Apri comandi e aiuto tastiera/i }).filter({ visible: true }).count();
+      const clear = await page.getByRole('button', { name: 'Cancella la ricerca' }).filter({ visible: true }).count();
+      check('ondata2', 'comandi-unici', help <= 1 && clear <= 1, { help, clear });
       const archivedFound = await matches(archived.lastName, archived.lastName);
       check('ricerca', 'archiviato-escluso-dalla-lista-attiva', archivedFound === 0, archivedFound, 0);
       await search.fill(twins[0].lastName);
@@ -385,6 +411,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       const blurTitles = await page.locator('[title="Privacy Mode Attiva"]').count();
       check('riservatezza', 'tooltip-privacy-ridondanti', blurTitles === 0, blurTitles, 0);
       await shot('privacy__1440__giorno');
+      await shot('lista__1440__privacy');
       await open(page, '/?area=turno');
       await expect(page.getByTestId('agenda-area').locator('[data-record-tray="appuntamenti"][aria-busy="false"]')).toBeVisible({ timeout: 20_000 });
       const agenda = await audit(page, names);
@@ -637,6 +664,191 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       const after = { dichiarati: await declared(), righe: await todayRows().count() };
       check('ondata1', 'agenda-segna-fatto-conferma-e-conteggio-scende', asked && unchangedWhileAsking === 0 && after.dichiarati === before.dichiarati - 1 && after.righe === before.righe - 1,
         { conferma: asked, completatiPrimaDellaConferma: unchangedWhileAsking, prima: before, dopoRilettura: after });
+    });
+    const wave = (id: string, run: () => Promise<unknown>) => soft(id, async () => {
+      const observed = await run();
+      check('ondata2', id, true, observed);
+    });
+    const readySheet = async () => {
+      await open(page, scheda);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(focus.lastName);
+      await expect(page.getByRole('textbox', { name: 'Scrivi la visita', exact: true })).toBeVisible();
+    };
+    await wave('barra-senza-tagli', async () => {
+      await readySheet();
+      await expect(page.locator('nextjs-portal').filter({ hasText: /Runtime Error|Build Error|Unhandled Runtime/u })).toHaveCount(0);
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+      const rail = page.locator('aside[aria-label="MediFlow"]');
+      const counts = [];
+      for (const height of [900, 700]) {
+        await page.setViewportSize({ width: 1440, height });
+        for (const expanded of [true, false]) {
+          const toggle = rail.getByRole('button', { name: expanded ? 'Riduci navigazione' : 'Espandi navigazione' });
+          await page.mouse.move(1000, 300);
+          await expect(toggle).toBeVisible();
+          await page.waitForTimeout(400);
+          if (height === 700 && expanded) await shot('barra__1440x700');
+          const controls = await rail.evaluate(root => {
+            const rail = root.getBoundingClientRect();
+            return [...root.querySelectorAll('button,a,summary,[role="button"]')].filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => {
+              const b = el.getBoundingClientRect();
+              const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+              return { name: el.getAttribute('aria-label') || el.textContent, hit: hit?.outerHTML.slice(0, 180), x: b.left, y: b.top, right: b.right, bottom: b.bottom, railRight: rail.right, ok: b.left >= Math.max(0, rail.left) - 1 &&
+                b.right <= Math.min(innerWidth, rail.right + 1) && b.top >= Math.max(0, rail.top) - 1 &&
+                b.bottom <= Math.min(innerHeight, rail.bottom + 1) && el.contains(hit) };
+            });
+          });
+          expect(controls.length).toBeGreaterThan(6);
+          counts.push({ height, expanded, controls: controls.length, failed: controls.filter(control => !control.ok) });
+          await toggle.click();
+        }
+      }
+      expect(counts.flatMap(item => item.failed ?? [])).toEqual([]);
+      return counts;
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await wave('revisione-paziente-corretto', async () => {
+      for (const url of ['/?area=turno', '/?area=incarico', scheda]) {
+        await open(page, url);
+        await page.getByRole('button', { name: 'Cerca pazienti e comandi' }).focus();
+        await page.keyboard.press('ControlOrMeta+k');
+        const input = page.getByRole('combobox', { name: 'Cerca un comando' });
+        await expect(input).toBeFocused();
+        await input.fill('Revisione documenti');
+        const option = page.getByRole('option', { name: /Revisione documenti/ });
+        if (url === scheda) {
+          await expect(option).toHaveAttribute('href', '/?area=revisione&paziente=' + focus.id);
+          await option.click({ timeout: 5000 });
+          await expect(page).toHaveURL('/?area=revisione&paziente=' + focus.id);
+        } else {
+          await expect(option).toHaveCount(0);
+          await page.keyboard.press('Escape');
+        }
+      }
+      return page.url();
+    });
+    const diary = page.getByTestId('lume-diario');
+    const rows = diary.getByTestId('lume-diario-entry');
+    const title = 'Telefonata sintetica';
+    const row = rows.filter({ hasText: title });
+    await wave('diario-vuoto', async () => {
+      await open(page, '/?area=diario');
+      await expect(row).toBeVisible();
+      const count = await rows.count();
+      expect(count).toBeLessThan(50);
+      await shot('diario__1440__giorno');
+      await diary.getByRole('searchbox', { name: 'Cerca nel diario' }).fill('mai-esistito-' + suffix);
+      await expect(diary).toContainText('Nessun risultato nelle voci recenti.');
+      await expect(diary).not.toContainText('50');
+      return count;
+    });
+    await wave('diario-privacy', async () => {
+      await open(page, '/?area=diario');
+      await expect(row).toBeVisible();
+      const toggle = page.getByTestId('privacy-mode-header-toggle').first();
+      await toggle.click();
+      try {
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await shot('diario__1440__privacy');
+        const fields = await row.locator('strong, .lume-code, h4, p, [data-lume-entry-part="provenance"] span:has-text("Autore:")').evaluateAll(nodes =>
+          nodes.map(node => {
+            const mask = node.querySelector('[data-privacy-masked]');
+            return mask && getComputedStyle(mask).filter.includes('blur') ? mask.textContent?.trim() || '' : '';
+          }));
+        expect(fields).toHaveLength(5);
+        expect(fields).not.toContain('');
+        const result = (await audit(page, [...fields, focus.lastName, 'testo inventato', 'Autore sintetico'])).privacy;
+        expect(result).toEqual({ visibleText: [], tooltipAttributes: [], a11yAttributes: [], documentTitle: null });
+        return fields;
+      } finally {
+        await toggle.click();
+      }
+    });
+    await wave('diario-riga-apre-voce', async () => {
+      await open(page, '/?area=diario');
+      await expect(row).toBeVisible();
+      const pattern = '**/api/entries**';
+      await page.route(pattern, async route => {
+        await new Promise(resolve => setTimeout(resolve, 650));
+        await route.continue();
+      });
+      try {
+        await page.evaluate(() => {
+          const watch = new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.textContent?.includes('Fonte non disponibile.')) sessionStorage.setItem('ux-source-missing', '1');
+            }
+          });
+          watch.observe(document.body, { subtree: true, childList: true });
+        });
+        await row.getByRole('link', { name: title }).click();
+        await expect(page).toHaveURL(scheda + '?voce=' + entryId);
+        await expect(page.getByRole('region', { name: 'Voce del diario' })).toContainText(title + ': testo inventato');
+        expect(await page.evaluate(() => sessionStorage.getItem('ux-source-missing'))).toBeNull();
+        return page.url();
+      } finally {
+        await page.unroute(pattern);
+      }
+    });
+    await wave('terapia-testo-cambiato', async () => {
+      await open(page, scheda + '#terapie');
+      await page.locator('#nuova-terapia').click({ timeout: 10000 });
+      const drug = page.getByRole('combobox', { name: /Farmaco/ });
+      await drug.fill('Misurastatina');
+      await page.getByRole('option', { name: /MISURASTATINA/ }).click({ timeout: 8000 });
+      await expect(drug).toHaveValue('MISURASTATINA 20 mg');
+      let writes = 0;
+      const count = (request: Request) => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/therapies') writes++;
+      };
+      page.on('request', count);
+      try {
+        await expect(page.getByRole('textbox', { name: 'Posologia', exact: true })).toBeFocused();
+        await drug.fill('FARMACO DIVERSO');
+        await expect(drug).toHaveValue('FARMACO DIVERSO');
+        await page.getByRole('textbox', { name: 'Posologia', exact: true }).fill('1 compressa la sera');
+        await page.getByRole('button', { name: 'Salva terapia' }).click();
+        await expect(drug).toHaveAttribute('aria-invalid', 'true');
+        await expect(drug).toHaveAccessibleDescription('Scegli un farmaco dall’elenco oppure attiva Farmaco manuale o galenico.');
+        await page.waitForLoadState('networkidle');
+        expect(writes).toBe(0);
+        return { writes };
+      } finally {
+        page.off('request', count);
+      }
+    });
+    await wave('terapia-rapida', async () => {
+      await readySheet();
+      await page.getByRole('button', { name: 'Cerca pazienti e comandi' }).focus();
+      await addCatalogTherapy(page, 'tastiera');
+      await readCatalogTherapy(page, focus.id);
+      await expect(page.getByRole('row').filter({ hasText: 'MISURASTATINA' })).toContainText('1 compressa la sera');
+      await shot('scheda__terapie__1440');
+      return focus.id;
+    });
+    await wave('toast-errore', async () => {
+      await open(page, '/patients/new?senzaId=1');
+      await page.getByRole('textbox', { name: /^Nome\b/u }).fill('Caso');
+      await page.getByRole('textbox', { name: 'Cognome' }).fill('Errore');
+      await page.getByRole('checkbox', { name: 'Conosco solo l’anno' }).check();
+      await page.getByRole('spinbutton', { name: 'Anno di nascita stimato' }).fill('1994');
+      const pattern = '**/api/patients';
+      await page.route(pattern, route => route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'Errore sintetico' } }) : route.continue());
+      try {
+        const save = page.getByRole('button', { name: 'Crea scheda', exact: true });
+        await save.click();
+        const toast = page.getByRole('alert').filter({ hasText: 'Errore durante il salvataggio' });
+        await expect(toast).toBeVisible();
+        await page.waitForTimeout(7800);
+        await expect(toast).toBeVisible();
+        const box = await toast.boundingBox(), primary = await save.boundingBox();
+        expect(box && primary && box.y < 140 && box.y + box.height <= primary.y).toBeTruthy();
+        await toast.getByRole('button', { name: 'Chiudi notifica' }).press('Enter');
+        await expect(toast).toHaveCount(0);
+        return box;
+      } finally {
+        await page.unroute(pattern);
+      }
     });
   } finally {
     const failures = checks.filter(item => !item.ok);
