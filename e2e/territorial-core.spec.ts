@@ -35,7 +35,7 @@ test('J-2: con il solo nucleo SISS, portali e PRREG spariscono dalla scheda e i 
     await expect(navigation).toBeVisible();
   };
   const reason = 'Passaggio sintetico J-2 da conservare';
-  const handoffRow = pane.locator('[data-siss-handoff-id]').filter({ hasText: 'Anagrafe' });
+  const handoffRow = pane.locator('[data-siss-handoff-id]').filter({ hasText: 'Prescrittivo Regionale (PRREG)' });
   const openDiary = async () => {
     const diary = pane.getByRole('button', { name: /^Diario locale dei passaggi/u });
     if (await diary.getAttribute('aria-expanded') !== 'true') await diary.click();
@@ -77,7 +77,7 @@ test('J-2: con il solo nucleo SISS, portali e PRREG spariscono dalla scheda e i 
     await expect(pane, 'J-2 sezione SISS assente con il solo nucleo').toHaveCount(0);
     await expect(page.getByText('SISS e FSE', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Passaggio al portale regionale', exact: true }), 'J-2 portali assenti con il solo nucleo').toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Apri (FSE|Anagrafe|Menu SISS|Protesica-RL), fuori da MediFlow$/u }), 'J-2 aperture dei portali assenti con il solo nucleo').toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Apri .+, fuori da MediFlow$/u }), 'J-2 aperture dei portali assenti con il solo nucleo').toHaveCount(0);
     await expect(page.getByText(/Prescrittivo Regionale \(PRREG\)/u), 'J-2 PRREG assente con il solo nucleo').toHaveCount(0);
     await expect(page.locator(`[data-siss-handoff-id="${handoffId}"]`)).toHaveCount(0);
 
