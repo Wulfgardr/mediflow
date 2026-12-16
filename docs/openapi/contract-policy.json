@@ -2,6 +2,16 @@
   "undocumentedOperations": [],
   "breakingOverrides": [
     {
+      "change": "GET /api/v1/network/patients/{id}/therapies response 200[].startDate changed",
+      "trackingIssue": "WUL-1039",
+      "reason": "An active therapy may have no documented start. Clients must accept null and display an unknown start without synthesizing a date."
+    },
+    {
+      "change": "GET /api/v1/network/patients/{id}/therapies/{therapyId} response 200.startDate changed",
+      "trackingIssue": "WUL-1039",
+      "reason": "An active therapy may have no documented start. Clients must accept null and display an unknown start without synthesizing a date."
+    },
+    {
       "change": "DELETE /api/v1/network/ambulatories/{id} was removed",
       "trackingIssue": "WUL-946",
       "reason": "Legacy paired ambulatory deletion bypassed the ADR 0169 confirmed destructive command and was reachable over LAN. Destructive ambulatory operations now use only the confirmed host command."

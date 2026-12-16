@@ -417,7 +417,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const ramipril = letter.locator('[data-testid="dossier-fact"][data-kind="therapy"]').filter({ has: page.locator('input[value="Ramipril"]') });
         await expect(ramipril.getByLabel('Posologia')).toHaveValue('5 mg 1 cp al mattino');
         await expect(ramipril.getByLabel('Stato')).toHaveValue('completed');
-        await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+        await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
         await expect(ramipril.getByText('Inizio non indicato · Riscontro del 02/02/2025')).toBeVisible();
         const aid = letter.locator('[data-testid="dossier-fact"][data-kind="prosthetic"]');
         await expect(aid.getByLabel('Codice ISO (solo se scritto)')).toHaveValue('12.06.06');
@@ -595,9 +595,9 @@ for (const [scenario, lines] of [
         await expect(mark).toBeInViewport();
         if (scenario === 'sospensione') {
             await expect(ramipril.getByLabel('Decisione')).toHaveValue('pending');
-            await ramipril.getByLabel('Inizio').fill('2026-08-14');
+            await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-14');
             await document.getByRole('button', { name: 'Salva revisione' }).click();
-            await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+            await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
             await ramipril.getByLabel('Decisione').selectOption('accepted');
         } else {
             await panel.getByTestId('dossier-bulk-summaries').check();
@@ -610,10 +610,10 @@ for (const [scenario, lines] of [
             await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
         }
         expect(await countOf(page, 'therapies', patientA)).toBe(0);
-        await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+        await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
         await expect(ramipril).toContainText('Data estratta: 01/09/2026');
         await expect(ramipril.getByRole('button', { name: /Usa .*inizio/ })).toHaveCount(0);
-        await ramipril.getByLabel('Inizio').fill('2026-08-15');
+        await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
         await document.getByRole('button', { name: 'Salva revisione' }).click();
         if (scenario === 'sospensione') {
             const apply = document.getByRole('button', { name: 'Applica 1 fatto accettato' });
@@ -621,13 +621,13 @@ for (const [scenario, lines] of [
             await ramipril.getByLabel('Farmaco', { exact: true }).fill('Bisoprololo');
             const edited = document.locator('[data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Bisoprololo"]') });
             await expect(edited.getByLabel('Decisione')).toHaveValue('pending');
-            await expect(edited.getByLabel('Inizio')).toHaveValue('');
+            await expect(edited.getByLabel('Inizio', { exact: true })).toHaveValue('');
             await document.getByRole('button', { name: 'Salva revisione' }).click();
             await expect(edited.getByLabel('Farmaco', { exact: true })).toBeEnabled();
             expect(await countOf(page, 'therapies', patientA)).toBe(0);
             await edited.getByLabel('Farmaco', { exact: true }).fill('Ramipril');
             await ramipril.getByLabel('Decisione').selectOption('accepted');
-            await ramipril.getByLabel('Inizio').fill('2026-08-15');
+            await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
             await document.getByRole('button', { name: 'Salva revisione' }).click();
         }
         const commits: unknown[] = [];
@@ -672,7 +672,7 @@ async function attachmentIds(page: Page, patientId: string): Promise<string[]> {
     }, patientId);
 }
 
-test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, mette da parte doppione e lettura errata, e il medico le recupera', async ({ page, baseURL }, testInfo) => {
+for (const unknown of [false, true]) test((unknown ? 'Inizio ignoto · ' : '') + 'WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, mette da parte doppione e lettura errata, e il medico le recupera', async ({ page, baseURL }, testInfo) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     test.setTimeout(240_000);
     expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
@@ -750,12 +750,17 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         const owner = panel.getByTestId('dossier-document').filter({ has: page.locator('[data-kind="therapy"][data-origin="prepared"][data-decision="accepted"]') });
         await expect(accepted).toContainText('Data estratta: 01/09/2026');
         await expect(accepted.getByRole('button', { name: /Usa il .* come inizio/ })).toHaveCount(0);
-        await accepted.getByLabel('Inizio').fill('2026-08-15');
+        if (unknown) await accepted.getByRole('checkbox', { name: 'Confermo l’assunzione con inizio non noto' }).check();
+        else await accepted.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
         await owner.getByRole('button', { name: 'Salva revisione' }).click();
         await owner.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
         await expect(accepted.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientId)).toBe(1);
         expect(await countOf(page, 'entries', patientId)).toBe(2);
+        if (unknown) {
+            const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientId);
+            expect(rows).toMatchObject([{ startDate: null, reportedOn: day.iso, reportSource: 'document', status: 'active' }]);
+        }
         const updatedAfter = await auditSubjects(page, 'attachment.updated');
         for (const id of attachments) {
             expect(updatedAfter.filter((ref) => ref === id).length, 'decisioni salvate come la revisione ordinaria').toBeGreaterThan(updatedBefore.filter((ref) => ref === id).length);

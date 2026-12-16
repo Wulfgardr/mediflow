@@ -969,11 +969,11 @@
   },
   "components/therapy-manager.tsx": {
     "catch-discards-error": 1,
-    "eslint-disable-without-reason": 6,
+    "eslint-disable-without-reason": 2,
     "exact-optional-property-types": 9,
-    "no-explicit-any": 6,
+    "no-explicit-any": 2,
     "no-misused-promises": 9,
-    "type-assertion": 6
+    "type-assertion": 2
   },
   "components/timeline-entry-card.tsx": {
     "exact-optional-property-types": 2,
@@ -3217,7 +3217,7 @@
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
-    "no-unchecked-indexed-access": 25,
+    "no-unchecked-indexed-access": 24,
     "switch-default-over-union": 1,
     "type-assertion": 2
   },
@@ -4170,8 +4170,7 @@
     "type-assertion": 4
   },
   "lib/network-therapy-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-therapy-write.ts": {
     "type-assertion": 3

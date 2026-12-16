@@ -14,10 +14,8 @@ type NetworkTherapyListFilters = {
 
 export const NETWORK_THERAPY_READ_CAPABILITY = 'network.replica.readonly-therapies';
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+function toIsoString(date: Date | null): string | null {
+    return date?.toJSON() ?? null;
 }
 
 function toTherapySummary(therapy: typeof therapies.$inferSelect): TherapySummary {
@@ -25,21 +23,21 @@ function toTherapySummary(therapy: typeof therapies.$inferSelect): TherapySummar
         id: therapy.id,
         patientId: therapy.patientId,
         drugName: therapy.drugName,
-        aic: therapy.aic ?? null,
-        atc: therapy.atc ?? null,
-        activePrinciple: therapy.activePrinciple ?? null,
+        aic: therapy.aic,
+        atc: therapy.atc,
+        activePrinciple: therapy.activePrinciple,
         dosage: therapy.dosage,
-        motivation: therapy.motivation ?? null,
-        diagnosisCode: therapy.diagnosisCode ?? null,
-        diagnosisName: therapy.diagnosisName ?? null,
+        motivation: therapy.motivation,
+        diagnosisCode: therapy.diagnosisCode,
+        diagnosisName: therapy.diagnosisName,
         status: normalizeTherapyStatus(therapy.status),
-        startDate: toIsoString(therapy.startDate) ?? new Date(0).toISOString(),
+        startDate: toIsoString(therapy.startDate),
         endDate: toIsoString(therapy.endDate),
         version: therapy.version,
         createdAt: toIsoString(therapy.createdAt),
         updatedAt: toIsoString(therapy.updatedAt),
         deletedAt: toIsoString(therapy.deletedAt),
-        deletionReason: therapy.deletionReason ?? null,
+        deletionReason: therapy.deletionReason,
     };
 }
 

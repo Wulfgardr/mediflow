@@ -867,3 +867,47 @@ test('Dossier admits a different dosage, start day or drug for the same patient'
     }
     assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 4);
 });
+test('reported therapy stays active without start until explicitly dated', async () => {
+    const ids = seed('unknown-start', false);
+    const body = { ...validBody('web', 'POST', ids), startDate: null };
+    assert.equal((await invoke('web', 'POST', ids, body)).status, 400);
+    const reported = { ...body, reportSource: 'patient', reportedOn: '2026-03-01' };
+    for (const changes of [{ status: 'completed' }, { endDate: '2026-03-02' }, { reportedOn: '2026-02-29' }, { reportedOn: '2999-01-01' }, { reportSource: 'unknown' }]) {
+        assert.equal((await invoke('web', 'POST', ids, { ...reported, ...changes })).status, 400);
+    }
+    assert.equal((await invoke('web', 'POST', ids, reported)).status, 201);
+    const read = () => {
+        const row = readBack(ids.patientId, ids.therapyId).therapy;
+        assert.ok(row && typeof row === 'object');
+        return Object.fromEntries(Object.entries(row));
+    };
+    assert.equal(read().status, 'active');
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 1, status: 'suspended' })).status, 200);
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 2, startDate: '2026-03-02' })).status, 400);
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 2, startDate: '2025-12-01' })).status, 200);
+    assert.equal(read().start_date, Date.parse('2025-12-01') / 1000);
+    assert.equal(read().reported_on, '2026-03-01');
+    assert.equal(read().report_source, 'patient');
+    assert.equal(readBack(ids.patientId, ids.therapyId).allPatientTherapies.length, 1);
+    assert.equal(readBack(ids.patientId, ids.therapyId).audit.length, 3);
+});
+
+test('Dossier binds an unknown start to the evidence and rejects a second signed submission', async () => {
+    const ids = seed('reported-dossier', false);
+    const body = { patientId: ids.patientId, drugName: 'Ramipril', dosage: '5 mg', startDate: null, reportedOn: '2026-03-01', reportSource: 'document' };
+    const post = (fields: Record<string, unknown>) => webCreate.POST(request('POST', { ...body, ...fields }, 'web'));
+    const first = await post({ dossierReview: true });
+    assert.equal(first.status, 200);
+    const { id } = await first.json();
+    const second = await (await post({ dossierReview: true })).json();
+    const commit = { id, dossierReview: 'commit' };
+    for (const change of [{ reportedOn: '2026-03-02' }, { reportSource: 'patient' }, { dosage: '10 mg' }, { startDate: '2026-02-01' }]) {
+        assert.equal((await post({ ...commit, ...change })).status, 400);
+    }
+    assert.equal((await post(commit)).status, 201);
+    assert.equal((await post({ ...commit, id: second.id })).status, 409);
+    assert.equal(readBack(ids.patientId, ids.therapyId).allPatientTherapies.length, 1);
+});

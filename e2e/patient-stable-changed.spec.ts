@@ -255,8 +255,7 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     if (directory) await page.screenshot({ path: `${directory}/affollata-1180.png`, animations: 'disabled' });
     const changeItems = changes.locator('[data-change-item]');
     await expect(changeItems).toHaveCount(16);
-    for (const label of ['Registrate', 'Sospesa', 'Concluse', 'Aggiornata', 'Fuori intervallo']) await expect(changes).toContainText(label);
-    await expect(changes).not.toContainText('Avviat');
+    for (const label of ['Avviate', 'Sospesa', 'Concluse', 'Aggiornata', 'Fuori intervallo']) await expect(changes).toContainText(label);
     await expect(changeItems.filter({ hasText: 'Farmaco 9' }).locator('summary')).not.toContainText('inizio');
     const arrivedDocuments = changeItems.filter({ has: page.getByRole('button', { name: /^Documento aggiunto/ }) });
     await expect(arrivedDocuments).toHaveCount(3);

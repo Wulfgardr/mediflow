@@ -567,7 +567,7 @@ public struct HomeBaseNetworkAiRuntimeSummary: Codable, Equatable, Sendable {
 }
 
 public struct HomeBaseTherapySummary: Identifiable, Codable, Hashable, Sendable {
-    public init(id: String, patientId: String, drugName: String, aic: String?, atc: String?, activePrinciple: String?, dosage: String, motivation: String?, diagnosisCode: String?, diagnosisName: String?, status: String, startDate: Date, endDate: Date?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?, lockedFields: LockedClinicalFields = []) {
+    public init(id: String, patientId: String, drugName: String, aic: String?, atc: String?, activePrinciple: String?, dosage: String, motivation: String?, diagnosisCode: String?, diagnosisName: String?, status: String, startDate: Date?, endDate: Date?, version: Int, createdAt: Date?, updatedAt: Date?, deletedAt: Date?, deletionReason: String?, lockedFields: LockedClinicalFields = []) {
         self.lockedFields = lockedFields
         self.id = id; self.patientId = patientId; self.drugName = drugName; self.aic = aic; self.atc = atc; self.activePrinciple = activePrinciple; self.dosage = dosage; self.motivation = motivation; self.diagnosisCode = diagnosisCode; self.diagnosisName = diagnosisName; self.status = status; self.startDate = startDate; self.endDate = endDate; self.version = version; self.createdAt = createdAt; self.updatedAt = updatedAt; self.deletedAt = deletedAt; self.deletionReason = deletionReason
     }
@@ -587,7 +587,7 @@ public struct HomeBaseTherapySummary: Identifiable, Codable, Hashable, Sendable 
     public let diagnosisCode: String?
     public let diagnosisName: String?
     public let status: String
-    public let startDate: Date
+    public let startDate: Date?
     public let endDate: Date?
     public let version: Int
     public let createdAt: Date?

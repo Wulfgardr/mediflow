@@ -884,7 +884,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const assessment = view.assessments.get(dossierFactRef(document.attachment.id, fact.factId));
                     const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes, askPhysician: ['startDate'] });
                     const missingStart = fact.kind === 'therapy' && !fact.values.startDate;
-                    if (missingStart) blockers.push('Per applicare la terapia alla scheda, indica la data di inizio.');
+                    const confirmedUnknown = missingStart && !fact.decidedBy && fact.values.status === 'active' && !fact.values.endDate && fact.values.confirmedWithoutStartOn;
+                    if (missingStart && !confirmedUnknown) blockers.push('Indica l’inizio o conferma che la terapia è in corso con inizio non noto.');
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
                     const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
@@ -897,7 +898,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const canShowEvidence = verifiedPassage(fact);
                     const proposal = fact.kind === 'therapy' && fact.values.proposedStartDate;
                     const changeField = (name: string, value: string) => updateFact(fact.factId, item => name === 'startDate'
-                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, startDateSource: 'manual' } }
+                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, startDateSource: 'manual', confirmedWithoutStartOn: '' } }
                         : { ...item, values: { ...item.values, [name]: value } });
                     const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
@@ -911,6 +912,14 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
+                                {missingStart && fact.values.status === 'active' && !fact.values.endDate && record.documentDate?.value && !fact.negated ? (
+                                    <label><input type="checkbox" disabled={locked} checked={!!confirmedUnknown}
+                                        onChange={event => {
+                                            const day = event.target.checked ? record.documentDate?.value ?? '' : '';
+                                            updateFact(fact.factId, item => ({ ...decideByPhysician(item, day ? 'accepted' : 'pending'),
+                                                values: { ...item.values, confirmedWithoutStartOn: day } }));
+                                        }} /> Confermo l’assunzione con inizio non noto</label>
+                                ) : null}
                                 {missingStart ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
                                 {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
                                 {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
