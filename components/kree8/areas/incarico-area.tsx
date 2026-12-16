@@ -70,7 +70,6 @@ function IncaricoArea({
   onOpenArea,
   territorialHandoff = true,
   onRetryPatients,
-  isReview,
   commandTrigger,
 }: {
   patients: Kree8Patient[];
@@ -85,20 +84,19 @@ function IncaricoArea({
   /** SISS e portali: solo col pacchetto Lombardia attivo. */
   territorialHandoff?: boolean;
   onRetryPatients?: () => void;
-  isReview: boolean;
   commandTrigger?: ReactNode;
 }) {
   const router = useRouter();
   const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
   const createRef = useRef<HTMLAnchorElement>(null);
   const directoryReturn = useDirectoryReturn();
-  const [scope, setScope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
+  const [scope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
   const [query, setQuery] = useState(directoryReturn?.current?.query ?? '');
   const rememberRow = (patientId: string) => {
     if (directoryReturn) directoryReturn.current = { patientId, query, scope, list, restore: true };
   };
-  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); if (!isReview) beginPatientOpening(patient.id); router.push(patient.modulesHref); };
+  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); beginPatientOpening(patient.id); router.push(patient.modulesHref); };
   const searchInputRef = useRef<HTMLInputElement>(null);
   const attachSearchInput = useCallback((input: HTMLInputElement | null) => {
     searchInputRef.current = input;
@@ -218,7 +216,7 @@ function IncaricoArea({
     if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); return; }
     if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === 'Enter' && visible.length === 1 && !isReview) openRecord(visible[0]);
+    if (event.key === 'Enter' && visible.length === 1) openRecord(visible[0]);
     else if (event.key === 'Enter' && !visible.length) createRef.current?.focus();
     else focusRowAtIndex(event.key === 'ArrowUp' ? visible.length - 1 : 0);
   };
@@ -260,8 +258,7 @@ function IncaricoArea({
     if (!patient) return;
     event.preventDefault();
     onSelectPatient(patient.id);
-    if (isReview) onOpenArea('scheda');
-    else openRecord(patient);
+    openRecord(patient);
   };
 
   /* scorciatoie contestuali, disattivate nei campi editabili. */
@@ -309,7 +306,6 @@ function IncaricoArea({
           <button type="button" aria-pressed={list === 'attivi'} onClick={() => setList('attivi')}>Attivi</button>
           <button type="button" aria-pressed={list === 'archivio'} onClick={() => setList('archivio')}>Archivio</button>
         </div>
-        {isReview ? <select className={patientStyles.scopeSelect} aria-label="Ambito pazienti" value={scope} onChange={event => setScope(event.target.value as InboxScope)}><option value="ambulatorio">Ambulatorio locale</option><option value="network">Rete locale</option><option value="tutti">Tutti gli ambulatori</option></select> : null}
       </div>
       <div className={patientStyles.inboxLayout}>
         <section className={classNames(surface.tray, patientStyles.worklistPanel)} data-record-tray="elenco" aria-label={list === 'attivi' ? 'Pazienti in carico' : 'Archivio pazienti'} data-testid="lume-worklist">
@@ -401,9 +397,9 @@ function IncaricoArea({
                           )}
                           onClick={event => {
                             onSelectPatient(p.id);
-                            if (!isReview && event.detail < 2 && ((event.target instanceof Element && event.target.closest('[data-open-record]')) || window.matchMedia('(max-width: 850px)').matches)) openRecord(p);
+                            if (event.detail < 2 && ((event.target instanceof Element && event.target.closest('[data-open-record]')) || window.matchMedia('(max-width: 850px)').matches)) openRecord(p);
                           }}
-                          onDoubleClick={event => { if (!isReview && !(event.target instanceof Element && event.target.closest('[data-open-record]')) && !window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
+                          onDoubleClick={event => { if (!(event.target instanceof Element && event.target.closest('[data-open-record]')) && !window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
                           role="option"
                           aria-selected={isSelected}
                           tabIndex={isSelected ? 0 : -1}
@@ -412,7 +408,7 @@ function IncaricoArea({
                           data-testid="lume-patient-row"
                         >
                           <span className={patientStyles.recordIdentity}>
-                            <strong data-open-record={isReview ? undefined : 'true'}><PrivacyBlur>{p.name}</PrivacyBlur></strong>
+                            <strong data-open-record="true"><PrivacyBlur>{p.name}</PrivacyBlur></strong>
                             {names.get(p.name)! > 1 && birth && <PrivacyBlur className={patientStyles.birth}>{birth}</PrivacyBlur>}
                             <PrivacyBlur className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</PrivacyBlur>
                           </span>
@@ -447,7 +443,7 @@ function IncaricoArea({
               <span><PrivacyBlur>{selected.pathway}</PrivacyBlur></span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
-              <Link prefetch={!isReview} onNavigate={() => { if (!isReview) beginPatientOpening(selected.id); }} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
+              <Link prefetch onNavigate={() => beginPatientOpening(selected.id)} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
               </Link>

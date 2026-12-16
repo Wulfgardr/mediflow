@@ -186,10 +186,6 @@ test.describe('toolbar mobile', () => {
     await page.goto('/settings');
     await page.getByText('Altro', { exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Comandi e aiuto', exact: true })).toHaveCount(0);
-    await page.goto('/mockups/kree8');
-    await page.getByRole('button', { name: 'Apri comandi e aiuto tastiera' }).click();
-    await expect(page.getByRole('dialog', { name: 'Comandi MediFlow' })).toBeVisible();
-    await page.keyboard.press('Escape');
     expect(errors).toEqual([]);
   });
 });

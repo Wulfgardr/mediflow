@@ -37,57 +37,6 @@ const SIGNAL_PILL: Record<SemanticSignal, string> = {
 type CatalogRow = Omit<Kree8CatalogRow, 'freshness'> & { freshness: Kree8CatalogFreshness | 'unreadable' };
 type CatalogState = Omit<Kree8CatalogClientState, 'rows' | 'indexedCount'> & { rows: CatalogRow[]; indexedCount: number | null };
 
-const REVIEW_CATALOGS: Kree8CatalogRow[] = [
-  {
-    id: 'aifa-pt',
-    name: 'AIFA · Piani Terapeutici',
-    sub: 'PT regionale + condizioni speciali',
-    freshness: 'fresh',
-    age: '12 g fa',
-  },
-  {
-    id: 'aic',
-    name: 'AIFA · AIC farmaci',
-    sub: 'pacchetto 7 di 24 disponibile',
-    freshness: 'ok',
-    age: '3 g fa',
-  },
-  {
-    id: 'exemptions',
-    name: 'Esenzioni · regionali',
-    sub: 'piano cronicità + reddito',
-    freshness: 'stale',
-    age: '41 g fa',
-  },
-  {
-    id: 'icd',
-    name: 'ICD-11 WHO',
-    sub: 'readiness governata · release 2026-01',
-    freshness: 'fresh',
-    age: '7 g fa',
-  },
-  {
-    id: 'loinc',
-    name: 'LOINC IT',
-    sub: 'import manuale richiesto',
-    freshness: 'broken',
-    age: 'mai',
-  },
-  {
-    id: 'rxnorm',
-    name: 'RxNORM map',
-    sub: 'non abilitato in questa shell',
-    freshness: 'off',
-    age: '–',
-  },
-];
-
-const REVIEW_CATALOG_STATE: Kree8CatalogClientState = {
-  status: 'ready',
-  rows: REVIEW_CATALOGS,
-  indexedCount: 0,
-};
-
 function isCatalogCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
@@ -174,11 +123,10 @@ function buildLiveCatalogState(
   };
 }
 
-function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; commandTrigger?: ReactNode }) {
-  const [selectedCatalogId, setSelectedCatalogId] = useState(REVIEW_CATALOGS[0]?.id ?? '');
+function RepertoriArea({ commandTrigger }: { commandTrigger?: ReactNode }) {
+  const [selectedCatalogId, setSelectedCatalogId] = useState('');
   const query = useLiveQueryState<CatalogState>(
     async () => {
-      if (isReview) return REVIEW_CATALOG_STATE;
       const [drugCount, exemptionCount, icdReadiness, icdCatalog, prosthetics] = await Promise.all([
         fetchCatalogCount('/api/drugs?count=1&summary=1'),
         fetchCatalogCount('/api/exemptions?count=1'),
@@ -188,13 +136,13 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
       ]);
       return buildLiveCatalogState(drugCount, exemptionCount, icdReadiness, icdCatalog, prosthetics);
     },
-    [isReview],
+    [],
     undefined,
     ['drugs', 'exemptions', 'prosthetics_catalog_entries'],
   );
-  const catalogState = isReview ? REVIEW_CATALOG_STATE : query.data;
-  const isLoading = !isReview && query.loading;
-  const isError = !isLoading && !isReview && Boolean(query.error);
+  const catalogState = query.data;
+  const isLoading = query.loading;
+  const isError = !isLoading && Boolean(query.error);
   const isReady = !isLoading && !isError && Boolean(catalogState);
 
   const catalogs = catalogState?.rows ?? [];
@@ -231,7 +179,7 @@ function RepertoriArea({ isReview, commandTrigger }: { isReview: boolean; comman
                 <span className={repertoriStyles.catalogSub}>{c.age}</span>
                 <span className={`${SIGNAL_PILL[signal]} ${repertoriStyles.status}`}>{labelText}</span>
                 <button type="button" className={styles.ghostBtnSm} aria-label={`Mostra dettaglio repertorio ${c.name}`} aria-pressed={c.id === selectedCatalog?.id} onClick={() => setSelectedCatalogId(c.id)}>Dettagli<ChevronRight size={14} aria-hidden="true" /></button>
-                {c.id === 'aic' && !isReview && <div className={repertoriStyles.rowExtra}><AifaCatalogQuickUpdate /></div>}
+                {c.id === 'aic' && <div className={repertoriStyles.rowExtra}><AifaCatalogQuickUpdate /></div>}
               </div>;
             })}
             {isReady && !catalogs.length && <p className={repertoriStyles.empty}>Nessun repertorio disponibile.</p>}

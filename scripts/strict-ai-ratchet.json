@@ -594,19 +594,13 @@
     "exact-optional-property-types": 4,
     "no-unchecked-indexed-access": 6
   },
-  "components/kree8/areas/handoff-area.tsx": {
-    "no-unchecked-indexed-access": 1
-  },
   "components/kree8/areas/incarico-area.tsx": {
     "no-unchecked-indexed-access": 17,
-    "type-assertion": 3
+    "type-assertion": 2
   },
   "components/kree8/areas/live-handoff-area.tsx": {
     "exact-optional-property-types": 1,
     "type-assertion": 3
-  },
-  "components/kree8/areas/real-patient-area.tsx": {
-    "no-unchecked-indexed-access": 4
   },
   "components/kree8/areas/repertori-area.tsx": {
     "no-unchecked-indexed-access": 5,
@@ -614,8 +608,7 @@
   },
   "components/kree8/areas/turno-area.tsx": {
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 5,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 5
   },
   "components/kree8/clinical-scent.browser.test.ts": {
     "no-unchecked-indexed-access": 1
