@@ -552,7 +552,7 @@ async function pairAgent(browser: Browser, origin: string, pin: string) {
     await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
     await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).waitFor();
     await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
-    await page.getByRole('link', { name: 'Agenti', exact: true }).click();
+    await page.getByTestId('settings-nav-toggle-intelligenza').click(); await page.getByTestId('settings-nav-agenti').click();
     await page.locator('#mandato-nuovo select').selectOption('local');
     const checkboxes = await page.locator('#mandato-nuovo fieldset').getByRole('checkbox').all();
     for (const checkbox of checkboxes) {
