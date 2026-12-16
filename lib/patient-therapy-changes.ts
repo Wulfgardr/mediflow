@@ -21,14 +21,17 @@ export function projectVisitReference(patientId: string, entries: readonly Clini
     return { latest, undated };
 }
 
+export function therapyRecordDate(therapy: Pick<Therapy, 'status' | 'version' | 'createdAt' | 'updatedAt'>): Date | null {
+    return recordDate(therapy.status !== 'active' || (therapy.version ?? 1) > 1 ? therapy.updatedAt : therapy.createdAt);
+}
+
 export function projectTherapyRecordUpdates(patientId: string, therapies: readonly Therapy[], readAt: Date) {
     return therapies.flatMap(therapy => {
         if (therapy.patientId !== patientId || therapy.deletedAt) return [];
-        const updated = recordDate(therapy.updatedAt);
         const changed = (therapy.version ?? 1) > 1;
-        const date = therapy.status !== 'active' || changed ? updated : recordDate(therapy.createdAt);
+        const date = therapyRecordDate(therapy);
         if (!date || date > readAt) return [];
-        const label = therapy.status === 'suspended' ? 'Sospesa' : therapy.status === 'completed' ? 'Conclusa' : changed ? 'Aggiornata' : 'Avviata';
+        const label = therapy.status === 'suspended' ? 'Sospesa' : therapy.status === 'completed' ? 'Conclusa' : changed ? 'Aggiornata' : 'Registrata';
         return [{ therapy, date, label }];
     }).sort((a, b) => b.date.getTime() - a.date.getTime());
 }
