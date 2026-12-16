@@ -82,15 +82,13 @@ export function useIntelligenceReadings(revision: number) {
         loading: Object.keys(current?.data ?? {}).length !== Object.keys(pending).length, fabricPending: !current?.data.fabric };
 }
 
-export function usePreferencesRead(client: ReturnType<typeof createPreferencesClient>, active: boolean, revision: number) {
+export function usePreferencesRead(client: ReturnType<typeof createPreferencesClient>) {
     useEffect(() => {
-        client.reset();
-        if (active) void client.read();
-        return client.reset;
-    }, [client, active, revision]);
-    useEffect(() => {
-        const hide = () => client.reset();
-        window.addEventListener('pagehide', hide);
-        return () => window.removeEventListener('pagehide', hide);
+        void client.read();
+        window.addEventListener('pagehide', client.reset);
+        return () => {
+            window.removeEventListener('pagehide', client.reset);
+            client.reset();
+        };
     }, [client]);
 }

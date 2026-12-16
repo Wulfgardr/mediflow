@@ -141,13 +141,18 @@ function IntelligenceSettings() {
     const [client] = useState(() => createPreferencesClient());
     const view = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
     const [revision, setRevision] = useState(0);
-    const [policyRevision, setPolicyRevision] = useState(0);
-    const readings = useIntelligenceReadings(revision + policyRevision);
-    usePreferencesRead(client, true, revision);
+    const readings = useIntelligenceReadings(revision);
+    usePreferencesRead(client);
     const detailsTargeted = useHashTarget(TECHNICAL_DETAILS_ID);
-    const voiceModel = useLocalVoiceModelInstall(undefined, revision);
+    const voiceModel = useLocalVoiceModelInstall();
     useHashArrival(DICTATION_ANCHOR, { ready: voiceModel.state !== null });
-    const reread = () => setRevision(value => value + 1);
+    const rereadStatus = () => setRevision(value => value + 1);
+    const reread = () => {
+        rereadStatus();
+        if (!voiceModel.busy) voiceModel.refresh();
+        const { busy, proposed } = client.getSnapshot();
+        if (!busy && !proposed) void client.read();
+    };
 
     const preferences: Reading<FunctionModelPreferences> = view.dto ? { kind: 'read', value: view.dto } : { kind: 'unread' };
     const [detailsOpen, setDetailsOpen] = useState(false);
@@ -175,7 +180,7 @@ function IntelligenceSettings() {
     };
     const apply = async () => {
         await client.apply();
-        if (client.getSnapshot().saved) { setPolicyRevision(value => value + 1); notifyDbChange('settings'); }
+        if (client.getSnapshot().saved) { rereadStatus(); notifyDbChange('settings'); }
     };
 
     return (
@@ -189,7 +194,7 @@ function IntelligenceSettings() {
             <div className={styles.answers}>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
                     <h2 id="intelligence-egress-question" className={lume.islandTitle}>Quando possono uscire dati dal Mac?</h2>
-                    {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={reread} /> : <p role="status">Lettura…</p>}
+                    {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={rereadStatus} /> : <p role="status">Lettura…</p>}
                     <p className={styles.note}>Qui vedi i permessi attuali. La pagina non mostra la cronologia degli invii.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
@@ -251,11 +256,11 @@ function IntelligenceSettings() {
 
             <section className={lume.island} data-testid="intelligence-technical-details" aria-label="Dettagli tecnici">
                 {readings.fabricPending ? <FabricLoadingState /> : null}
-                {!readings.fabricPending && readings.fabric.kind === 'unread' ? <FabricErrorState unauthorized={readings.fabric.unauthorized} /> : null}
+                {!readings.fabricPending && readings.fabric.kind === 'unread' ? <FabricErrorState unauthorized={readings.fabric.unauthorized} onReread={rereadStatus} /> : null}
                 <details id={TECHNICAL_DETAILS_ID} className={styles.disclosure} open={detailsTargeted || undefined} onToggle={event => setDetailsOpen(event.currentTarget.open)}>
                     <summary>Dettagli tecnici: fornitori, sedi di esecuzione, uscite e registro</summary>
                     <div className={styles.technicalBody}>
-                        {detailsOpen ? <FunctionStatusPanel key={revision + policyRevision} /> : null}
+                        {detailsOpen ? <FunctionStatusPanel key={revision} /> : null}
                         {readings.fabric.kind === 'read' ? <>
                             <FabricProviderSection snapshot={readings.fabric.value.status} />
                             <FabricVenueSection snapshot={readings.fabric.value.observability} />

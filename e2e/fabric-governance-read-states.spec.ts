@@ -68,6 +68,7 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
     const zoom = await openBrowserZoomFixture(baseURL), page = zoom.page;
     const guard = await installFunctionsEgressGuard(page, baseURL);
     const calls: { path: string; method: string }[] = [], frames: unknown[] = [], observations: unknown[] = [], errors: string[] = [];
+    let recovered = false;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     page.on('pageerror', error => errors.push(error.message));
@@ -90,7 +91,7 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
         if (path === '/api/system/network-overview') return request.fulfill({ json: { session: { operatingMode: 'local-only' } } });
         if (scenario === 'pending') await gate;
         const failedPath = scenario === 'observation-error' ? '/api/ai/fabric/observability' : '/api/ai/fabric/status';
-        if (path === failedPath && ['status-error', 'observation-error', 'unauthorized', 'forbidden'].includes(scenario))
+        if (!recovered && path === failedPath && ['status-error', 'observation-error', 'unauthorized', 'forbidden'].includes(scenario))
             return request.fulfill({ status: scenario === 'unauthorized' ? 401 : scenario === 'forbidden' ? 403 : 503,
                 json: { error: 'Synthetic read failure' } });
         return request.fulfill({ json: path.endsWith('/status') ? status : observability });
@@ -119,7 +120,7 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
             await expect(marker).toHaveCount(1);
             if (baseline) await expect(marker).toBeHidden(); else await expect(marker).toBeVisible();
             if (scenario === 'unauthorized') await expect(marker).toContainText('Sessione non valida');
-            if (scenario === 'forbidden') await expect(marker).toContainText('Stato della Intelligence Fabric non disponibile');
+            if (scenario === 'forbidden') await expect(marker).toContainText('Registro non disponibile');
             observations.push({ stateNodeCount: await marker.count(), visibleAtClosedDetails: await marker.isVisible(),
                 text: await marker.textContent(), providerSectionsVisible: await surface.getByTestId('fabric-provider-section').isVisible() });
             target = baseline ? technical : marker.locator('p').first();
@@ -156,6 +157,15 @@ for (const scenario of scenarios) test(`${route} read state: ${scenario}`, async
                 const overflow = await surface.evaluate(element => element.scrollWidth - element.clientWidth);
                 expect.soft(overflow, `${route}-${scenario}-${theme}-${size}: sconfinamento`).toBeLessThanOrEqual(1);
             } else await assertNoHorizontalOverflow(page, [{ label: route, selector: `[data-testid="${ROUTE.surface}"]` }]);
+        }
+        if (!baseline && (scenario === 'status-error' || scenario === 'observation-error')) {
+            recovered = true;
+            await marker.getByRole('button', { name: 'Rileggi il registro' }).click({ timeout: 3500 });
+            await expect(marker).toHaveCount(0);
+            await expect(surface.getByTestId('fabric-provider-section')).toHaveCount(1);
+            await expect(panel).toHaveCount(0);
+            expect(calls.filter(call => call.path === '/api/ai/fabric/status')).toHaveLength(2);
+            expect(calls.filter(call => call.path === '/api/ai/fabric/observability')).toHaveLength(2);
         }
         expect(guard.blocked).toEqual([]); expect(errors).toEqual([]);
         expect(calls.every(call => call.method === 'GET')).toBe(true);

@@ -16,7 +16,7 @@ async function read(init?: RequestInit): Promise<LocalVoiceModelState> {
 }
 
 /** Reads the installer once, then follows it every half second while a download runs; says when an installation ends well. */
-export function useLocalVoiceModelInstall(onInstalled: () => void = () => {}, revision = 0) {
+export function useLocalVoiceModelInstall(onInstalled: () => void = () => {}) {
     const [state, setState] = useState<LocalVoiceModelState | null>(null);
     const [mode, setMode] = useState<'poll' | 'sending' | 'unconfirmed'>('poll');
     const [tick, setTick] = useState(0);
@@ -34,7 +34,7 @@ export function useLocalVoiceModelInstall(onInstalled: () => void = () => {}, re
             if (next.phase === 'running') timer = setTimeout(() => setTick(value => value + 1), 500);
         });
         return () => { reading.abort(); if (timer) clearTimeout(timer); };
-    }, [tick, mode, revision]);
+    }, [tick, mode]);
     const command = useCallback(async (value: 'start' | 'cancel') => {
         setMode('sending');
         const next = await read({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: value }) });
