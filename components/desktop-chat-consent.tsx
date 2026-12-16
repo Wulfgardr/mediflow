@@ -4,16 +4,13 @@ import { useCallback, useRef, useState } from 'react';
 import { Button } from './ui/button';
 import { db, type Patient } from '@/lib/db';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
-import { clinicalProjection, recipient, visitSegment, type VisitSegment, type ClinicalProjection } from '@/packages/aip/src/desktop-chat-channel';
+import { clinicalProjection, DESKTOP_CHANNELS, DESKTOP_SECTIONS, recipient, visitSegment, type VisitSegment } from '@/packages/aip/src/desktop-chat-channel';
 import { z } from 'zod';
 import { describeFact, describeDay } from '@/lib/desktop-chat/fact-label';
 
 const view = z.strictObject({ json: z.string().max(65536), sha256: z.string().regex(/^[a-f0-9]{64}$/u),
     recipient, operation: clinicalProjection.shape.operation, requestId: z.string() });
 type Preview = z.infer<typeof view>;
-const names: Record<ClinicalProjection['operation'], string> = { history: 'Storia clinica', diagnoses: 'Diagnosi',
-    measurements: 'Misure ed esami', therapies: 'Terapie', checkups: 'Controlli', document: 'Documento', reviewed_visit: 'Visita rivista',
-    recorded_visit: 'Visita registrata' };
 
 export function DesktopChatConsent({ patient, documents, paged = true }: { patient: Patient; documents: readonly { id: string; name: string }[]; paged?: boolean }) {
     const [code, setCode] = useState('');
@@ -111,7 +108,7 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 {' '}{describeFact(item.value)} · {describeDay(item.dayOffset)}</label>
             : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}</fieldset>}
         <Button variant="secondary" disabled={!/^[a-f0-9]{32}$/u.test(code) || (candidates !== null && !approved.length)} onClick={prepare}>Mostra anteprima</Button></>}
-        {preview && shown && <><p>{names[preview.operation]} per {preview.recipient.host === 'claude_desktop' ? 'Claude Desktop' : 'Codex in ChatGPT'}</p>
+        {preview && shown && <><p>{DESKTOP_SECTIONS[preview.operation]} per {DESKTOP_CHANNELS[preview.recipient.host].label}</p>
             <ul>{shown.facts.map(f => <li key={f.fact}>{describeFact(f.value)} · {describeDay(f.dayOffset)}</li>)}</ul>
             <details><summary>Dati esatti inviati alla chat</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{preview.json}</pre></details>
             {shown.coverage === 'partial' && <p>La fonte contiene dati ulteriori che la chat non riceverà.</p>}

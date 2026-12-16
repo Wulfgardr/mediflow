@@ -12,7 +12,28 @@ export const recipient = z.discriminatedUnion('host', [
 ]);
 export type DesktopRecipient = z.infer<typeof recipient>;
 
+export const DESKTOP_CHANNELS = Object.freeze({
+    claude_desktop: Object.freeze({
+        recipient: Object.freeze({ host: 'claude_desktop', provider: 'anthropic' } as const),
+        scope: 'chat.claude', label: 'Claude Desktop',
+    }),
+    chatgpt_codex_local: Object.freeze({
+        recipient: Object.freeze({ host: 'chatgpt_codex_local', provider: 'openai' } as const),
+        scope: 'chat.codex', label: 'Codex in ChatGPT',
+    }),
+} satisfies { [Host in DesktopRecipient['host']]: { recipient: Extract<DesktopRecipient, { host: Host }>; scope: `chat.${string}`; label: string } });
+export const desktopChannels = Object.freeze(Object.values(DESKTOP_CHANNELS));
+export const PROPOSAL_OPERATIONS = ['visita.proponi.terapia', 'visita.proponi.controllo', 'visita.proponi.diagnosi'] as const;
+export function desktopOperations(channel: typeof desktopChannels[number]) {
+    return [channel.scope, 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS] as const;
+}
+export const desktopChannelFor = (operations: readonly string[]) => desktopChannels.find(channel => operations.includes(channel.scope));
+
 export const operation = z.enum(['history', 'diagnoses', 'therapies', 'measurements', 'checkups', 'document', 'reviewed_visit', 'recorded_visit']);
+export const DESKTOP_SECTIONS = Object.freeze({
+    history: 'Storia clinica', diagnoses: 'Diagnosi', therapies: 'Terapie', measurements: 'Misure ed esami', checkups: 'Controlli',
+    document: 'Documento', reviewed_visit: 'Visita rivista', recorded_visit: 'Visita registrata',
+} satisfies Record<z.infer<typeof operation>, string>);
 export const proposalType = z.enum(['visit_note', 'therapy', 'checkup', 'diagnosis']);
 export const reporterRole = z.enum(['caregiver', 'clinician']);
 export const excludedSegment = z.enum(['tangent', 'third_party', 'interruption', 'phone_call', 'unrepresented']);

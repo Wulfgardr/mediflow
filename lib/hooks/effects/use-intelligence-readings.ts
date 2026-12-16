@@ -4,26 +4,24 @@ import { useEffect, useState } from 'react';
 import type { FabricObservabilitySnapshot } from '@/lib/ai-providers/fabric/routing-observability';
 import type { FabricStatusSnapshot } from '@/lib/ai-providers/fabric/status';
 import type { NetworkOperatingMode } from '@/lib/api/v1/types';
-import { parseAccountBrowserStatus } from '@/lib/chatgpt-account/account-browser';
-import type { AccountState } from '@/lib/chatgpt-account/account-contract';
 import { parseFabricSnapshotPair } from '@/lib/fabric-settings-view';
 import type { createPreferencesClient } from '@/lib/function-models/browser';
-import { parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
+import { readChatGptFunctions, type ChatGptFunctions, parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
 
 export type FabricReading =
     | Readonly<{ kind: 'read'; value: Readonly<{ status: FabricStatusSnapshot; observability: FabricObservabilitySnapshot }> }>
     | Readonly<{ kind: 'unread'; unauthorized: boolean }>;
 
-export type IntelligenceReadingsState =
-    | Readonly<{ kind: 'loading' }>
-    | Readonly<{
-        kind: 'ready';
-        readAt: number;
-        fabric: FabricReading;
-        mandates: Reading<readonly MandateSummary[]>;
-        network: Reading<NetworkOperatingMode>;
-        chatgpt: Reading<AccountState>;
-    }>;
+type Readings = Readonly<{
+    fabric: FabricReading;
+    mandates: Reading<readonly MandateSummary[]>;
+    network: Reading<NetworkOperatingMode>;
+    chatgpt: Reading<ChatGptFunctions>;
+}>;
+
+const pending: Readings = {
+    fabric: { kind: 'unread', unauthorized: false }, mandates: { kind: 'unread' }, network: { kind: 'unread' }, chatgpt: { kind: 'unread' },
+};
 
 class ReadingRefused extends Error {
     constructor(readonly status: number) { super(`reading_refused_${status}`); }
@@ -51,23 +49,37 @@ async function readFabric(signal: AbortSignal): Promise<FabricReading> {
     }
 }
 
-export function useIntelligenceReadings(active: boolean, revision: number): IntelligenceReadingsState {
-    const key = `${active}:${revision}`;
-    const [completed, setCompleted] = useState<Readonly<{ key: string; state: IntelligenceReadingsState }> | null>(null);
+export function useIntelligenceReadings(revision: number) {
+    const [refresh, setRefresh] = useState(0);
+    const key = `${revision}:${refresh}`;
+    const [result, setResult] = useState<{ key: string; data: Partial<Readings>; readAt: number } | null>(null);
     useEffect(() => {
         const controller = new AbortController();
-        void (async () => {
-            const [fabric, mandates, network, chatgpt] = await Promise.all([
-                readFabric(controller.signal),
-                settle(() => readSendingAuthorizations(url => readJson(url, controller.signal))),
-                settle(async () => parseNetworkOperatingMode(await readJson('/api/system/network-overview', controller.signal))),
-                settle(async () => parseAccountBrowserStatus(await readJson('/api/settings/ai/chatgpt/status', controller.signal)).state),
-            ]);
-            if (!controller.signal.aborted) setCompleted({ key, state: { kind: 'ready', readAt: Date.now(), fabric, mandates, network, chatgpt } });
-        })();
-        return () => controller.abort();
+        const { signal } = controller;
+        const read = (url: string) => readJson(url, signal);
+        let data: Partial<Readings> = {};
+        let expiry: number | undefined;
+        const complete = (part: Partial<Readings>) => {
+            if (signal.aborted) return;
+            data = { ...data, ...part };
+            setResult({ key, data, readAt: Date.now() });
+        };
+        const reread = () => { if (!document.hidden) setRefresh(value => value + 1); };
+        document.addEventListener('visibilitychange', reread);
+        void readFabric(signal).then(fabric => complete({ fabric }));
+        void settle(async () => parseNetworkOperatingMode(await read('/api/system/network-overview'))).then(network => complete({ network }));
+        void settle(async () => readChatGptFunctions(await read('/api/settings/ai/chatgpt/ordinary/settings'))).then(chatgpt => complete({ chatgpt }));
+        void settle(() => readSendingAuthorizations(read)).then(mandates => {
+            complete({ mandates });
+            if (signal.aborted || mandates.kind === 'unread') return;
+            const expirations = mandates.value.map(row => row.expiresAt).filter(time => time > Date.now());
+            if (expirations.length) expiry = window.setTimeout(reread, Math.min(...expirations) - Date.now() + 1);
+        });
+        return () => { controller.abort(); window.clearTimeout(expiry); document.removeEventListener('visibilitychange', reread); };
     }, [key]);
-    return completed?.key === key ? completed.state : { kind: 'loading' };
+    const current = result?.key === key ? result : null;
+    return { ...pending, ...current?.data, readAt: current?.readAt ?? 0,
+        loading: Object.keys(current?.data ?? {}).length !== Object.keys(pending).length, fabricPending: !current?.data.fabric };
 }
 
 export function usePreferencesRead(client: ReturnType<typeof createPreferencesClient>, active: boolean, revision: number) {
