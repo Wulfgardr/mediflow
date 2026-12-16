@@ -48,6 +48,14 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
     });
 }
 
+async function rereadSettings(page: Page) {
+    await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/api/ai/fabric/status'),
+        page.getByTestId('intelligence-read-line').getByRole('button', { name: 'Rileggi', exact: true }).click(),
+    ]);
+    await expect(page.getByTestId('intelligence-read-line')).toContainText('Letto alle');
+}
+
 async function capture(page: Page, name: string) {
     if (!screenshots) return;
     await mkdir(screenshots, { recursive: true });
@@ -127,6 +135,10 @@ test('Intelligenza: tutto locale, anteprima, conferma e rilettura di un interrut
         expect(mock.preferenceWrites).toEqual([]);
         await expect(surface.locator('button.mf-button-primary:visible')).toHaveCount(1);
         await capture(page, 'modifica-in-attesa');
+        await rereadSettings(page);
+        await expect(bar).toContainText('1 modifica da confermare');
+        await expect(page.getByTestId('intelligence-row-patient_insight')).toContainText('Da spegnere');
+        expect(mock.preferenceWrites).toEqual([]);
         await bar.getByRole('button', { name: 'Annulla', exact: true }).click();
         await expect(bar).toHaveCount(0);
         await expect(insight).toHaveAttribute('aria-checked', 'true');
@@ -286,6 +298,7 @@ test('Intelligenza: mentre si applica, lo switch in attesa non si può più usar
         await expect(insight).toBeEnabled();
         await bar.getByRole('button', { name: 'Applica', exact: true }).click();
         await expect.poll(() => applyStarted).toBe(true);
+        await rereadSettings(page);
         await expect(insight).toBeDisabled();
         await expect(bar.getByRole('button', { name: 'Annulla', exact: true })).toBeDisabled();
         await expect(bar.getByRole('button', { name: 'Salvataggio…', exact: true })).toBeDisabled();
