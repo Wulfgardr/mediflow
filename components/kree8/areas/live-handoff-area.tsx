@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Database,
@@ -8,29 +8,15 @@ import {
   Workflow,
 } from 'lucide-react';
 
-import { db } from '@/lib/db';
-import { completeSissPortalHandoff, prepareSissPortalWindow } from '@/lib/siss';
-import type {
-  SissPatientContextAction,
-  SissPatientContextHandoffResult,
-} from '@/lib/siss-patient-context-shared';
-import type { AreaId, HandoffFeedback } from '../cockpit-shared';
+import { useSissHandoff } from '@/hooks/use-siss-handoff';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import { normalizeSissPatientTaxCode } from '@/lib/siss-patient-context-shared';
+import { getSissActionDescriptor } from '@/lib/siss-catalog';
+import type { AreaId } from '../cockpit-shared';
+import PrivacyBlur from '@/components/privacy-blur';
 import type { Kree8Patient } from '@/lib/patient-workspace';
 import styles from '../kree8-clinical-cockpit-handoff.module.css';
 
-
-function isSissPatientContextHandoffResult(
-  payload: unknown,
-): payload is SissPatientContextHandoffResult {
-  if (!payload || typeof payload !== 'object') return false;
-  const candidate = payload as Partial<SissPatientContextHandoffResult>;
-  return candidate.status === 'handoff'
-    && typeof candidate.action === 'string'
-    && typeof candidate.title === 'string'
-    && typeof candidate.handoffUrl === 'string'
-    && typeof candidate.correlationId === 'string'
-    && typeof candidate.message === 'string';
-}
 
 function LiveHandoffArea({
   patient,
@@ -41,112 +27,9 @@ function LiveHandoffArea({
   onOpenArea: (area: AreaId) => void;
   commandTrigger?: ReactNode;
 }) {
-  const [activeAction, setActiveAction] = useState<SissPatientContextAction | null>(null);
-  const [feedback, setFeedback] = useState<HandoffFeedback | null>(null);
-  const fiscalCodeReady = patient ? patient.code !== 'CF non disponibile' : false;
-
-  const startHandoff = async (action: SissPatientContextAction) => {
-    if (!patient) {
-      setFeedback({
-        kind: 'error',
-        message: 'Seleziona un paziente prima di aprire un portale regionale.',
-      });
-      return;
-    }
-    if (!fiscalCodeReady && action !== 'menu.open') {
-      setFeedback({
-        kind: 'warning',
-        message: 'Il Prescrittivo Regionale (PRREG) richiede un codice fiscale valido nel profilo paziente.',
-      });
-      return;
-    }
-
-    setActiveAction(action);
-    setFeedback(null);
-    const popupWindow = prepareSissPortalWindow();
-    if (!popupWindow) {
-      setFeedback({
-        kind: 'error',
-        message: 'Popup SISS bloccato dal browser. Consenti i popup e riprova.',
-      });
-      setActiveAction(null);
-      return;
-    }
-
-    try {
-      const response = await fetch('/api/siss/context', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patientId: patient.id, action }),
-      });
-      const payload = await response.json().catch(() => null) as unknown;
-
-      if (!response.ok) {
-        popupWindow.close();
-        const errorPayload = payload && typeof payload === 'object'
-          ? payload as { error?: unknown; correlationId?: unknown }
-          : null;
-        setFeedback({
-          kind: 'error',
-          message: typeof errorPayload?.error === 'string'
-            ? errorPayload.error
-            : 'Flusso SISS non disponibile.',
-          correlationId: typeof errorPayload?.correlationId === 'string'
-            ? errorPayload.correlationId
-            : null,
-        });
-        return;
-      }
-
-      if (!isSissPatientContextHandoffResult(payload)) {
-        popupWindow.close();
-        throw new Error('Risposta SISS non valida');
-      }
-
-      const handoffResult = await completeSissPortalHandoff({
-        handoffUrl: payload.handoffUrl,
-        clipboardText: payload.clipboardText ?? undefined,
-        successMessage: payload.message,
-        popupWindow,
-      });
-
-      if (!handoffResult.opened) {
-        popupWindow.close();
-      }
-
-      setFeedback({
-        kind: handoffResult.success ? 'success' : handoffResult.opened ? 'warning' : 'error',
-        message: `${payload.title}: ${handoffResult.message}`,
-        correlationId: payload.correlationId,
-      });
-
-      if (handoffResult.opened) {
-        const now = new Date();
-        void db.sissHandoffs.add({
-          id: crypto.randomUUID(),
-          patientId: patient.id,
-          action,
-          moduleLabel: payload.title,
-          reason: 'Portale regionale aperto dalla scheda MediFlow.',
-          startedAt: now,
-          outcome: 'started',
-          correlationId: payload.correlationId,
-          createdAt: now,
-          updatedAt: now,
-        }).catch((error) => {
-          console.warn('[MediFlow] Kree8 SISS handoff diary write failed:', error);
-        });
-      }
-    } catch (error) {
-      popupWindow.close();
-      setFeedback({
-        kind: 'error',
-        message: error instanceof Error ? error.message : 'Errore inatteso nel flusso SISS.',
-      });
-    } finally {
-      setActiveAction(null);
-    }
-  };
+  const { activeAction, feedback, launch } = useSissHandoff({ patientId: patient?.id });
+  const fiscalCodeReady = patient && normalizeSissPatientTaxCode(patient.raw.taxCode, patient.raw.identifierType) !== null;
+  const prescription = getSissActionDescriptor('prescription.create');
 
   const reason = patient
     ? fiscalCodeReady
@@ -187,7 +70,7 @@ function LiveHandoffArea({
             <li className={styles.evidenceRow}>
               <span className={styles.evidenceKey}>Identità</span>
               <span className={styles.evidenceValue}>
-                {patient ? `${patient.code} · ${patient.ageLabel}` : 'Paziente non selezionato'}
+                {patient ? <PrivacyBlur>{patient.code} · {patient.ageLabel}</PrivacyBlur> : 'Paziente non selezionato'}
               </span>
             </li>
             <li className={styles.evidenceRow}>
@@ -241,15 +124,16 @@ function LiveHandoffArea({
                 type="button"
                 className={styles.primaryAction}
                 data-lume-primary="true"
-                disabled={activeAction === 'prescription.create' || !fiscalCodeReady}
-                onClick={() => void startHandoff('prescription.create')}
+                disabled={Boolean(activeAction) || !fiscalCodeReady}
+                {...tooltipProps(prescription.tooltip)}
+                onClick={() => void launch('prescription.create')}
               >
                 <Workflow size={13} aria-hidden="true" />
                 {!fiscalCodeReady
                   ? 'CF richiesto'
                   : activeAction === 'prescription.create'
                     ? 'Apertura...'
-                    : 'Apri Prescrittivo Regionale (PRREG)'}
+                    : `Apri ${prescription.label}`}
               </button>
             ) : (
               <button

@@ -6,6 +6,7 @@ import { evaluateEgress } from './ai-egress-gate';
 import { createRedactionSession } from './ai-redaction-session';
 import { parsePatientCsv, PATIENT_CSV_IDENTITY_HEADERS } from './patient-bulk-import';
 import { buildSissPatientContextSummary } from './siss-patient-context-shared';
+import { SISS_ACTION_LIST } from './siss-catalog';
 import { resolveDocumentTaxCodeRoles } from './domain/documents/document-identity-resolution';
 
 test('nascita esatta considera compleanno, stime restano esplicite', () => {
@@ -49,6 +50,8 @@ test('redazione copre STP ENI e documenti noti, con gate ancora chiuso', () => {
 test('SISS rifiuta documento e altro anche se sembrano CF', () => {
     for (const identifierType of ['passport', 'other', 'none'] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode: 'RSSMRA80A01H501U' }).patientFiscalCodeReady, false);
     for (const [identifierType, patientTaxCode] of [['cf', 'RSSMRA80A01H501U'], ['stp', 'STP0300010000123'], ['eni', 'ENI0300010000123']] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode }).patientFiscalCodeReady, true);
+    const blocked = buildSissPatientContextSummary({ identifierType: 'passport', patientTaxCode: 'RSSMRA80A01H501U' }).actionStates.filter(state => !state.available);
+    assert.deepEqual(blocked.map(state => state.action).sort(), SISS_ACTION_LIST.filter(item => item.requiresFiscalCode).map(item => item.action).sort());
 });
 test('documenti mantengono il tipo', () => {
     const roles = resolveDocumentTaxCodeRoles({ text: 'Assistito codice STP STP0300010000123' });
