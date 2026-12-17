@@ -168,3 +168,22 @@ test('known names match with apostrophes, accents, missing accents and inverted 
     const partial = evaluateEgress({ text: 'Zalias custode e Xalpho non sono il paziente.', lane: 'clinical', knownIdentifiers: known });
     assert.deepEqual(partial.entityCounts, {});
 });
+
+test('unicode format chars, homoglyphs and spaced dates cannot bypass layer one, while AIC and generic domestic phrases stay clinical', () => {
+    const cfZwsp = evaluateEgress({ text: 'Paziente CF_ESEMPIO_028.', lane: 'clinical' });
+    assert.equal(cfZwsp.entityCounts.codice_fiscale, 1);
+    assert.equal(rehydrate(cfZwsp.redactedText!, cfZwsp.rehydrationMap!), 'Paziente CF_ESEMPIO_028.');
+
+    const cfCyrillic = evaluateEgress({ text: 'Paziente DEMO_CF_CYRILLIC.', lane: 'clinical' });
+    assert.equal(cfCyrillic.entityCounts.codice_fiscale, 1);
+
+    const spacedDates = evaluateEgress({ text: 'Nato 17\u200B/03/1948 e 17 / 03 / 1948.', lane: 'clinical' });
+    assert.equal(spacedDates.entityCounts.birth_date, 2);
+
+    const obfuscatedNames = evaluateEgress({ text: 'Xde\u200Bmo Zcase e Ｘｄｅｍｏ Zcase.', lane: 'clinical', knownIdentifiers: { names: ['Xdemo Zcase'] } });
+    assert.equal(obfuscatedNames.entityCounts.known_name, 2);
+
+    const clinicalSafe = evaluateEgress({ text: 'AIC 034437016, Codice referto 00000000019. Vive a casa.', lane: 'clinical' });
+    assert.deepEqual(clinicalSafe.entityCounts, {});
+    assert.equal(clinicalSafe.redactedText, 'AIC 034437016, Codice referto 00000000019. Vive a casa.');
+});

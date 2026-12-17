@@ -1,6 +1,7 @@
 import { birthDateDays, birthDateMentions } from './redaction-date-offsets';
 import { isValidItalianTaxCode } from './patient-identity';
-import { documentFileName, taxCodeCandidateSpans } from './redaction-identifier-spans';
+import { documentFileName, localIdentifierSpans, normalizeForIdentifierScan, taxCodeCandidateSpans } from './redaction-identifier-spans';
+import type { RedactionEntityType } from './redaction-contracts';
 
 export type EgressGateStatus = 'allowed' | 'closed_pending_redaction_lane' | 'blocked_residual_entities';
 
@@ -38,9 +39,14 @@ const STP_ENI_REGEX = /\b(?:STP|ENI)\s?\d{13}\b/gi;
 const EMAIL_REGEX = /\b[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.){1,8}[A-Z]{2,24}\b/gi;
 const NOSOLOGICO_REGEX = /\b(?:n(?:\.|r\.?|umero)?\s+)?nosologico\s*(?:n(?:\.|r\.?|umero)?)?\s*:?\s*\d{5,12}\b/gi;
 const PHONE_REGEX = /(?<![\w+])(?:(?:\+|00)39[\s.-]?)?(?:0\d{1,4}|3\d{2})[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?!\w)/g;
+const CLINICAL_CODE_PREFIX = /\b(?:AIC|cod(?:ice)?(?:\s+(?:referto|esenzione|fiscale|prestazione|catalogo))?|referto|lotto|campione|provetta|accettazione|nre|ricetta|protocollo|iso|loinc|atc|snomed)\s*[:.#-]?\s*$/iu;
 const INTERNATIONAL_PHONE_REGEX = /(?<![\w+])(?:\+|00)(?!39)\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d{1,4}(?:[\s.-]?\d{2,4}){2,4}(?!\w)/g;
-const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])[/.\-](?:0[1-9]|1[0-2])[/.\-](?:19|20)\d{2}\b/g;
+const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])\s*[/.\-]\s*(?:0[1-9]|1[0-2])\s*[/.\-]\s*(?:19|20)\d{2}\b/g;
 const YEAR_FIRST_DATE_REGEX = /(?<!\d)(?:19|20)\d{2}([/.-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?!\d)/g;
+const LOCAL_ENTITY_MAP: Readonly<Record<RedactionEntityType, string>> = {
+    person: 'known_name', organization: 'organization', address: 'address', date: 'birth_date',
+    email: 'email', phone: 'phone', tax_id: 'codice_fiscale_candidate', identifier: 'document_name', other: 'patient_identifier',
+};
 const KNOWN_VALUE_SEPARATOR = '[\\s,.\\-\'’\\p{Cf}]{0,3}';
 const ACCENT_CLASSES: Readonly<Record<string, string>> = {
     a: '[aàáâãä]', e: '[eèéêë]', i: '[iìíîï]', o: '[oòóôõö]', u: '[uùúûü]', c: '[cç]', n: '[nñ]',
@@ -51,15 +57,22 @@ export const isValidItalianTaxCodeChecksum = isValidItalianTaxCode;
 type IdentifierMatch = { start: number; end: number; entity: string };
 
 export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 'knownIdentifiers'>): IdentifierMatch[] {
+    const view = normalizeForIdentifierScan(input.text);
+    const scanText = view.text;
     const matches: IdentifierMatch[] = [];
-    const redact = (entity: string, pattern: RegExp, predicate?: (value: string, start: number, end: number) => boolean) => {
-        for (const match of input.text.matchAll(pattern)) {
+    const redact = (entity: string, pattern: RegExp, predicate: (value: string, start: number, end: number) => boolean = () => true) => {
+        for (const match of scanText.matchAll(pattern)) {
             const start = match.index, end = start + match[0].length;
-            if (!predicate || predicate(match[0], start, end)) matches.push({ start, end, entity });
+            if (predicate(match[0], start, end)) {
+                const mapped = view.mapSpan(start, end);
+                matches.push({ start: mapped.start, end: mapped.end, entity });
+            }
         }
     };
-    const uncovered = (entity: string, start: number, end: number) =>
-        !matches.some((match) => match.entity === entity && start < match.end && match.start < end);
+    const uncovered = (entity: string, start: number, end: number) => {
+        const mapped = view.mapSpan(start, end);
+        return !matches.some((match) => match.entity === entity && mapped.start < match.end && match.start < mapped.end);
+    };
 
     redact('patient_identifier', STP_ENI_REGEX);
     for (const value of input.knownIdentifiers?.identifiers ?? []) redactKnownValue('patient_identifier', value, redact, uncovered);
@@ -70,20 +83,26 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
         matches.push({ start, end, entity: isValidItalianTaxCodeChecksum(compact) ? 'codice_fiscale' : 'codice_fiscale_candidate' });
     }
     redact('email', EMAIL_REGEX);
-    redact('phone', PHONE_REGEX);
-    redact('phone', INTERNATIONAL_PHONE_REGEX);
+    const notClinicalCode = (_value: string, start: number) => !CLINICAL_CODE_PREFIX.test(scanText.slice(Math.max(0, start - 36), start));
+    redact('phone', PHONE_REGEX, notClinicalCode);
+    redact('phone', INTERNATIONAL_PHONE_REGEX, notClinicalCode);
     redact('document_name', documentFileName);
     redact('birth_date', DATE_REGEX);
     redact('birth_date', YEAR_FIRST_DATE_REGEX);
 
-    for (const match of birthDateMentions(input.text, birthDateDays(input.knownIdentifiers?.birthDates))) {
-        matches.push({ start: match.index, end: match.index + match[0].length, entity: 'birth_date' });
+    for (const match of birthDateMentions(scanText, birthDateDays(input.knownIdentifiers?.birthDates))) {
+        const mapped = view.mapSpan(match.index, match.index + match[0].length);
+        matches.push({ start: mapped.start, end: mapped.end, entity: 'birth_date' });
     }
     for (const date of input.knownIdentifiers?.birthDates ?? []) {
         redactKnownValue('birth_date', date, redact, uncovered);
     }
     for (const name of input.knownIdentifiers?.names ?? []) {
         redactKnownValue('known_name', name, redact, uncovered);
+    }
+    for (const span of localIdentifierSpans(input.text)) {
+        if (matches.some((match) => span.start < match.end && match.start < span.end)) continue;
+        matches.push({ start: span.start, end: span.end, entity: LOCAL_ENTITY_MAP[span.type] });
     }
 
     const spans: IdentifierMatch[] = [];
@@ -105,8 +124,11 @@ export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
     let redactedText = '', cursor = 0;
     for (const { start, end, entity } of egressIdentifierSpans(input)) {
         const value = input.text.slice(start, end);
-        const tokens = tokensByEntity.get(entity) ?? new Map<string, string>();
-        if (!tokensByEntity.has(entity)) tokensByEntity.set(entity, tokens);
+        let tokens = tokensByEntity.get(entity);
+        if (!tokens) {
+            tokens = new Map<string, string>();
+            tokensByEntity.set(entity, tokens);
+        }
         let token = tokens.get(value);
         if (!token) {
             token = `{{${tokenLabel(entity)}_${tokens.size + 1}}}`;
@@ -161,6 +183,7 @@ function foldWord(word: string): string {
 
 function tokenLabel(entity: string): string {
     return {
+        address: 'INDIRIZZO',
         birth_date: 'DATA_NASCITA',
         codice_fiscale: 'CF',
         codice_fiscale_candidate: 'CF_CANDIDATO',
@@ -169,6 +192,7 @@ function tokenLabel(entity: string): string {
         known_name: 'PERSONA',
         nosologico: 'NOSOLOGICO',
         nre: 'NRE',
+        organization: 'STRUTTURA',
         phone: 'TELEFONO',
         team: 'TEAM',
     }[entity] ?? entity.toUpperCase();

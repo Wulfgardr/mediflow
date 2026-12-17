@@ -1070,14 +1070,22 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
         if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
-    if (fact.kind === 'diagnosis' && diagnosisName(fact.values.description) !== fact.values.description?.trim()) blockers.push('Indica solo la diagnosi. Inserisci la data nel campo dedicato.');
-    if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
-        blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
-    }
-    if (fact.kind === 'diagnosis' && fact.values.proposedCode && fact.values.code) {
-        const { code, system, codeSelection, documentCode, documentSystem } = fact.values;
-        const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
-        if (!validSelection || fact.decidedBy === 'accept_verified') blockers.push('Scegli il codice nel singolo fatto.');
+    if (fact.kind === 'diagnosis') {
+        const collapsed = (fact.values.description ?? '').replace(/\s+/gu, ' ').trim();
+        const cleaned = diagnosisName(collapsed);
+        if (cleaned !== collapsed) {
+            blockers.push(cleaned
+                ? `Indica solo la diagnosi («${cleaned}»). Inserisci la data nel campo dedicato.`
+                : 'Indica solo la diagnosi. Inserisci la data nel campo dedicato.');
+        }
+        if (fact.values.code && !new Set<string | undefined>(['ICD-9', 'ICD-10', 'ICD-11']).has(fact.values.system)) {
+            blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
+        }
+        if (fact.values.proposedCode && fact.values.code) {
+            const { code, system, codeSelection, documentCode, documentSystem } = fact.values;
+            const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
+            if (!validSelection || fact.decidedBy === 'accept_verified') blockers.push('Scegli il codice nel singolo fatto.');
+        }
     }
     if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has((fact.values.code ?? '').toUpperCase())) {
         blockers.push('Codice di esenzione assente dal catalogo locale.');
@@ -1203,9 +1211,10 @@ export function currentPresence(fact: DossierFact, ref: string, current: Dossier
     const conflict = (detail: string): Presence => ({ status: 'conflict', detail, relatedFactRefs: [] });
     switch (fact.kind) {
         case 'diagnosis': {
+            const label = (text = '') => diagnosisName(text) || text;
             const match = current.diagnoses.find((diagnosis) => v.code
                 ? (diagnosis.code ?? '').toUpperCase() === v.code.toUpperCase() && (diagnosis.system ?? '').toUpperCase() === (v.system ?? '').toUpperCase()
-                : Boolean(v.description) && sameClinicalText(diagnosis.description, v.description));
+                : Boolean(v.description) && sameClinicalText(label(diagnosis.description), label(v.description)));
             return match ? present('Diagnosi già in scheda.') : null;
         }
         case 'exemption':
