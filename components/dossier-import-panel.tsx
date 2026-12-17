@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
@@ -497,7 +498,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const content = (
             <div className={newPatient ? styles.embeddedPanel : styles.panel} data-testid="dossier-import" aria-busy={busy ? 'true' : 'false'}>
                 {newPatient ? groups.length ? <div className={styles.actions}>
-                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{filed ? 'Nuova prima visita' : newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
+                    <button {...tooltipProps("Torna alla prima visita")} type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{filed ? 'Nuova prima visita' : newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
                 </div> : <>
                     <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
                         <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
@@ -517,8 +518,8 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                 : <section className={styles.section} aria-labelledby={`${ids}-pick`}>
                     <h2 id={`${ids}-pick`}>1. Scegli i documenti</h2>
                     <div className={styles.actions}>
-                        <button type="button" className="mf-button-primary" disabled={Boolean(busy)} onClick={() => folderInput.current?.click()}>Scegli cartella</button>
-                        <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => filesInput.current?.click()}>Scegli file</button>
+                        <button {...tooltipProps("Seleziona una cartella di documenti")} type="button" className="mf-button-primary" disabled={Boolean(busy)} onClick={() => folderInput.current?.click()}>Scegli cartella</button>
+                        <button {...tooltipProps("Seleziona uno o più documenti")} type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => filesInput.current?.click()}>Scegli file</button>
                         {lombardy ? <FseFolderButton patient={fsePatient} disabled={Boolean(busy) || (initialPatientId !== null && !fsePatient)}
                             onReady={(reading) => readFseFolder(reading, initialPatientId)} /> : null}
                         <input ref={folderInput} type="file" hidden multiple data-testid="dossier-folder"
@@ -527,9 +528,9 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             onChange={(event) => { const list = event.currentTarget.files; void readSelection(list); event.currentTarget.value = ''; }} />
                     </div>
                     <Disclosure title="Estrazione preparata (.json)"><div className={styles.actions}>
-                        <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => preparedInput.current?.click()}>
+                        <button {...tooltipProps("Carica i dati estratti in formato JSON")} type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => preparedInput.current?.click()}>
                             {prepared ? 'Sostituisci estrazione preparata' : 'Carica estrazione preparata'}</button>
-                        {prepared ? <button type="button" className="mf-button-secondary" disabled={Boolean(busy)}
+                        {prepared ? <button {...tooltipProps("Escludi i dati preparati")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                             onClick={() => { setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
                         <input ref={preparedInput} type="file" hidden accept="application/json,.json" data-testid="dossier-prepared"
                             onChange={(event) => { const list = event.currentTarget.files; void loadPrepared(list); event.currentTarget.value = ''; }} />
@@ -613,18 +614,18 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                     {source.unverifiedIdentity && source.status === 'ready' ? <>
                                                         {source.unverifiedIdentity === 'pending' ? <small className={styles.notice} data-testid="dossier-source-unverified">{DOSSIER_ADMISSION_LABEL.identity_unreadable}</small> : null}
                                                         <label className={styles.consent}>
-                                                            <input type="checkbox" checked={source.unverifiedIdentity === 'confirmed'} disabled={!linked || Boolean(busy)}
+                                                            <input {...tooltipProps("Conferma la fonte dopo averla verificata")} type="checkbox" checked={source.unverifiedIdentity === 'confirmed'} disabled={!linked || Boolean(busy)}
                                                                 data-testid="dossier-source-confirm-unverified"
                                                                 onChange={(event) => setSourceConfirmed(setConfirmedUnverified, group.key, source.key, event.currentTarget.checked || null)} />
                                                             <span>Appartiene alla scheda scelta</span></label>
                                                     </> : null}
                                                     {uncertainDoc ? <label className={styles.consent}>
-                                                        <input type="checkbox" checked={!isUncertain} disabled={!linked || Boolean(busy)}
+                                                        <input {...tooltipProps("Conferma l’attribuzione del documento")} type="checkbox" checked={!isUncertain} disabled={!linked || Boolean(busy)}
                                                             data-testid="dossier-source-confirm-uncertain"
                                                             onChange={(event) => setSourceConfirmed(setConfirmedUncertain, group.key, source.key, event.currentTarget.checked ? [...uncertainDoc.codes] : null)} />
                                                         <span>Conferma questo documento</span></label> : null}
                                                     {!source.admission && (source.status === 'ready' || source.status === 'excluded') ? <label className={styles.consent}>
-                                                        <input type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy)}
+                                                        <input {...tooltipProps("Escludi solo questa fonte dall’importazione")} type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy)}
                                                             onChange={(event) => setExcluded(group.key, source.key, event.currentTarget.checked)} />
                                                         <span>Escludi questa fonte</span></label> : null}
                                                 </td>
@@ -634,7 +635,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                     {effectiveGroup.sources.some(source => !source.admission) ? <>
                                     {transcript && filed ? null : <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
                                         {transcript ? 'Il codice fiscale coincide con una scheda esistente. Controlla anche il nome e la data di nascita.' : identity.message}
-                                        {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
+                                        {identity.missingPhysicianTaxCode ? <> <Link {...tooltipProps("Verifica i dati del medico")} href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
                                     </p>}
                                     {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
                                     {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
@@ -652,10 +653,10 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                         ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
                                         : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
                                     {transcript && filed ? <div className={styles.actions}>
-                                        <Link className="mf-button-primary" href={`/patients/${linked}`}>Apri la scheda</Link>
+                                        <Link {...tooltipProps("Controlla la cartella di destinazione")} className="mf-button-primary" href={`/patients/${linked}`}>Apri la scheda</Link>
                                     </div> : <>
                                     <label className={styles.consent}>
-                                        <input type="checkbox" checked={confirmations[group.key] === true} disabled={!linked || identity.blocking || Boolean(busy)}
+                                        <input {...tooltipProps("Conferma che le fonti appartengono alla persona selezionata")} type="checkbox" checked={confirmations[group.key] === true} disabled={!linked || identity.blocking || Boolean(busy)}
                                             onChange={(event) => {
                                                 const checked = event.currentTarget.checked;
                                                 setLinks((current) => ({ ...current, [group.key]: linked }));
@@ -664,7 +665,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                         <span>{transcript ? 'Confermo che la trascrizione appartiene a questa persona.' : 'Ho controllato le fonti e confermo che appartengono alla scheda scelta.'}</span>
                                     </label>
                                     <div className={styles.actions}>
-                                        <button type="button" className="mf-button-primary" disabled={!linked || identity.blocking || !confirmations[group.key] || !acquirable || Boolean(busy) || backupProposed}
+                                        <button {...tooltipProps("Salva le fonti selezionate nella scheda confermata")} type="button" className="mf-button-primary" disabled={!linked || identity.blocking || !confirmations[group.key] || !acquirable || Boolean(busy) || backupProposed}
                                             onClick={() => { void acquire(effectiveGroup, linked); }}>{transcript ? 'Allega la trascrizione alla scheda' : !knownCount ? `Salva ${formatCountLabel(acquirable, 'originale', 'originali')} nella scheda`
                                                 : fresh ? formatCountLabel(acquirable, 'Importa solo 1 nuovo documento', 'Importa solo i {count} nuovi documenti', { template: true }) : 'Nulla da importare'}</button>
                                     </div>
@@ -811,11 +812,11 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         {withPrepared ? <div className={styles.section} data-testid="dossier-bulk-panel">
             <p className={styles.muted}>Accetta e scrive le proposte dell’estrazione preparata la cui citazione si ritrova nel documento. Codici ICD-11 proposti, sintesi, conflitti, negazioni e citazioni non trovate restano da decidere nel documento.</p>
             <label className={styles.consent}>
-                <input type="checkbox" checked={includeSummaries} disabled={busy} data-testid="dossier-bulk-summaries" onChange={(event) => setIncludeSummaries(event.currentTarget.checked)} />
+                <input {...tooltipProps("Includi anche le sintesi nella selezione")} type="checkbox" checked={includeSummaries} disabled={busy} data-testid="dossier-bulk-summaries" onChange={(event) => setIncludeSummaries(event.currentTarget.checked)} />
                 <span>Ho letto le sintesi e accetto anche quelle: sono testo riassunto, non verificabile parola per parola, e prendono il posto della voce con il documento intero.</span>
             </label>
             <div className={styles.actions}>
-                <button type="button" className="mf-button-primary" disabled={busy || complete === view.documents.length} data-testid="dossier-bulk" onClick={() => { void bulk(); }}>Accetta il verificato e applica</button>
+                <button {...tooltipProps("Accetta i dati verificati e scrivili in scheda")} type="button" className="mf-button-primary" disabled={busy || complete === view.documents.length} data-testid="dossier-bulk" onClick={() => { void bulk(); }}>Accetta il verificato e applica</button>
             </div>
         </div> : null}
         {bulkResult ? <p role="status" data-testid="dossier-bulk-result">
@@ -843,7 +844,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                     ? `; ${formatCountLabel(receipt.measuredStoredBytes.artifactsUnmeasured, 'non misurato', 'non misurati')}` : ''}</dd>
             </dl>
             <p className={styles.muted}>Misure della serializzazione cifrata del client: non includono l’ingombro di SQLite, indici o backup.</p>
-            <a className="mf-button-secondary" href={receiptUrl} download="mediflow-ricevuta-dossier.json">Scarica ricevuta</a>
+            <a {...tooltipProps("Salva il riepilogo dell’importazione")} className="mf-button-secondary" href={receiptUrl} download="mediflow-ricevuta-dossier.json">Scarica ricevuta</a>
         </details>
     </>;
 }
@@ -924,7 +925,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             {record.pendingWrites?.length ? <p className={styles.notice} role="status">{formatCountLabel(record.pendingWrites.length, 'scrittura ha', 'scritture hanno')} esito da verificare: applica di nuovo per rileggerle, senza duplicare.</p> : null}
             {record.extraction.state === 'failed' ? <div className={styles.actions}>
                 <span>{record.extractionAttempts?.length ? formatCountLabel(record.extractionAttempts.length, 'tentativo registrato', 'tentativi registrati') : ''}</span>
-                <button type="button" className="mf-button-secondary" disabled={busy || dirty} onClick={() => { void onRetry(); }}>Riprova l’estrazione dall’originale</button>
+                <button {...tooltipProps("Rileggi il documento originale")} type="button" className="mf-button-secondary" disabled={busy || dirty} onClick={() => { void onRetry(); }}>Riprova l’estrazione dall’originale</button>
             </div> : null}
             {record.cda ? <DossierCdaEvidence cda={record.cda} stepMap={record.extraction.stepMap} /> : null}
             {document.text !== null ? <details className={styles.disclosure} ref={fullTextRef} id={`${ids}-full-text`}>
@@ -965,11 +966,11 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => changeField(field.name, value)} />)}
                             {proposedCode ? <DossierCodeChoice fact={fact} proposedCode={proposedCode} locked={locked} id={`${ids}-${fact.factId}-code`} chooseCode={chooseCode} /> : null}
                             {fact.negated || fact.origin !== 'manual' ? <label className={styles.consent}>
-                                <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
+                                <input {...tooltipProps("Indica se il testo nega il fatto")} type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
                             <div className={styles.factNotes}>
                                 {missingStart && fact.values.status === 'active' && !fact.values.endDate && record.documentDate?.value && !fact.negated ? (
-                                    <label><input type="checkbox" disabled={locked} checked={!!confirmedUnknown}
+                                    <label><input {...tooltipProps("Conferma l’assunzione alla data del documento e lascia vuoto l’inizio")} type="checkbox" disabled={locked} checked={!!confirmedUnknown}
                                         onChange={event => {
                                             const day = event.target.checked ? record.documentDate?.value ?? '' : '';
                                             updateFact(fact.factId, item => ({ ...decideByPhysician(item, day ? 'accepted' : 'pending'),
@@ -992,7 +993,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                     evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {
                                         passages: [], initialPage: units.find(unit => unit.kind === 'page' && unit.index === fact.evidence?.unit)?.index,
                                     })} disabled={busy} label="Apri fonte" /> : null}
-                                {canShowEvidence ? <button type="button" className="mf-button-text" aria-controls={`${ids}-full-text`}
+                                {canShowEvidence ? <button {...tooltipProps("Vai al passaggio da verificare")} type="button" className="mf-button-text" aria-controls={`${ids}-full-text`}
                                     onClick={() => showEvidence(fact)}>Mostra nel testo</button> : null}
                             </div>
                             {fact.decision === 'accepted' && blockers.length ? <ul>{blockers.map((item) => <li key={item}>{item}</li>)}</ul> : null}
@@ -1001,7 +1002,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                             {applied ? <small data-testid="dossier-applied-outcome">Ultima scrittura: {applied.outcome}{applied.detail ? `, ${applied.detail}` : ''}</small> : null}</td>
                         <td role="cell" data-label="Decisione">
                             <label htmlFor={`${ids}-${fact.factId}-decision`} className={styles.muted}>Decisione</label>
-                            <select id={`${ids}-${fact.factId}-decision`} value={fact.decision} disabled={locked}
+                            <select {...tooltipProps("Scegli come trattare questa voce")} id={`${ids}-${fact.factId}-decision`} value={fact.decision} disabled={locked}
                                 onChange={(event) => { const decision = event.currentTarget.value as DossierFact['decision']; updateFact(fact.factId, (item) => decideByPhysician(item, decision)); }}>
                                 <option value="pending">Da decidere</option>
                                 <option value="accepted">{proposedCode
@@ -1023,21 +1024,21 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             </details> : null}
             {!record.cda ? <div className={styles.actions}>
                 <label htmlFor={`${ids}-new-kind`}>Aggiungi un’informazione omessa</label>
-                <select id={`${ids}-new-kind`} value={newKind} disabled={busy} onChange={(event) => setNewKind(event.currentTarget.value as DossierFactKind)}>
+                <select {...tooltipProps("Scegli il tipo di dato da aggiungere")} id={`${ids}-new-kind`} value={newKind} disabled={busy} onChange={(event) => setNewKind(event.currentTarget.value as DossierFactKind)}>
                     {(Object.keys(DOSSIER_FACT_KIND_LABELS) as DossierFactKind[]).map((kind) => <option key={kind} value={kind}>{DOSSIER_FACT_KIND_LABELS[kind]}</option>)}
                 </select>
-                <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => setDraft((current) => ({ ...current,
+                <button {...tooltipProps("Inserisci una voce nella revisione")} type="button" className="mf-button-secondary" disabled={busy} onClick={() => setDraft((current) => ({ ...current,
                     facts: [...current.facts, createManualDossierFact(newKind, { ...Object.fromEntries(FIELDS[newKind].map((field) => [field.name, ''])), ...DEFAULT_VALUES[newKind] }, crypto.randomUUID())] }))}>Aggiungi</button>
             </div> : null}
             <label className={styles.consent}>
-                <input type="checkbox" checked={draft.residualReview.state === 'acknowledged'} disabled={busy}
+                <input {...tooltipProps("Conferma la verifica del testo residuo")} type="checkbox" checked={draft.residualReview.state === 'acknowledged'} disabled={busy}
                     onChange={(event) => { const checked = event.currentTarget.checked; setDraft((current) => ({ ...current, residualReview: checked ? { state: 'acknowledged', at: new Date().toISOString() } : { state: 'pending' } })); }} />
                 <span>Ho letto il testo e le pagine non lette: ciò che non è strutturato resta nel documento e nel testo conservato.</span>
             </label>
             <div className={styles.actions}>
-                <button type="button" className="mf-button-secondary" disabled={!dirty || busy}
+                <button {...tooltipProps("Conserva le decisioni per riprenderle")} type="button" className="mf-button-secondary" disabled={!dirty || busy}
                     onClick={() => { void onSave((fresh) => ({ ...fresh, facts: draft.facts, residualReview: draft.residualReview, documentDate: draft.documentDate })); }}>Salva revisione</button>
-                <button type="button" className="mf-button-primary" disabled={dirty || busy || acquisition?.state === 'failed' || acceptedReady === 0 || document.coverage.gaps.includes('identity_conflict')} onClick={() => { void onApply(); }}>
+                <button {...tooltipProps("Scrivi in scheda le voci accettate")} type="button" className="mf-button-primary" disabled={dirty || busy || acquisition?.state === 'failed' || acceptedReady === 0 || document.coverage.gaps.includes('identity_conflict')} onClick={() => { void onApply(); }}>
                     Applica {formatCountLabel(acceptedReady, 'fatto accettato', 'fatti accettati')}
                 </button>
             </div>
@@ -1065,10 +1066,10 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
         return <div className={styles.actions} data-testid="dossier-new-patient">
             {linked ? null : <strong>Nessuna scheda trovata per questo paziente.</strong>}
             <label htmlFor={`${ids}-source`}>Documento da cui creare la scheda</label>
-            <select id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
+            <select {...tooltipProps("Scegli il documento da cui ricavare i dati anagrafici")} id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
                 {candidates.map((item) => <option key={item.key} value={item.key}>{item.fileName}</option>)}
             </select>
-            <button type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
+            <button {...tooltipProps("Avvia la creazione della scheda")} type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
         </div>;
     }
     const source = group.sources.find(item => item.key === creating);
@@ -1095,7 +1096,7 @@ function ReviewDossierSource({ group, source, onCancel, onCreated }: {
         {file ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
             ...(onCreated ? { onCreated: ({ patientId }) => { void onCreated(patientId); } } : { returnToVoice: onCancel }),
         }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
-        {onCreated || !file ? <div className={styles.actions}><button type="button" className="mf-button-secondary" onClick={onCancel}>
+        {onCreated || !file ? <div className={styles.actions}><button {...tooltipProps("Chiudi la revisione in corso")} type="button" className="mf-button-secondary" onClick={onCancel}>
             {onCreated ? 'Chiudi la creazione' : 'Torna alla registrazione'}
         </button></div> : null}
     </div>;
@@ -1115,7 +1116,7 @@ function PatientPicker({ id, label, patients, value, disabled, onChange }: {
         <label htmlFor={`${id}-search`}>Cerca per cognome, nome o codice fiscale</label>
         <input id={`${id}-search`} type="search" value={query} disabled={disabled} onChange={(event) => setQuery(event.currentTarget.value)} />
         <label htmlFor={id}>{label}</label>
-        <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
+        <select {...tooltipProps("Seleziona la cartella di destinazione")} id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
             <option value="">Scegli una scheda</option>
             {shown.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
         </select>
@@ -1129,7 +1130,7 @@ function DossierCodeChoice({ fact, proposedCode, locked, id, chooseCode }: {
     const { code = '', documentCode, documentSystem = '', proposedTitle } = fact.values;
     const choice = fact.values.codeSelection === 'document' ? 'document' : code || icd11Chosen ? 'icd11' : 'none';
     const option = (value: typeof choice, label: string, ...picked: Parameters<typeof chooseCode>) => <label className={styles.choice}>
-        <input type="radio" name={`${id}-choice`} checked={choice === value} disabled={locked} onChange={() => { setIcd11Chosen(value === 'icd11'); chooseCode(...picked); }} />
+        <input {...tooltipProps("Scegli il codice da applicare")} type="radio" name={`${id}-choice`} checked={choice === value} disabled={locked} onChange={() => { setIcd11Chosen(value === 'icd11'); chooseCode(...picked); }} />
         <span>{label}</span></label>;
     return <fieldset className={styles.codeChoice}><legend>Codice da registrare</legend>
         {documentCode ? option('document', `Codice del documento · ${documentCode} · ${documentSystem}`, documentCode, documentSystem, 'document') : null}
@@ -1144,7 +1145,7 @@ function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; v
     return <div className={styles.fileLabel}>
         <label htmlFor={id}>{spec.label}</label>
         {spec.type === 'textarea' ? <textarea id={id} value={value} disabled={disabled} rows={4} onChange={(event) => onChange(event.currentTarget.value)} />
-            : spec.type === 'select' ? <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
+            : spec.type === 'select' ? <select {...tooltipProps("Scegli il valore per questa voce")} id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
                 {spec.options!.map(([option, label]) => <option key={option} value={option}>{label}</option>)}</select>
             : <input id={id} type={spec.type === 'date' ? 'date' : 'text'} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />}
     </div>;

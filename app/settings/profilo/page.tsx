@@ -2,6 +2,7 @@
 
 // WUL-297 Profilo: moved from the monolithic settings page.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState, useEffect, useRef } from 'react';
 import { Save } from 'lucide-react';
 import { Disclosure } from '@/components/disclosure';
@@ -122,9 +123,9 @@ export default function SettingsProfilePage() {
                         Valori salvati: {state.current.displayName || 'Nome medico vuoto'} · {state.current.ambulatoryName || 'Nome ambulatorio vuoto'}
                     </p>}
                     <div className={styles.actions}>
-                        {reloadOffered && <button type="button" onClick={() => void editor.current?.read()} disabled={state.busy}
+                        {reloadOffered && <button {...tooltipProps("Rileggi il profilo salvato")} type="button" onClick={() => void editor.current?.read()} disabled={state.busy}
                             className={SETTINGS_SECONDARY_BUTTON_CLASS}>Ricarica</button>}
-                        <button
+                        <button {...tooltipProps("Salva i dati del profilo")}
                             onClick={() => void editor.current?.save()}
                             disabled={state.busy || state.requiresRead || !state.current}
                             className={workProfileOpen ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}

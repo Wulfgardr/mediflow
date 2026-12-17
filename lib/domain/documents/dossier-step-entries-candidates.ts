@@ -1,4 +1,4 @@
-import { dossierFactId, unitText, type DossierEvidence, type DossierFact, type DossierFactValues, type DossierUnit } from './dossier-import';
+import { diagnosisName, dossierFactId, unitText, type DossierEvidence, type DossierFact, type DossierFactValues, type DossierUnit } from './dossier-import';
 import { parseStepReference, type DossierStepEntryInformant, type DossierStepEntryStatus } from './dossier-step-entries-contract';
 import type { DossierStepEntriesVerification, DossierVerifiedStepEntry } from './dossier-step-entries-verifier';
 import type { DossierStep } from './dossier-step-map';
@@ -42,7 +42,7 @@ function values(verified: DossierVerifiedStepEntry): DossierFactValues {
             ...(entry.status === 'suspended' ? { endDate: eventDate } : { startDate: '', proposedStartDate: entry.status === 'past' ? '' : eventDate }),
             ...qualifiers,
         };
-        case 'diagnosis': return { description: entry.concept, date: eventDate, ...qualifiers };
+        case 'diagnosis': return { description: diagnosisName(entry.concept), date: eventDate, ...qualifiers };
         case 'service_prescription': return {
             serviceName: entry.concept, category: '', prescribedAt: entry.status === 'decided' ? eventDate : '',
             ...(entry.status === 'performed' ? { performedAt: eventDate } : {}), ...qualifiers,
@@ -67,10 +67,12 @@ function stepEvidence(step: DossierStep, source: DossierModelCandidateSource): D
 
 export function dossierModelCandidates(verification: DossierStepEntriesVerification, source: DossierModelCandidateSource): DossierModelCandidate[] {
     if (verification.abstention !== 'none') return [];
-    return verification.entries.filter((verified) => verified.outcome !== 'discarded').map((verified) => {
+    return verification.entries.flatMap((verified): DossierModelCandidate[] => {
+        if (verified.outcome === 'discarded') return [];
         const factValues = values(verified);
         const evidence = verified.steps.length ? stepEvidence(verified.steps[0], source) : null;
-        return {
+        if (verified.entry.kind === 'diagnosis' && !factValues.description) return [];
+        return [{
             factId: dossierFactId(verified.entry.kind, evidence?.unit ?? 0, evidence?.start ?? verified.index, factValues),
             kind: verified.entry.kind,
             origin: 'model',
@@ -80,6 +82,6 @@ export function dossierModelCandidates(verification: DossierStepEntriesVerificat
             decision: 'pending',
             stepIds: verified.steps.map((step) => step.id),
             reviewReasons: [DOSSIER_MODEL_ONLY_REASON, ...verified.doubts.map((doubt) => doubt.message)],
-        };
+        }];
     });
 }

@@ -124,7 +124,7 @@
     align-items: center;
     gap: 5px;
     color: var(--lume-ink);
-    background: var(--lume-surface-field);
+    background: color-mix(in srgb, var(--lume-signal-warning) 7%, var(--lume-surface-field));
     border: 1px solid color-mix(in srgb, var(--lume-signal-warning) 46%, transparent);
     border-radius: var(--lume-radius-control);
     font-size: 0.875rem;

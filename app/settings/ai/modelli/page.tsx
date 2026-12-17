@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { ChatGptAccountPanel } from '@/components/settings/chatgpt-account-panel';
 
 import Link from 'next/link';
@@ -35,7 +36,7 @@ export default function SettingsAiModelsPage() {
         <section className={`${styles.surface} ${composition.page}`} data-testid="settings-ai-models-section">
             <div className={composition.intro}>
                 <h2 className={composition.title}>Modelli e hardware</h2>
-                <p>Le funzioni cliniche richiedono un’abilitazione separata e la revisione delle proposte. <a className="underline" href="#local-provider-admission">Vai al caricamento del modello locale</a></p>
+                <p>Le funzioni cliniche richiedono un’abilitazione separata e la revisione delle proposte. <a {...tooltipProps("Apri l’installazione sul Mac")} className="underline" href="#local-provider-admission">Vai al caricamento del modello locale</a></p>
             </div>
 
             {aiSettingsLoadState !== 'ready' && <ViewState
@@ -58,7 +59,7 @@ export default function SettingsAiModelsPage() {
                     aria-describedby="ollama-connection-help" className={SETTINGS_INPUT_CLASS} />
                 <p id="ollama-connection-help" className={styles.hint}>Ollama deve essere già installato e avviato. Il test legge l’elenco dei modelli: non genera testo e non abilita funzioni.</p>
                 <div className={styles.actions}>
-                    <button type="button" onClick={testAiConnection} disabled={aiTestStatus === 'testing' || !aiConfig.url}
+                    <button {...tooltipProps("Prova la configurazione prima di salvarla")} type="button" onClick={testAiConnection} disabled={aiTestStatus === 'testing' || !aiConfig.url}
                         className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                         <RefreshCw aria-hidden="true" className="h-4 w-4" />
                         {aiTestStatus === 'testing' ? 'Verifica in corso…' : 'Verifica connessione'}
@@ -100,7 +101,7 @@ export default function SettingsAiModelsPage() {
                         ['medium', 'Bilanciato · 16–32 GB', 'Qwen 2.5 14B'],
                         ['high', 'Avanzato · oltre 32 GB', 'Qwen 3.5 35B A3B'],
                     ] as const).map(([profile, label, model]) => (
-                        <button type="button" key={profile} className={styles.preset}
+                        <button key={profile} type="button" {...tooltipProps("Copia la scelta nella bozza senza salvarla")} className={styles.preset}
                             aria-pressed={hardwareProfile === profile} onClick={() => applyHardwareProfile(profile)}>
                             <span className="block font-semibold">{label}</span>
                             <span className={styles.hint}>{model}</span>
@@ -126,17 +127,17 @@ export default function SettingsAiModelsPage() {
             <div className={`${composition.section} ${styles.stack}`}>
                 <h3 className={composition.title}>3. Salva e verifica le funzioni</h3>
                 <div className={styles.actions}>
-                    <button type="button" onClick={saveAiConfig} disabled={isSavingAi || aiSettingsConflict === 'conflict'} className={SETTINGS_PRIMARY_BUTTON_CLASS}>
+                    <button {...tooltipProps("Salva la configurazione del modello")} type="button" onClick={saveAiConfig} disabled={isSavingAi || aiSettingsConflict === 'conflict'} className={SETTINGS_PRIMARY_BUTTON_CLASS}>
                         <Save aria-hidden="true" className="h-4 w-4" />
                         {isSavingAi ? 'Salvataggio...' : 'Salva configurazione'}
                     </button>
-                    <Link href="/settings/ai/funzioni">Abilita le funzioni cliniche</Link>
+                    <Link {...tooltipProps("Scegli le funzioni da attivare")} href="/settings/ai/funzioni">Abilita le funzioni cliniche</Link>
                 </div>
                 <p className={styles.hint}>I risultati restano proposte da rivedere prima dell’uso. Salvare il modello non equivale ad ammettere il provider o a verificare una funzione clinica.</p>
                 <Disclosure title="Funzioni e verifiche">
                     <div className={styles.actions}>
-                        <Link href="/settings/intelligenza">Verifica lo stato delle funzioni</Link>
-                        <Link href="/settings/ai/governance">Consulta le verifiche dei modelli</Link>
+                        <Link {...tooltipProps("Controlla quali funzioni sono disponibili")} href="/settings/intelligenza">Verifica lo stato delle funzioni</Link>
+                        <Link {...tooltipProps("Apri i risultati delle verifiche")} href="/settings/ai/governance">Consulta le verifiche dei modelli</Link>
                     </div>
                 </Disclosure>
             </div>

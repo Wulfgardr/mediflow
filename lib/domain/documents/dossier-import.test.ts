@@ -1027,3 +1027,14 @@ test('WUL-926: paper prescription physician_stamp and white electronic prescript
     assert.equal(whiteWrong.status, 'discordant');
     assert.equal(whiteWrong.blocking, true);
 });
+
+test('diagnosi e ICD separano il nome dalla provenienza e scartano i soli metadati', () => {
+    for (const prefix of ['', 'ICD-10 E11 ']) {
+        for (const suffix of [', documentato dal referto', ' · Documentato 03/07/2025', '; data del documento 03/07/2025']) {
+            const diagnoses = candidates('Diagnosi: ' + prefix + 'Diabete mellito di tipo 2' + suffix).filter(f => f.kind === 'diagnosis');
+            assert.deepEqual(diagnoses.map(f => f.values.description), ['Diabete mellito di tipo 2']);
+            assert.equal(diagnoses[0]?.values.date, '2025-03-01');
+        }
+        assert.deepEqual(candidates('Diagnosi: ' + prefix + 'Documentato 29/10/2026; data del documento 29/10/2026').filter(f => f.kind === 'diagnosis'), []);
+    }
+});

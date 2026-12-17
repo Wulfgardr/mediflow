@@ -2,6 +2,7 @@
 
 // WUL-297 Aspetto: moved from the monolithic settings page.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { SettingsThemeControl } from '@/components/settings/settings-theme-control';
 import { useUIAccessibility } from '@/components/ui-accessibility-provider';
@@ -25,7 +26,7 @@ export default function SettingsAppearancePage() {
                     { value: 'workbench', title: 'Barra laterale', detail: 'Riepilogo come ingresso della cartella' },
                 ] as const).map(({value, title, detail}) => <label key={value} className={styles.row}>
                     <span><strong className={styles.strong}>{title}</strong><span className={styles.copy}>{detail}</span></span>
-                    <input type="radio" name="navigation-layout" value={value} aria-label={title}
+                    <input {...tooltipProps("Scegli la disposizione della pagina")} type="radio" name="navigation-layout" value={value} aria-label={title}
                         checked={composition === value}
                         onChange={() => { setComposition(value); }} />
                 </label>)}
@@ -35,11 +36,11 @@ export default function SettingsAppearancePage() {
                 <div className={styles.row}>
                     <strong className={styles.strong}>Tema interfaccia</strong><SettingsThemeControl />
                 </div>
-                <button type="button" onClick={() => setReduceMotion(!reduceMotion)} aria-pressed={reduceMotion} className={`${styles.row} ${styles.preference}`}>
+                <button {...tooltipProps("Limita le animazioni")} type="button" onClick={() => setReduceMotion(!reduceMotion)} aria-pressed={reduceMotion} className={`${styles.row} ${styles.preference}`}>
                     <span><strong className={styles.strong}>Riduci movimento</strong></span>
                     <span>{reduceMotion ? 'Attivo' : 'Disattivo'}</span>
                 </button>
-                <button type="button" onClick={togglePrivacyMode} aria-pressed={isPrivacyMode} data-testid="settings-privacy-mode-pointer" className={`${styles.row} ${styles.preference}`}>
+                <button {...tooltipProps("Nascondi i dati sensibili sullo schermo")} type="button" onClick={togglePrivacyMode} aria-pressed={isPrivacyMode} data-testid="settings-privacy-mode-pointer" className={`${styles.row} ${styles.preference}`}>
                     <span><strong className={styles.strong}>Offuscamento dati</strong><span className={styles.copy}>Offusca alcuni dati sullo schermo. Non blocca la sessione.</span></span>
                     <span>{isPrivacyMode ? 'Attiva' : 'Spenta'}</span>
                 </button>

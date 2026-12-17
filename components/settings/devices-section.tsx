@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { ArrowUpRight } from 'lucide-react';
 
 import { Disclosure } from '@/components/disclosure';
@@ -47,7 +48,7 @@ export function SettingsDevicesSection() {
                     {currentNetworkMode && networkError ? <p className={styles.notice} role="status">{networkError}</p> : null}
                 </div>
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS}
+                    <button {...tooltipProps("Modifica l’accesso alla rete")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS}
                         data-testid="settings-network-mode-action" disabled={isNetworkLoading || isNetworkSaving || !currentNetworkMode}
                         onClick={() => void updateNetworkMode()}>
                         {isNetworkSaving ? 'Aggiornamento' : !currentNetworkMode

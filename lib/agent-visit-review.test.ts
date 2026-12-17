@@ -435,3 +435,19 @@ test('an attested desktop proposal outside the typed contract can only be discar
         }
     } finally { for (const query of queries) query.mock.restore(); f.close(); }
 });
+
+test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione di soli metadati', async () => {
+    const f = await desktopFixture({ diagnosis: desktopProposals.diagnosis });
+    const read = mock.method(db.patients, 'get', async () => patient(cfA));
+    const sealed: unknown[] = [];
+    const seal = mock.method(db, 'sealLocalDraft', async (value: unknown) => { sealed.push(value); return 'ENC:AAAA:BBBB'; });
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
+        const correct = (description: string) => prepareAgentItemDecision(review, f.ids.diagnosis!, 'correct', signal, { description });
+        await assert.rejects(correct('Documentato 16/11/2026; data del documento 16/11/2026'), /nome della diagnosi/u);
+        assert.equal(sealed.length, 0);
+        await correct('Diabete mellito di tipo 2 · Documentato 16/11/2026');
+        assert.deepEqual(sealed, [[{ ...desktopProposals.diagnosis.values, date: new Date('2026-12-03') }]]);
+    } finally { read.mock.restore(); seal.mock.restore(); f.close(); }
+});

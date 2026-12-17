@@ -13,19 +13,14 @@ export function FabricEgressSection({ snapshot }: { snapshot: FabricStatusSnapsh
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-egress-section">
             <header className={styles.fabricBlockHeader}>
-                <h2>Uscita dei dati dal registro locale</h2>
+                <h2>Invii a servizi esterni dalle funzioni locali</h2>
                 <p>ChatGPT, le app desktop e gli agenti hanno autorizzazioni separate. Puoi controllarle in cima alla pagina.</p>
             </header>
 
-            <div
-                className={styles.fabricEgressGate}
-                data-open={gateOpen ? 'true' : 'false'}
-                role={gateOpen ? 'alert' : 'status'}
-                aria-live="polite"
-            >
+            <div className={styles.fabricEgressGate} data-open={String(gateOpen)} role={gateOpen ? 'alert' : 'status'} aria-live="polite">
                 <span className={styles.fabricEgressMarker} aria-hidden="true" />
                 <div>
-                    <strong>{gateOpen ? 'Uscita esterna aperta per il registro' : 'Uscita esterna chiusa per il registro'}</strong>
+                    <strong>{gateOpen ? 'Invii consentiti' : 'Uscita esterna chiusa'}</strong>
                     <p>
                         {gateOpen
                             ? 'Controlla la funzione, i permessi e il consenso prima di inviare dati.'
@@ -39,18 +34,8 @@ export function FabricEgressSection({ snapshot }: { snapshot: FabricStatusSnapsh
                     const copy = EGRESS_PROFILE_LABELS[summary.id];
                     return (
                         <div key={summary.id} className={styles.fabricEgressRow}>
-                            <dt>
-                                <strong>{copy.title}</strong>
-                                <code className="type-code">{summary.id}</code>
-                            </dt>
-                            <dd>
-                                <p>{copy.description}</p>
-                                <span className={styles.fabricCount}>
-                                    {summary.capabilityCount === 1
-                                        ? '1 capacità nel registro'
-                                        : `${summary.capabilityCount} capacità nel registro`}
-                                </span>
-                            </dd>
+                            <dt><strong>{copy.title}</strong></dt>
+                            <dd><p>{copy.description}</p><span className={styles.fabricCount}>Funzioni · {summary.capabilityCount}</span></dd>
                         </div>
                     );
                 })}

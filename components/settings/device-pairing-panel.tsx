@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState, type FormEvent } from 'react';
 import { useConfirmationPin } from '@/components/use-confirmation-pin';
 import Image from 'next/image';
@@ -105,7 +106,7 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
     return (
         <div className="space-y-4">
             {networkEnabled && <div className="space-y-3">
-                {!confirmingOffer && !offer && <button type="button" className="mf-button-secondary" disabled={pending}
+                {!confirmingOffer && !offer && <button {...tooltipProps("Prepara un nuovo abbinamento")} type="button" className="mf-button-secondary" disabled={pending}
                     onClick={() => { setConfirmingOffer(true); setMessage(''); }}>Collega un dispositivo</button>}
                 {confirmingOffer && <form className="flex flex-wrap items-end gap-3" onSubmit={event => void createOffer(event)}>
                     <label className="grid gap-1">PIN di conferma
@@ -114,9 +115,9 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                     </label>
                     {pinEntry.error && <p role="alert">{pinEntry.error}</p>}
                     {pinEntry.legacyControl}
-                    <button type="button" className="mf-button-text" disabled={pending}
+                    <button {...tooltipProps("Chiudi senza abbinare")} type="button" className="mf-button-text" disabled={pending}
                         onClick={() => { setConfirmingOffer(false); pinEntry.setPin(''); setMessage(''); }}>Annulla</button>
-                    <button type="submit" className="mf-button-primary" disabled={pending || !pinEntry.valid}>{pending ? 'Preparazione…' : 'Mostra QR'}</button>
+                    <button {...tooltipProps("Genera il codice di abbinamento")} type="submit" className="mf-button-primary" disabled={pending || !pinEntry.valid}>{pending ? 'Preparazione…' : 'Mostra QR'}</button>
                 </form>}
                 {offer && <div className="space-y-2">
                     <Image src={offer.image} alt="QR per collegare un dispositivo MediFlow"
@@ -128,16 +129,16 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                         <p className="lume-code">{new URL(offer.link).searchParams.get('fingerprint')?.match(/.{4}/gu)?.join(' ')}</p>
                     </details>
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" className="mf-button-text"
+                        <button {...tooltipProps("Nascondi il codice di abbinamento")} type="button" className="mf-button-text"
                             onClick={() => { setOffer(null); void refresh(); }}>Chiudi QR</button>
-                        <a className="mf-button-primary" href={offer.link} referrerPolicy="no-referrer">Apri nell’app</a>
+                        <a {...tooltipProps("Continua nell’app sul dispositivo")} className="mf-button-primary" href={offer.link} referrerPolicy="no-referrer">Apri nell’app</a>
                     </div>
                 </div>}
             </div>}
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="font-medium">Dispositivi collegati</h3>
-                    <button type="button" className="mf-button-text" disabled={pending}
+                    <button {...tooltipProps("Rileggi i dispositivi collegati")} type="button" className="mf-button-text" disabled={pending}
                         onClick={() => void refresh()}>Aggiorna elenco</button>
                 </div>
                 {clients.length === 0 ? <p>Nessun dispositivo collegato.</p> : <ul className="space-y-2">
@@ -147,11 +148,11 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                             {new Date(client.pairedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
                         </time>
                         {revokeId === client.clientId ? <>
-                            <button type="button" className="mf-button-text" disabled={pending}
+                            <button {...tooltipProps("Mantieni il dispositivo collegato")} type="button" className="mf-button-text" disabled={pending}
                                 onClick={() => setRevokeId(null)}>Annulla</button>
-                            <button type="button" className="mf-button-destructive" disabled={pending}
+                            <button {...tooltipProps("Conferma la revoca dell’accesso")} type="button" className="mf-button-destructive" disabled={pending}
                                 onClick={() => void revoke(client.clientId)}>{pending ? 'Scollegamento…' : 'Conferma scollegamento'}</button>
-                        </> : <button type="button" className="mf-button-text" disabled={pending}
+                        </> : <button {...tooltipProps("Controlla il dispositivo da scollegare")} type="button" className="mf-button-text" disabled={pending}
                             aria-label={`Scollega ${client.deviceName}`}
                             onClick={() => { setMessage(''); setRevokeId(client.clientId); }}>Scollega</button>}
                     </li>)}
