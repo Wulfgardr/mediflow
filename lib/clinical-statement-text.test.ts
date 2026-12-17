@@ -28,6 +28,11 @@ test('toglie date del documento e diciture di provenienza lasciando solo l\'enun
         ['Terapia anticoagulante con warfarin dal 10/01/2020', 'Terapia anticoagulante con warfarin dal 10/01/2020'],
         ['Scompenso cardiaco (ricovero del 12/03/2024 per edema polmonare acuto)', 'Scompenso cardiaco (ricovero del 12/03/2024 per edema polmonare acuto)'],
         ['Frattura della IX costa, consolidata', 'Frattura della IX costa, consolidata'],
+        ['Linfoma (documentato nel 2020, ora in remissione)', 'Linfoma (ora in remissione)'],
+        ['Scompenso cardiaco (documentato nel 2020 con FE 25%)', 'Scompenso cardiaco (con FE 25%)'],
+        ['Scompenso cardiaco (documentato il 03/07/2025 da referto, FE 25%)', 'Scompenso cardiaco (FE 25%)'],
+        ['Linfoma MALT gastrico già trattato (anamnesi, documentato il 03/07/2025)', 'Linfoma MALT gastrico già trattato (anamnesi)'],
+        ['Ipertensione arteriosa [fonte: lettera.pdf, non controllata]', 'Ipertensione arteriosa [non controllata]'],
     ];
     for (const [input, expected] of cases) assert.equal(stripDocumentProvenance(input), expected, input);
     assert.equal(cleanClinicalStatement('Documentato 03/07/2025; data del documento 03/07/2025'), '');
@@ -57,4 +62,5 @@ test('ordina le condizioni per rilevanza clinica attuale: attive, non dichiarate
     assert.equal(clinicalRelevanceRank('Pregressa resezione del retto, esiti'), 2);
     assert.equal(clinicalRelevanceRank('Ictus ischemico in anamnesi'), 2);
     assert.equal(clinicalRelevanceRank('Recidiva di pregresso carcinoma'), 1);
+    assert.equal(clinicalRelevanceRank(stripDocumentProvenance('Linfoma (documentato nel 2020, ora in remissione)')), 2);
 });

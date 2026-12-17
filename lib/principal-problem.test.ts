@@ -63,8 +63,8 @@ test('a parità di stato una diagnosi codificata precede la prosa, altrimenti re
 
 test('le stringhe già appiattite e i duplicati restano leggibili', () => {
   const problems = rankClinicalProblems(JSON.stringify([
-    'I10 · Ipertensione arteriosa',
     'Ipertensione arteriosa, documentato 2024',
+    'I10 · Ipertensione arteriosa',
     { name: 'Gonartrosi' },
     null,
     42,

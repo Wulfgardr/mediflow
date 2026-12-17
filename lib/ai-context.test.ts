@@ -2084,9 +2084,10 @@ test('il contesto ordina le diagnosi per rilevanza clinica, toglie la provenienz
         diagnoses: [
             { code: 'C88.4', description: 'Linfoma MALT gastrico già trattato (anamnesi 2019), data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
             { code: 'Z90.4', description: 'Pregressa resezione del retto, esiti descritti - documentato 01/06/2025', system: 'ICD-10', date: new Date('2025-06-01T00:00:00Z') },
-            { code: 'E11.9', description: 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
-            { code: 'I50.0', description: 'Scompenso cardiaco in corso', system: 'ICD-10', date: new Date('2024-01-10T00:00:00Z') },
+            { code: 'I50.0', description: 'Pregresso scompenso cardiaco risolto', system: 'ICD-10', date: new Date('2023-01-10T00:00:00Z') },
             { code: 'E11.9', description: 'Diabete mellito di tipo 2 (documentato il 02/02/2025)', system: 'ICD-10', date: new Date('2025-02-02T00:00:00Z') },
+            { code: 'E11.9', description: 'Diabete mellito di tipo 2 scompensato, documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
+            { code: 'I50.0', description: 'Scompenso cardiaco in corso', system: 'ICD-10', date: new Date('2024-01-10T00:00:00Z') },
             { code: '', description: 'Documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
         ],
     });
@@ -2095,8 +2096,8 @@ test('il contesto ordina le diagnosi per rilevanza clinica, toglie la provenienz
         const snapshot = await buildPatientInsightContext('patient-1');
         const lines = snapshot.sourceRefs.filter((ref) => ref.section === 'Diagnosi codificate').map((ref) => ref.promptLine);
         assert.deepEqual(lines.map((line) => line.replace(/ \(registrata il [^)]+\)$/u, '')), [
+            'ICD-10 E11.9: Diabete mellito di tipo 2 scompensato',
             'ICD-10 I50.0: Scompenso cardiaco in corso',
-            'ICD-10 E11.9: Diabete mellito di tipo 2',
             'ICD-10 C88.4: Linfoma MALT gastrico già trattato (anamnesi 2019)',
             'ICD-10 Z90.4: Pregressa resezione del retto, esiti descritti',
         ]);
