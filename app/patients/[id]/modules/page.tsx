@@ -727,7 +727,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
             navGroups={workspaceNavGroups}
             headerActions={(
                 <>
-                {writing ? <Link {...tooltipProps('Chiude la bozza e torna alla scheda; la bozza resta salvata sul dispositivo')} href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }}><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
+                {writing ? <Link {...tooltipProps('Chiude la bozza e torna alla scheda; la bozza resta salvata sul dispositivo')} href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" aria-label="Chiudi la voce" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }}><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
                     patientLabel={patientDisplayName(patient, 'given-first')}
