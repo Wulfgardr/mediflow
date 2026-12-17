@@ -103,17 +103,17 @@ function LiveHandoffArea({
             </div>
           </dl>
           <div className={styles.actions}>
-            <Link href="/settings/repertori" className={styles.quietAction}>
+            <Link {...tooltipProps('Apre le impostazioni per importare o aggiornare i cataloghi')} href="/settings/repertori" className={styles.quietAction}>
               <Database size={12} aria-hidden="true" />
               Gestisci repertori
             </Link>
             {patient ? (
               <>
-                <button type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
+                <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
                   <UserSquare2 size={12} aria-hidden="true" />
                   Quadro paziente
                 </button>
-                <Link href={`${patient.href}/modules?voce=nuova`} className={styles.quietAction}>
+                <Link {...tooltipProps('Apre una nuova voce nel diario per annotare l’esito del passaggio')} href={`${patient.href}/modules?voce=nuova`} className={styles.quietAction}>
                   <Plus size={12} aria-hidden="true" />
                   Nota esito
                 </Link>
@@ -136,7 +136,7 @@ function LiveHandoffArea({
                     : `Apri ${prescription.label}`}
               </button>
             ) : (
-              <button
+              <button {...tooltipProps('Torna all’elenco dei pazienti per sceglierne uno')}
                 type="button"
                 className={styles.primaryAction}
                 data-lume-primary="true"

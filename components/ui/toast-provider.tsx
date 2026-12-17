@@ -1,12 +1,5 @@
 'use client';
 
-/* WUL-UIUX: sistema toast unico. Sostituisce gli alert() nativi per il
-   feedback non bloccante (esiti di salvataggio, errori). Regione aria-live polite
-   cosi gli screen reader annunciano l'esito. Materiale overlay invariato, toni Lume.
-   Niente dipendenze nuove. Due firme equivalenti:
-   showToast('Messaggio', 'success') oppure
-   showToast({ tone: 'warning', title: 'Titolo', description: 'Dettaglio' }). */
-
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { useToastRouteExpiry } from '@/lib/hooks/effects/use-toast-timer';

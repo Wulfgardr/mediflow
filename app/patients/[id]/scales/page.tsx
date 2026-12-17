@@ -16,6 +16,7 @@ import { db } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import { SCALES } from '@/lib/scale-definitions';
 import { scaleDisplayTitle } from '@/lib/scale-history';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 function getScaleArea(scaleId: string): string {
     if (scaleId === 'tinetti-poma28-v1') return 'Equilibrio';
@@ -81,7 +82,7 @@ export default function ScalesPage() {
             <section id="libreria" className={`${styles.workspace} ${surface.tray}`} data-record-tray="libreria" aria-label="Scegli una scala">
                 {patientRead.loading ? <p className={surface.island} role="status">Caricamento paziente…</p> : readFailed ? <div className={surface.island}>
                     <p role="alert">Impossibile leggere la scheda del paziente. Riprova.</p>
-                    <button type="button" onClick={refresh} className={styles.control}>Riprova</button>
+                    <button {...tooltipProps('Rilegge l’elenco delle scale compilate')} type="button" onClick={refresh} className={styles.control}>Riprova</button>
                 </div> : !patient ? <p className={surface.island} role="status">Scheda del paziente non disponibile.</p> : domains.map(({ title, icon: DomainIcon, scales: items }) => (
                     <section key={title} className={surface.island}>
                         <div className={surface.islandHeader}>
@@ -92,7 +93,7 @@ export default function ScalesPage() {
                             {items.map(scale => {
                                 const Icon = getScaleIcon(scale.id);
                                 return (
-                                    <Link key={scale.id} href={`/patients/${id}/scales/${scale.id}`} onClick={event => { if (!currentRead?.isCurrent()) event.preventDefault(); }} className={styles.catalogLink}>
+                                    <Link {...tooltipProps('Apre la scala da compilare per questa scheda')} key={scale.id} href={`/patients/${id}/scales/${scale.id}`} onClick={event => { if (!currentRead?.isCurrent()) event.preventDefault(); }} className={styles.catalogLink}>
                                         <span className={surface.islandIcon} aria-hidden="true"><Icon size={16} /></span>
                                         <span>
                                             <span className={styles.catalogTitle}>{scaleDisplayTitle(scale)}</span>

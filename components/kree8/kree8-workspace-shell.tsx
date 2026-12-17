@@ -17,6 +17,7 @@ import twin from './twin-patient-shell.module.css';
 import layout from '@/components/ink-layout.module.css';
 import sectionRecipe from '@/components/ink-section.module.css';
 import { PatientHeaderAllergies, PatientHeaderIdentity, type PatientHeaderDetails } from '@/components/patient-header-identity';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 export type Kree8WorkspaceNavItem = {
   href: string;
@@ -443,7 +444,7 @@ export function Kree8WorkspaceShell({
           </div>}
           <RecordToolbar label="Comandi della scheda" className={twin.actions}>
             {prescriptionAction}
-            {primaryAction && PrimaryActionIcon ? <Link href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}><PrimaryActionIcon size={16} aria-hidden />{primaryAction.label}</Link> : null}
+            {primaryAction && PrimaryActionIcon ? <Link {...tooltipProps('Esegue l’azione principale della scheda')} href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}><PrimaryActionIcon size={16} aria-hidden />{primaryAction.label}</Link> : null}
             {headerActions}
           </RecordToolbar>
         </header> : <div className={`${layout.plane} ${styles.pageChrome}`}>
@@ -452,7 +453,7 @@ export function Kree8WorkspaceShell({
             meta={patientLabel ? <span data-testid="lume-workspace-patient-label"><PrivacyBlur>{patientLabel}</PrivacyBlur></span> : undefined}
             details={patientDetails ? <PatientHeaderAllergies details={patientDetails} /> : undefined}
             actions={primaryAction || headerActions ? <>
-              {primaryAction && PrimaryActionIcon ? <Link href={primaryAction.href} className="mf-button-primary"><PrimaryActionIcon size={14} aria-hidden="true" />{primaryAction.label}</Link> : null}
+              {primaryAction && PrimaryActionIcon ? <Link {...tooltipProps('Esegue l’azione principale della vista')} href={primaryAction.href} className="mf-button-primary"><PrimaryActionIcon size={14} aria-hidden="true" />{primaryAction.label}</Link> : null}
               {headerActions}
             </> : undefined}
           />
@@ -472,7 +473,7 @@ export function Kree8WorkspaceShell({
               const panelId = `${railId}-${group.id}`;
               return (
                 <div className={styles.sectionGroup} key={group.id}>
-                  <button
+                  <button {...tooltipProps('Apre o chiude l’elenco delle sezioni del gruppo')}
                     type="button"
                     className={styles.sectionGroupButton}
                     aria-controls={panelId}
@@ -485,7 +486,7 @@ export function Kree8WorkspaceShell({
                   <ul id={panelId} className={styles.sectionGroupItems} hidden={!expanded}>
                     {group.items.map((item) => (
                       <li key={item.href}>
-                        <a
+                        <a {...tooltipProps('Porta la vista a questa sezione')}
                           href={item.href}
                           className={styles.sectionLink}
                           aria-current={expanded && item.href === activeHref ? 'location' : undefined}
@@ -497,7 +498,7 @@ export function Kree8WorkspaceShell({
                     ))}
                   </ul>
                   {!expanded && activeItem ? (
-                    <a href={activeItem.href} className={`${styles.sectionLink} ${styles.sectionActivePeek}`} aria-current="location">
+                    <a {...tooltipProps('Torna alla sezione in cui ti trovi')} href={activeItem.href} className={`${styles.sectionLink} ${styles.sectionActivePeek}`} aria-current="location">
                       <span>{activeItem.label}</span>
                       {activeItem.meta ? <small>{activeItem.meta}</small> : null}
                     </a>
@@ -505,7 +506,7 @@ export function Kree8WorkspaceShell({
                 </div>
               );
             }) : navItems.map((item) => (
-              <a
+              <a {...tooltipProps('Porta la vista a questa sezione')}
                 key={item.href}
                 href={item.href}
                 className={styles.sectionLink}
