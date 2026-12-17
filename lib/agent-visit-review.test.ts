@@ -367,7 +367,9 @@ async function desktopFixture(proposals: Partial<Record<keyof typeof desktopProp
         receipt = f.run(() => f.store.add(f.principal, visitId, receipt.revision, { id, kind, documentHash: null, ...seal(id, kind, value) }));
     }
     f.run(() => f.store.close(f.principal, visitId, receipt.revision));
-    return { ids, row: { ...f.rows()[0], appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
+    const [firstRow] = f.rows();
+    assert.ok(firstRow);
+    return { ids, row: { ...firstRow, appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
 }
 
 test('desktop chat proposals attested by the server are reviewed without a PDF and keep chart evidence apart from a model suggestion', async () => {
@@ -437,7 +439,9 @@ test('an attested desktop proposal outside the typed contract can only be discar
 });
 
 test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione di soli metadati', async () => {
-    const f = await desktopFixture({ diagnosis: desktopProposals.diagnosis });
+    const baseDiagnosis = desktopProposals.diagnosis;
+    assert.ok(baseDiagnosis);
+    const f = await desktopFixture({ diagnosis: baseDiagnosis });
     const read = mock.method(db.patients, 'get', async () => patient(cfA));
     const sealed: unknown[] = [];
     const seal = mock.method(db, 'sealLocalDraft', async (value: unknown) => { sealed.push(value); return 'ENC:AAAA:BBBB'; });
@@ -450,6 +454,16 @@ test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione d
         await assert.rejects(correct('Documentato 16/11/2026; data del documento 16/11/2026'), /nome della diagnosi/u);
         assert.equal(sealed.length, 0);
         await correct('Diabete mellito di tipo 2 · Documentato 16/11/2026');
-        assert.deepEqual(sealed, [[{ ...desktopProposals.diagnosis.values, date: new Date('2026-12-03') }]]);
+        assert.deepEqual(sealed, [[{ ...baseDiagnosis.values, date: new Date('2026-12-03') }]]);
     } finally { read.mock.restore(); seal.mock.restore(); f.close(); }
+    const polluted = await desktopFixture({ diagnosis: { ...baseDiagnosis, values: { ...baseDiagnosis.values, description: 'Diabete mellito di tipo 2 · Documentato 16/11/2026' } } });
+    const readPolluted = mock.method(db.patients, 'get', async () => patient(cfA));
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit({ ...polluted.row, desktopChat: true }, [patient(cfA)], null, signal);
+        const diagnosisId = polluted.ids.diagnosis;
+        assert.ok(diagnosisId);
+        assert.match((review.itemBlockers.get(diagnosisId) ?? []).join(' '), /Diabete mellito di tipo 2/u);
+        assert.equal(await prepareAgentItemDecision(review, diagnosisId, 'keep', signal), null);
+    } finally { readPolluted.mock.restore(); polluted.close(); }
 });

@@ -22,7 +22,7 @@ test('la provenienza documentale non entra nel nome della patologia', () => {
 
 test('solo un vero codice clinico diventa codice', () => {
   for (const code of ['I25.1', 'E11', '5A11', '250.00', 'BA80.Z']) assert.equal(isClinicalCode(code), true, code);
-  for (const prose of ['Cardiopatia ischemica', 'BPCO', 'Documentato 03/07/2025', '']) assert.equal(isClinicalCode(prose), false, prose);
+  for (const prose of ['Cardiopatia ischemica', 'BPCO', 'Documentato 03/07/2025', '2024', 'COVID-19', 'H1N1', '']) assert.equal(isClinicalCode(prose), false, prose);
   assert.deepEqual(splitDiagnosisLabel('I25.1 · Cardiopatia ischemica'), { code: 'I25.1', description: 'Cardiopatia ischemica' });
   assert.deepEqual(splitDiagnosisLabel('Cardiopatia ischemica · Documentato 03/07/2025'), { code: '', description: 'Cardiopatia ischemica · Documentato 03/07/2025' });
 });

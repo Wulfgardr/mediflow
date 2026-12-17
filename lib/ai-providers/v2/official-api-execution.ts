@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { egressIdentifierSpans } from '../../ai-egress-gate';
-import { localIdentifierSpans } from '../../redaction-identifier-spans';
 import {
     INPUT_KEYS, INPUT_REQUIRED_KEYS, EVIDENCE_KEYS, SECRET_REF_KEYS, IS_PROXY, type ProviderSecretBroker,
     dataRecord, lifecycleRecord, currentAuthorization, brokerFacade, readClock, httpStatusDenial,
@@ -44,16 +43,16 @@ function isUnproxiedFunction(value: unknown): value is (...args: readonly unknow
     return typeof value === 'function' && !IS_PROXY(value);
 }
 
+const ERROR_OUTCOMES = new Set<unknown>(['provider_unavailable', 'response_invalid', 'provider_disabled']);
+
 function isTransportOutcome(value: unknown): value is TransportOutcome {
     if (!value || typeof value !== 'object' || !('ok' in value)) return false;
-    if (value.ok === true) return 'value' in value;
-    return value.ok === false && 'code' in value
-        && (value.code === 'provider_unavailable' || value.code === 'response_invalid' || value.code === 'provider_disabled');
+    return value.ok === true ? 'value' in value : value.ok === false && 'code' in value && ERROR_OUTCOMES.has(value.code);
 }
 
 /** Testo con identificativi in chiaro: nessun payload clinico identificabile raggiunge un provider cloud. */
 export function officialApiInputCarriesIdentifiers(input: string): boolean {
-    return egressIdentifierSpans({ text: input }).length > 0 || localIdentifierSpans(input).length > 0;
+    return egressIdentifierSpans({ text: input }).length > 0;
 }
 
 /**
@@ -82,6 +81,7 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         const broker = brokerFacade(inputRecord.broker); if (!broker) throw fail('input_invalid');
         const input = inputRecord.input; const now = inputRecord.now; const transport = inputRecord.transport;
         const signal = checkedSignal(inputRecord.signal); if (signal === null) throw fail('input_invalid');
+        const cancelled = () => Boolean(signal && isAborted(signal));
         let lifecycle;
         try { lifecycle = snapshotProviderLifecycleV2(lifecycleValue); }
         catch (error) { throw keepFailure(error, 'input_invalid'); }
@@ -90,9 +90,10 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         if (typeof input !== 'string' || !isUnproxiedFunction(transport) || !isUnproxiedFunction(now)) throw fail('input_invalid');
         if (ENCODER.encode(input).byteLength > binding.maxInputBytes) throw fail('input_invalid');
         if (officialApiInputCarriesIdentifiers(input)) throw fail('identifiers_in_clear');
-        if (signal && isAborted(signal)) throw fail('request_cancelled');
+        if (cancelled()) throw fail('request_cancelled');
         const startedAt = clock(now);
-        if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw fail('provider_disabled');
+        const authorized = () => currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue);
+        if (!authorized()) throw fail('provider_disabled');
         const claim = Object.freeze({ providerId: spec.providerId, operation: binding.operation, generation: lifecycle.generation });
         const authorization = authorizeProviderOperationV2({ lifecycle, evidence: evidenceValue }, () => (
             broker.issue({ ...claim, secretRef })
@@ -102,22 +103,24 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
             try { broker.revoke(authorization.secretLease); } catch (error) { return keepFailure(error, code); }
             return fail(code);
         };
-        if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw revokeAndFail('provider_disabled');
-        if (binding.dataClass === 'redacted_clinical' && evidenceValue.redactionReceiptSha256 !== sha256(input)) {
+        if (!authorized()) throw revokeAndFail('provider_disabled');
+        if (binding.dataClass === 'redacted_clinical' && (typeof evidenceValue.redactionReceiptSha256 !== 'string'
+            || evidenceValue.redactionReceiptSha256.toLowerCase() !== sha256(input))) {
             throw revokeAndFail('redaction_receipt_mismatch');
         }
-        if (signal && isAborted(signal)) throw revokeAndFail('request_cancelled');
+        if (cancelled()) throw revokeAndFail('request_cancelled');
         const body = spec.body(binding.model, input);
         const controller = new AbortController(); let abortCode: 'request_timeout' | 'request_cancelled' | null = null;
-        const cancel = () => { if (!abortCode) { abortCode = 'request_cancelled'; controller.abort(); } };
+        const abortWith = (code: 'request_timeout' | 'request_cancelled') => { if (!abortCode) { abortCode = code; controller.abort(); } };
+        const cancel = () => abortWith('request_cancelled');
         if (signal) addAbortListener(signal, cancel);
-        const timer = setTimeout(() => { if (!abortCode) { abortCode = 'request_timeout'; controller.abort(); } }, binding.timeoutMs);
+        const timer = setTimeout(() => abortWith('request_timeout'), binding.timeoutMs);
         let transportOutcome: TransportOutcome;
         try {
             const consumption = broker.consume(authorization.secretLease, claim, async (inject) => {
                 const headerBag = spec.createHeaders(inject);
                 try {
-                    if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) {
+                    if (!authorized()) {
                         return { ok: false as const, code: 'provider_disabled' as const };
                     }
                     const request = Object.freeze({ target: spec.target, method: 'POST' as const,
@@ -160,8 +163,8 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         const statusCode = httpStatusDenial(status); if (statusCode) throw fail(statusCode);
         const parsed = spec.parseResponse(envelope.body, binding.model); if (!parsed) throw fail('response_invalid');
         const completedAtMs = clock(now, startedAt);
-        if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw fail('provider_disabled');
-        if (signal && isAborted(signal)) throw fail('request_cancelled');
+        if (!authorized()) throw fail('provider_disabled');
+        if (cancelled()) throw fail('request_cancelled');
         const validation = Object.freeze({ schemaVersion: 'mediflow.ai.provider-response-validation.v2', validated: true,
             payloadSha256: sha256(body), outputSha256: sha256(parsed.text), vendorRequestId: parsed.id,
             latencyMs: completedAtMs - startedAt, tokensIn: parsed.tokensIn, tokensOut: parsed.tokensOut,

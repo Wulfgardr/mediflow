@@ -405,7 +405,7 @@ function IncaricoArea({
                           <span className={patientStyles.recordIdentity}>
                             <strong data-open-record="true"><PrivacyBlur>{p.name}</PrivacyBlur></strong>
                             {(names.get(p.name) ?? 0) > 1 && birth && <PrivacyBlur className={patientStyles.homonymBirth}>{birth}</PrivacyBlur>}
-                            <PrivacyBlur className="sr-only">{principal?.fullLabel ?? 'Diagnosi non registrata'}</PrivacyBlur>
+                            <PrivacyBlur className="sr-only">{isPrivacyMode ? 'Diagnosi nascosta' : (principal?.fullLabel ?? 'Diagnosi non registrata')}</PrivacyBlur>
                           </span>
                           <PrivacyBlur className={patientStyles.recordAge}>{p.ageLabel}</PrivacyBlur>
                           <span aria-hidden="true" className={patientStyles.recordDiagnosis} data-testid="lume-principal-problem" {...tooltipProps(isPrivacyMode ? null : principal?.fullLabel)}>

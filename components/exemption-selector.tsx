@@ -1,9 +1,10 @@
 'use client';
 
+import { z } from 'zod';
 import { autocompleteKeyboard } from './autocomplete-keyboard';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { useLiveQuery } from '@/lib/live-query';
+import { subscribeDbChange, useLiveQuery } from '@/lib/live-query';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 type ExemptionOption = {
@@ -12,14 +13,20 @@ type ExemptionOption = {
     type?: string | null;
 };
 
+const exemptionItemsSchema = z.array(z.object({ code: z.string(), description: z.string().min(1) }));
 const exemptionDescriptionCache = new Map<string, string>();
+let exemptionCacheSubscribed = false;
 
 export async function readExemptionDescriptions(codes: readonly string[]): Promise<Map<string, string>> {
+    if (!exemptionCacheSubscribed) {
+        exemptionCacheSubscribed = true;
+        subscribeDbChange(() => exemptionDescriptionCache.clear(), ['exemptions']);
+    }
     const wanted = [...new Set(codes.map(code => code.trim().toUpperCase()).filter(Boolean))];
     const missing = wanted.filter(code => !exemptionDescriptionCache.has(code));
-    const response = missing.length ? await fetch(`/api/exemptions?codes=${encodeURIComponent(missing.join(','))}`).catch(() => null) : null;
-    const payload = response?.ok ? await response.json().catch(() => null) as ExemptionOption[] | null : null;
-    for (const item of Array.isArray(payload) ? payload : []) if (item.description) exemptionDescriptionCache.set(item.code.trim().toUpperCase(), item.description);
+    const response = missing.length ? await fetch(`/api/exemptions?codes=${encodeURIComponent(missing.join(','))}`, { cache: 'no-store' }).catch(() => null) : null;
+    const parsed = exemptionItemsSchema.safeParse(response?.ok ? await response.json().catch(() => null) : null);
+    for (const item of parsed.success ? parsed.data : []) exemptionDescriptionCache.set(item.code.trim().toUpperCase(), item.description);
     return new Map(wanted.map(code => [code, exemptionDescriptionCache.get(code) ?? '']));
 }
 

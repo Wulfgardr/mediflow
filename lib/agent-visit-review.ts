@@ -74,10 +74,13 @@ function sourceHash(item: OpenedAgentVisit['items'][number]): string {
     const source = item.value.source;
     return source && typeof source === 'object' && !Array.isArray(source) ? text((source as Record<string, unknown>).sha256) : '';
 }
-function values(item: OpenedAgentVisit['items'][number]): Record<string, string> {
+function rawItemValues(item: OpenedAgentVisit['items'][number]): Record<string, string> {
     const value = item.value.values;
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(field => typeof field !== 'string')) throw new Error('Proposta non leggibile.');
-    const fields = value as Record<string, string>;
+    return value as Record<string, string>;
+}
+function values(item: OpenedAgentVisit['items'][number]): Record<string, string> {
+    const fields = rawItemValues(item);
     return item.kind === 'diagnosis' ? { ...fields, description: diagnosisName(fields.description) } : fields;
 }
 
@@ -168,9 +171,15 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             }
             continue;
         }
-        if (item.kind === 'diagnosis' && !values(item).description) {
-            const reason = 'Manca il nome della diagnosi. Correggi la proposta o scartala.';
-            itemBlockers.set(item.id, [reason]); proposalBlockers.push(reason); continue;
+        if (item.kind === 'diagnosis') {
+            const rawDescription = text(rawItemValues(item).description).replace(/\s+/gu, ' ').trim();
+            const cleanedDescription = diagnosisName(rawDescription);
+            if (!cleanedDescription || cleanedDescription !== rawDescription) {
+                const reason = cleanedDescription
+                    ? `La diagnosi contiene riferimenti al documento: correggi in «${cleanedDescription}» prima di registrarla.`
+                    : 'Manca il nome della diagnosi. Correggi la proposta o scartala.';
+                itemBlockers.set(item.id, [reason]); proposalBlockers.push(reason); continue;
+            }
         }
         if (row.desktopChat || item.kind === 'checkup') {
             const reason = !row.desktopChat ? CHECKUP_SOURCE_UNVERIFIED
@@ -430,6 +439,7 @@ export function agentCorrectionDropsDrugCodes(item: ReviewItem, correction: Reco
 }
 function correctedValues(item: ReviewItem, correction: Record<string, string>): Record<string, string> {
     const corrected = { ...values(item), ...correction };
+    if (item.kind === 'diagnosis') corrected.description = diagnosisName(corrected.description);
     if (agentCorrectionDropsDrugCodes(item, correction)) for (const field of DRUG_CODE_FIELDS) delete corrected[field];
     return corrected;
 }

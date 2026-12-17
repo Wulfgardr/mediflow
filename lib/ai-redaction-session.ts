@@ -168,6 +168,7 @@ function validate(input: RedactionSessionInput): Span[] {
 const layerOneTypes: Readonly<Record<string, RedactionEntityType>> = {
     codice_fiscale: 'tax_id', codice_fiscale_candidate: 'tax_id', birth_date: 'date',
     known_name: 'person', phone: 'phone', email: 'email',
+    address: 'address', organization: 'organization', document_name: 'identifier',
 };
 
 function mergeSpans(text: string, spans: Span[]): Span[] {

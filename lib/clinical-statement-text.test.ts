@@ -16,12 +16,28 @@ test('toglie date del documento e diciture di provenienza lasciando solo l\'enun
         ['Insufficienza renale cronica stadio 3b dal 2015', 'Insufficienza renale cronica stadio 3b dal 2015'],
         ['Cardiopatia ischemica · Documentato 03/07/2025; data del documento 01/07/2025', 'Cardiopatia ischemica'],
         ['Ipertensione arteriosa | Documentato 16/11/2026', 'Ipertensione arteriosa'],
+        ['Documentata allergia a penicillina', 'Documentata allergia a penicillina'],
+        ['Refertata stenosi aortica moderata', 'Refertata stenosi aortica moderata'],
+        ['Registrata ipotensione ortostatica', 'Registrata ipotensione ortostatica'],
+        ['15/02/2025 Fibrillazione atriale permanente', 'Fibrillazione atriale permanente'],
+        ['Il 12/03/2024 ricovero per polmonite', 'ricovero per polmonite'],
+        ['Riportato ictus ischemico nel 2020; emiparesi residua', 'Riportato ictus ischemico nel 2020; emiparesi residua'],
+        ['Riportata frattura di femore nel 2019, in esiti', 'Riportata frattura di femore nel 2019, in esiti'],
+        ['Ricovero del 2023 per polmonite; dimesso in buone condizioni', 'Ricovero del 2023 per polmonite; dimesso in buone condizioni'],
+        ['Estratto dentario 3.6, alveolite', 'Estratto dentario 3.6, alveolite'],
+        ['Terapia anticoagulante con warfarin dal 10/01/2020', 'Terapia anticoagulante con warfarin dal 10/01/2020'],
+        ['Scompenso cardiaco (ricovero del 12/03/2024 per edema polmonare acuto)', 'Scompenso cardiaco (ricovero del 12/03/2024 per edema polmonare acuto)'],
         ['Frattura della IX costa, consolidata', 'Frattura della IX costa, consolidata'],
     ];
     for (const [input, expected] of cases) assert.equal(stripDocumentProvenance(input), expected, input);
     assert.equal(cleanClinicalStatement('Documentato 03/07/2025; data del documento 03/07/2025'), '');
     assert.equal(cleanClinicalStatement('Documentato dal diabetologo'), '');
     assert.equal(cleanClinicalStatement('Cardiopatia ischemica · Documentato 03/07/2025'), 'Cardiopatia ischemica');
+    assert.equal(cleanClinicalStatement('Documentata allergia a penicillina'), 'Documentata allergia a penicillina');
+    const started = performance.now();
+    assert.equal(cleanClinicalStatement(','.repeat(20_000)), '');
+    assert.equal(cleanClinicalStatement('('.repeat(20_000)), '');
+    assert.ok(performance.now() - started < 200);
 });
 
 test('riconosce un testo fatto solo di metadati o date come privo di contenuto clinico', () => {

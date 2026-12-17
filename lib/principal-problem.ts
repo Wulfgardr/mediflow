@@ -4,7 +4,7 @@ import { parseArrayField } from './patient-structured-fields';
 export type ClinicalProblem = { label: string; code: string; system: string; isHistorical: boolean };
 export type PrincipalProblem = ClinicalProblem & { fullLabel: string; extraCount: number };
 
-const CLINICAL_CODE = /^(?=[0-9A-Z.-]*\d)[0-9A-Z][0-9A-Z.-]{1,9}$/u;
+const CLINICAL_CODE = /^(?:[A-TV-Z]\d{2}(?:\.[0-9A-Z]{1,4})?|\d{3}(?:\.\d{1,2})?|(?=[1-9A-HJ-NP-Z0-9]*[A-HJ-NP-Z])[1-9A-HJ-NP-Z][A-HJ-NP-Z0-9]\d[A-HJ-NP-Z0-9](?:\.[A-HJ-NP-Z0-9]{1,3})?)$/u;
 
 export function isClinicalCode(value: string): boolean {
   return CLINICAL_CODE.test(value.trim());

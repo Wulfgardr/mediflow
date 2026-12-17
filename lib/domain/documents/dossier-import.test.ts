@@ -3,7 +3,7 @@ import { dossierStepId, type DossierStepMap } from './dossier-step-map';
 import assert from 'node:assert/strict';
 
 import {
-    DOSSIER_SCHEMA_VERSION, DossierArtifactConflictError, buildDossierReceipt, classifyDossierSource, collectDossierTaxCodes,
+    DOSSIER_SCHEMA_VERSION, DossierArtifactConflictError, buildDossierReceipt, classifyDossierSource, collectDossierTaxCodes, currentPresence,
     dossierFactBlockers, dossierResidualSegments, evaluateDossierCoverage, evaluateDossierGroupIdentity, extractDossierCandidates, findExplicitDocumentDate,
     readDossierRecord, reconcileDossierFacts, resolveDossierText, splitDossierUnits, writeDossierRecordIntoSnapshot,
     type DossierFact, type DossierRecord,
@@ -1037,4 +1037,11 @@ test('diagnosi e ICD separano il nome dalla provenienza e scartano i soli metada
         }
         assert.deepEqual(candidates('Diagnosi: ' + prefix + 'Documentato 29/10/2026; data del documento 29/10/2026').filter(f => f.kind === 'diagnosis'), []);
     }
+    const cleanFact = candidates('Diagnosi: Ipertensione arteriosa').find(f => f.kind === 'diagnosis');
+    assert.ok(cleanFact);
+    const presence = currentPresence(cleanFact, 'doc#1', {
+        diagnoses: [{ description: 'Ipertensione arteriosa · Documentato 03/07/2025' }],
+        exemptions: [], therapies: [], observations: [], entries: [], servicePrescriptions: [], prostheticPrescriptions: [],
+    });
+    assert.equal(presence?.status, 'already_present');
 });

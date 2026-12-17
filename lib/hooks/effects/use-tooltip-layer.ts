@@ -60,6 +60,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastClosedAtRef = useRef(0);
   const restoreAriaRef = useRef<(() => void) | null>(null);
+  const observerRef = useRef<MutationObserver | null>(null);
 
   useEffect(() => {
     const clearTimers = () => {
@@ -69,6 +70,8 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
 
     const hideNow = () => {
       clearTimers();
+      observerRef.current?.disconnect();
+      observerRef.current = null;
       restoreAriaRef.current?.();
       restoreAriaRef.current = null;
       if (anchorRef.current) lastClosedAtRef.current = Date.now();
@@ -80,9 +83,15 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       const text = trigger.dataset.tooltip?.trim();
       if (!text || !trigger.isConnected) return;
       const shortcut = trigger.dataset.tooltipShortcut?.trim() || undefined;
+      observerRef.current?.disconnect();
       restoreAriaRef.current?.();
       restoreAriaRef.current = attachDescribedBy(trigger, text, shortcut);
       anchorRef.current = { trigger, text, shortcut };
+      const observer = new MutationObserver(() => {
+        if (!trigger.isConnected || !trigger.dataset.tooltip?.trim()) hideNow();
+      });
+      observer.observe(trigger, { attributes: true, attributeFilter: ['data-tooltip'] });
+      observerRef.current = observer;
       const pos = computePosition(trigger, tipRef.current);
       setActive({ text, shortcut, ...pos });
       requestAnimationFrame(() => {
