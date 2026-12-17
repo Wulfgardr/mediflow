@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import { GLOBAL_TOOLTIP_ID, useTooltipLayer } from '@/lib/hooks/effects/use-tooltip-layer';
 
 export function TooltipLayer() {
@@ -16,7 +16,7 @@ export function TooltipLayer() {
       role="tooltip"
       className="mf-tooltip"
       data-placement={tooltip.placement}
-      style={{ left: tooltip.left, top: tooltip.top }}
+      style={{ left: tooltip.left, top: tooltip.top, '--mf-tooltip-arrow': `${tooltip.arrow}px` } as CSSProperties}
     >
       <span>{tooltip.text}</span>
       {tooltip.shortcut ? <kbd className="mf-tooltip-kbd">{tooltip.shortcut}</kbd> : null}

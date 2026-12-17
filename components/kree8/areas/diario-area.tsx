@@ -15,6 +15,7 @@ import {
 import { ViewState } from '@/components/ui/view-state';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import PrivacyBlur from '@/components/privacy-blur';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import type { AreaId, Kree8DiaryClientState, Kree8DiaryEntry } from '../cockpit-shared';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import diaryStyles from './diario-area.module.css';
@@ -168,7 +169,7 @@ function DiarioArea({
                             <UserSquare2 size={14} aria-hidden="true" />
                             Apri quadro
                           </button>
-                          <PatientSheetMenu label="Azioni" trigger={props => <button {...props} className={diaryStyles.quietAction} aria-label="Azioni"><Ellipsis size={16} aria-hidden="true" /></button>}>
+                          <PatientSheetMenu label="Azioni" trigger={props => <button {...props} className={diaryStyles.quietAction} aria-label="Altre azioni sulla voce" {...tooltipProps('Aggiungi una nuova voce per questo paziente')}><Ellipsis size={16} aria-hidden="true" /></button>}>
                             <Link role="menuitem" href={`${entry.patientHref}/modules?voce=nuova`} className={styles.ghostBtnSm}>
                               <Plus size={12} aria-hidden="true" />
                               Nuova voce

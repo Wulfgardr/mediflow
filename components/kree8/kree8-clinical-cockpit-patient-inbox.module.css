@@ -216,7 +216,8 @@ button.directoryAction {
 .homonymBirth { display: block; font: var(--type-meta); color: var(--lume-ink-muted); font-variant-numeric: tabular-nums; }
 .recordIdentity strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recordAge, .patientWhen { color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink); text-overflow: ellipsis; white-space: nowrap; }
+.recordDiagnosis { display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden; color: var(--lume-ink); text-overflow: ellipsis; white-space: nowrap; }
+.recordDiagnosis > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .patientTodo { display: flex; align-items: baseline; gap: 4px; min-width: 0; font: var(--type-meta); }
 .patientTodo > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

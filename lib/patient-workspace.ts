@@ -1,9 +1,3 @@
-/* WUL-UIUX Fase 7: pipeline dati del Quadro paziente estratta dal cockpit
-   Kree8 (components/kree8/kree8-clinical-cockpit.tsx) in una lib condivisa,
-   cosi la Scheda potra importare la stessa pipeline e mostrare numeri identici
-   al Quadro. Questo modulo non deve importare nulla dal mondo kree8: solo tipi
-   propri e '@/lib/db'. */
-
 import type {
   Attachment,
   Checkup,
@@ -20,6 +14,7 @@ import type {
 
 import { parseArrayField } from './patient-structured-fields';
 import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
+import { formatDiagnosisLabel, isClinicalCode, rankClinicalProblems, type PrincipalProblem } from './principal-problem';
 
 export type InboxList = 'attivi' | 'archivio';
 
@@ -37,6 +32,7 @@ export type Kree8Patient = {
   status: SemanticSignal;
   statusLabel: string;
   diagnoses: string[];
+  principalProblem: PrincipalProblem | null;
   lastTouch: string;
   pathway: string;
   href: string;
@@ -64,13 +60,6 @@ export type Kree8PatientWorkspace = {
 };
 
 export type Kree8AgendaRow = {
-  /* The checkup's own id, carried through so the list can be keyed by
-     identity. It used to be dropped here, and the agenda keyed its rows on
-     `time + title` instead — which is not unique. Two patients seen at 09:00,
-     both for a "Controllo", produce one key, and React's documented behaviour
-     for duplicate keys is that children may be duplicated or omitted. An
-     appointment quietly missing from a clinical agenda is not a rendering
-     detail. */
   id: string;
   patientId?: string;
   patientHref?: string | undefined;
@@ -96,23 +85,7 @@ export type Kree8CheckupSource = {
 };
 
 export function parseDiagnosisLabels(value: unknown): string[] {
-  return (parseArrayField(value) ?? [])
-    .map((item) => {
-      if (typeof item === 'string') return item;
-      if (!item || typeof item !== 'object') return null;
-      const record = item as Record<string, unknown>;
-      const code = typeof record.code === 'string' ? record.code.trim() : '';
-      const description =
-        typeof record.description === 'string'
-          ? record.description.trim()
-          : typeof record.name === 'string'
-            ? record.name.trim()
-            : '';
-      if (code && description) return `${code} · ${description}`;
-      return description || code || null;
-    })
-    .filter((item): item is string => Boolean(item))
-    .slice(0, 3);
+  return rankClinicalProblems(value).map(formatDiagnosisLabel).slice(0, 3);
 }
 
 const checkupTime = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -211,7 +184,7 @@ function buildCodingHints(
 ): string[] {
   const hints: string[] = [];
   const diagnoses = readEncryptedList(patient.raw.diagnoses);
-  const hasCodedDiagnosis = parseDiagnosisLabels(diagnoses).some((diagnosis) => /^[A-Z][0-9A-Z.-]*\s*·/.test(diagnosis));
+  const hasCodedDiagnosis = rankClinicalProblems(diagnoses).some(problem => isClinicalCode(problem.code));
   const therapiesWithoutDiagnosis = therapies.filter((therapy) => therapy.status === 'active' && !therapy.diagnosisCode);
 
   if (!diagnoses) {
