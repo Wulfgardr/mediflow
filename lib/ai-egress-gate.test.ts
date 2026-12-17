@@ -133,3 +133,38 @@ test('an ISO date is redacted like a day/month/year date, also when a time follo
     assert.equal(prepared.redactedText, 'Visita {{DATA_NASCITA_1}} alle 10, esame {{DATA_NASCITA_2}}T08:00, referto {{DATA_NASCITA_3}}, codice 12026-02-0899, misto 2026/02-11.');
     assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
 });
+
+test('a tax code written with spaces, dashes, line wraps or OCR letters never crosses the layer one gate', () => {
+    const valid = 'CF_TEST_00000011';
+    const variants = ['CF_ESEMPIO_020', 'CF_ESEMPIO_022', 'CF_ESEMPIO_025', 'CF_ESEMPIO_026', 'cf_test_00000011'];
+    for (const variant of variants) {
+        const result = evaluateEgress({ text: `Paziente ${variant} in carico.`, lane: 'clinical' });
+        assert.equal(result.redactedText!.replace(/\{\{CF(?:_CANDIDATO)?_1\}\}/u, 'CF'), 'Paziente CF in carico.', variant);
+        assert.equal((result.entityCounts.codice_fiscale ?? 0) + (result.entityCounts.codice_fiscale_candidate ?? 0), 1, variant);
+        assert.equal(rehydrate(result.redactedText!, result.rehydrationMap!), `Paziente ${variant} in carico.`);
+    }
+    assert.equal(evaluateEgress({ text: valid, lane: 'clinical' }).entityCounts.codice_fiscale, 1);
+    assert.deepEqual(evaluateEgress({ text: 'PAZIENTE RICOVERATO IN REPARTO', lane: 'clinical' }).entityCounts, {});
+});
+
+test('STP with a space, international phones and document file names are identifiers for the gate', () => {
+    const result = evaluateEgress({
+        text: 'Codice STP_ESEMPIO, recapito +44 20 7946 0958, allegato referto_cardiologia_2025.pdf e scan.jpeg.',
+        lane: 'clinical',
+    });
+    assert.equal(result.redactedText, 'Codice {{PATIENT_IDENTIFIER_1}}, recapito {{TELEFONO_1}}, allegato {{DOCUMENTO_1}} e {{DOCUMENTO_2}}.');
+    assert.deepEqual(result.entityCounts, { patient_identifier: 1, phone: 1, document_name: 2 });
+    assert.deepEqual(evaluateEgress({ text: 'Pressione 120/80, peso 72.5 kg, glicemia 110 mg/dl.', lane: 'clinical' }).entityCounts, {});
+});
+
+test('known names match with apostrophes, accents, missing accents and inverted order', () => {
+    const known = { names: ["Xalphà D'Zalias"] };
+    for (const text of ["Xalphà D'Zalias riferisce benessere.", 'Xalpha D’Zalias riferisce benessere.', "D'Zalias Xalphà riferisce benessere.",
+        'XALPHA D ZALIAS riferisce benessere.']) {
+        const result = evaluateEgress({ text, lane: 'clinical', knownIdentifiers: known });
+        assert.equal(result.redactedText, '{{PERSONA_1}} riferisce benessere.', text);
+        assert.equal(rehydrate(result.redactedText!, result.rehydrationMap!), text);
+    }
+    const partial = evaluateEgress({ text: 'Zalias custode e Xalpho non sono il paziente.', lane: 'clinical', knownIdentifiers: known });
+    assert.deepEqual(partial.entityCounts, {});
+});

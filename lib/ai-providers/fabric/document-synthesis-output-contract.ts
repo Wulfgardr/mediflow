@@ -2,6 +2,8 @@ import 'server-only';
 
 import { types } from 'node:util';
 
+import { hasClinicalContent, stripDocumentProvenance } from '../clinical-statement-text';
+
 export const DOCUMENT_SYNTHESIS_OUTPUT_SCHEMA_VERSION = 'mediflow.ai.extract.v1' as const;
 
 type Confidence = 'high' | 'medium' | 'low';
@@ -117,6 +119,11 @@ function text(value: unknown, maximum = 700): string | null {
     const normalized = APPLY(TRIM, APPLY(REPLACE, APPLY(NORMALIZE, value, ['NFC']), [WHITESPACE, ' ']), []);
     return normalized.length > 0 && normalized.length <= maximum ? normalized : null;
 }
+function clinicalStatement(value: unknown, maximum: number): string | null {
+    const normalized = text(value, maximum);
+    const statement = normalized === null ? null : stripDocumentProvenance(normalized);
+    return statement !== null && hasClinicalContent(statement) ? statement : null;
+}
 function confidence(value: unknown): Confidence | null { return typeof value === 'string' && allowed(value, ['high', 'medium', 'low']) ? value as Confidence : null; }
 function optionalText(input: Record<string, unknown>, key: string, maximum = 700): string | undefined | null { return HAS_OWN(input, key) ? text(input[key], maximum) : undefined; }
 function optionalEntries(input: Record<string, unknown>, keys: readonly string[], maximum: number): readonly (readonly [string, string])[] | null {
@@ -131,7 +138,7 @@ function optionalEntries(input: Record<string, unknown>, keys: readonly string[]
 }
 function diagnosis(value: unknown): Diagnosis | null {
     const item = record(value, ['code', 'description', 'system'], ['evidence', 'confidence']);
-    const code = item && text(item.code, 120); const description = item && text(item.description, 300); const evidence = item && optionalText(item, 'evidence', 400); const level = item && (HAS_OWN(item, 'confidence') ? confidence(item.confidence) : undefined);
+    const code = item && text(item.code, 120); const description = item && clinicalStatement(item.description, 300); const evidence = item && optionalText(item, 'evidence', 400); const level = item && (HAS_OWN(item, 'confidence') ? confidence(item.confidence) : undefined);
     if (!item || !code || !description || typeof item.system !== 'string' || !allowed(item.system, ['ICD-9', 'ICD-10', 'ICD-11']) || evidence === null || level === null) return null;
     const entries: Array<readonly [string, unknown]> = [['code', code], ['description', description], ['system', item.system]];
     if (evidence !== undefined) entries[entries.length] = ['evidence', evidence]; if (level !== undefined) entries[entries.length] = ['confidence', level];
@@ -139,7 +146,7 @@ function diagnosis(value: unknown): Diagnosis | null {
 }
 function problem(value: unknown): Problem | null {
     const item = record(value, ['label', 'icdQuery', 'confidence', 'evidence'], ['sourceId', 'explicitCode']);
-    const label = item && text(item.label, 180); const query = item && text(item.icdQuery, 160); const level = item && confidence(item.confidence); const evidence = item && text(item.evidence, 400); const sourceId = item && optionalText(item, 'sourceId', 160); const explicitCode = item && optionalText(item, 'explicitCode', 120);
+    const label = item && clinicalStatement(item.label, 180); const query = item && text(item.icdQuery, 160); const level = item && confidence(item.confidence); const evidence = item && text(item.evidence, 400); const sourceId = item && optionalText(item, 'sourceId', 160); const explicitCode = item && optionalText(item, 'explicitCode', 120);
     if (!item || !label || !query || !level || !evidence || sourceId === null || explicitCode === null) return null;
     const entries: Array<readonly [string, unknown]> = [['label', label], ['icdQuery', query], ['confidence', level], ['evidence', evidence]];
     if (sourceId !== undefined) entries[entries.length] = ['sourceId', sourceId]; if (explicitCode !== undefined) entries[entries.length] = ['explicitCode', explicitCode];
