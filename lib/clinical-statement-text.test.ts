@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
+import { cleanClinicalStatement, clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 
 test('toglie date del documento e diciture di provenienza lasciando solo l\'enunciato clinico', () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
@@ -14,9 +14,14 @@ test('toglie date del documento e diciture di provenienza lasciando solo l\'enun
         ['Linfoma MALT gastrico già trattato (anamnesi 2019), data del doc...', 'Linfoma MALT gastrico già trattato (anamnesi 2019)'],
         ['Sepsi, fonte urinaria', 'Sepsi, fonte urinaria'],
         ['Insufficienza renale cronica stadio 3b dal 2015', 'Insufficienza renale cronica stadio 3b dal 2015'],
+        ['Cardiopatia ischemica · Documentato 03/07/2025; data del documento 01/07/2025', 'Cardiopatia ischemica'],
+        ['Ipertensione arteriosa | Documentato 16/11/2026', 'Ipertensione arteriosa'],
         ['Frattura della IX costa, consolidata', 'Frattura della IX costa, consolidata'],
     ];
     for (const [input, expected] of cases) assert.equal(stripDocumentProvenance(input), expected, input);
+    assert.equal(cleanClinicalStatement('Documentato 03/07/2025; data del documento 03/07/2025'), '');
+    assert.equal(cleanClinicalStatement('Documentato dal diabetologo'), '');
+    assert.equal(cleanClinicalStatement('Cardiopatia ischemica · Documentato 03/07/2025'), 'Cardiopatia ischemica');
 });
 
 test('riconosce un testo fatto solo di metadati o date come privo di contenuto clinico', () => {

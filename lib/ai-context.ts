@@ -6,7 +6,7 @@ import {
 } from '@/lib/ai-insight-settings';
 import { renderDocumentEvidencePackContext } from '@/lib/domain/documents/document-evidence-pack';
 import { compareClinicalDatesDesc as compareDatesDesc, parseClinicalDate } from './clinical-date';
-import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './ai-providers/clinical-statement-text';
+import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
 import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import { dedupeDocumentInsightsForContext } from '@/lib/domain/documents/document-insight-context';

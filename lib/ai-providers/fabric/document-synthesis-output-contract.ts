@@ -2,7 +2,7 @@ import 'server-only';
 
 import { types } from 'node:util';
 
-import { hasClinicalContent, stripDocumentProvenance } from '../clinical-statement-text';
+import { hasClinicalContent, stripDocumentProvenance } from '../../clinical-statement-text';
 
 export const DOCUMENT_SYNTHESIS_OUTPUT_SCHEMA_VERSION = 'mediflow.ai.extract.v1' as const;
 
