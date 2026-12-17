@@ -12,6 +12,7 @@ import {
 import { Search, X, Pill, Database, Activity } from 'lucide-react';
 import Link from 'next/link';
 import styles from './drug-autocomplete.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface DrugAutocompleteProps {
     /** Con un catalogo non AIFA il codice non è un AIC: `aic` arriva vuoto e il codice resta nel catalogo. */
@@ -147,12 +148,11 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                 )}
 
                 {!isLoading && query && (
-                    <button
+                    <button {...tooltipProps('Svuota la ricerca del farmaco')}
                         type="button"
                         onClick={() => { setResults([]); setActiveIndex(-1); setIsOpen(false); commitDrugAutocompleteQueryChange(drugSearch, setQuery, ''); onInvalidate?.(); }}
                         className="mf-button-icon absolute right-0 top-1/2 -translate-y-1/2"
                         style={{ color: 'var(--lume-ink-muted)' }}
-                        title="Cancella ricerca"
                         aria-label="Cancella ricerca"
                     >
                         <X className="w-4 h-4" />
@@ -216,7 +216,7 @@ export default function DrugAutocomplete({ onSelect, id, placeholder = "Cerca pe
                             <p className="text-sm font-semibold text-[color:var(--lume-ink)]">Catalogo farmaci non importato.</p>
                             <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
                                 Importa il catalogo AIFA o quello di un’altra agenzia in{' '}
-                                <Link href="/settings/repertori" className="font-semibold text-[color:var(--lume-accent)] underline-offset-2 hover:underline">
+                                <Link {...tooltipProps('Apre le impostazioni per importare il catalogo farmaci')} href="/settings/repertori" className="font-semibold text-[color:var(--lume-accent)] underline-offset-2 hover:underline">
                                     Impostazioni, Repertori
                                 </Link>
                                 , poi ripeti la ricerca.

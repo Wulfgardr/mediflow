@@ -4,12 +4,24 @@ import { autocompleteKeyboard } from './autocomplete-keyboard';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { useLiveQuery } from '@/lib/live-query';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type ExemptionOption = {
     code: string;
     description: string;
     type?: string | null;
 };
+
+const exemptionDescriptionCache = new Map<string, string>();
+
+export async function readExemptionDescriptions(codes: readonly string[]): Promise<Map<string, string>> {
+    const wanted = [...new Set(codes.map(code => code.trim().toUpperCase()).filter(Boolean))];
+    const missing = wanted.filter(code => !exemptionDescriptionCache.has(code));
+    const response = missing.length ? await fetch(`/api/exemptions?codes=${encodeURIComponent(missing.join(','))}`).catch(() => null) : null;
+    const payload = response?.ok ? await response.json().catch(() => null) as ExemptionOption[] | null : null;
+    for (const item of Array.isArray(payload) ? payload : []) if (item.description) exemptionDescriptionCache.set(item.code.trim().toUpperCase(), item.description);
+    return new Map(wanted.map(code => [code, exemptionDescriptionCache.get(code) ?? '']));
+}
 
 interface ExemptionSelectorProps {
     value: string[];
@@ -24,7 +36,6 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
     const [results, setResults] = useState<ExemptionOption[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
-    /* WUL-UIUX (Fase 6-7): pattern combobox ARIA + navigazione da tastiera. */
     const [activeIndex, setActiveIndex] = useState(-1);
     const listboxId = useId();
     const optionId = (index: number) => `${listboxId}-opt-${index}`;
@@ -35,13 +46,7 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
         return Number(payload.count || 0);
     }, [], null, ['exemptions']);
     const codesKey = value.join(',');
-    const detailsByCode = useLiveQuery(async () => {
-        if (!codesKey) return {};
-        const response = await fetch(`/api/exemptions?codes=${encodeURIComponent(codesKey)}`);
-        if (!response.ok) return {};
-        const items: ExemptionOption[] = await response.json();
-        return Object.fromEntries(items.map((item) => [item.code, item])) as Record<string, ExemptionOption>;
-    }, [codesKey], {} as Record<string, ExemptionOption>, ['exemptions']) ?? {};
+    const descriptions = useLiveQuery(() => readExemptionDescriptions(value), [codesKey], undefined, ['exemptions']);
 
     useEffect(() => {
         const onClickOutside = (event: MouseEvent) => {
@@ -143,7 +148,7 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
                         ) : catalogCount === 0 ? (
                             <div className="space-y-1 px-3 py-2 text-xs text-[color:var(--lume-signal-warning)] dark:text-[color:rgb(230,180,120)]">
                                 <p>Catalogo esenzioni vuoto.</p>
-                                <a href="/settings" className="underline text-[color:var(--lume-accent)]">
+                                <a {...tooltipProps('Apre le impostazioni per importare il catalogo esenzioni')} href="/settings" className="underline text-[color:var(--lume-accent)]">
                                     Vai in Impostazioni e importa i file esenzioni.
                                 </a>
                             </div>
@@ -189,15 +194,14 @@ export default function ExemptionSelector({ value, onChange }: ExemptionSelector
             {value.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                     {value.map((code) => {
-                        const detail = detailsByCode[code];
                         return (
                             <span
                                 key={code}
                                 className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] py-1 pl-2.5 pr-2 text-xs text-[color:var(--lume-accent)]"
                             >
                                 <span className="lume-registro font-semibold">{code}</span>
-                                <span className="max-w-[340px] truncate">{detail?.description || 'Descrizione non caricata'}</span>
-                                <button
+                                <span className="max-w-[340px] truncate">{descriptions?.get(code.trim().toUpperCase()) || 'Descrizione non caricata'}</span>
+                                <button {...tooltipProps('Toglie questa esenzione dalla scheda')}
                                     type="button"
                                     onClick={() => removeCode(code)}
                                     className="text-[color:var(--lume-ink-muted)] transition-colors hover:text-[color:var(--lume-signal-critical)]"

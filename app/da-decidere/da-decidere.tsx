@@ -12,15 +12,16 @@ import { PageHeader } from '@/components/ui/page-header';
 import { VisitQueue } from './visit-queue';
 import { DaySession } from './day-session';
 import css from './da-decidere.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 export type DaDecidereView = 'visite' | 'documenti' | 'seduta';
 
 function Filters({ view, visits }: { view: DaDecidereView; visits: number }) {
     return <div className={css.filterRow}><nav className={surface.segmented} aria-label="Filtri">
-        <Link href="/da-decidere" aria-current={view === 'visite' ? 'page' : undefined}>Visite{visits ? <span>{visits}</span> : null}</Link>
-        <Link href="/da-decidere?vista=documenti" aria-current={view === 'documenti' ? 'page' : undefined}>Documenti</Link>
-        <Link href="/da-decidere?vista=seduta" aria-current={view === 'seduta' ? 'page' : undefined}>Seduta del giorno</Link>
-    </nav>{view === 'visite' ? <Link href="/settings/agenti" className="mf-button-text">Agenti</Link> : null}</div>;
+        <Link {...tooltipProps('Visite arrivate dagli agenti da confermare')} href="/da-decidere" aria-current={view === 'visite' ? 'page' : undefined}>Visite{visits ? <span>{visits}</span> : null}</Link>
+        <Link {...tooltipProps('Documenti da collegare o rivedere')} href="/da-decidere?vista=documenti" aria-current={view === 'documenti' ? 'page' : undefined}>Documenti</Link>
+        <Link {...tooltipProps('Dettati della giornata da collegare alle schede')} href="/da-decidere?vista=seduta" aria-current={view === 'seduta' ? 'page' : undefined}>Seduta del giorno</Link>
+    </nav>{view === 'visite' ? <Link {...tooltipProps('Apre le impostazioni degli agenti che inviano le visite')} href="/settings/agenti" className="mf-button-text">Agenti</Link> : null}</div>;
 }
 
 function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView; patientId: string | null; userId: string }) {
@@ -35,8 +36,8 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             title={view === 'seduta' ? 'Seduta del giorno' : 'Da decidere'}
             meta={meta}
             actions={view === 'visite' ? <>
-                <button type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
-                {applicable.length > 0 ? <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
+                <button {...tooltipProps('Controlla se sono arrivate nuove visite')} type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
+                {applicable.length > 0 ? <button {...tooltipProps('Scrive in cartella tutte le visite già pronte')} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
                     {applicable.length === 1 ? 'Applica la visita pronta' : `Applica le ${applicable.length} visite pronte`}
                 </button> : null}
             </> : null}

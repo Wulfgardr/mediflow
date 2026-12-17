@@ -11,6 +11,7 @@ import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
 import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
 import { FINDER_TITLE, type FinderKind } from './finder-kinds';
 import styles from './entry-surface.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 export type FinderRequest = { kind: FinderKind; query: string; chip?: string; candidateIds?: string[] };
 
@@ -35,7 +36,7 @@ type Choice = { key: string; title: ReactNode; detail: string; pick: () => void 
 function Results({ choices, empty, label }: { choices: Choice[]; empty: string; label: string }) {
     return choices.length ? <ul className={styles.results} aria-label={label}>
         {choices.map(choice => <li key={choice.key}>
-            <button type="button" className={styles.result} onClick={choice.pick}>
+            <button {...tooltipProps('Sceglie questo risultato')} type="button" className={styles.result} onClick={choice.pick}>
                 <b>{choice.title}</b><span className="lume-code">{choice.detail}</span>
             </button>
         </li>)}
@@ -110,8 +111,8 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
             <label className={styles.field}><span>Data di inizio</span>
                 <input type="date" value={startDate} required onChange={event => setStartDate(event.target.value)} /></label>
             <div className={styles.finderActions}>
-                <button type="button" className="mf-button-text" onClick={() => setExemption(null)}>Cambia scelta</button>
-                <button type="button" className="mf-button-secondary" onClick={() => {
+                <button {...tooltipProps('Torna ai risultati della ricerca')} type="button" className="mf-button-text" onClick={() => setExemption(null)}>Cambia scelta</button>
+                <button {...tooltipProps('Aggiunge l’esenzione alla bozza')} type="button" className="mf-button-secondary" onClick={() => {
                     if (!/^\d{4}-\d{2}-\d{2}$/u.test(startDate)) { setError('Indica la data di inizio.'); return; }
                     onAccept({ ...base, kind: 'exemption', label: exemption.description, code: exemption.code, description: exemption.description,
                         catalogUpdatedAt: exemption.updatedAt, startDate });
@@ -134,8 +135,8 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
                 <textarea rows={2} value={reason} required aria-required="true" onChange={event => setReason(event.target.value)} /></label>
             <p className={styles.hint}>Si registra come bozza di prescrizione.</p>
             <div className={styles.finderActions}>
-                <button type="button" className="mf-button-text" onClick={() => setDevice(null)}>Cambia scelta</button>
-                <button type="button" className="mf-button-secondary" onClick={() => {
+                <button {...tooltipProps('Torna ai risultati della ricerca')} type="button" className="mf-button-text" onClick={() => setDevice(null)}>Cambia scelta</button>
+                <button {...tooltipProps('Aggiunge l’ausilio alla bozza')} type="button" className="mf-button-secondary" onClick={() => {
                     if (!reason.trim()) { setError('Scrivi la motivazione clinica.'); return; }
                     onAccept({ ...base, kind: 'prosthetic', label: device.description, code: device.code, catalogDescription: device.description,
                         selection: { entryId: device.id, revision: catalog.payload.prostheticsRevision }, clinicalReason: reason.trim() });
@@ -160,8 +161,8 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
             <label className={styles.field}><span>Posologia (obbligatoria)</span>
                 <input type="text" value={dosage} required aria-required="true" onChange={event => setDosage(event.target.value)} /></label>
             <div className={styles.finderActions}>
-                <button type="button" className="mf-button-text" onClick={() => { setReported(false); setDrug(null); }}>Cambia scelta</button>
-                <button type="button" className="mf-button-secondary" onClick={() => {
+                <button {...tooltipProps('Torna ai risultati della ricerca')} type="button" className="mf-button-text" onClick={() => { setReported(false); setDrug(null); }}>Cambia scelta</button>
+                <button {...tooltipProps('Aggiunge la terapia alla bozza')} type="button" className="mf-button-secondary" onClick={() => {
                     if (!meta) { setError('Catalogo dei farmaci non verificato: la terapia non può entrare nella bozza.'); return; }
                     if (!dosage.trim()) { setError('Scrivi la posologia.'); return; }
                     onAccept({ ...base, kind: 'therapy', reported, label: drug.activePrinciple || drug.name, aic: drug.aic, drugName: drug.name,
@@ -178,7 +179,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
     return <section className={styles.finder} aria-labelledby={titleId} onKeyDown={onKeyDown} data-testid="entry-finder">
         <header>
             <h3 id={titleId}>{FINDER_TITLE[request.kind]}</h3>
-            <button type="button" className="mf-button-text" onClick={onClose}>Chiudi</button>
+            <button {...tooltipProps('Chiude la ricerca', 'Esc')} type="button" className="mf-button-text" onClick={onClose}>Chiudi</button>
         </header>
         {body}
         {error ? <p className={styles.error} role="alert">{error}</p> : null}

@@ -7,6 +7,7 @@ import { SheetDate } from './patient-sheet-activity';
 import type { SummaryDateRole, SummaryRow, SummarySource } from '@/lib/patient-summary';
 import { SUMMARY_DATE_GAP_LABELS, SUMMARY_DATE_ROLE_LABELS } from '@/lib/patient-summary-dates';
 import styles from './twin-synoptic-sheet.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 export type SummarySourceOpener = (source: SummarySource) => void;
 export type VisitContext = 'territorio' | 'urgenza';
@@ -42,7 +43,7 @@ export function summarySourceLabel(source: SummarySource): string {
 export function SummarySourceButtons({ sources, open }: { sources: readonly SummarySource[]; open: SummarySourceOpener }) {
     const linked = sources.filter(source => source.kind === 'document' || (source.kind === 'record' && source.table === 'entries'));
     if (!linked.length) return null;
-    return <span className={styles.summarySources}>{linked.map(source => <button type="button" className={styles.sourceLink}
+    return <span className={styles.summarySources}>{linked.map(source => <button {...tooltipProps('Apre la fonte di questa riga')} type="button" className={styles.sourceLink}
         key={source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.kind === 'record' ? source.id : ''}`}
         onClick={() => open(source)}>{summarySourceLabel(source)}</button>)}</span>;
 }
@@ -70,9 +71,9 @@ export function SummaryRowAction({ row, open }: { row: SummaryRow; open: Summary
     const primary = row.sources[0];
     const anchor = summarySourceAnchor(primary);
     if (primary.kind === 'document' || (primary.kind === 'record' && primary.table === 'entries')) {
-        return <button type="button" className={styles.summaryRow} onClick={() => open(primary)}><RowBody row={row} /></button>;
+        return <button {...tooltipProps('Apre la fonte di questa riga')} type="button" className={styles.summaryRow} onClick={() => open(primary)}><RowBody row={row} /></button>;
     }
-    return anchor ? <a className={styles.summaryRow} href={anchor}><RowBody row={row} /></a> : <span className={styles.summaryRow}><RowBody row={row} /></span>;
+    return anchor ? <a {...tooltipProps('Porta alla sezione della scheda')} className={styles.summaryRow} href={anchor}><RowBody row={row} /></a> : <span className={styles.summaryRow}><RowBody row={row} /></span>;
 }
 
 export function SummaryRegister({ name, rows, open, children }: { name: string; rows: readonly SummaryRow[]; open: SummarySourceOpener; children?: ReactNode }) {
@@ -92,7 +93,7 @@ export function DerivedRows({ rows, open }: { rows: readonly SummaryRow[]; open:
     return <ul className={styles.derivedList} aria-label="Voci ricavate">{rows.map(row => {
         const document = row.sources[0];
         return <li key={row.key}>
-            <button type="button" className={styles.sourceLink} onClick={() => open(document)}>
+            <button {...tooltipProps('Apre il documento di provenienza')} type="button" className={styles.sourceLink} onClick={() => open(document)}>
                 {row.label}: <PrivacyBlur>{row.title}</PrivacyBlur>{row.detail ? <> · <PrivacyBlur>{row.detail}</PrivacyBlur></> : null}<SummaryRowDates row={row} inline />{document.kind === 'document' && document.page !== null ? <span className={styles.derivedPage}> · pagina {document.page}</span> : null}
             </button>
         </li>;

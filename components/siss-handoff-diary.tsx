@@ -16,6 +16,7 @@ import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import styles from './clinical-register.module.css';
 import local from './siss-workspace.module.css';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Props = {
     patientId: string;
@@ -166,7 +167,7 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
         }
     };
 
-    const createButton = <Button ref={createRef} variant="text" disabled={isSaving} aria-expanded={isFormOpen} aria-controls={formId}
+    const createButton = <Button {...tooltipProps('Apre o chiude il modulo per annotare un passaggio SISS')} ref={createRef} variant="text" disabled={isSaving} aria-expanded={isFormOpen} aria-controls={formId}
         onClick={() => { setIsFormOpen(value => !value); }}><Plus size={16} aria-hidden />Registra passaggio</Button>;
     const content = (
         <section className={styles.register}>
@@ -174,7 +175,7 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
             <p className={local.caption}>Registro locale: l’atto regionale e il suo esito si verificano nel portale ufficiale.</p>
             {visiblePending.map((item) => <PendingHandoffClosure key={item.id} handoff={item} formOpen={isFormOpen} />)}
             {pendingHandoffs.length > PENDING_SHOWN && !showAllPending ? (
-                <Button variant="text" className="mb-4" onClick={() => setShowAllPending(true)}>
+                <Button {...tooltipProps('Mostra tutti i passaggi in attesa')} variant="text" className="mb-4" onClick={() => setShowAllPending(true)}>
                     {formatCountLabel(pendingHandoffs.length - PENDING_SHOWN, 'Mostra un altro passaggio aperto', 'Mostra altri {count} passaggi aperti', { template: true })}
                 </Button>
             ) : null}
@@ -210,8 +211,8 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
                     </div>
                     {error ? <p className="mt-3 text-xs font-semibold text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{error}</p> : null}
                     <div className="mt-4 flex flex-wrap justify-end gap-3">
-                        <Button variant="secondary" disabled={isSaving} onClick={() => { setIsFormOpen(false); createRef.current?.focus(); }}>Annulla</Button>
-                        <Button type="submit" disabled={isSaving}>
+                        <Button {...tooltipProps('Chiude il modulo senza registrare')} variant="secondary" disabled={isSaving} onClick={() => { setIsFormOpen(false); createRef.current?.focus(); }}>Annulla</Button>
+                        <Button {...tooltipProps('Registra il passaggio nel diario locale')} type="submit" disabled={isSaving}>
                             {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                             Salva voce
                         </Button>
@@ -241,8 +242,8 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
                         </td>
                         <td>{outcomeLabel(item.outcome)}</td>
                         <td><PatientSheetMenu label={`Azioni passaggio ${item.moduleLabel}`}
-                            trigger={props => <Button {...props} variant="icon" aria-label={`Azioni passaggio ${item.moduleLabel}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                            <button type="button" role="menuitem" onClick={() => void deleteItem(item)}>Elimina passaggio SISS</button>
+                            trigger={props => <Button {...tooltipProps('Altre azioni sul passaggio')} {...props} variant="icon" aria-label={`Azioni passaggio ${item.moduleLabel}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                            <button {...tooltipProps('Sposta nel cestino questo passaggio')} type="button" role="menuitem" onClick={() => void deleteItem(item)}>Elimina passaggio SISS</button>
                         </PatientSheetMenu></td>
                     </tr>)}</tbody>
                 </table>
@@ -331,7 +332,7 @@ function PendingHandoffClosure({ handoff, formOpen }: { handoff: SissHandoffEven
                 </label>
             </div>
             {error ? <p role="alert" className="mt-3 text-xs font-semibold text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{error}</p> : null}
-            <Button variant={formOpen ? 'secondary' : dirty ? 'primary' : 'text'}
+            <Button {...tooltipProps('Registra l’esito e chiude il passaggio')} variant={formOpen ? 'secondary' : dirty ? 'primary' : 'text'}
                 disabled={isSaving} onClick={() => void close()} className="mt-3">
                 {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 Chiudi passaggio
