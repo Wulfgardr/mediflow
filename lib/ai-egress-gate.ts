@@ -79,7 +79,7 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     redact('team', ITALIAN_TEAM_REGEX);
     redact('nre', NRE_REGEX, (value) => NRE_REGION_CODES.has(value.slice(0, 3)));
     redact('nosologico', NOSOLOGICO_REGEX);
-    for (const { start, end, compact } of taxCodeCandidateSpans(input.text)) {
+    for (const { start, end, compact } of taxCodeCandidateSpans(input.text, view)) {
         matches.push({ start, end, entity: isValidItalianTaxCodeChecksum(compact) ? 'codice_fiscale' : 'codice_fiscale_candidate' });
     }
     redact('email', EMAIL_REGEX);
@@ -100,7 +100,7 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     for (const name of input.knownIdentifiers?.names ?? []) {
         redactKnownValue('known_name', name, redact, uncovered);
     }
-    for (const span of localIdentifierSpans(input.text)) {
+    for (const span of localIdentifierSpans(input.text, view)) {
         if (matches.some((match) => span.start < match.end && match.start < span.end)) continue;
         matches.push({ start: span.start, end: span.end, entity: LOCAL_ENTITY_MAP[span.type] });
     }

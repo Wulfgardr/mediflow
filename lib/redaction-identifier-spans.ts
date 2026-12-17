@@ -9,6 +9,7 @@ export type NormalizedScanView = Readonly<{
 }>;
 
 const FORMAT_CHAR = /\p{Cf}/u;
+const SCAN_NORM_TRIGGER = /[\p{Cf}\u0370-\u04FF]/u;
 const CONFUSABLES: Readonly<Record<string, string>> = {
     А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', І: 'I', Ј: 'J', К: 'K', М: 'M', О: 'O', Р: 'P', Ѕ: 'S', Т: 'T', Х: 'X', У: 'Y',
     а: 'a', в: 'b', с: 'c', е: 'e', н: 'h', і: 'i', ј: 'j', к: 'k', м: 'm', о: 'o', р: 'p', ѕ: 's', т: 't', х: 'x', у: 'y',
@@ -17,6 +18,9 @@ const CONFUSABLES: Readonly<Record<string, string>> = {
 };
 
 export function normalizeForIdentifierScan(input: string): NormalizedScanView {
+    if (!SCAN_NORM_TRIGGER.test(input) && input.normalize('NFKC') === input) {
+        return { text: input, mapSpan: (start, end) => ({ start, end }) };
+    }
     let text = '';
     const starts: number[] = [];
     const ends: number[] = [];
@@ -27,8 +31,10 @@ export function normalizeForIdentifierScan(input: string): NormalizedScanView {
         for (const ch of folded) {
             const mapped = CONFUSABLES[ch] ?? ch;
             text += mapped;
-            starts.push(...Array<number>(mapped.length).fill(index));
-            ends.push(...Array<number>(mapped.length).fill(nextIndex));
+            for (let k = 0; k < mapped.length; k += 1) {
+                starts.push(index);
+                ends.push(nextIndex);
+            }
         }
         index = nextIndex;
     }
@@ -76,8 +82,7 @@ const placeLabel = /^(?:luogo(?: di nascita)?|comune(?: di nascita)?|indirizzo|r
  * Codici fiscali scritti anche con spazi, a capo, punti o trattini e con le confusioni OCR O/0 e I/1.
  * Un candidato con checksum errato resta tale solo se contiene almeno due cifre reali e un giorno plausibile.
  */
-export function taxCodeCandidateSpans(text: string): readonly TaxCodeCandidateSpan[] {
-    const view = normalizeForIdentifierScan(text);
+export function taxCodeCandidateSpans(text: string, view: NormalizedScanView = normalizeForIdentifierScan(text)): readonly TaxCodeCandidateSpan[] {
     const spans: TaxCodeCandidateSpan[] = [];
     for (const match of view.text.matchAll(taxCode)) {
         const compact = match[0].replace(/[ \t\r\n._\-\p{Cf}]/gu, '').toUpperCase();
@@ -93,8 +98,7 @@ export function taxCodeCandidateSpans(text: string): readonly TaxCodeCandidateSp
 
 /** Local source-text rules shared by pseudonymization and clinical-card refusal.
  * No dictionary of people or places, and no model/egress authority. */
-export function localIdentifierSpans(text: string): readonly IdentifierSpan[] {
-    const view = normalizeForIdentifierScan(text);
+export function localIdentifierSpans(text: string, view: NormalizedScanView = normalizeForIdentifierScan(text)): readonly IdentifierSpan[] {
     const scanText = view.text;
     const spans: IdentifierSpan[] = [];
     const addRaw = (start: number, end: number, type: RedactionEntityType) => {
@@ -111,7 +115,7 @@ export function localIdentifierSpans(text: string): readonly IdentifierSpan[] {
             addMapped(type === 'person' ? end - captured.length : match.index, end, type);
         }
     }
-    for (const { start, end } of taxCodeCandidateSpans(text)) addRaw(start, end, 'tax_id');
+    for (const { start, end } of taxCodeCandidateSpans(text, view)) addRaw(start, end, 'tax_id');
     for (const match of scanText.matchAll(spokenEmail)) addMapped(match.index, match.index + match[0].length, 'email');
     for (const match of scanText.matchAll(spokenPhone)) {
         if (phoneContext.test(scanText.slice(Math.max(0, match.index - 80), match.index))
