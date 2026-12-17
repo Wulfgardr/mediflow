@@ -1,6 +1,6 @@
 import { filterServicePrescriptionTherapyCandidates, isServicePrescriptionLikeTherapy } from './prescription-boundary';
 import { stripModelArtifacts } from './model-artifacts';
-import { hasClinicalContent, stripDocumentProvenance } from './ai-providers/clinical-statement-text';
+import { hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 import { AI_TASK_EXTRACTION_SCHEMA_VERSION } from './ai-task-contract-prompts';
 import { SMART_IMPORT_PROPOSAL_WIRE_LIMITS } from './smart-import-proposal-wire';
 

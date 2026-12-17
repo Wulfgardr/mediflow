@@ -1695,11 +1695,12 @@ test('legacy document rescue rejects nine candidates distributed over eight cite
 });
 
 test('every extraction prompt forbids document provenance inside clinical text and asks for clinical priority order', () => {
-    const prompts = [buildPatientInsightExtractionPrompt(''), buildSmartImportExtractionPrompt({}), buildDocumentSynthesisExtractionPrompt('testo')];
-    for (const prompt of prompts) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_TEXT_PROVENANCE_RULE}`), true);
-    for (const prompt of prompts.slice(1)) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_PRIORITY_ORDER_RULE}`), true);
-    assert.equal(prompts[0].includes(CLINICAL_PRIORITY_ORDER_RULE), false);
-    assert.match(prompts[0], /non copiare nelle stringhe date di registrazione o di documento/u);
+    const insightPrompt = buildPatientInsightExtractionPrompt('');
+    const structuredPrompts = [buildSmartImportExtractionPrompt({}), buildDocumentSynthesisExtractionPrompt('testo')];
+    for (const prompt of [insightPrompt, ...structuredPrompts]) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_TEXT_PROVENANCE_RULE}`), true);
+    for (const prompt of structuredPrompts) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_PRIORITY_ORDER_RULE}`), true);
+    assert.equal(insightPrompt.includes(CLINICAL_PRIORITY_ORDER_RULE), false);
+    assert.match(insightPrompt, /non copiare nelle stringhe date di registrazione o di documento/u);
     assert.match(`${CLINICAL_TEXT_PROVENANCE_RULE}${CLINICAL_PRIORITY_ORDER_RULE}`, /^[\x20-\x7e]+$/u);
 });
 

@@ -444,7 +444,9 @@ test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione d
     try {
         const signal = new AbortController().signal;
         const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
-        const correct = (description: string) => prepareAgentItemDecision(review, f.ids.diagnosis!, 'correct', signal, { description });
+        const diagnosisId = f.ids.diagnosis;
+        assert.ok(diagnosisId);
+        const correct = (description: string) => prepareAgentItemDecision(review, diagnosisId, 'correct', signal, { description });
         await assert.rejects(correct('Documentato 16/11/2026; data del documento 16/11/2026'), /nome della diagnosi/u);
         assert.equal(sealed.length, 0);
         await correct('Diabete mellito di tipo 2 · Documentato 16/11/2026');

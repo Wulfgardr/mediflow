@@ -40,6 +40,17 @@ const ENCODER = new TextEncoder();
 
 function sha256(value: string): string { return createHash('sha256').update(value).digest('hex'); }
 
+function isUnproxiedFunction(value: unknown): value is (...args: readonly unknown[]) => unknown {
+    return typeof value === 'function' && !IS_PROXY(value);
+}
+
+function isTransportOutcome(value: unknown): value is TransportOutcome {
+    if (!value || typeof value !== 'object' || !('ok' in value)) return false;
+    if (value.ok === true) return 'value' in value;
+    return value.ok === false && 'code' in value
+        && (value.code === 'provider_unavailable' || value.code === 'response_invalid' || value.code === 'provider_disabled');
+}
+
 /** Testo con identificativi in chiaro: nessun payload clinico identificabile raggiunge un provider cloud. */
 export function officialApiInputCarriesIdentifiers(input: string): boolean {
     return egressIdentifierSpans({ text: input }).length > 0 || localIdentifierSpans(input).length > 0;
@@ -55,6 +66,8 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
     type Transport = (request: OfficialApiTransportRequestV2<Target, Headers>) => Promise<unknown>;
     const context = new AsyncLocalStorage<true>();
     const fail = (code: OfficialApiErrorCodeV2): Failure => spec.error(code);
+    const keepFailure = (_cause: unknown, code: OfficialApiErrorCodeV2): Failure => fail(code);
+    const unavailable = (_cause: unknown): TransportOutcome => ({ ok: false, code: 'provider_unavailable' });
     const clock = (now: () => unknown, minimum = 0) => readClock(now, minimum, () => fail('response_invalid'));
     const isAborted = (signal: AbortSignal) => isSignalAborted(signal, () => fail('input_invalid'));
 
@@ -71,15 +84,14 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         const signal = checkedSignal(inputRecord.signal); if (signal === null) throw fail('input_invalid');
         let lifecycle;
         try { lifecycle = snapshotProviderLifecycleV2(lifecycleValue); }
-        catch { throw fail('input_invalid'); }
+        catch (error) { throw keepFailure(error, 'input_invalid'); }
         const binding = lifecycle.binding;
         if (!binding || binding.providerId !== spec.providerId) throw fail('provider_disabled');
-        if (typeof input !== 'string' || typeof transport !== 'function' || IS_PROXY(transport)
-            || typeof now !== 'function' || IS_PROXY(now)) throw fail('input_invalid');
+        if (typeof input !== 'string' || !isUnproxiedFunction(transport) || !isUnproxiedFunction(now)) throw fail('input_invalid');
         if (ENCODER.encode(input).byteLength > binding.maxInputBytes) throw fail('input_invalid');
         if (officialApiInputCarriesIdentifiers(input)) throw fail('identifiers_in_clear');
         if (signal && isAborted(signal)) throw fail('request_cancelled');
-        const startedAt = clock(now as () => unknown);
+        const startedAt = clock(now);
         if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw fail('provider_disabled');
         const claim = Object.freeze({ providerId: spec.providerId, operation: binding.operation, generation: lifecycle.generation });
         const authorization = authorizeProviderOperationV2({ lifecycle, evidence: evidenceValue }, () => (
@@ -87,7 +99,7 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         ));
         if (authorization.status === 'denied') throw fail(authorization.code);
         const revokeAndFail = (code: OfficialApiErrorCodeV2): Failure => {
-            try { broker.revoke(authorization.secretLease); } catch { return fail(code); }
+            try { broker.revoke(authorization.secretLease); } catch (error) { return keepFailure(error, code); }
             return fail(code);
         };
         if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw revokeAndFail('provider_disabled');
@@ -112,8 +124,8 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
                         headers: headerBag.headers, body, signal: controller.signal, maxResponseBytes: binding.maxOutputBytes });
                     if (isAborted(controller.signal)) return { ok: false as const, code: 'provider_unavailable' as const };
                     let pending: unknown;
-                    try { pending = Reflect.apply(transport as Transport, undefined, [request]); }
-                    catch { return { ok: false as const, code: 'provider_unavailable' as const }; }
+                    try { pending = Reflect.apply(transport, undefined, [request]); }
+                    catch (error) { return unavailable(error); }
                     const pendingPromise = nativePromise(pending);
                     if (!pendingPromise) return { ok: false as const, code: 'response_invalid' as const };
                     let abortListener: () => void = () => undefined;
@@ -124,12 +136,14 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
                     if (isAborted(controller.signal)) abortListener();
                     try {
                         return { ok: true as const, value: await Promise.race([pendingPromise, aborted]) };
-                    } catch { return { ok: false as const, code: 'provider_unavailable' as const }; }
+                    } catch (error) { return unavailable(error); }
                     finally { removeAbortListener(controller.signal, abortListener); }
                 } finally { headerBag.clear(); }
             });
             const consumptionPromise = nativePromise(consumption); if (!consumptionPromise) throw new Error('broker');
-            transportOutcome = await consumptionPromise as TransportOutcome;
+            const settled = await consumptionPromise;
+            if (!isTransportOutcome(settled)) throw new Error('broker');
+            transportOutcome = settled;
         } catch (error) {
             if (error instanceof ProviderSecretBrokerV2Error) throw fail(error.code);
             throw fail('secret_unavailable');
@@ -139,12 +153,13 @@ export function createOfficialApiExecutorV2<Target extends string, Headers, Fail
         if (abortCode) throw fail(abortCode);
         if (!transportOutcome.ok) throw fail(transportOutcome.code);
         const envelope = dataRecord(transportOutcome.value, ['status', 'body']);
-        if (!envelope || !Number.isSafeInteger(envelope.status) || (envelope.status as number) < 100
-            || (envelope.status as number) > 599 || typeof envelope.body !== 'string') throw fail('response_invalid');
+        const status = envelope?.status;
+        if (!envelope || typeof status !== 'number' || !Number.isSafeInteger(status) || status < 100
+            || status > 599 || typeof envelope.body !== 'string') throw fail('response_invalid');
         if (ENCODER.encode(envelope.body).byteLength > binding.maxOutputBytes) throw fail('response_too_large');
-        const statusCode = httpStatusDenial(envelope.status as number); if (statusCode) throw fail(statusCode);
+        const statusCode = httpStatusDenial(status); if (statusCode) throw fail(statusCode);
         const parsed = spec.parseResponse(envelope.body, binding.model); if (!parsed) throw fail('response_invalid');
-        const completedAtMs = clock(now as () => unknown, startedAt);
+        const completedAtMs = clock(now, startedAt);
         if (!currentAuthorization(rawLifecycle, rawEvidence, lifecycle, evidenceValue)) throw fail('provider_disabled');
         if (signal && isAborted(signal)) throw fail('request_cancelled');
         const validation = Object.freeze({ schemaVersion: 'mediflow.ai.provider-response-validation.v2', validated: true,

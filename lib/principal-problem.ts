@@ -1,11 +1,9 @@
+import { cleanClinicalStatement, clinicalRelevanceRank } from './clinical-statement-text';
 import { parseArrayField } from './patient-structured-fields';
 
 export type ClinicalProblem = { label: string; code: string; system: string; isHistorical: boolean };
 export type PrincipalProblem = ClinicalProblem & { fullLabel: string; extraCount: number };
 
-const PROVENANCE_TAIL = /(?:^|\s*[·;,(]|\s+[-–])\s*(?:documentat[oaie]\b|data del doc|fonte\s*:|riportat[oaie] (?:in|nel|nella|da)\b)[\s\S]*$/iu;
-const DANGLING_PUNCTUATION = /[\s·;,:(–-]+$/u;
-const HISTORICAL_PROBLEM = /(?:^|[^\p{L}])(?:pregress[oaie]|gi[àa] trattat[oaie]|esit[io]|anamnes|in remissione|storia di)(?![\p{L}])/iu;
 const CLINICAL_CODE = /^(?=[0-9A-Z.-]*\d)[0-9A-Z][0-9A-Z.-]{1,9}$/u;
 
 export function isClinicalCode(value: string): boolean {
@@ -13,7 +11,7 @@ export function isClinicalCode(value: string): boolean {
 }
 
 export function cleanDiagnosisDescription(value: string): string {
-  return value.replace(/\s+/gu, ' ').replace(PROVENANCE_TAIL, '').replace(DANGLING_PUNCTUATION, '').trim();
+  return cleanClinicalStatement(value);
 }
 
 export function splitDiagnosisLabel(value: string): { code: string; description: string } {
@@ -32,12 +30,13 @@ function textField(record: Record<string, unknown>, key: string): string {
 
 function readProblem(item: unknown): ClinicalProblem | null {
   const record: Record<string, unknown> = typeof item === 'string' ? splitDiagnosisLabel(item) : Object(item);
-  const code = textField(record, 'code');
-  const label = cleanDiagnosisDescription(textField(record, 'description') || textField(record, 'name')) || code;
-  return label ? { label, code, system: textField(record, 'system'), isHistorical: HISTORICAL_PROBLEM.test(label) } : null;
+  const rawCode = textField(record, 'code');
+  const code = isClinicalCode(rawCode) ? rawCode : '';
+  const label = cleanClinicalStatement(textField(record, 'description') || textField(record, 'name')) || code;
+  return label ? { label, code, system: textField(record, 'system'), isHistorical: clinicalRelevanceRank(label) === 2 } : null;
 }
 
-const clinicalRank = (problem: ClinicalProblem) => Number(problem.isHistorical) * 2 + Number(!isClinicalCode(problem.code));
+const clinicalRank = (problem: ClinicalProblem) => clinicalRelevanceRank(problem.label) * 2 + Number(!problem.code);
 
 export function rankClinicalProblems(value: unknown): ClinicalProblem[] {
   const problems = (parseArrayField(value) ?? []).map(readProblem).filter((problem): problem is ClinicalProblem => problem !== null);

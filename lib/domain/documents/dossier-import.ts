@@ -12,6 +12,7 @@
  * leggere il formato v1 senza cambiamenti.
  */
 
+import { cleanClinicalStatement } from '../../clinical-statement-text';
 import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
 import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
@@ -222,7 +223,7 @@ const FACILITY_HEADER_PREFIX = /^(?:regione[ \t\u00a0]+[\p{L}'’-]+|sistema[ \t
 const FACILITY_SUBLINE = /^(?:u\.?[ \t\u00a0]*o\.?(?:c|s|sd)?\.?|presidio|dipartimento|ambulatorio|reparto|servizio|sede|via\b|viale\b|piazza\b|corso\b|tel\.?\b)/iu;
 const PATIENT_GUARD_WORDS = /\b(?:paziente|assistit[oa]|cittadin[oa]|intestatari[oa]|dichiarante|interessat[oa]|delegante|genitore|tutore|nat[oa][ \t\u00a0]+(?:il|a))\b/iu;
 export function diagnosisName(description = '') {
-    return description.trim().split(/(?:^|\s*[,;·|–—]\s*|\s+-\s+)(?:documentat[oaie]\b|data\s+(?:del\s+)?documento\b|\d{1,2}[./-]\d{1,2}[./-]\d{4}\b|\d{4}-\d\d-\d\d\b)/iu, 1)[0].trim();
+    return cleanClinicalStatement(description);
 }
 
 const STOP_BLOCK_WORDS = /\b(?:paziente|assistit[oa]|cittadin[oa]|intestatari[oa]|referto|clinico|clinica|diagnosi|terapia|anamnesi|esame|visita|scheda|documento|lettera|richiesta|ricetta|promemoria|prescrizione|nat[oa])\b/iu;
