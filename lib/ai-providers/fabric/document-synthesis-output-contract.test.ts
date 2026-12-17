@@ -217,3 +217,21 @@ test('does not observe poisoned Array iteration on available or denied nested ou
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(reads, 0);
 });
+
+test('strips document provenance from diagnosis descriptions and problem labels, and denies metadata-only statements', () => {
+    const polluted = baseOutput();
+    polluted.data.diagnoses[0]!.description = 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025';
+    polluted.data.problemStatements[0]!.label = 'Ipertensione arteriosa (documentato il 12/01/2024)';
+    const result = normalizeDocumentSynthesisOutput(polluted);
+    assert.equal(result.status, 'available');
+    if (result.status === 'available') {
+        assert.equal(result.value.data.diagnoses[0]!.description, 'Diabete mellito di tipo 2');
+        assert.equal(result.value.data.problemStatements[0]!.label, 'Ipertensione arteriosa');
+    }
+    const metadataOnly = baseOutput();
+    metadataOnly.data.diagnoses[0]!.description = 'Documentato 03/07/2025; data del documento 03/07/2025';
+    denied(metadataOnly);
+    const dateOnlyLabel = baseOutput();
+    dateOnlyLabel.data.problemStatements[0]!.label = '12/01/2024';
+    denied(dateOnlyLabel);
+});

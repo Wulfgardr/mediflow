@@ -19,6 +19,8 @@ import {
 import {
     buildDocumentSynthesisExtractionPrompt as buildDocumentSynthesisPromptDirect,
     buildSmartImportExtractionPrompt as buildSmartImportPromptDirect,
+    CLINICAL_PRIORITY_ORDER_RULE,
+    CLINICAL_TEXT_PROVENANCE_RULE,
     PATIENT_INSIGHT_DECISION_FIDELITY_RULE,
 } from './ai-task-contract-prompts';
 import { PATIENT_INSIGHT_CLAIM_MAX_LENGTH } from './ai-providers/extraction-json-schemas';
@@ -670,8 +672,8 @@ test('smart import prompt stays byte-identical through the compatible barrel', (
     const prompt = buildSmartImportExtractionPrompt(payload);
 
     assert.equal(prompt, buildSmartImportPromptDirect(payload));
-    assert.equal(Buffer.byteLength(prompt, 'utf8'), 5177);
-    assert.equal(createHash('sha256').update(prompt).digest('hex'), 'aefbbcb3f782be1662d06d919bc473d62a42255335149fe2b12ff1840148ff50');
+    assert.equal(Buffer.byteLength(prompt, 'utf8'), 5774);
+    assert.equal(createHash('sha256').update(prompt).digest('hex'), 'ffa8f8eef659a29d26058fd679edd869fd0bec9b6c63cfbebbca9621d59c25d1');
 });
 
 test('document synthesis prompt stays byte-identical through the compatible barrel', () => {
@@ -679,8 +681,8 @@ test('document synthesis prompt stays byte-identical through the compatible barr
     const prompt = buildDocumentSynthesisExtractionPrompt(rawText);
 
     assert.equal(prompt, buildDocumentSynthesisPromptDirect(rawText));
-    assert.equal(Buffer.byteLength(prompt, 'utf8'), 6011);
-    assert.equal(createHash('sha256').update(prompt).digest('hex'), '7c5974dde373ea17ec80bd64fff189ae55ca1b972fcbfb052e446f2f68610b5c');
+    assert.equal(Buffer.byteLength(prompt, 'utf8'), 6660);
+    assert.equal(createHash('sha256').update(prompt).digest('hex'), '17e7932db1e2a7868a1aeee1d4031242aaf9574b0845c553fa961d53648614aa');
 });
 
 test('document synthesis extraction keeps service prescriptions out of medication lanes', () => {
@@ -1690,4 +1692,45 @@ test('legacy document rescue rejects nine candidates distributed over eight cite
     const parsed = parseDocumentSynthesisExtractionResponse(response, 'testo OCR sintetico');
     assert.equal(parsed.legacyContract, false);
     assert.equal(parsed.validTask, false);
+});
+
+test('every extraction prompt forbids document provenance inside clinical text and asks for clinical priority order', () => {
+    const prompts = [buildPatientInsightExtractionPrompt(''), buildSmartImportExtractionPrompt({}), buildDocumentSynthesisExtractionPrompt('testo')];
+    for (const prompt of prompts) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_TEXT_PROVENANCE_RULE}`), true);
+    for (const prompt of prompts.slice(1)) assert.equal(prompt.split('\n').includes(`- ${CLINICAL_PRIORITY_ORDER_RULE}`), true);
+    assert.equal(prompts[0].includes(CLINICAL_PRIORITY_ORDER_RULE), false);
+    assert.match(prompts[0], /non copiare nelle stringhe date di registrazione o di documento/u);
+    assert.match(`${CLINICAL_TEXT_PROVENANCE_RULE}${CLINICAL_PRIORITY_ORDER_RULE}`, /^[\x20-\x7e]+$/u);
+});
+
+test('document synthesis and smart import parsers strip document provenance from diagnoses and drop metadata-only entries', () => {
+    const synthesis = parseDocumentSynthesisExtractionResponse(JSON.stringify({
+        schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task: 'document_synthesis', summary: 'Sintesi sintetica.',
+        data: {
+            qualityLevel: 'green', qualityReason: '', medications: [],
+            diagnoses: [
+                { code: 'E11.9', description: 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', evidence: 'diabete tipo 2', confidence: 'high' },
+                { code: 'I10', description: 'Documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', evidence: 'x', confidence: 'high' },
+            ],
+            problemStatements: [
+                { label: 'Ipertensione arteriosa (documentato il 12/01/2024)', icdQuery: 'hypertension', confidence: 'high', evidence: 'PA 160/95' },
+                { label: 'vedi S2', icdQuery: 'unknown', confidence: 'low', evidence: 'x' },
+            ],
+            therapyCandidates: [], servicePrescriptions: [],
+        },
+    }), 'testo ocr');
+    assert.deepEqual(synthesis.value.data.diagnoses.map((item) => item.description), ['Diabete mellito di tipo 2']);
+    assert.deepEqual(synthesis.value.data.problemStatements.map((item) => item.label), ['Ipertensione arteriosa']);
+
+    const smartImport = parseSmartImportExtractionResponse(JSON.stringify({
+        schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task: 'smart_import', summary: '',
+        data: {
+            diagnoses: [
+                { label: 'Scompenso cardiaco cronico - refertato in data 2024-05-02', icdQuery: 'chronic heart failure', confidence: 'high', evidence: 'scompenso', sourceId: 'doc-1' },
+                { label: 'data del documento 02/05/2024', icdQuery: 'x', confidence: 'low', evidence: 'x', sourceId: 'doc-1' },
+            ],
+            therapies: [], servicePrescriptions: [],
+        },
+    }));
+    assert.deepEqual(smartImport.value.data.diagnoses.map((item) => item.label), ['Scompenso cardiaco cronico']);
 });

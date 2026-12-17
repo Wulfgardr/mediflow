@@ -1,5 +1,6 @@
 import { createClinicalProposal, declareUncertainty, type ClinicalProposal } from './ai-providers/fabric/clinical-interaction';
 import { getFabricCapabilityDescriptor } from './ai-providers/fabric/catalog';
+import { localExecutionPolicy } from './ai-providers/fabric/execution-policy';
 import { routeCandidateCapability, type CandidateRoutingDecision } from './ai-providers/fabric/candidate-router';
 import {
     EGRESS_PROFILES,
@@ -47,8 +48,6 @@ function localOnboarding() {
 
 function providerSelectionReceipt(value: unknown): ProviderSelectionReceipt | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    // The registry exports these literal values through ProviderSelectionReceipt;
-    // it has no runtime guard or constants to reuse at this boundary.
     const {
         schemaVersion,
         authorityPlane,
@@ -104,11 +103,6 @@ function sameProviderSelectionReceipt(
         && left.fallbackCount === right.fallbackCount;
 }
 
-// Snapshot strutturale unico della receipt di risoluzione Fabric: ogni campo
-// viene letto esattamente una volta e materializzato in una copia congelata,
-// cosi' un getter stateful non puo' cambiare esito tra ammissione, provenance
-// e metadato. Shape malformate (incluso egressProfile assente o non-oggetto)
-// diventano null, mai un'eccezione.
 function fabricResolutionReceipt(
     value: unknown,
     expected: Readonly<{ class: FabricResolutionReceipt['class']; providerReceipt: ProviderSelectionReceipt }>,
@@ -144,9 +138,6 @@ function fabricResolutionReceipt(
         || !sameProviderSelectionReceipt(nested, expected.providerReceipt)
     ) return null;
 
-    // I campi union-typed vengono materializzati dal lato canonico tipizzato:
-    // la validazione sopra ne ha gia' provato l'uguaglianza con la lettura
-    // singola del raw, quindi lo snapshot resta fedele alla prima lettura.
     return Object.freeze({
         schemaVersion,
         capability,
@@ -189,7 +180,6 @@ export function admitPatientInsightFabric(
     input: Readonly<{ modelInfo: unknown; health: unknown }>,
     routeCandidate: typeof routeCandidateCapability = routeCandidateCapability,
 ): PatientInsightFabricAdmission {
-    // Runtime isomorfo (browser + Node): niente node:crypto nel seam client.
     const requestId = globalThis.crypto.randomUUID();
     const snapshot = modelInfo(input.modelInfo);
     if (!snapshot) return denial(requestId, 'provider_receipt_mismatch');
@@ -204,12 +194,7 @@ export function admitPatientInsightFabric(
     );
     const onboarding = localOnboarding();
     const routing = routeCandidate({
-        policy: Object.freeze({
-            schemaVersion: 'mediflow.ai.execution-policy.v1', requestId, capability: descriptor.id,
-            authorityPlane: 'clinical_application', operation: descriptor.operation, dataClass: descriptor.dataClass,
-            allowedVenues: Object.freeze(['local_process'] as const), egressProfileId: 'local_only', consentRef: null,
-            retention: 'not_persisted', review: 'review_first', provenanceRequired: true, fallback: 'none',
-        }),
+        policy: localExecutionPolicy(descriptor, requestId, Object.freeze(['local_process'] as const)),
         request: { descriptor, venue: 'local_process', generative: {
             task: 'clinical', provider: snapshot.provider, models: { clinical: snapshot.model }, endpoint: snapshot.baseUrl, chatTimeoutMs: 1_000,
         } },
@@ -225,8 +210,6 @@ export function admitPatientInsightFabric(
         return Object.freeze({ admitted: false, denial: decision });
     }
 
-    // Candidate routing preserves the resolver receipt by identity. Reject a
-    // wrapper that separates routing evidence from the resolution it names.
     if (decisionReceipt !== resolution.receipt) {
         return denial(requestId, 'provider_receipt_mismatch');
     }
@@ -239,9 +222,6 @@ export function admitPatientInsightFabric(
         return denial(requestId, 'provider_receipt_mismatch');
     }
 
-    // Decision, resolution e provenance vengono ricostruite attorno allo
-    // snapshot congelato: l'oggetto receipt fornito dal router non viene mai
-    // riletto ne' incorporato nel metadato.
     const verifiedResolution: FabricResolution = Object.freeze({
         receipt: receiptSnapshot,
         descriptor: resolution.descriptor,

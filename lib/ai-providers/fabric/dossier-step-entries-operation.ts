@@ -6,7 +6,8 @@ import { dossierStepEntriesPrompt } from '../../domain/documents/dossier-step-en
 import { verifyDossierStepEntries, type DossierStepEntriesVerification } from '../../domain/documents/dossier-step-entries-verifier';
 import type { DossierStepMap } from '../../domain/documents/dossier-step-map';
 import type { LocalProviderResolution } from '../registry';
-import type { FabricExecutionPolicy, FabricProvenanceRecord, FabricResolutionReceipt } from './contract';
+import type { FabricProvenanceRecord, FabricResolutionReceipt } from './contract';
+import { localExecutionPolicy } from './execution-policy';
 import { GENERATIVE_CAPABILITY_DESCRIPTORS } from './generative-catalog';
 import { buildProvenanceRecord, resolveFabricCapabilityWithHostResolution } from './resolver';
 
@@ -39,24 +40,6 @@ export type DossierStepEntriesOperationOutcome =
 
 const descriptor = GENERATIVE_CAPABILITY_DESCRIPTORS.dossier_step_entries;
 
-function executionPolicy(requestId: string): FabricExecutionPolicy {
-    return Object.freeze({
-        schemaVersion: 'mediflow.ai.execution-policy.v1',
-        requestId,
-        capability: descriptor.id,
-        authorityPlane: 'clinical_application',
-        operation: descriptor.operation,
-        dataClass: descriptor.dataClass,
-        allowedVenues: descriptor.venues,
-        egressProfileId: descriptor.egressProfileId,
-        consentRef: null,
-        retention: 'not_persisted',
-        review: descriptor.review,
-        provenanceRequired: true,
-        fallback: 'none',
-    });
-}
-
 export async function runDossierStepEntriesOperation(
     dependencies: DossierStepEntriesOperationDependencies,
     input: DossierStepEntriesOperationInput,
@@ -68,7 +51,7 @@ export async function runDossierStepEntriesOperation(
         verifiedDocumentDate: input.verifiedDocumentDate ?? null,
     });
     if (built.kind === 'abstained') return built;
-    const resolution = resolveFabricCapabilityWithHostResolution(executionPolicy(input.requestId), {
+    const resolution = resolveFabricCapabilityWithHostResolution(localExecutionPolicy(descriptor, input.requestId), {
         descriptor, venue: 'local_process', generative: dependencies.hostResolution(),
     });
     const traced: Traced = {

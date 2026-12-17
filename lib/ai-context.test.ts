@@ -40,7 +40,6 @@ function stubQuery(items: unknown[]) {
     }) as unknown;
 }
 
-/* @Codex */
 function patientInsightFabricModelInfo(model = 'synthetic') {
     return {
         provider: 'ollama',
@@ -61,7 +60,6 @@ function patientInsightFabricModelInfo(model = 'synthetic') {
     };
 }
 
-/* @Codex */
 interface HarnessOptions {
     attachments?: unknown[];
     documentInsights?: unknown;
@@ -420,7 +418,6 @@ test('buildPatientInsightContext recovers direct attachment text when the stored
     }
 });
 
-/* @Codex */
 test('buildPatientInsightContext does not perform hidden local extraction for low-signal attachments', async () => {
     const restore = await withHarness({
         documentInsights: JSON.stringify([]),
@@ -734,7 +731,6 @@ test('buildPatientInsightContext normalizes CDA-like recovered attachment text b
     }
 });
 
-/* @Codex */
 test('patient insight does not persist when the envelope task is duplicated', async () => {
     const restoreHarness = await withHarness();
     const { AIService } = await import('./ai-service');
@@ -777,7 +773,6 @@ test('patient insight does not persist when the envelope task is duplicated', as
     }
 });
 
-/* @Codex */
 test('patient insight fabric restituisce metadata review-only non serializzati', async () => {
     const restoreHarness = await withHarness();
     const { AIService } = await import('./ai-service');
@@ -848,7 +843,6 @@ test('patient insight fabric restituisce metadata review-only non serializzati',
     }
 });
 
-/* @Codex */
 test('patient insight fabric snapshotta model info, receipt e health stateful una sola volta', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     let modelProviderReads = 0;
@@ -910,7 +904,6 @@ test('patient insight fabric snapshotta model info, receipt e health stateful un
     );
 });
 
-/* @Codex */
 test('patient insight fabric nega ogni campo non canonico della provider receipt', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     const invalidReceipts = [
@@ -931,7 +924,6 @@ test('patient insight fabric nega ogni campo non canonico della provider receipt
     }
 });
 
-/* @Codex */
 test('patient insight fabric nega receipt router falsificate anche se decisione e resolution coincidono', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     const { routeCandidateCapability } = await import('./ai-providers/fabric/candidate-router');
@@ -981,7 +973,6 @@ test('patient insight fabric nega receipt router falsificate anche se decisione 
     }
 });
 
-/* @Codex */
 test('patient insight fabric nega receipt diversa fra decisione e resolution', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     const { routeCandidateCapability } = await import('./ai-providers/fabric/candidate-router');
@@ -1004,7 +995,6 @@ test('patient insight fabric nega receipt diversa fra decisione e resolution', a
     }
 });
 
-/* @Codex */
 test('patient insight fabric legge la receipt router una sola volta e il metadato usa lo snapshot congelato', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     const { routeCandidateCapability } = await import('./ai-providers/fabric/candidate-router');
@@ -1051,7 +1041,6 @@ test('patient insight fabric legge la receipt router una sola volta e il metadat
     }
 });
 
-/* @Codex */
 test('patient insight fabric nega un getter stateful divergente sulla receipt router', async () => {
     const { admitPatientInsightFabric } = await import('./ai-summary-fabric');
     const { routeCandidateCapability } = await import('./ai-providers/fabric/candidate-router');
@@ -1085,7 +1074,6 @@ test('patient insight fabric nega un getter stateful divergente sulla receipt ro
     }
 });
 
-/* @Codex */
 test('patient insight lifecycle revoked e degraded non ricevono receipt dal router', async () => {
     const { getFabricCapabilityDescriptor } = await import('./ai-providers/fabric/catalog');
     const { routeCandidateCapability } = await import('./ai-providers/fabric/candidate-router');
@@ -1124,7 +1112,6 @@ test('patient insight lifecycle revoked e degraded non ricevono receipt dal rout
     }
 });
 
-/* @Codex */
 test('patient insight fabric nega receipt incoerenti e health offline prima di generate o update', async () => {
     const restoreHarness = await withHarness();
     const { AIService } = await import('./ai-service');
@@ -1171,7 +1158,6 @@ test('patient insight fabric nega receipt incoerenti e health offline prima di g
     }
 });
 
-/* @Codex */
 test('patient insight fabric tratta getHealth che lancia come negazione senza rerun trailing', async () => {
     const restoreHarness = await withHarness();
     const { AIService } = await import('./ai-service');
@@ -1225,7 +1211,6 @@ test('patient insight fabric tratta getHealth che lancia come negazione senza re
     }
 });
 
-/* @Codex */
 test('patient insight fabric metadata non estendibile fallisce prima di generate o update', async () => {
     const restoreHarness = await withHarness();
     const { AIService } = await import('./ai-service');
@@ -1266,7 +1251,6 @@ test('patient insight fabric metadata non estendibile fallisce prima di generate
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable keeps recovering historical provider wrappers', async () => {
     const restore = await withHarness();
     try {
@@ -1280,7 +1264,6 @@ test('coerceInsightToReadable keeps recovering historical provider wrappers', as
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable marks an invalid declared envelope as unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1297,7 +1280,6 @@ test('coerceInsightToReadable marks an invalid declared envelope as unreadable',
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable rejects an invalid envelope embedded in a provider wrapper', async () => {
     const restore = await withHarness();
     try {
@@ -1318,7 +1300,6 @@ test('coerceInsightToReadable rejects an invalid envelope embedded in a provider
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable renders a valid envelope embedded in a provider wrapper as structured', async () => {
     const restore = await withHarness();
     try {
@@ -1339,7 +1320,6 @@ test('coerceInsightToReadable renders a valid envelope embedded in a provider wr
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable rejects a case-variant envelope with a mismatched task', async () => {
     const restore = await withHarness();
     try {
@@ -1356,7 +1336,6 @@ test('coerceInsightToReadable rejects a case-variant envelope with a mismatched 
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable rejects a mismatched envelope nested as object in a wrapper', async () => {
     const restore = await withHarness();
     try {
@@ -1377,7 +1356,6 @@ test('coerceInsightToReadable rejects a mismatched envelope nested as object in 
     }
 });
 
-/* @Codex */
 
 test('coerceInsightToReadable rejects a broken declared envelope that embeds markdown', async () => {
     const restore = await withHarness();
@@ -1392,7 +1370,6 @@ test('coerceInsightToReadable rejects a broken declared envelope that embeds mar
     }
 });
 
-/* @Codex */
 test('coerceInsightToReadable keeps mixed markdown with plain json readable', async () => {
     const restore = await withHarness();
     try {
@@ -1414,7 +1391,6 @@ const VALID_INSIGHT_ENVELOPE = {
     data: { currentState: ['Paziente stabile.'], alerts: [], nextSteps: [], gaps: [] },
 };
 
-/* @Codex */
 test('resolver: direct valid patient insight envelope renders structured', async () => {
     const restore = await withHarness();
     try {
@@ -1426,7 +1402,6 @@ test('resolver: direct valid patient insight envelope renders structured', async
     }
 });
 
-/* @Codex */
 test('resolver: valid envelope nested as object renders structured', async () => {
     const restore = await withHarness();
     try {
@@ -1440,7 +1415,6 @@ test('resolver: valid envelope nested as object renders structured', async () =>
     }
 });
 
-/* @Codex */
 test('resolver: provider metadata keys around a valid inner envelope render structured', async () => {
     const restore = await withHarness();
     try {
@@ -1456,7 +1430,6 @@ test('resolver: provider metadata keys around a valid inner envelope render stru
     }
 });
 
-/* @Codex */
 test('resolver: partial mediflow wrapper does not shadow a complete inner envelope', async () => {
     const restore = await withHarness();
     try {
@@ -1471,7 +1444,6 @@ test('resolver: partial mediflow wrapper does not shadow a complete inner envelo
     }
 });
 
-/* @Codex */
 test('resolver: deeply nested smart import envelope stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1494,7 +1466,6 @@ test('resolver: deeply nested smart import envelope stays unreadable', async () 
     }
 });
 
-/* @Codex */
 test('resolver: unsupported schema version with summary stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1511,7 +1482,6 @@ test('resolver: unsupported schema version with summary stays unreadable', async
     }
 });
 
-/* @Codex */
 test('resolver: incompatible sibling envelopes stay unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1531,7 +1501,6 @@ test('resolver: incompatible sibling envelopes stay unreadable', async () => {
     }
 });
 
-/* @Codex */
 const VALID_SMART_IMPORT_ENVELOPE = {
     schemaVersion: 'mediflow.ai.extract.v1',
     task: 'smart_import',
@@ -1539,7 +1508,6 @@ const VALID_SMART_IMPORT_ENVELOPE = {
     data: { diagnoses: [], therapies: [], servicePrescriptions: [] },
 };
 
-/* @Codex */
 test('resolver: broken declared envelope inside a nested string stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1555,7 +1523,6 @@ test('resolver: broken declared envelope inside a nested string stays unreadable
     }
 });
 
-/* @Codex */
 test('resolver: fenced smart import envelope inside a wrapper string stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1571,7 +1538,6 @@ test('resolver: fenced smart import envelope inside a wrapper string stays unrea
     }
 });
 
-/* @Codex */
 test('resolver: node budget exhaustion resolves fail-closed, not readable', async () => {
     const restore = await withHarness();
     try {
@@ -1591,7 +1557,6 @@ test('resolver: node budget exhaustion resolves fail-closed, not readable', asyn
     }
 });
 
-/* @Codex */
 test('resolver: string parse budget exhaustion resolves fail-closed, not readable', async () => {
     const restore = await withHarness();
     try {
@@ -1607,7 +1572,6 @@ test('resolver: string parse budget exhaustion resolves fail-closed, not readabl
     }
 });
 
-/* @Codex */
 test('resolver: oversized nested string resolves fail-closed, not readable', async () => {
     const restore = await withHarness();
     try {
@@ -1639,7 +1603,6 @@ test('resolver: innocuous fragment followed by wrong-task envelope stays unreada
     }
 });
 
-/* @Codex */
 test('resolver: an innocuous fragment before patient insight is ambiguous', async () => {
     const restore = await withHarness();
     try {
@@ -1654,7 +1617,6 @@ test('resolver: an innocuous fragment before patient insight is ambiguous', asyn
     }
 });
 
-/* @Codex */
 test('resolver: JSON arrays and prefixes before patient insight are ambiguous', async () => {
     const restore = await withHarness();
     try {
@@ -1676,7 +1638,6 @@ test('resolver: JSON arrays and prefixes before patient insight are ambiguous', 
     }
 });
 
-/* @Codex */
 test('resolver: sibling declared-invalid envelope beside a valid one stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1696,7 +1657,6 @@ test('resolver: sibling declared-invalid envelope beside a valid one stays unrea
     }
 });
 
-/* @Codex */
 test('resolver: descendant declared-invalid inside a valid envelope stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1714,7 +1674,6 @@ test('resolver: descendant declared-invalid inside a valid envelope stays unread
     }
 });
 
-/* @Codex */
 test('resolver: valid envelope deeper than the depth budget resolves fail-closed', async () => {
     const restore = await withHarness();
     try {
@@ -1728,7 +1687,6 @@ test('resolver: valid envelope deeper than the depth budget resolves fail-closed
     }
 });
 
-/* @Codex */
 test('resolver: fragment budget boundary is exact', async () => {
     const restore = await withHarness();
     try {
@@ -1743,7 +1701,6 @@ test('resolver: fragment budget boundary is exact', async () => {
     }
 });
 
-/* @Codex */
 test('resolver: char budget boundary is exact and checked before root parse', async () => {
     const restore = await withHarness();
     try {
@@ -1761,7 +1718,6 @@ test('resolver: char budget boundary is exact and checked before root parse', as
     }
 });
 
-/* @Codex */
 test('resolver: node budget boundary is exact', async () => {
     const restore = await withHarness();
     try {
@@ -1779,7 +1735,6 @@ test('resolver: node budget boundary is exact', async () => {
     }
 });
 
-/* @Codex */
 test('resolver: nested string at the exact length limit is classified, not truncated', async () => {
     const restore = await withHarness();
     try {
@@ -1801,7 +1756,6 @@ test('resolver: nested string at the exact length limit is classified, not trunc
     }
 });
 
-/* @Codex */
 test('resolver: eighth nested string is still parsed before the budget trips', async () => {
     const restore = await withHarness();
     try {
@@ -1817,7 +1771,6 @@ test('resolver: eighth nested string is still parsed before the budget trips', a
     }
 });
 
-/* @Codex */
 test('resolver: bare known task in a historical demo snippet stays readable', async () => {
     const restore = await withHarness();
     try {
@@ -1831,7 +1784,6 @@ test('resolver: bare known task in a historical demo snippet stays readable', as
     }
 });
 
-/* @Codex */
 test('resolver: known task with summary is a modern declaration and fails closed', async () => {
     const restore = await withHarness();
     try {
@@ -1843,7 +1795,6 @@ test('resolver: known task with summary is a modern declaration and fails closed
     }
 });
 
-/* @Codex */
 test('resolver: compatible schemaVersion alone is a modern declaration and fails closed', async () => {
     const restore = await withHarness();
     try {
@@ -1869,7 +1820,6 @@ test('resolver: single-quoted pseudo envelope in a nested string stays unreadabl
     }
 });
 
-/* @Codex */
 test('resolver: duplicate conflicting task keys stay unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1883,7 +1833,6 @@ test('resolver: duplicate conflicting task keys stay unreadable', async () => {
     }
 });
 
-/* @Codex */
 test('resolver: duplicate modern envelope in a stringified layer stays unreadable', async () => {
     const restore = await withHarness();
     try {
@@ -1897,7 +1846,6 @@ test('resolver: duplicate modern envelope in a stringified layer stays unreadabl
     }
 });
 
-/* @Codex */
 test('resolver: separate historical task fragments remain readable', async () => {
     const restore = await withHarness();
     try {
@@ -1912,7 +1860,6 @@ test('resolver: separate historical task fragments remain readable', async () =>
     }
 });
 
-/* @Codex */
 test('resolver: whitespace padding cannot bypass the root char budget', async () => {
     const restore = await withHarness();
     try {
@@ -1924,7 +1871,6 @@ test('resolver: whitespace padding cannot bypass the root char budget', async ()
     }
 });
 
-/* @Codex */
 test('resolver: whitespace padding cannot bypass the nested string limit', async () => {
     const restore = await withHarness();
     try {
@@ -1938,7 +1884,6 @@ test('resolver: whitespace padding cannot bypass the nested string limit', async
     }
 });
 
-/* @Codex */
 test('resolver: an unclosed opener does not hide a later valid envelope', async () => {
     const restore = await withHarness();
     try {
@@ -2132,4 +2077,33 @@ test('il contesto legge insieme le cinque liste del solo paziente e omette i fil
     assert.equal(lists.get('/api/attachments')?.get('metadata'), 'true');
     await buildPatientInsightContext('p', { recoverAttachmentText: async () => '' });
     assert.equal(lists.get('/api/attachments')?.has('metadata'), false);
+});
+
+test('il contesto ordina le diagnosi per rilevanza clinica, toglie la provenienza e non espone nome o codice fiscale', async () => {
+    const restore = await withHarness({
+        diagnoses: [
+            { code: 'C88.4', description: 'Linfoma MALT gastrico già trattato (anamnesi 2019), data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
+            { code: 'Z90.4', description: 'Pregressa resezione del retto, esiti descritti - documentato 01/06/2025', system: 'ICD-10', date: new Date('2025-06-01T00:00:00Z') },
+            { code: 'E11.9', description: 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
+            { code: 'I50.0', description: 'Scompenso cardiaco in corso', system: 'ICD-10', date: new Date('2024-01-10T00:00:00Z') },
+            { code: 'E11.9', description: 'Diabete mellito di tipo 2 (documentato il 02/02/2025)', system: 'ICD-10', date: new Date('2025-02-02T00:00:00Z') },
+            { code: '', description: 'Documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', date: new Date('2025-07-03T00:00:00Z') },
+        ],
+    });
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        const snapshot = await buildPatientInsightContext('patient-1');
+        const lines = snapshot.sourceRefs.filter((ref) => ref.section === 'Diagnosi codificate').map((ref) => ref.promptLine);
+        assert.deepEqual(lines.map((line) => line.replace(/ \(registrata il [^)]+\)$/u, '')), [
+            'ICD-10 I50.0: Scompenso cardiaco in corso',
+            'ICD-10 E11.9: Diabete mellito di tipo 2',
+            'ICD-10 C88.4: Linfoma MALT gastrico già trattato (anamnesi 2019)',
+            'ICD-10 Z90.4: Pregressa resezione del retto, esiti descritti',
+        ]);
+        assert.doesNotMatch(snapshot.prompt, /documentat[oaie]\s+(?:il\s+)?\d|data del documento|Bianchi|Giulia|BNCGLI80A41H501T/iu);
+        assert.match(snapshot.prompt, /DATI BASE: Eta: \d+/u);
+        assert.deepEqual(snapshot.patientName, { firstName: 'Giulia', lastName: 'Bianchi' });
+    } finally {
+        restore();
+    }
 });

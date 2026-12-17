@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
+
+test('toglie date del documento e diciture di provenienza lasciando solo l\'enunciato clinico', () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+        ['Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025', 'Diabete mellito di tipo 2'],
+        ['Documentato 03/07/2025; data del documento 03/07/2025: Ipertensione arteriosa', 'Ipertensione arteriosa'],
+        ['Ipertensione arteriosa (documentato il 12/01/2024)', 'Ipertensione arteriosa'],
+        ['Ipertensione arteriosa - refertato in data 2024-01-12', 'Ipertensione arteriosa'],
+        ['Scompenso cardiaco cronico, fonte: referto-cardiologia.pdf', 'Scompenso cardiaco cronico'],
+        ['BPCO in ossigenoterapia, vedi S3', 'BPCO in ossigenoterapia'],
+        ['Fibrillazione atriale permanente 15/02/2025', 'Fibrillazione atriale permanente'],
+        ['Linfoma MALT gastrico già trattato (anamnesi 2019), data del doc...', 'Linfoma MALT gastrico già trattato (anamnesi 2019)'],
+        ['Sepsi, fonte urinaria', 'Sepsi, fonte urinaria'],
+        ['Insufficienza renale cronica stadio 3b dal 2015', 'Insufficienza renale cronica stadio 3b dal 2015'],
+        ['Frattura della IX costa, consolidata', 'Frattura della IX costa, consolidata'],
+    ];
+    for (const [input, expected] of cases) assert.equal(stripDocumentProvenance(input), expected, input);
+});
+
+test('riconosce un testo fatto solo di metadati o date come privo di contenuto clinico', () => {
+    for (const empty of ['Documentato 03/07/2025', 'data del documento 03/07/2025', '12/03/2024', 'vedi S2', '', '   ', 'fonte: S1']) {
+        assert.equal(hasClinicalContent(empty), false, empty);
+    }
+    for (const clinical of ['Diabete mellito di tipo 2', 'BPCO', 'Ipertensione arteriosa (documentato 03/07/2025)']) {
+        assert.equal(hasClinicalContent(clinical), true, clinical);
+    }
+});
+
+test('ordina le condizioni per rilevanza clinica attuale: attive, non dichiarate, pregresse', () => {
+    assert.equal(clinicalRelevanceRank('Scompenso cardiaco in corso'), 0);
+    assert.equal(clinicalRelevanceRank('Riacutizzazione di BPCO'), 0);
+    assert.equal(clinicalRelevanceRank('Diabete mellito di tipo 2'), 1);
+    assert.equal(clinicalRelevanceRank('Linfoma MALT gastrico già trattato'), 2);
+    assert.equal(clinicalRelevanceRank('Pregressa resezione del retto, esiti'), 2);
+    assert.equal(clinicalRelevanceRank('Ictus ischemico in anamnesi'), 2);
+    assert.equal(clinicalRelevanceRank('Recidiva di pregresso carcinoma'), 1);
+});
