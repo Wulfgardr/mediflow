@@ -10,7 +10,7 @@ function render(remote?: object, choice: object | null = null) {
     const view = { dto: { functions: [{ id: 'document_synthesis', enabled: true, defaultModelOptionId: local.modelOptionId, bindingState: 'current', options: [local] }] },
         choice, loading: false, blocked: true, consumed: false, error: null, ...(remote ? { remote } : {}) };
     return mountContract('components/function-models/function-model-picker.tsx', 'FunctionModelPicker', { states: { 0: true },
-        props: { picker: { client: { remote: {} }, view, active: true, functionId: 'document_synthesis', needsReprepare: false } },
+        props: { picker: { selected: remote ? undefined : local, client: { remote: {} }, view, active: true, functionId: 'document_synthesis', needsReprepare: false } },
         imports: { '@/lib/ai-function-availability': availability, '@/lib/chatgpt-execution/quota-view': quota, '@/components/choice-field': { ChoiceField: (props: Record<string, unknown>) => ({ type: 'select', props }) },
             '@/lib/ai-lane-kill-switch': { isAiLaneEnabledValue: (v: unknown) => v === 'enabled' },
             '@/lib/function-models/browser': { providerName }, '@/components/security-provider': {}, '@/lib/function-models/preview-client': {},

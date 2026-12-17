@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { INSIGHT_LIMITS } from '@/lib/insight-parameters-contract';
 
 import { FunctionPreferencesPanel } from '@/components/function-models/function-preferences-panel';
@@ -62,7 +63,7 @@ export default function SettingsAiFunctionsPage() {
             {/* per-proposal access stays separate from local model preferences. */}
             <aside className={styles.notice} aria-label="ChatGPT e modelli delle funzioni">
                 <p>Le preferenze locali restano sul computer. Per usare OpenAI, scegli il canale nella funzione e prepara una proposta: servono consenso sul contesto redatto, accesso dedicato e verifica dei modelli disponibili per quel tentativo.</p>
-                <Link href="/settings/ai/chatgpt" className="underline">Gestisci OpenAI · ChatGPT</Link>
+                <Link {...tooltipProps("Verifica il collegamento dell’account OpenAI")} href="/settings/ai/chatgpt" className="underline">Gestisci OpenAI · ChatGPT</Link>
             </aside>
             {aiSettingsLoadState !== 'ready' && <p role="status">
                 {aiSettingsLoadState === 'loading' ? 'Caricamento delle impostazioni…'
@@ -108,7 +109,7 @@ export default function SettingsAiFunctionsPage() {
                                         Decide quando le classi a estrazione certa possono usare la sintesi deterministica invece del modello.
                                     </p>
                                 </div>
-                                    <ChoiceField label="Modalita"
+                                    <ChoiceField {...tooltipProps("Scegli come leggere i documenti")} label="Modalita"
                                         aria-label="Modalita instradamento documentale deterministico"
                                         value={documentRouterControlFlowMode}
                                         onChange={(event) => setDocumentRouterControlFlowMode(event.target.value as typeof documentRouterControlFlowMode)}
@@ -135,7 +136,7 @@ export default function SettingsAiFunctionsPage() {
                     <fieldset className={styles.modes}>
                         <legend className="type-strong">Quanto leggere per ogni sintesi</legend>
                         {AI_INSIGHT_MODE_OPTIONS.map((option) => <label key={option.value} className={styles.mode}>
-                            <input type="radio" name="ai-insight-mode" value={option.value}
+                            <input {...tooltipProps("Scegli la modalità di sintesi")} type="radio" name="ai-insight-mode" value={option.value}
                                 checked={aiInsightSettings.mode === option.value}
                                 onChange={() => setAiInsightSettings((prev) => ({ ...prev, mode: option.value }))} />
                             <span><span className="type-strong">{option.title}</span><span className="type-meta">{option.description}</span></span>
@@ -166,7 +167,7 @@ export default function SettingsAiFunctionsPage() {
                 {/* Save (shared with Modelli e Hardware: persists the whole AI configuration) */}
                 <div className={styles.save}>
                     <div className="flex flex-wrap items-center gap-3">
-                        <button
+                        <button {...tooltipProps("Salva i parametri delle sintesi")}
                 onClick={saveAiConfig}
                 disabled={isSavingAi || aiSettingsConflict === 'conflict'}
                 className={hasPreferencesPreview ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}

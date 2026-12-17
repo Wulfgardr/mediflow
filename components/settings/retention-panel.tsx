@@ -3,6 +3,7 @@
 // ADR 0178: conservazione dei fascicoli. Profilo dal pacchetto territoriale,
 // finestre del titolare, elenco da rivedere, blocchi e scarto confermato.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -214,7 +215,7 @@ export function RetentionPanel() {
                 <p><strong>{profile.label}</strong></p>
                 <p className={styles.meta}>Segue l’assetto territoriale dell’installazione.{overview.profileId === 'none' ? ' Senza profilo, nessun fascicolo scade finché il titolare non fissa le finestre.' : ''}</p>
                 {usedSources.length > 0 ? <ul className={panel.sources}>
-                    {usedSources.map(id => <li key={id}><a href={RETENTION_SOURCES[id].href} target="_blank" rel="noopener noreferrer">{RETENTION_SOURCES[id].label}</a></li>)}
+                    {usedSources.map(id => <li key={id}><a {...tooltipProps("Consulta la fonte della regola")} href={RETENTION_SOURCES[id].href} target="_blank" rel="noopener noreferrer">{RETENTION_SOURCES[id].label}</a></li>)}
                 </ul> : null}
             </section>
 
@@ -241,7 +242,7 @@ export function RetentionPanel() {
                                         onChange={event => setDraft(current => ({ ...current, [category]: event.target.value }))}
                                         aria-label={`Finestra in anni per ${RETENTION_CATEGORY_LABELS[category]}`} />
                                     <label className={panel.check}>
-                                        <input type="checkbox" checked={raw === 'unlimited'} disabled={busy}
+                                        <input {...tooltipProps("Modifica il periodo di conservazione")} type="checkbox" checked={raw === 'unlimited'} disabled={busy}
                                             onChange={event => setDraft(current => ({ ...current, [category]: event.target.checked ? 'unlimited' : '' }))} />
                                         Illimitata
                                     </label>
@@ -253,7 +254,7 @@ export function RetentionPanel() {
                 </div>
                 {!parsedDraft ? <p className={styles.meta} role="alert">Indica un numero intero di anni fra 1 e {RETENTION_MAX_YEARS}.</p> : null}
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!parsedDraft || busy} onClick={() => void saveWindows()} data-testid="retention-save-windows">Salva finestre</button>
+                    <button {...tooltipProps("Salva i periodi di conservazione")} type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={!parsedDraft || busy} onClick={() => void saveWindows()} data-testid="retention-save-windows">Salva finestre</button>
                 </div>
             </section>
 
@@ -267,14 +268,14 @@ export function RetentionPanel() {
                 {overview.review.length === 0 ? <ViewState state="empty" title="Nessun fascicolo con conservazione scaduta." /> : <ul className={panel.review}>
                     {overview.review.map(item => <li key={item.patientId} className={styles.siteRow} data-testid="retention-review-item" data-status={item.status}>
                         <div className={styles.siteIdentity}>
-                            <h3><Link href={`/patients/${encodeURIComponent(item.patientId)}`}>{patientName(item.patientId)}</Link></h3>
+                            <h3><Link {...tooltipProps("Apri la scheda interessata")} href={`/patients/${encodeURIComponent(item.patientId)}`}>{patientName(item.patientId)}</Link></h3>
                             <p>{item.status === 'held' ? 'Sospeso da un blocco' : 'Conservazione scaduta'} · chiusura stimata {formatDate(item.closureEstimate)} · scadenza {formatDate(item.expiresAt)}</p>
                             {item.governing ? <p>Termine applicato: {termCopy(item.governing.term)}, {RETENTION_CATEGORY_LABELS[item.governing.category].toLowerCase()}. Fonte: {sourceLabel(item.governing.sourceId)}</p> : null}
                         </div>
                         <div className={styles.siteActions}>
                             {item.status === 'expired' ? <>
-                                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void placeHold(item.patientId, null)}>Blocca</button>
-                                <button type="button" className="mf-button-destructive" disabled={busy || !patients.has(item.patientId)} onClick={() => void discard(item)} data-testid="retention-discard">Scarta</button>
+                                <button {...tooltipProps("Sospendi lo scarto di questa voce")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void placeHold(item.patientId, null)}>Blocca</button>
+                                <button {...tooltipProps("Conferma lo scarto della voce")} type="button" className="mf-button-destructive" disabled={busy || !patients.has(item.patientId)} onClick={() => void discard(item)} data-testid="retention-discard">Scarta</button>
                             </> : null}
                             {item.status === 'expired' && !patients.has(item.patientId)
                                 ? <p className={styles.meta}>Per scartarla, apri l’ambulatorio di questa scheda.</p> : null}
@@ -293,31 +294,31 @@ export function RetentionPanel() {
                             <p>{HOLD_REASON_LABELS[hold.reason]} · {hold.scope === 'document' ? 'documento' : 'intero fascicolo'} · dal {formatDate(hold.placedAt)}</p>
                         </div>
                         <div className={styles.siteActions}>
-                            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void releaseHold(hold.id)}>Revoca</button>
+                            <button {...tooltipProps("Rimuovi il blocco dello scarto")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void releaseHold(hold.id)}>Revoca</button>
                         </div>
                     </li>)}
                 </ul>}
                 <div className={styles.fields}>
                     <label><span>Paziente</span>
-                        <select className={SETTINGS_INPUT_CLASS} value={holdPatientId} onChange={event => setHoldPatientId(event.target.value)} disabled={busy} data-testid="retention-hold-patient">
+                        <select {...tooltipProps("Scegli la scheda da proteggere")} className={SETTINGS_INPUT_CLASS} value={holdPatientId} onChange={event => setHoldPatientId(event.target.value)} disabled={busy} data-testid="retention-hold-patient">
                             <option value="">Scegli il paziente</option>
                             {sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patientDisplayName(patient)}</option>)}
                         </select>
                     </label>
                     <label><span>Documento</span>
-                        <select className={SETTINGS_INPUT_CLASS} value={holdDocumentId} onChange={event => setHoldDocumentId(event.target.value)} disabled={busy || !holdPatientId}>
+                        <select {...tooltipProps("Limita il blocco a un documento o all’intera scheda")} className={SETTINGS_INPUT_CLASS} value={holdDocumentId} onChange={event => setHoldDocumentId(event.target.value)} disabled={busy || !holdPatientId}>
                             <option value="">Intero fascicolo</option>
                             {holdDocuments.map(document => <option key={document.id} value={document.id}>{document.name}</option>)}
                         </select>
                     </label>
                     <label><span>Motivo</span>
-                        <select className={SETTINGS_INPUT_CLASS} value={holdReason} onChange={event => setHoldReason(event.target.value as RetentionHoldReason)} disabled={busy}>
+                        <select {...tooltipProps("Indica il motivo del blocco")} className={SETTINGS_INPUT_CLASS} value={holdReason} onChange={event => setHoldReason(event.target.value as RetentionHoldReason)} disabled={busy}>
                             {RETENTION_HOLD_REASONS.map(reason => <option key={reason} value={reason}>{HOLD_REASON_LABELS[reason]}</option>)}
                         </select>
                     </label>
                 </div>
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !holdPatientId}
+                    <button {...tooltipProps("Sospendi lo scarto per la selezione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !holdPatientId}
                         onClick={() => void placeHold(holdPatientId, holdDocumentId || null)} data-testid="retention-place-hold">Registra blocco</button>
                 </div>
             </section>

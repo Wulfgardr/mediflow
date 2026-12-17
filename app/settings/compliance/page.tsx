@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { Disclosure } from '@/components/disclosure';
 import styles from '@/components/settings/evidence-pages.module.css';
 import { COMPLIANCE_EVIDENCE_INVENTORY, type ComplianceEvidenceStatus } from '@/lib/compliance-evidence-inventory';
@@ -41,7 +42,7 @@ export default function SettingsCompliancePage() {
                                 <p className={styles.detailLabel}>Fonti ufficiali esterne</p>
                                 <ul className={styles.references}>
                                     {record.externalReferences.map(reference => <li key={reference.href}>
-                                        <a href={reference.href} target="_blank" rel="noopener noreferrer">{reference.label}</a>
+                                        <a {...tooltipProps("Apri la fonte in una nuova scheda")} href={reference.href} target="_blank" rel="noopener noreferrer">{reference.label}</a>
                                     </li>)}
                                 </ul>
                             </div> : null}

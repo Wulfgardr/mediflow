@@ -7,6 +7,7 @@
 // a combobox (aria-expanded / aria-controls / aria-activedescendant) so
 // arrow-key selection is announced by screen readers.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CornerDownLeft, Search } from 'lucide-react';
@@ -176,7 +177,7 @@ export function SettingsSearchOverlay({
                             <li
                                 key={`${match.item.id}-${match.matchedLabel}`}
                                 id={optionDomId(match.item.id)}
-                                role="option"
+                                role="option" {...tooltipProps("Apri questa impostazione", "Invio")}
                                 aria-selected={index === activeIndex}
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => navigateTo(match.href)}

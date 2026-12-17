@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 /* WUL-672: local Search only; provisioning and activation are host-owned. */
 import { useEffect, useMemo, useState } from 'react';
@@ -45,8 +46,8 @@ export function WhoSetupPanel({ expanded, onExpandedChange }: { expanded?: boole
         {state.kind === 'error' && <p className="mt-4 text-sm" role="alert">{state.message}</p>}
         {state.kind === 'ready' && <p className="mt-4 text-sm font-medium">{icdReadinessMessage(state.readiness.status)}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={probe.kind === 'running'} onClick={() => { setState({ kind: 'loading' }); setRefresh(value => value + 1); }}>Rileggi configurazione</button>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canVerify || probe.kind === 'running'} onClick={() => void verify()}>{probe.kind === 'running' ? 'Verifica in corso…' : 'Verifica con termine di esempio'}</button>
+            <button {...tooltipProps("Aggiorna le impostazioni del catalogo")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={probe.kind === 'running'} onClick={() => { setState({ kind: 'loading' }); setRefresh(value => value + 1); }}>Rileggi configurazione</button>
+            <button {...tooltipProps("Controlla il collegamento al catalogo")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canVerify || probe.kind === 'running'} onClick={() => void verify()}>{probe.kind === 'running' ? 'Verifica in corso…' : 'Verifica con termine di esempio'}</button>
         </div>
         <p className="mt-2 text-xs leading-5 text-[color:var(--lume-ink-muted)]">La verifica cerca il termine pubblico “cholera”. Non usa dati della cartella e non cambia la configurazione.</p>
         {probe.kind === 'done' && <p className="mt-3 text-sm" role="status">{probe.receipt.source === 'embedded' ? 'Catalogo WHO incorporato, release 2026-01' : probe.receipt.source === 'live' ? ('deployment' in probe.receipt ? 'Risposta dal servizio WHO locale' : 'Risposta WHO ricevuta') : 'Risposta dalla cache: non verifica il servizio corrente'} · {formatCountLabel(probe.receipt.resultCount, 'risultato', 'risultati')} · <time dateTime={probe.receipt.completedAt}>{new Date(probe.receipt.completedAt).toLocaleString('it-IT')}</time>.</p>}

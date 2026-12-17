@@ -7,7 +7,7 @@ import { agentBytes } from './agent-cassette-crypto';
 import { openAgentVisit, type OpenedAgentVisit } from './agent-cassette-client';
 import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentStructuredKind, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
     type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
-import { collectDossierTaxCodes, excludedProfessionalCode } from './domain/documents/dossier-import';
+import { collectDossierTaxCodes, diagnosisName, excludedProfessionalCode } from './domain/documents/dossier-import';
 import { reviewAgentFact } from './agent-visit-facts';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
@@ -61,7 +61,7 @@ export const MODEL_HYPOTHESIS_NEEDS_DECISION = 'Decidi una per una le ipotesi de
 export function desktopProposalOrigin(review: Pick<AgentVisitReview, 'desktopChat'>, item: Pick<ReviewItem, 'kind' | 'value'>): DesktopProposalOrigin | null {
     if (!review.desktopChat) return null;
     const parsed = desktopProposalOriginSchema.safeParse(item.value.origin);
-    return item.kind !== 'therapy' && item.kind !== 'checkup' && item.kind !== 'diagnosis' || !parsed.success ? null : parsed.data;
+    return !['therapy', 'checkup', 'diagnosis'].includes(item.kind) || !parsed.success ? null : parsed.data;
 }
 export function desktopProvenanceNote(origin: DesktopProposalOrigin): string {
     return origin.basis === 'model' ? 'Proposta della chat desktop: ipotesi del modello, senza riscontro in scheda.'
@@ -77,7 +77,8 @@ function sourceHash(item: OpenedAgentVisit['items'][number]): string {
 function values(item: OpenedAgentVisit['items'][number]): Record<string, string> {
     const value = item.value.values;
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(field => typeof field !== 'string')) throw new Error('Proposta non leggibile.');
-    return value as Record<string, string>;
+    const fields = value as Record<string, string>;
+    return item.kind === 'diagnosis' ? { ...fields, description: diagnosisName(fields.description) } : fields;
 }
 
 function documentedBirthDates(text: string): string[] {
@@ -139,7 +140,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         } finally { bytes.fill(0); }
     }
     const discardedItemIds = row.discardedItemIds ?? [];
-    if (closed && !row.desktopChat && !visit.items.some(item => item.kind === 'pdf' || item.kind === 'note' || item.kind === 'transcription')) {
+    if (closed && !row.desktopChat && !visit.items.some(item => ['pdf', 'note', 'transcription'].includes(item.kind))) {
         blockers.push('Manca una nota, una trascrizione o un PDF.');
     }
     let newPatient: NewAgentPatientReview | null = null;
@@ -166,6 +167,10 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
                 proposalBlockers.push(reason);
             }
             continue;
+        }
+        if (item.kind === 'diagnosis' && !values(item).description) {
+            const reason = 'Manca il nome della diagnosi. Correggi la proposta o scartala.';
+            itemBlockers.set(item.id, [reason]); proposalBlockers.push(reason); continue;
         }
         if (row.desktopChat || item.kind === 'checkup') {
             const reason = !row.desktopChat ? CHECKUP_SOURCE_UNVERIFIED
@@ -320,6 +325,7 @@ function withProposedProfile(patient: Patient | null | undefined, items: ReviewI
     for (const item of items) {
         if (item.kind === 'diagnosis' && diagnoses) {
             const value = values(item);
+            if (!value.description) throw new Error('Manca il nome della diagnosi.');
             const code = value.code ?? '', system = value.system ?? '';
             if (!diagnoses.some(stored => code ? stored.code === code && stored.system === system
                 : !stored.code && normalized(stored.description) === normalized(value.description))) {
@@ -429,6 +435,7 @@ function correctedValues(item: ReviewItem, correction: Record<string, string>): 
 }
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions'>, item: ReviewItem): boolean {
     if (item.kind !== 'diagnosis' && item.kind !== 'exemption') return false;
+    if (item.kind === 'diagnosis' && !values(item).description) return false;
     const field = item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions';
     const stored = readEncryptedList(patient[field]);
     if (!stored) return false;

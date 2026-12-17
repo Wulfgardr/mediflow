@@ -1,4 +1,5 @@
 'use client';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { TREATMENT_REASONING_UNAVAILABLE_LABEL, TREATMENT_REASONING_UNAVAILABLE_REASON } from '@/lib/ai-function-availability';
 /* presets are proposals; only a second explicit gesture persists settings. */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -21,35 +22,36 @@ function PreferenceCard({ row, disabled, account, activationSupported, preview }
     const [channel, setChannel] = useState<'local' | 'chatgpt_subscription'>('local');
     const remote = channel === 'chatgpt_subscription';
     const [enabled, setEnabled] = useState(row.enabled);
-    const [model, setModel] = useState<string | null>(row.defaultSource === 'host_configuration' ? null : row.defaultModelOptionId);
+    const initialModel = row.defaultSource === 'host_configuration' ? null : row.defaultModelOptionId;
+    const [model, setModel] = useState<string | null>(initialModel);
     // a disabled function may still save an explicit local default.
-    const localModelChanged = model !== (row.defaultSource === 'host_configuration' ? null : row.defaultModelOptionId);
+    const localModelChanged = model !== initialModel;
     const selected = model === null && row.defaultSource !== 'host_configuration' ? undefined : row.options.find(o => o.modelOptionId === (model ?? row.defaultModelOptionId));
-    const computerDefault = row.defaultSource === 'host_configuration' ? row.options.find(o => o.modelOptionId === row.defaultModelOptionId) : undefined;
     const configuredDefault = row.options.find(o => o.modelOptionId === row.defaultModelOptionId);
+    const computerDefault = row.defaultSource === 'host_configuration' ? configuredDefault : undefined;
     const configurationState = !row.enabled ? 'off' : row.bindingState === 'current' && configuredDefault?.state === 'available_unqualified' ? 'configured' : 'unavailable';
-    const warning = model === null && row.defaultSource !== 'host_configuration' ? 'Il modello del computer sarà indicato nell’anteprima.' : row.bindingState === 'stale' ? 'Scelta salvata scaduta: serve una nuova decisione.' : row.bindingState === 'unsupported' ? 'Predefinito non disponibile.' : selected?.state === 'available_unqualified' ? '' : 'Provider locale non disponibile';
+    const warning = model === null && row.defaultSource !== 'host_configuration' ? 'Il modello del computer sarà indicato nell’anteprima.' : row.bindingState === 'stale' ? 'Scelta salvata scaduta: serve una nuova decisione.' : row.bindingState === 'unsupported' ? 'Predefinito non disponibile.' : selected?.state === 'available_unqualified' ? '' : 'Modello sul Mac non disponibile';
     if (row.id === 'treatment_reasoning') return <article className={styles.card}><h3>{names[row.id]}</h3><Description row={row} /><p>{TREATMENT_REASONING_UNAVAILABLE_REASON}</p></article>;
     return <article className={styles.card}>
-        <div className={styles.row}><h3>{names[row.id]}</h3><span className={styles.preferenceStatus} data-state={configurationState}>{configurationState === 'off' ? 'Disattivata' : configurationState === 'configured' ? 'Configurazione locale presente' : 'Configurazione locale non disponibile'}</span></div>
-        {activationSupported && <ChoiceField label="Canale per questa modifica" aria-label={`Canale per questa modifica · ${names[row.id]}`} value={channel} disabled={disabled} disabledReason="Attendi il completamento della modifica in corso."
+        <div className={styles.row}><h3>{names[row.id]}</h3><span className={styles.preferenceStatus} data-state={configurationState}>{{ off: 'Disattivata', configured: 'Configurazione locale presente', unavailable: 'Configurazione locale non disponibile' }[configurationState]}</span></div>
+        {activationSupported && <ChoiceField {...tooltipProps("Scegli il canale di elaborazione")} label="Canale per questa modifica" aria-label={`Canale per questa modifica · ${names[row.id]}`} value={channel} disabled={disabled} disabledReason="Attendi il completamento della modifica in corso."
                 onChange={e => setChannel(e.target.value === 'chatgpt_subscription' ? 'chatgpt_subscription' : 'local')}>
-                <option value="local">Provider locale · modello predefinito</option>
-                <option value="chatgpt_subscription">OpenAI · abbonamento ChatGPT</option>
+                <option value="local">Sul Mac · modello predefinito</option>
+                <option value="chatgpt_subscription">Chat esterna · OpenAI · abbonamento ChatGPT</option>
         </ChoiceField>}
-        {remote && <p className={styles.hint}>Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’home-base, contesto corrente, consenso, accesso dedicato e catalogo del tentativo.</p>}
+        {remote && <p className={styles.hint}>Attivi o spegni la funzione per entrambi i canali. Il modello sul Mac resta invariato. Per usare ChatGPT scegli OpenAI nella singola proposta e controlla il testo prima di autorizzare l’invio.</p>}
         {!remote && warning && <p className={styles.hint}>{warning}</p>}
-        {!remote && <ChoiceField label="Modello locale predefinito" aria-label={`Modello predefinito · ${names[row.id]}`} value={model ?? ''} disabled={disabled} disabledReason="Attendi il completamento della modifica in corso." onChange={e => setModel(e.target.value || null)}>
+        {!remote && <ChoiceField {...tooltipProps("Scegli il modello locale da proporre")} label="Modello locale predefinito" aria-label={`Modello predefinito · ${names[row.id]}`} value={model ?? ''} disabled={disabled} disabledReason="Attendi il completamento della modifica in corso." onChange={e => setModel(e.target.value || null)}>
                 <option value="">{computerDefault ? `${computerDefault.label} · ${providerName(computerDefault.provider)} · predefinito` : 'Predefinito del computer'}</option>
                 {row.defaultSource === 'saved_preference' && !row.options.some(o => o.modelOptionId === model) && model && <option value={model} disabled>Preferenza non più disponibile</option>}
                 {row.options.map(o => <option key={o.modelOptionId} value={o.modelOptionId} disabled={enabled && o.state === 'unavailable'}>{o.label} · {providerName(o.provider)}{o.state === 'unavailable' ? ' · non disponibile' : ''}</option>)}
         </ChoiceField>}
         {!remote && !selected && model !== null && <p>Nessun modello selezionabile</p>}
-        <div className={styles.actions}><button type="button" role="switch" aria-checked={enabled} aria-label={`${names[row.id]} nella proposta`} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.switch}`} disabled={disabled} onClick={() => setEnabled(!enabled)}>{enabled ? 'Spegni' : 'Attiva'}</button>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={disabled} onClick={() => preview(activationSupported && (remote || (!enabled && !localModelChanged))
+        <div className={styles.actions}><button {...tooltipProps("Cambia lo stato della funzione nella bozza")} type="button" role="switch" aria-checked={enabled} aria-label={`${names[row.id]} nella proposta`} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.switch}`} disabled={disabled} onClick={() => setEnabled(!enabled)}>{enabled ? 'Spegni' : 'Attiva'}</button>
+            <button {...tooltipProps("Controlla le modifiche prima di salvarle")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={disabled} onClick={() => preview(activationSupported && (remote || (!enabled && !localModelChanged))
                 ? { action: 'set_activation', functionId: row.id, enabled }
                 : { action: 'set', functionId: row.id, enabled, defaultModelOptionId: model })}>Anteprima modifica</button></div>
-        <Disclosure title="Stato e dettagli" label={`Stato e dettagli · ${names[row.id]}`}><Description row={row} /><p className={styles.hint}>OpenAI · ChatGPT {account?.state === 'connected' ? 'collegato' : account?.state === 'awaiting_login' || account?.state === 'verifying' ? 'accesso in corso' : account?.state === 'starting' ? 'avvio accesso' : account?.state === 'disconnected' ? 'non collegato' : account?.state === 'error' ? 'errore nel collegamento' : 'stato non disponibile'}. Il collegamento account non abilita la funzione, non concede consenso e non prova la disponibilità del modello.</p></Disclosure>
+        <Disclosure title="Stato e dettagli" label={`Stato e dettagli · ${names[row.id]}`}><Description row={row} /><p className={styles.hint}>OpenAI · ChatGPT {{ connected: 'collegato', awaiting_login: 'accesso in corso', verifying: 'accesso in corso', starting: 'avvio accesso', disconnected: 'non collegato', error: 'errore nel collegamento' }[String(account?.state)] ?? 'stato non disponibile'}. Collegare l’account non autorizza invii e non attiva la funzione.</p></Disclosure>
     </article>;
 }
 export function FunctionPreferencesContent({ active, onRead, onProposalChange, session }: { active: boolean; session?: unknown; onRead?: (dto: FunctionModelPreferences) => void; onProposalChange?: (present: boolean) => void }) {
@@ -97,8 +99,8 @@ export function FunctionPreferencesContent({ active, onRead, onProposalChange, s
             <p className={styles.hint}>Ripristina predefiniti usa i modelli del computer senza cambiare gli interruttori. Spegni tutte conserva i modelli. I preset hardware restano separati.</p>
             <p className={styles.hint}>Queste azioni valgono per le tre funzioni disponibili: il Ragionamento terapeutico resta come è salvato.</p>
             <div className={styles.actions}>
-                {view.dto?.presets.map(preset => <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy || !!view.proposed || !active} key={preset} onClick={() => void client.preview({ action: 'preset', presetId: preset })}>{preset === 'host_defaults' ? 'Ripristina predefiniti' : 'Spegni tutte'}</button>)}
-                <button type="button" className="mf-button-text" disabled={!active || view.busy} onClick={() => void client.read()}>Rileggi impostazioni</button>
+                {view.dto?.presets.map(preset => <button key={preset} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy || !!view.proposed || !active} {...tooltipProps("Seleziona la configurazione da usare")} onClick={() => void client.preview({ action: 'preset', presetId: preset })}>{preset === 'host_defaults' ? 'Ripristina predefiniti' : 'Spegni tutte'}</button>)}
+                <button {...tooltipProps("Aggiorna le preferenze salvate")} type="button" className="mf-button-text" disabled={!active || view.busy} onClick={() => void client.read()}>Rileggi impostazioni</button>
             </div>
             {!active && <p>Sblocca MediFlow per gestire le preferenze.</p>}
             {view.busy && <p role="status">Verifica impostazioni…</p>}
@@ -108,7 +110,7 @@ export function FunctionPreferencesContent({ active, onRead, onProposalChange, s
         {active && view.proposed && <div ref={proposalRef} tabIndex={-1} className={styles.card} role="region" aria-label="Anteprima impostazioni">
             <h3>Anteprima · non ancora applicata</h3><p className={styles.hint}>Interruttori condivisi e preferenze locali. L’attivazione non autorizza invii OpenAI né ammette provider locali.</p>
             {view.proposed.functions.map(row => <Description key={row.id} row={row} />)}
-            <div className={styles.actions}><button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void client.apply()}>Applica alle impostazioni</button><button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla proposta</button></div>
+            <div className={styles.actions}><button {...tooltipProps("Salva le modifiche in anteprima")} type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void client.apply()}>Applica alle impostazioni</button><button {...tooltipProps("Mantieni le impostazioni precedenti")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla proposta</button></div>
         </div>}
         {active && view.dto && <div className={styles.grid}>{view.dto.functions.map(row => <PreferenceCard key={`${view.dto!.revision}:${view.dto!.catalogRevision}:${row.id}`} row={row} account={account} activationSupported={view.dto!.schemaVersion === 'mediflow.function-preferences.v2'} disabled={view.busy || !!view.proposed} preview={action => void client.preview(action)} />)}</div>}
     </section>;
