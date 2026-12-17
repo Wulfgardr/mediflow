@@ -203,20 +203,17 @@ function buildDocumentSourceLabel(fileName: string, date: unknown): string {
 
 /** Diagnosi lette per il modello: solo l'enunciato clinico, una volta sola, prima le attive e poi le pregresse. */
 function prioritizeDiagnoses(records: readonly Diagnosis[]): Diagnosis[] {
+    const ranked = records
+        .map((diagnosis) => {
+            const description = stripDocumentProvenance(compactText(diagnosis.description, 140));
+            const code = compactText(diagnosis.code, 32).toUpperCase();
+            const statement = hasClinicalContent(description) ? description : '';
+            return { diagnosis: { ...diagnosis, code, description: statement }, rank: clinicalRelevanceRank(statement), key: code || statement.toLowerCase() };
+        })
+        .filter(({ key }) => Boolean(key))
+        .sort((left, right) => left.rank - right.rank || compareDatesDesc(left.diagnosis.date, right.diagnosis.date));
     const seen = new Set<string>();
-    const ranked: Array<{ diagnosis: Diagnosis; rank: number }> = [];
-    for (const diagnosis of records) {
-        const description = stripDocumentProvenance(compactText(diagnosis.description, 140));
-        const code = compactText(diagnosis.code, 32).toUpperCase();
-        const statement = hasClinicalContent(description) ? description : '';
-        const key = code || statement.toLowerCase();
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        ranked.push({ diagnosis: { ...diagnosis, code, description: statement }, rank: clinicalRelevanceRank(statement) });
-    }
-    return ranked
-        .sort((left, right) => left.rank - right.rank || compareDatesDesc(left.diagnosis.date, right.diagnosis.date))
-        .map(({ diagnosis }) => diagnosis);
+    return ranked.filter(({ key }) => !seen.has(key) && Boolean(seen.add(key))).map(({ diagnosis }) => diagnosis);
 }
 
 function isNarrativeNoteContaminated(value: string | null | undefined): boolean {

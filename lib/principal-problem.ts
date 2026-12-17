@@ -39,9 +39,10 @@ function readProblem(item: unknown): ClinicalProblem | null {
 const clinicalRank = (problem: ClinicalProblem) => clinicalRelevanceRank(problem.label) * 2 + Number(!problem.code);
 
 export function rankClinicalProblems(value: unknown): ClinicalProblem[] {
-  const problems = (parseArrayField(value) ?? []).map(readProblem).filter((problem): problem is ClinicalProblem => problem !== null);
+  const problems = (parseArrayField(value) ?? []).map(readProblem).filter((problem): problem is ClinicalProblem => problem !== null)
+    .sort((left, right) => clinicalRank(left) - clinicalRank(right));
   const keys = problems.map(problem => problem.label.toLocaleLowerCase('it-IT'));
-  return problems.filter((_, index) => keys.indexOf(keys[index]!) === index).sort((left, right) => clinicalRank(left) - clinicalRank(right));
+  return problems.filter((_, index) => keys.indexOf(keys[index]!) === index);
 }
 
 export function selectPrincipalProblem(value: unknown): PrincipalProblem | null {
