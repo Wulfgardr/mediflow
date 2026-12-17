@@ -635,7 +635,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                     {effectiveGroup.sources.some(source => !source.admission) ? <>
                                     {transcript && filed ? null : <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
                                         {transcript ? 'Il codice fiscale coincide con una scheda esistente. Controlla anche il nome e la data di nascita.' : identity.message}
-                                        {identity.missingPhysicianTaxCode ? <> <Link {...tooltipProps("Verifica i dati del medico")} href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
+                                        {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" {...tooltipProps("Verifica i dati del medico")} data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
                                     </p>}
                                     {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
                                     {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}

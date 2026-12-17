@@ -33,7 +33,7 @@ const WHITESPACE = /\s+/gu;
 const PURE_METADATA_CLAUSE = new RegExp(String.raw`^(?:${PROVENANCE_CUE}[^,;·|]*|${DATE})(?:\s*[,;·|]\s*(?:${PROVENANCE_CUE}[^,;·|]*|${DATE}))*$`, 'iu');
 const WORD = /\p{L}/u;
 const HISTORICAL = /\b(?:pregress[oaie]|esit[oi]|gi[aà]\s+trattat[oaie]|trattat[oaie]\s+nel|risolt[oaie]|remot[oaie]|in\s+anamnesi|anamnestic[oaie]|guarit[oaie]|regredit[oaie]|in\s+remissione|storia\s+di|precedent[ei]|stabilizzat[oaie]|conclus[oaie]|non\s+pi[uù]\s+attiv[oaie])\b/iu;
-const ACTIVE = /\b(?:in\s+corso|attiv[oaie]|scompensat[oaie]|in\s+scompenso|acut[oaie]|riacutizz\p{L}*|recidiv\p{L}*|progressi\p{L}*|instabil\p{L}*|in\s+terapia|in\s+trattamento|non\s+controllat[oaie]|in\s+peggioramento|recent[ei]|nuov[oaie]\s+diagnosi|in\s+follow[- ]?up)\b/iu;
+const ACTIVE = /\b(?:in\s+corso|attiv[oaie]|scompensat[oaie]|in\s+scompenso|acut[oaie]|riacutizz\p{L}*|recidiv\p{L}*|progressi\p{L}*|instabil\p{L}*|non\s+controllat[oaie]|in\s+peggioramento|recent[ei]|nuov[oaie]\s+diagnosi|in\s+follow[- ]?up)\b/iu;
 const TRAILING_EDGE = new Set([' ', ';', ',', ':', '-', '–', '—', '·', '|', '(']);
 const MAX_STATEMENT_LENGTH = 2000;
 

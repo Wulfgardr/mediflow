@@ -25,9 +25,10 @@ export function normalizeForIdentifierScan(input: string): NormalizedScanView {
         const nextIndex = index + raw.length;
         const folded = raw.replace(FORMAT_CHAR, '').normalize('NFKC');
         for (const ch of folded) {
-            text += CONFUSABLES[ch] ?? ch;
-            starts.push(index);
-            ends.push(nextIndex);
+            const mapped = CONFUSABLES[ch] ?? ch;
+            text += mapped;
+            starts.push(...Array<number>(mapped.length).fill(index));
+            ends.push(...Array<number>(mapped.length).fill(nextIndex));
         }
         index = nextIndex;
     }
