@@ -20,7 +20,6 @@ import styles from '@/components/scales/scale-workspace.module.css';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 import { useToast } from '@/components/ui/toast-provider';
-import { tooltipProps } from '@/lib/ui/tooltip';
 
 export default function ScaleRunnerPage() {
     const params = useParams();
@@ -158,7 +157,7 @@ function ScaleRunner({ patientId, scaleId }: { patientId: string; scaleId: strin
             {/* WUL-678: context stays selectable without secondary panels. */}
             <section id="scala" className={`${styles.workspace} ${surface.tray}`} data-record-tray="scala">
                 {message && <div className={surface.island}><p role={readFailed ? 'alert' : 'status'}>{message}</p>
-                    {readFailed && !contextRetired && !draft?.suspended && <button {...tooltipProps('Rilegge la scala e le compilazioni precedenti')} type="button" className={styles.control} onClick={refresh}>Riprova</button>}
+                    {readFailed && !contextRetired && !draft?.suspended && <button type="button" className={styles.control} onClick={refresh}>Riprova</button>}
                 </div>}
                 <fieldset disabled={!enabled} inert={!enabled} className={`${surface.island} ${localStyles.form}`}>
                 <label className={styles.context}>
