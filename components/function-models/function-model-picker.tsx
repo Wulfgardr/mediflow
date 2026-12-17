@@ -64,7 +64,7 @@ export function FunctionModelPicker({ picker }: { picker: ReturnType<typeof useF
                 onFocus={() => { if (shouldRead) void client.read(); }}
                 onChange={e => e.target.value === 'chatgpt_subscription' ? client.chooseRemote() : client.choose(e.target.value)}>
                 <option value="">{view.loading ? 'Lettura modelli…' : defaultModel ? `Predefinito · ${defaultModel.label}${defaultModel.state === 'unavailable' ? ' · non disponibile' : ''}` : f ? 'Predefinito non disponibile' : 'Modello predefinito · scegli'}</option>
-                <option value="chatgpt_subscription">Chat esterna · OpenAI · abbonamento ChatGPT</option>
+                <option value="chatgpt_subscription">OpenAI · abbonamento ChatGPT</option>
                 {f?.options.map(o => <option key={o.modelOptionId} value={o.modelOptionId} disabled={o.state !== 'available_unqualified'}>{o.label}{o.modelOptionId !== view.choice?.modelOptionId ? ` · ${providerName(o.provider)}` : ''}{o.state === 'unavailable' ? ' · non disponibile' : ''}</option>)}
             </ChoiceField>
             {view.remote ? <span className={styles.pickerProvider}>OpenAI · abbonamento ChatGPT<small>Solo questa proposta</small></span>

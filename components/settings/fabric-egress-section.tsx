@@ -20,7 +20,7 @@ export function FabricEgressSection({ snapshot }: { snapshot: FabricStatusSnapsh
             <div className={styles.fabricEgressGate} data-open={String(gateOpen)} role={gateOpen ? 'alert' : 'status'} aria-live="polite">
                 <span className={styles.fabricEgressMarker} aria-hidden="true" />
                 <div>
-                    <strong>{gateOpen ? 'Invii consentiti' : 'Uscita esterna chiusa'}</strong>
+                    <strong>{gateOpen ? 'Invii consentiti' : 'Uscita esterna chiusa per il registro'}</strong>
                     <p>
                         {gateOpen
                             ? 'Controlla la funzione, i permessi e il consenso prima di inviare dati.'

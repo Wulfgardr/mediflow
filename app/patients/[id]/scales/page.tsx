@@ -82,7 +82,7 @@ export default function ScalesPage() {
             <section id="libreria" className={`${styles.workspace} ${surface.tray}`} data-record-tray="libreria" aria-label="Scegli una scala">
                 {patientRead.loading ? <p className={surface.island} role="status">Caricamento paziente…</p> : readFailed ? <div className={surface.island}>
                     <p role="alert">Impossibile leggere la scheda del paziente. Riprova.</p>
-                    <button {...tooltipProps('Rilegge l’elenco delle scale compilate')} type="button" onClick={refresh} className={styles.control}>Riprova</button>
+                    <button type="button" onClick={refresh} className={styles.control}>Riprova</button>
                 </div> : !patient ? <p className={surface.island} role="status">Scheda del paziente non disponibile.</p> : domains.map(({ title, icon: DomainIcon, scales: items }) => (
                     <section key={title} className={surface.island}>
                         <div className={surface.islandHeader}>

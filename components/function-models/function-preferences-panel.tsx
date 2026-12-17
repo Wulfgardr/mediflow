@@ -37,7 +37,7 @@ function PreferenceCard({ row, disabled, account, activationSupported, preview }
         {activationSupported && <ChoiceField {...tooltipProps("Scegli il canale di elaborazione")} label="Canale per questa modifica" aria-label={`Canale per questa modifica · ${names[row.id]}`} value={channel} disabled={disabled} disabledReason="Attendi il completamento della modifica in corso."
                 onChange={e => setChannel(e.target.value === 'chatgpt_subscription' ? 'chatgpt_subscription' : 'local')}>
                 <option value="local">Sul Mac · modello predefinito</option>
-                <option value="chatgpt_subscription">Chat esterna · OpenAI · abbonamento ChatGPT</option>
+                <option value="chatgpt_subscription">OpenAI · abbonamento ChatGPT</option>
         </ChoiceField>}
         {remote && <p className={styles.hint}>Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’home-base, contesto corrente, consenso, accesso dedicato e catalogo del tentativo.</p>}
         {!remote && warning && <p className={styles.hint}>{warning}</p>}

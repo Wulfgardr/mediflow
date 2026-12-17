@@ -519,11 +519,11 @@ test('file audio, scheda esistente: riascolto, correggo la dose e conservo data 
     await review.fill((await review.inputValue()).replace('Prendo', 'Assumo'));
     const swap = recorder.getByRole('button', { name: 'Scambia medico e paziente' });
     await swap.click();
-    await expect(recorder.getByRole('button', { name: '120 su 80' })).toHaveAttribute('title', /00:00/u);
+    await expect(recorder.getByRole('button', { name: '120 su 80' })).toHaveAttribute('data-tooltip', /00:00/u);
     await swap.click();
     await recorder.getByRole('button', { name: 'Aggiungi le sezioni della nota' }).click();
     await expect(review).toHaveValue(/^S: Soggettivo/u);
-    await expect(recorder.getByRole('button', { name: '75 mg', exact: true })).toHaveAttribute('title', /00:01/u);
+    await expect(recorder.getByRole('button', { name: '75 mg', exact: true })).toHaveAttribute('data-tooltip', /00:01/u);
     await recorder.getByRole('button', { name: '75 mg', exact: true }).click();
     await expect(review).toBeFocused();
     expect(await review.evaluate(el => el instanceof HTMLTextAreaElement && el.value.slice(el.selectionStart, el.selectionEnd))).toEqual('75 mg');
