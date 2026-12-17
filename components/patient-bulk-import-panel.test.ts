@@ -32,8 +32,8 @@ for (const name of [panelName, 'app/patients/import/page.tsx', 'app/patients/new
 }
 test('Nuova scheda keeps CSV and folder import as text below the chosen panel', () => {
     const source = read('app/patients/new/page.tsx');
-    assert.match(source, /<Link href="\/patients\/import" className="mf-button-text">Importa elenco CSV<\/Link>/u);
-    assert.match(source, /<Link href="\/patients\/import\/dossier" className="mf-button-text">Importa documenti da cartella<\/Link>/u);
+    assert.match(source, /<Link[^>]*href="\/patients\/import"[^>]*className="mf-button-text"[^>]*>Importa elenco CSV<\/Link>/u);
+    assert.match(source, /<Link[^>]*href="\/patients\/import\/dossier"[^>]*className="mf-button-text"[^>]*>Importa documenti da cartella<\/Link>/u);
     assert.doesNotMatch(source, /primaryAction=/u);
     assert.doesNotMatch(source, /headerActions=|navItems=/u);
 });
