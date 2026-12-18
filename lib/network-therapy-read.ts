@@ -1,4 +1,4 @@
-import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { TherapySummary } from './api/v1/types';
@@ -16,19 +16,15 @@ type NetworkTherapyListFilters = {
 export const NETWORK_THERAPY_READ_CAPABILITY = 'network.replica.readonly-therapies';
 
 function toTherapySummary(therapy: typeof therapies.$inferSelect): TherapySummary {
-    const {
-        id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode,
-        diagnosisName, version, deletionReason,
-    } = therapy;
+    const { id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode,
+        diagnosisName, version, deletionReason } = therapy;
     return {
+        ...apiRecordDates(therapy),
         id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode,
         diagnosisName, version, deletionReason,
         status: normalizeTherapyStatus(therapy.status),
         startDate: toIsoString(therapy.startDate),
         endDate: toIsoString(therapy.endDate),
-        createdAt: toIsoString(therapy.createdAt),
-        updatedAt: toIsoString(therapy.updatedAt),
-        deletedAt: toIsoString(therapy.deletedAt),
     };
 }
 

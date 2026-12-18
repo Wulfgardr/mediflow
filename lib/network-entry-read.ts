@@ -1,4 +1,4 @@
-import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { entries, patientsToAmbulatories } from './schema';
@@ -16,17 +16,13 @@ export const NETWORK_ENTRY_READ_CAPABILITY = 'network.replica.readonly-clinical-
 export const NETWORK_GLOBAL_ENTRY_READ_CAPABILITY = 'network.replica.readonly-clinical-diary-global';
 
 function toEntrySummary(entry: typeof entries.$inferSelect): EntrySummary {
-    const {
-        id, patientId, type, title, content, setting, metadata, attachments, deletionReason, version,
-        recordedBy,
-    } = entry;
+    const { id, patientId, type, title, content, setting, metadata, attachments, deletionReason, version,
+        recordedBy } = entry;
     return {
+        ...apiRecordDates(entry),
         id, patientId, type, title, content, setting, metadata, attachments, deletionReason, version,
         recordedBy,
         date: toIsoString(entry.date) ?? new Date(0).toISOString(),
-        deletedAt: toIsoString(entry.deletedAt),
-        createdAt: toIsoString(entry.createdAt),
-        updatedAt: toIsoString(entry.updatedAt),
     };
 }
 

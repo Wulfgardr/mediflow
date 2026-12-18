@@ -53,10 +53,8 @@ export const NETWORK_ATTACHMENT_METADATA_COLUMNS = {
 type AttachmentSummaryRow = Omit<typeof attachments.$inferSelect, 'data'>;
 
 function toAttachmentSummary(row: AttachmentSummaryRow): AttachmentSummary {
-    const {
-        id, patientId, name, type, size, summarySnapshot, parseEvidenceArtifactSnapshot,
-        ocrReplayArtifactSnapshot,
-    } = row;
+    const { id, patientId, name, type, size, summarySnapshot, parseEvidenceArtifactSnapshot,
+        ocrReplayArtifactSnapshot } = row;
     return {
         id, patientId, name, type, size, summarySnapshot, parseEvidenceArtifactSnapshot,
         ocrReplayArtifactSnapshot,

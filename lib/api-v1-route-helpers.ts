@@ -16,3 +16,7 @@ export function toApiV1IsoString(value: unknown): string | null {
     const parsed = parseApiV1NullableDate(value);
     return parsed ? parsed.toISOString() : null;
 }
+
+export function apiRecordDates(row: { createdAt: Date | null; updatedAt: Date | null; deletedAt: Date | null }) {
+    return { createdAt: toApiV1IsoString(row.createdAt), updatedAt: toApiV1IsoString(row.updatedAt), deletedAt: toApiV1IsoString(row.deletedAt) };
+}
