@@ -1125,36 +1125,37 @@ type Index = Map<string, Indexed[]>;
 
 function keys(kind: DossierFactKind, v: Values, chart: boolean) {
     const labels = new Set<string>();
-    const add = (key: string, day = '') => { if (key) labels.add(JSON.stringify([kind, day, key])); };
+    const add = (key: string | undefined, day = '') => { if (key) labels.add(JSON.stringify([kind, day, key])); };
+    const identifier = (prefix: string, value?: string | null, day = '') => { if (value?.trim()) add(prefix + ':' + value.trim(), day); };
     const code = v.code?.trim().toUpperCase();
     switch (kind) {
         case 'diagnosis':
-            if (code) add('code:' + v.system?.toUpperCase() + ':' + code);
+            identifier('code:' + v.system?.toUpperCase(), code);
             add(identityName(v.description));
             break;
-        case 'exemption': if (code) add(code); break;
+        case 'exemption': add(code); break;
         case 'therapy': {
             const start = chart ? '' : clinicalDay(v.startDate || v.proposedStartDate);
             add(identityName(v.drugName), start);
             add(identityName(v.activePrinciple), start);
-            if (v.aic) add('aic:' + v.aic.trim(), start);
-            if (v.atc) add('atc:' + v.atc.trim().toUpperCase(), start);
+            identifier('aic', v.aic, start);
+            identifier('atc', v.atc?.toUpperCase(), start);
             break;
         }
         case 'observation': {
             const day = clinicalDay(v.observedAt);
             if (day) {
-                if (code) add('code:' + code, day);
+                identifier('code', code, day);
                 add(identityName(v.display), day);
             }
             break;
         }
         case 'service_prescription':
-            if (v.requestReference) add('ref:' + v.requestReference.trim());
+            identifier('ref', v.requestReference);
             if (clinicalDay(v.prescribedAt)) add(identityName(v.serviceName), clinicalDay(v.prescribedAt));
             break;
         case 'prosthetic':
-            if (v.isoCode) add('iso:' + v.isoCode.trim(), clinicalDay(v.prescribedAt));
+            identifier('iso', v.isoCode, clinicalDay(v.prescribedAt));
             add(identityName(v.description), clinicalDay(v.prescribedAt));
             break;
         case 'reported_scale':
@@ -1474,8 +1475,7 @@ export function evaluateDossierCoverage(record: DossierRecord, textVerified: boo
 }
 
 export function latestAppliedOutcome(record: DossierRecord, factId: string): DossierAppliedEntry | undefined {
-    for (let index = record.applied.length - 1; index >= 0; index -= 1) if (record.applied[index].factId === factId) return record.applied[index];
-    return undefined;
+    return record.applied.findLast(entry => entry.factId === factId);
 }
 
 // ---------------------------------------------------------------------------
