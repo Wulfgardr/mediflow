@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { anagrafica, leggiAnagrafica } from './anagrafica';
-import { leggiRecapiti, recapiti } from './recapiti';
+import { leggiConfronto, riconcilia } from './recapiti';
 import { installaAmbienteOperatore } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
 import {
@@ -54,11 +54,11 @@ async function main(argv: string[]): Promise<number> {
         return 3;
     }
     const daStdin = configurazione || Boolean(values['credenziali-stdin']);
-    const contatti = comando === 'recapiti';
-    if (contatti && (positionals.length !== 1 || Object.keys(values).some(k => !['avvia', 'url', 'credenziali-stdin'].includes(k)))) return 2;
-    const dati = daStdin || contatti || comando === 'anagrafica' ? await leggiIngresso() : null;
+    const confronto = comando === 'recapiti' || comando === 'riconcilia';
+    if (confronto && (positionals.length !== 1 || Object.keys(values).some(k => !['avvia', 'url', 'credenziali-stdin'].includes(k)))) return 2;
+    const dati = daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
     const ingresso = comando === 'anagrafica' ? leggiAnagrafica(dati, daStdin) : null;
-    const richiesta = contatti ? leggiRecapiti(dati, daStdin) : null;
+    const richiesta = confronto ? leggiConfronto(dati, daStdin, comando) : null;
     const accesso = ingresso ?? richiesta;
     const credenziali = accesso?.segreto ? accesso : daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
     const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
@@ -83,9 +83,9 @@ async function main(argv: string[]): Promise<number> {
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
         if (richiesta) {
-            const risultato = await recapiti(richiesta.paziente, ambiente.fissaSede).catch(() => ({ esito: 'da verificare' }));
+            const risultato = await riconcilia(richiesta.paziente, ambiente.fissaSede).catch(() => ({ esito: 'da verificare' }));
             stampa(risultato);
-            return ['anteprima', 'invariato', 'verificato'].includes(risultato.esito) ? 0 : 4;
+            return ['anteprima', 'invariato', 'verificato', 'riepilogo'].includes(risultato.esito) ? 0 : 4;
         }
         if (ingresso) {
             const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea), ambiente.fissaSede).catch(() => 'da verificare');
