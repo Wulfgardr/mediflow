@@ -1,3 +1,4 @@
+import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { ObservationSummary } from './api/v1/types';
@@ -13,33 +14,18 @@ type NetworkObservationListFilters = {
 
 export const NETWORK_OBSERVATION_READ_CAPABILITY = 'network.replica.readonly-observations';
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function toObservationSummary(observation: typeof observations.$inferSelect): ObservationSummary {
+    const {
+        id, patientId, codeSystem, code, display, unitSystem, unitCode, value, notes, refLow, refHigh,
+        refText, source, version, deletionReason,
+    } = observation;
     return {
-        id: observation.id,
-        patientId: observation.patientId,
-        codeSystem: observation.codeSystem,
-        code: observation.code,
-        display: observation.display,
-        unitSystem: observation.unitSystem,
-        unitCode: observation.unitCode,
-        value: observation.value,
-        notes: observation.notes ?? null,
-        refLow: observation.refLow ?? null,
-        refHigh: observation.refHigh ?? null,
-        refText: observation.refText ?? null,
+        id, patientId, codeSystem, code, display, unitSystem, unitCode, value, notes, refLow, refHigh,
+        refText, source, version, deletionReason,
         observedAt: toIsoString(observation.observedAt) ?? new Date(0).toISOString(),
-        source: observation.source ?? null,
-        version: observation.version,
         createdAt: toIsoString(observation.createdAt),
         updatedAt: toIsoString(observation.updatedAt),
         deletedAt: toIsoString(observation.deletedAt),
-        deletionReason: observation.deletionReason ?? null,
     };
 }
 
