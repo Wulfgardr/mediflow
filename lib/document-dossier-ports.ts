@@ -221,13 +221,13 @@ export function createDossierPorts(): DossierPorts {
             return {
                 diagnoses: view?.diagnoses?.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
                 exemptions: view?.exemptions ? [...view.exemptions] : [],
-                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, activePrinciple: item.activePrinciple, atc: item.atc, aic: item.aic, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
+                therapies: own(therapies).map((item) => ({ id: item.id, version: item.version, drugName: item.drugName, activePrinciple: item.activePrinciple, atc: item.atc, aic: item.aic, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
                 observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt),
                     refLow: item.refLow, refHigh: item.refHigh, refText: item.refText })),
-                entries: own(entries).map(({ id, metadata, title, date }) => {
+                entries: own(entries).map(({ id, version, metadata, title, date }) => {
                     const dossierFactRef = entryFactRef(metadata);
                     const scale = dossierFactRef ? /^Scala riportata: (.+) = ([^/]+)(?:\/(.+))?$/u.exec(title) : null;
-                    return { id, dossierFactRef, date: day(date), scaleName: scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
+                    return { id, version, dossierFactRef, date: day(date), scaleName: scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
                 }),
                 servicePrescriptions: servicePrescriptions.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, serviceName: item.serviceName,
                     prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority, clinicalQuestion: item.clinicalQuestion,

@@ -1101,9 +1101,9 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
     exemptions: readonly string[];
-    therapies: ReadonlyArray<{ id: string; drugName: string; activePrinciple?: string | null; atc?: string; aic?: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
+    therapies: ReadonlyArray<{ id: string; version?: number; drugName: string; activePrinciple?: string | null; atc?: string; aic?: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
     observations: ReadonlyArray<{ id: string; code?: string; display: string; value: string; unitCode?: string; observedAt?: string; refLow?: string | null; refHigh?: string | null; refText?: string | null }>;
-    entries: ReadonlyArray<{ id: string; dossierFactRef?: string; date?: string; scaleName?: string; scaleTotal?: string; scaleMax?: string }>;
+    entries: ReadonlyArray<{ id: string; version?: number; dossierFactRef?: string; date?: string; scaleName?: string; scaleTotal?: string; scaleMax?: string }>;
     servicePrescriptions: ReadonlyArray<{ id: string; serviceName: string; items?: string; prescribedAt?: string; requestReference?: string; priority?: string; clinicalQuestion?: string }>;
     prostheticPrescriptions: ReadonlyArray<{ id: string; description: string; prescribedAt?: string; status?: string; isoCode?: string }>;
 }
@@ -1113,7 +1113,11 @@ export interface DossierFactAssessment { status: DossierAssessmentStatus; detail
 
 export function dossierFactRef(documentKey: string, factId: string): string { return `${documentKey}#${factId}`; }
 
-type Values = Readonly<Record<string, string | null | undefined>>;
+type ComparableField = 'code' | 'system' | 'description' | 'date' | 'startDate' | 'proposedStartDate' | 'endDate' | 'status'
+    | 'drugName' | 'activePrinciple' | 'dosage' | 'aic' | 'atc' | 'display' | 'observedAt' | 'value' | 'unitCode' | 'unit'
+    | 'refLow' | 'refHigh' | 'refText' | 'serviceName' | 'items' | 'prescribedAt' | 'requestReference' | 'priority'
+    | 'clinicalQuestion' | 'isoCode' | 'scaleName' | 'scaleTotal' | 'scaleMax';
+type Values = Readonly<Partial<Record<ComparableField, string | null>>>;
 type Indexed = { ref: string; values: Values };
 type Index = Map<string, Indexed[]>;
 

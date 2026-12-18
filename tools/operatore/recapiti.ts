@@ -54,6 +54,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     const bytes = await ports.readAttachmentBytes(doc.attachment.id, r.id, signal);
     if (!bytes || await ports.sha256(bytes) !== p.sha256) return null;
     const prova = [doc.attachment.id, doc.attachment.currentness, p.sha256];
+    let entry: { id: string; version: number } | undefined;
     const fatti = doc.record.facts.filter(f => f.decision === 'accepted');
     const testo = doc.text;
     const verifica = (candidati: typeof fatti) => {
@@ -66,8 +67,12 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
         const citazione = testo.slice(start, end).replace(/\s+/gu, ' ').trim();
         const coincide = (s: string) => s.startsWith(citazione) && /^[.)]{0,2}$/u.test(s.slice(citazione.length))
             && testo.slice(start).replace(/\s+/gu, ' ').trimStart().startsWith(s);
-        const diario = voce.target === 'entries' && vista.current.entries.some(e => e.id === voce.recordId
+        const diario = voce.target === 'entries' && vista.current.entries.find(e => e.id === voce.recordId
             && e.dossierFactRef === dossierFactRef(doc.attachment.id, f.factId));
+        if (diario && diario.version) {
+            entry = { id: diario.id, version: diario.version };
+            prova.push(JSON.stringify(entry));
+        }
         return { f, voce, citazione, coincide, diario };
     };
     const patch: Partial<Pick<Patient, 'phone' | 'caregiver' | 'address' | 'diagnoses'>> = {};
@@ -79,14 +84,14 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
         const { farmaco: drugName, posologia: dosage, fonte, principio: activePrinciple, atc } = p.terapia;
         const frase = `Assunzione da verificare. ${drugName}, ${dosage}. ${fonte} ${activePrinciple} (ATC ${atc}).`;
         const esito = verifica(fatti.filter(f => f.kind === 'anamnesis' && f.values.text === frase));
-        if (!esito?.diario || !esito.coincide(frase) || esito.f.values.preparedCheck !== 'verified' || !esito.f.values.date) return null;
+        if (!esito?.diario || !esito.diario.version || !esito.coincide(frase) || esito.f.values.preparedCheck !== 'verified' || !esito.f.values.date) return null;
         const id = hash([r.id, identityName(activePrinciple)]);
         const attesa = { id, patientId: r.id, drugName, activePrinciple, atc, dosage, status: 'unverified' as const,
             startDate: null, motivation: `${esito.f.values.date} · ${fonte}` };
         const [presente, altra] = vista.current.therapies.filter(t => sameDrug(t, attesa) || t.atc === atc);
         if (presente) {
             const letta = (await db.therapies.query({ patientId: r.id }).toArray({ signal, rejectAuthUnavailable: true })).find(t => t.id === presente.id);
-            if (altra || !letta || letta.deletedAt || letta.endDate || letta.reportedOn || letta.reportSource
+            if (altra || !letta || letta.sourceEntryId !== esito.diario.id || letta.deletedAt || letta.endDate || letta.reportedOn || letta.reportSource
                 || !Object.entries(attesa).every(([key, v]) => Reflect.get(letta, key) === v)) return null;
         } else {
             terapia = attesa;
@@ -124,7 +129,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
             campi.push(nome);
         }
         const esito = verifica(fatti.filter(f => f.kind === 'care_context' && /\bTelefono\b/iu.test(f.values.text ?? '')));
-        if (!esito?.diario) return null;
+        if (!esito?.diario || !esito.diario.version) return null;
         const frase = esito.f.values.text ?? '';
         if (frase !== `Telefono personale: ${p.telefono} | Residenza: ${p.indirizzo} | Caregiver: ${p.caregiver}`) {
             if (campi.length || !riscontroTesto(frase, p) || !esito.coincide(frase)) return null;
@@ -132,11 +137,13 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
         }
         if (esito.citazione !== frase) return null;
     }
-    return { patch, campi, prova, terapia };
+    const therapies = terapia && vista.current.therapies.map(({ id, version }) => ({ id, version })).sort((a, b) => a.id.localeCompare(b.id));
+    const snapshot = { attachmentId: doc.attachment.id, currentness: doc.attachment.currentness, entry, therapies };
+    return { patch, campi, prova, terapia, snapshot };
 }
 
 export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) {
-    const { db, ApiConflictError } = await import('@/lib/db');
+    const { db, ApiConflictError, ApiWriteRejectedError } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
     const sede = (await contesto(signal)).ambulatoryId;
     fissaSede(sede);
@@ -155,14 +162,20 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
     if (!riletta || riletta.id !== r.id || riletta.version !== r.version) return blocco;
     const { patch, campi, prova, riscontro, terapia } = previsto;
     if (!campi.length) return { esito: 'invariato', riscontro };
-    const conferma = hash([sede, r.id, r.version, prova, patch, terapia, { ...p, conferma: undefined }]);
+    const reconciliation = { ambulatoryId: sede, patientVersion: r.version, ...previsto.snapshot };
+    const conferma = hash([r.id, reconciliation, prova, patch, terapia, { ...p, conferma: undefined }]);
     if (!p.conferma) return { esito: 'anteprima', campi, conferma };
     if (p.conferma !== conferma) return blocco;
     signal.throwIfAborted();
     const incerto = { esito: 'incerto' };
     try {
-        if (terapia) await db.therapies.add({ ...terapia, createdAt: new Date() });
-        else await db.patients.update(r.id, { ...patch, version: r.version, updatedAt: new Date() }, { signal });
+        if (terapia) {
+            const nuova = { ...terapia, createdAt: new Date(), reconciliation };
+            await db.therapies.add(nuova);
+        } else {
+            const aggiornamento = { ...patch, version: r.version, updatedAt: new Date(), reconciliation };
+            await db.patients.update(r.id, aggiornamento, { signal });
+        }
         const dopo = await leggi();
         if (!dopo || dopo.id !== r.id || dopo.version !== r.version + (terapia ? 0 : 1)
             || !Object.entries(patch).every(([key, val]) => isDeepStrictEqual(Reflect.get(dopo, key), val))
@@ -170,5 +183,5 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
         const rilettura = await piano(p, dopo, signal);
         if (!rilettura || rilettura.campi.length || !isDeepStrictEqual(rilettura.prova, prova) || (await contesto(signal)).ambulatoryId !== sede) return incerto;
         return { esito: 'verificato', compilati: campi.length };
-    } catch (errore) { return errore instanceof ApiConflictError ? blocco : incerto; }
+    } catch (errore) { return errore instanceof ApiConflictError || errore instanceof ApiWriteRejectedError ? blocco : incerto; }
 }

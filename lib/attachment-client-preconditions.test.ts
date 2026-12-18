@@ -135,3 +135,15 @@ test('a retry after a refused file reuses the files already saved instead of upl
     assert.deepEqual(await uploadFilesOnce([second], confirmed, upload), ['id-b-2']);
     assert.equal(confirmed.has(first), false, 'a file removed from the form is forgotten');
 });
+
+test('all versioned tables require a version before update or delete, also after a query', async t => {
+    const dispatch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected dispatch'); });
+    const tables = { patient: db.patients, ambulatory: db.ambulatories, entry: db.entries, checkup: db.checkups,
+        therapy: db.therapies, observation: db.observations, 'service prescription': db.servicePrescriptions,
+        'service prescription item': db.servicePrescriptionItems, 'prosthetic prescription': db.prostheticPrescriptions };
+    for (const [label, table] of Object.entries(tables)) {
+        await assert.rejects(table.update('synthetic', {}), { message: `Missing required version for ${label} update` });
+        await assert.rejects(table.limit(1).delete('synthetic'), { message: `Missing required version for ${label} delete` });
+    }
+    assert.equal(dispatch.mock.callCount(), 0);
+});
