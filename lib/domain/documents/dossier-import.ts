@@ -1055,20 +1055,18 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     if (fact.kind === 'therapy' && !fact.decidedBy && fact.values.status === 'active' && !fact.values.startDate
         && !fact.values.endDate && validIsoDate(fact.values.confirmedWithoutStartOn)) asked.add('startDate');
     const blockers: string[] = [];
-    if (structuredContextApplies(fact.kind) && fact.values.subject === 'familiare') {
-        blockers.push('Il dato riguarda un familiare.');
+    if (structuredContextApplies(fact.kind)) {
+        if (fact.values.subject === 'familiare') blockers.push('Il dato riguarda un familiare.');
+        if (fact.values.contextReview || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))
+            blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
     }
-    if (structuredContextApplies(fact.kind) && (fact.values.contextReview
-        || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))) blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
     if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy) {
         blockers.push('Il documento non conferma la sospensione. Verifica lo stato della terapia.');
     }
     if (fact.negated) blockers.push('Il testo nega questa informazione: correggi il fatto o rifiutalo.');
     for (const field of DOSSIER_REQUIRED_FIELDS[fact.kind]) {
-        if (field === 'text' && fact.values.textSource === 'document') continue;
-        if (asked.has(field)) continue;
-        const value = (fact.values[field] ?? '').trim();
-        if (!value) blockers.push(DATE_FIELDS.has(field) ? 'Data mancante nel documento: inseriscila solo se nota.'
+        if (asked.has(field) || (field === 'text' && fact.values.textSource === 'document')) continue;
+        if (!fact.values[field]?.trim()) blockers.push(DATE_FIELDS.has(field) ? 'Data mancante nel documento: inseriscila solo se nota.'
             : context.phrase?.missing(field) ?? `Campo obbligatorio mancante: ${field}.`);
     }
     for (const field of DATE_FIELDS) {
@@ -1076,13 +1074,11 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
         if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
-    if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
-        blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
-    }
-    if (fact.kind === 'diagnosis' && fact.values.proposedCode && fact.values.code) {
-        const { code, system, codeSelection, documentCode, documentSystem } = fact.values;
+    if (fact.kind === 'diagnosis' && fact.values.code) {
+        const { code, system, codeSelection, documentCode, documentSystem, proposedCode } = fact.values;
+        if (!['ICD-9', 'ICD-10', 'ICD-11'].includes(system ?? '')) blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
         const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
-        if (!validSelection || fact.decidedBy === 'accept_verified') blockers.push('Scegli il codice nel singolo fatto.');
+        if (proposedCode && (!validSelection || fact.decidedBy === 'accept_verified')) blockers.push('Scegli il codice nel singolo fatto.');
     }
     if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has((fact.values.code ?? '').toUpperCase())) {
         blockers.push('Codice di esenzione assente dal catalogo locale.');
@@ -1123,8 +1119,12 @@ type Values = Readonly<Partial<Record<ComparableField, string | null>>>;
 type Indexed = { ref: string; values: Values };
 type Index = Map<string, Indexed[]>;
 
+const narrativeKinds = ['anamnesis', 'assessment', 'imaging_report', 'invalidity', 'care_context', 'document_entry'] as const satisfies readonly DossierFactKind[];
+const narrative = (kind: DossierFactKind): kind is typeof narrativeKinds[number] => narrativeKinds.some(item => item === kind);
+
 function keys(kind: DossierFactKind, v: Values, chart: boolean) {
     const labels = new Set<string>();
+    if (narrative(kind)) return labels;
     const add = (key: string | undefined, day = '') => { if (key) labels.add(JSON.stringify([kind, day, key])); };
     const identifier = (prefix: string, value?: string | null, day = '') => { if (value?.trim()) add(prefix + ':' + value.trim(), day); };
     const code = v.code?.trim().toUpperCase();
@@ -1168,6 +1168,7 @@ const itemList = (value: string | null | undefined) => (value ?? '').split('\n')
 
 function differences(a: Values, { kind, values: b }: DossierFact, chart: boolean) {
     const result: string[] = [];
+    if (narrative(kind) || kind === 'exemption') return result;
     const check = (label: string, same: boolean) => { if (!same) result.push(label); };
     switch (kind) {
         case 'therapy':
