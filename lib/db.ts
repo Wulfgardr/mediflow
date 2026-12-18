@@ -16,7 +16,8 @@ import type { ProstheticsCatalogSelection, ProstheticsSnapshot } from './referen
 import { encryptData, decryptData } from './security/security';
 import type { WhoReference } from './reference-data/icd11-reference';
 import { notifyDbChange } from './live-query';
-import { AttachmentCollectionChangedError, AttachmentLegalHoldError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, type AttachmentCollectionView } from './attachment-collection-client';
+import { isRecord } from './is-record';
+import { validCurrentness, AttachmentCollectionChangedError, AttachmentLegalHoldError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, type AttachmentCollectionView } from './attachment-collection-client';
 import {
     LOCKED_DATA_PLACEHOLDER,
     isLockedDataPlaceholder,
@@ -42,6 +43,10 @@ import {
     notifyApiAuthUnavailable,
 } from './api-table-response';
 
+function checkReconciliationConflict(response: Response, payload: unknown) {
+    if (response.status === 409 && isRecord(payload) && payload.code === 'RECONCILIATION_CHANGED') throw new ApiWriteRejectedError(409);
+}
+
 export class ApiWriteRejectedError extends Error {
     constructor(readonly status: number) { super('Therapy update rejected'); }
 }
@@ -50,9 +55,6 @@ export type ApiVersionConflictPayload =
     | PatientVersionConflictPayload
     | VersionConflictPayload;
 
-function isApiVersionConflictPayload(value: unknown): value is ApiVersionConflictPayload {
-    return isVersionConflictPayload(value);
-}
 // Historical document insight persisted from local extraction and review-only synthesis
 export type DocumentQualityLevel = 'green' | 'yellow' | 'red';
 
@@ -242,10 +244,7 @@ export type AttachmentWritePrecondition = Readonly<{ attachmentId: string; patie
 /** Capture the displayed record, never refresh a precondition while dispatching a write. */
 export function captureAttachmentWritePrecondition(record: Pick<Attachment, 'id' | 'patientId' | 'currentness'>): AttachmentWritePrecondition {
     const value = record.currentness;
-    if (!record.id || !record.patientId || !value || !/^[a-f0-9]{64}$/u.test(value.sourceRef)
-        || !Number.isSafeInteger(value.revision) || value.revision < 1
-        || !Number.isSafeInteger(value.freshnessEpoch) || value.freshnessEpoch < 1
-        || Object.keys(value).length !== 3) throw new Error('Attachment precondition unavailable');
+    if (!record.id || !record.patientId || !validCurrentness(value)) throw new Error('Attachment precondition unavailable');
     return Object.freeze({ attachmentId: record.id, patientId: record.patientId, expected: Object.freeze({ ...value }) });
 }
 
@@ -308,7 +307,14 @@ const rowDateFields = [
     'scheduledAt', 'performedAt', 'reportReceivedAt', 'importedAt',
 ];
 
+const versionedEntities = new Map([
+    ['patients', 'patient'], ['ambulatories', 'ambulatory'], ['entries', 'entry'], ['checkups', 'checkup'],
+    ['therapies', 'therapy'], ['observations', 'observation'], ['service_prescriptions', 'service prescription'],
+    ['service_prescription_items', 'service prescription item'], ['prosthetic_prescriptions', 'prosthetic prescription'],
+]);
+
 class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
+    private readonly versionedEntity: string | undefined;
     private endpoint: string;
     private tableName: string;
     private getMasterKey: () => CryptoKey | null;
@@ -317,6 +323,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     constructor(endpoint: string, tableName: string, getMasterKey: () => CryptoKey | null, getReadSession: () => AbortSignal | null) {
         this.endpoint = endpoint;
         this.tableName = tableName;
+        this.versionedEntity = versionedEntities.get(tableName);
         this.getMasterKey = getMasterKey;
         this.getReadSession = getReadSession;
     }
@@ -435,10 +442,6 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return item;
     }
 
-    private buildVersionConflictError(payload: ApiVersionConflictPayload): ApiConflictError {
-        return new ApiConflictError(payload);
-    }
-
     // STREAM B: scope the notification to this table so useLiveQuery subscribers
     // scoped to other tables don't needlessly re-run.
     private emitChange() {
@@ -495,6 +498,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             }
             const errorText = await res.text();
             const payload = parseJsonOrNull(errorText);
+            checkReconciliationConflict(res, payload);
             if (collection) {
                 if (res.status === 409 && isAttachmentCollectionChangedPayload(payload)) throw new AttachmentCollectionChangedError();
                 collection.invalidate();
@@ -531,8 +535,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     }): Promise<void> {
         const precondition = this.sissWritePayload(id, options?.sissPrecondition) ?? this.attachmentWritePayload(id, options?.attachmentPrecondition);
         const maybeVersion = (changes as Record<string, unknown> | undefined)?.version;
-        if (this.requiresVersionedWrite() && typeof maybeVersion !== 'number') {
-            throw new Error(`Missing required version for ${this.versionedEntityLabel()} update`);
+        if (this.versionedEntity && typeof maybeVersion !== 'number') {
+            throw new Error(`Missing required version for ${this.versionedEntity} update`);
         }
 
         const key = this.getMasterKey();
@@ -549,8 +553,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         });
         if (!res.ok) {
             const payload = await res.json().catch(() => null);
-            if (res.status === 409 && isApiVersionConflictPayload(payload)) {
-                throw this.buildVersionConflictError(payload);
+            checkReconciliationConflict(res, payload);
+            if (res.status === 409 && isVersionConflictPayload(payload)) {
+                throw new ApiConflictError(payload);
             }
             if (this.tableName === 'entries' && res.status === 409 && payload?.code === LEGACY_REVISION_REQUIRED) {
                 throw new Error(LEGACY_REVISION_MESSAGE);
@@ -586,8 +591,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         };
         try {
             assertCurrent();
-            if (this.requiresVersionedWrite() && typeof options?.version !== 'number') {
-                throw new Error(`Missing required version for ${this.versionedEntityLabel()} delete`);
+            if (this.versionedEntity && typeof options?.version !== 'number') {
+                throw new Error(`Missing required version for ${this.versionedEntity} delete`);
             }
 
             const init: RequestInit = { method: 'DELETE', ...(fenced ? { signal } : {}) };
@@ -621,8 +626,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     // A 409 or 404 on the row itself is a definite refusal; anything else may hide a commit.
                     if (res.status !== 404 && res.status !== 409) collection.invalidate();
                 }
-                if (res.status === 409 && isApiVersionConflictPayload(payload)) {
-                    throw this.buildVersionConflictError(payload);
+                if (res.status === 409 && isVersionConflictPayload(payload)) {
+                    throw new ApiConflictError(payload);
                 }
                 const rejected = lockedFieldWriteRejection(payload);
                 if (rejected) throw rejected;
@@ -645,7 +650,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         if (ids.length === 0) return;
         const attachmentPreconditions = new Map(options?.attachmentRecords?.map(record => [record.id, captureAttachmentWritePrecondition(record)]));
         if (this.tableName === 'attachments' && ids.some(id => !attachmentPreconditions.has(id))) throw new Error('Attachment precondition unavailable');
-        const versionsById = this.requiresVersionedWrite()
+        const versionsById = this.versionedEntity
             ? await this.getVersionsByIdForDelete(ids)
             : new Map<string, number>();
         await Promise.all(ids.map(id => this.delete(id, {
@@ -710,9 +715,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (!id) {
                 throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
             }
-            const version = this.requiresVersionedWrite()
-                ? this.getRecordVersion(item)
-                : undefined;
+            const version = this.getRecordVersion(item);
             return this.delete(id, { suppressNotify: true, version,
                 ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
                 ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}) });
@@ -746,42 +749,13 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     }
 
     private getItemIdentifier(item: unknown): string | null {
-        if (!item || typeof item !== 'object') return null;
-
-        const record = item as Record<string, unknown>;
-        const candidate = record.id ?? record.key ?? record.code ?? record.aic;
+        if (!isRecord(item)) return null;
+        const candidate = item.id ?? item.key ?? item.code ?? item.aic;
         return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate : null;
     }
 
     private getRecordVersion(item: unknown): number | undefined {
-        if (!this.requiresVersionedWrite() || !item || typeof item !== 'object') return undefined;
-        const record = item as Record<string, unknown>;
-        return typeof record.version === 'number' ? record.version : undefined;
-    }
-
-    private requiresVersionedWrite(): boolean {
-        return this.tableName === 'patients'
-            || this.tableName === 'ambulatories'
-            || this.tableName === 'entries'
-            || this.tableName === 'checkups'
-            || this.tableName === 'therapies'
-            || this.tableName === 'observations'
-            || this.tableName === 'service_prescriptions'
-            || this.tableName === 'service_prescription_items'
-            || this.tableName === 'prosthetic_prescriptions';
-    }
-
-    private versionedEntityLabel(): string {
-        if (this.tableName === 'patients') return 'patient';
-        if (this.tableName === 'ambulatories') return 'ambulatory';
-        if (this.tableName === 'entries') return 'entry';
-        if (this.tableName === 'checkups') return 'checkup';
-        if (this.tableName === 'therapies') return 'therapy';
-        if (this.tableName === 'observations') return 'observation';
-        if (this.tableName === 'service_prescriptions') return 'service prescription';
-        if (this.tableName === 'service_prescription_items') return 'service prescription item';
-        if (this.tableName === 'prosthetic_prescriptions') return 'prosthetic prescription';
-        return this.tableName;
+        return this.versionedEntity && isRecord(item) && typeof item.version === 'number' ? item.version : undefined;
     }
 
     private async getVersionsByIdForDelete(ids: string[]): Promise<Map<string, number>> {
@@ -795,14 +769,14 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
             const version = this.getRecordVersion(item);
             if (typeof version !== 'number') {
-                throw new Error(`Missing required version for ${this.versionedEntityLabel()} delete`);
+                throw new Error(`Missing required version for ${this.versionedEntity} delete`);
             }
             versionsById.set(id, version);
         }
 
         const missingIds = ids.filter((id) => !versionsById.has(id));
         if (missingIds.length > 0) {
-            throw new Error(`Missing required version for ${missingIds.length} ${this.versionedEntityLabel()} delete(s)`);
+            throw new Error(`Missing required version for ${missingIds.length} ${this.versionedEntity} delete(s)`);
         }
 
         return versionsById;
