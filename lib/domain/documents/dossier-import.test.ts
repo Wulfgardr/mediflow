@@ -1135,3 +1135,19 @@ test('una riga non leggibile impedisce la riconciliazione automatica soltanto ne
         assert.equal(result.get('d#d')?.status, 'already_present');
     }
 });
+
+test('le voci narrative si riconoscono dal collegamento al Diario, le esenzioni dal codice', () => {
+    const kinds: DossierFact['kind'][] = ['anamnesis', 'assessment', 'imaging_report', 'invalidity', 'care_context', 'document_entry'];
+    const facts = kinds.map(kind => fact(kind, { text: 'Testo dimostrativo', date: '2025-01-01' }, kind));
+    facts.push(fact('exemption', { code: 'E01' }, 'exemption'));
+    const documents = ['primo', 'secondo'].map(documentKey => ({ documentKey, documentDate: '2025-01-01', facts }));
+    const results = reconcileDossierFacts(documents, {
+        entries: kinds.map(id => ({ id, dossierFactRef: 'primo#' + id })), exemptions: ['e01'],
+        diagnoses: [], therapies: [], observations: [], servicePrescriptions: [], prostheticPrescriptions: [],
+    });
+    for (const kind of kinds) {
+        assert.equal(results.get('primo#' + kind)?.status, 'already_present', kind);
+        assert.equal(results.get('secondo#' + kind)?.status, 'new', kind);
+    }
+    for (const doc of documents) assert.equal(results.get(doc.documentKey + '#exemption')?.status, 'already_present');
+});
