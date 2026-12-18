@@ -1,3 +1,4 @@
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { entries, patientsToAmbulatories } from './schema';
@@ -14,29 +15,14 @@ type NetworkEntryListFilters = {
 export const NETWORK_ENTRY_READ_CAPABILITY = 'network.replica.readonly-clinical-diary';
 export const NETWORK_GLOBAL_ENTRY_READ_CAPABILITY = 'network.replica.readonly-clinical-diary-global';
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function toEntrySummary(entry: typeof entries.$inferSelect): EntrySummary {
+    const { id, patientId, type, title, content, setting, metadata, attachments, deletionReason, version,
+        recordedBy } = entry;
     return {
-        id: entry.id,
-        patientId: entry.patientId,
-        type: entry.type,
-        title: entry.title,
+        ...apiRecordDates(entry),
+        id, patientId, type, title, content, setting, metadata, attachments, deletionReason, version,
+        recordedBy,
         date: toIsoString(entry.date) ?? new Date(0).toISOString(),
-        content: entry.content,
-        setting: entry.setting ?? null,
-        metadata: entry.metadata ?? null,
-        attachments: entry.attachments ?? null,
-        deletedAt: toIsoString(entry.deletedAt),
-        deletionReason: entry.deletionReason ?? null,
-        version: entry.version,
-        recordedBy: entry.recordedBy ?? null,
-        createdAt: toIsoString(entry.createdAt),
-        updatedAt: toIsoString(entry.updatedAt),
     };
 }
 

@@ -2427,9 +2427,6 @@
     "catch-discards-error": 1,
     "type-assertion": 1
   },
-  "lib/ambulatory-read.ts": {
-    "type-assertion": 1
-  },
   "lib/ambulatory-write.ts": {
     "exact-optional-property-types": 7,
     "type-assertion": 3
@@ -4017,7 +4014,7 @@
   },
   "lib/network-attachment-read.ts": {
     "await-thenable": 1,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/network-attachment-write.test.ts": {
     "catch-discards-error": 1,
@@ -4031,8 +4028,7 @@
     "await-thenable": 3
   },
   "lib/network-checkup-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-clinical-commit-currentness.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -4045,8 +4041,7 @@
     "type-assertion": 5
   },
   "lib/network-entry-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-entry-write.ts": {
     "exact-optional-property-types": 1
@@ -4062,8 +4057,7 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/network-observation-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-observation-write.ts": {
     "type-assertion": 1
@@ -4114,9 +4108,6 @@
   },
   "lib/network-patient-lifecycle.ts": {
     "exact-optional-property-types": 2
-  },
-  "lib/network-patient-read.ts": {
-    "type-assertion": 1
   },
   "lib/network-patient-write.test.ts": {
     "no-unchecked-indexed-access": 25
@@ -4424,7 +4415,7 @@
     "catch-discards-error": 4,
     "empty-catch": 1,
     "exact-optional-property-types": 2,
-    "type-assertion": 5
+    "type-assertion": 4
   },
   "lib/patient-profile-update-dispatch.test.ts": {
     "type-assertion": 5
