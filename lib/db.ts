@@ -1046,42 +1046,6 @@ class MedicalApiClient {
         return command;
     }
 
-    async applyPatientSmartImport(
-        patientId: string,
-        input: {
-            version: number;
-            diagnoses?: Diagnosis[];
-            therapies: Therapy[];
-        },
-    ): Promise<void> {
-        const patientPayload = input.diagnoses === undefined
-            ? undefined
-            : await this.patients.prepareWritePayload({ diagnoses: input.diagnoses }, true);
-        const therapyPayloads = await Promise.all(
-            input.therapies.map((therapy) => this.therapies.prepareWritePayload(therapy)),
-        );
-
-        const response = await fetch(`/api/patients/${encodeURIComponent(patientId)}/smart-import`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                version: input.version,
-                ...(patientPayload?.diagnoses !== undefined ? { diagnoses: patientPayload.diagnoses } : {}),
-                therapies: therapyPayloads,
-            }),
-        });
-        if (!response.ok) {
-            const payload = await response.json().catch(() => null);
-            if (response.status === 409 && isApiVersionConflictPayload(payload)) {
-                throw new ApiConflictError(payload);
-            }
-            throw new Error('Failed to apply Smart Import selection');
-        }
-
-        if (input.diagnoses !== undefined) notifyDbChange('patients');
-        if (input.therapies.length > 0) notifyDbChange('therapies');
-    }
-
     async sealLocalDraft(value: unknown): Promise<string> {
         const signal = this.getSessionReadSignal(); signal.throwIfAborted();
         const key = this.masterKey;

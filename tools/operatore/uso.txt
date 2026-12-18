@@ -12,6 +12,11 @@ Comandi
   recapiti                   JSON su stdin con nome, cognome, cf, nascita, sha256, telefono, indirizzo e caregiver
                              Per compilare i campi vuoti ripeti il JSON con la conferma restituita dall’anteprima.
                              Con --credenziali-stdin usa segreto e paziente, senza pin.
+                             Il testo libero permette solo il riscontro dei tre valori già presenti.
+  riconcilia                 JSON con nome, cognome, cf, nascita, sha256 e diagnosi (elenco di descrizione, codice e titolo WHO).
+                             Confronta la fonte con la scheda. Per completare i codici ICD-11 vuoti ripeti con la conferma.
+                             In alternativa a diagnosi, terapia con farmaco, posologia, fonte, principio e atc.
+                             La terapia richiede un riscontro testuale in anamnesi. Resta da verificare, senza data di inizio.
   dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
         [--senza-creare]     non crea schede nuove
