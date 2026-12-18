@@ -1,3 +1,4 @@
+import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 /** Host admission and the existing patient profile application service. */
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -99,40 +100,21 @@ async function admitProfileRead(input: PatientProfileReadInput, consume: (admitt
     purpose: operation.purpose, scope: { kind: 'ambulatory', ambulatoryId: scopeAmbulatoryId } }, patientId);
 }
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function projectDetail(patient: PatientRecord): PatientProfileView {
+    const {
+        id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, address, phone,
+        caregiver, exemptions, diagnoses, allergies, monitoringProfile, statusReason, archiveReason,
+        archiveNote, notes, aiSummary, aiSummaryContextHash, documentInsights, isAdi, isArchived,
+        deletionReason, version, ambulatoryId,
+    } = patient;
     return {
-        id: patient.id,
-        firstName: patient.firstName,
-        lastName: patient.lastName,
+        id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, address, phone,
+        caregiver, exemptions, diagnoses, allergies, monitoringProfile, statusReason, archiveReason,
+        archiveNote, notes, aiSummary, aiSummaryContextHash, documentInsights, isAdi, isArchived,
+        deletionReason, version, ambulatoryId,
         birthDate: toIsoString(patient.birthDate),
-        taxCode: patient.taxCode,
-        identifierType: patient.identifierType, birthDatePrecision: patient.birthDatePrecision, birthYear: patient.birthYear,
-        address: patient.address ?? null,
-        phone: patient.phone ?? null,
-        caregiver: patient.caregiver ?? null,
-        exemptions: patient.exemptions ?? null,
-        diagnoses: patient.diagnoses ?? null,
-        allergies: patient.allergies ?? null,
-        monitoringProfile: patient.monitoringProfile ?? null,
-        statusReason: patient.statusReason ?? null,
-        archiveReason: patient.archiveReason ?? null,
-        archiveNote: patient.archiveNote ?? null,
-        notes: patient.notes ?? null,
-        aiSummary: patient.aiSummary ?? null,
         aiSummaryGeneratedAt: toIsoString(patient.aiSummaryGeneratedAt),
-        aiSummaryContextHash: patient.aiSummaryContextHash ?? null,
-        documentInsights: patient.documentInsights ?? null,
-        isAdi: patient.isAdi ?? null,
-        isArchived: patient.isArchived ?? null,
-        deletedAt: toIsoString(patient.deletedAt), deletionReason: patient.deletionReason ?? null,
-        version: patient.version,
-        ambulatoryId: patient.ambulatoryId ?? null,
+        deletedAt: toIsoString(patient.deletedAt),
         createdAt: toIsoString(patient.createdAt),
         updatedAt: toIsoString(patient.updatedAt),
     };
