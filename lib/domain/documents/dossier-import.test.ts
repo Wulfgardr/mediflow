@@ -1121,3 +1121,17 @@ test('un codice in comune non nasconde dosi, descrizioni o intervalli diversi', 
     const byAtc = reconcileDossierFacts([{ documentKey: 'a', documentDate: day, facts: [alternate] }], current);
     assert.equal(byAtc.get('a#alt')?.status, 'conflict');
 });
+
+test('una riga non leggibile impedisce la riconciliazione automatica soltanto nella categoria interessata', () => {
+    const day = '2025-04-05';
+    const therapy = { drugName: 'Esempio', dosage: '5 mg', startDate: day, status: 'active' };
+    for (const locked of ['ENC:synthetic:1', 'ENC2:synthetic:2', '[LOCKED DATA]']) {
+        const current = { diagnoses: [{ description: 'Esempio' }], therapies: [{ ...therapy, id: '1', drugName: locked }],
+            observations: [], entries: [], servicePrescriptions: [], prostheticPrescriptions: [], exemptions: [] };
+        const result = reconcileDossierFacts([{ documentKey: 'd', documentDate: day, facts: [
+            fact('therapy', therapy, 't'), fact('diagnosis', { description: 'Esempio' }, 'd'),
+        ] }], current);
+        assert.equal(result.get('d#t')?.status, 'conflict');
+        assert.equal(result.get('d#d')?.status, 'already_present');
+    }
+});
