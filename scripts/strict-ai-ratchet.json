@@ -3416,7 +3416,7 @@
   "lib/domain/documents/dossier-import.ts": {
     "catch-discards-error": 2,
     "no-unchecked-indexed-access": 36,
-    "switch-default-over-union": 3,
+    "switch-default-over-union": 1,
     "type-assertion": 3
   },
   "lib/domain/documents/dossier-origin-host.ts": {
