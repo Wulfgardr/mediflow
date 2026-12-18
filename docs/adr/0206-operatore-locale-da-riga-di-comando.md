@@ -50,3 +50,11 @@ Con l’operatore configurato, `mediflow-operatore anagrafica` riceve dallo stan
 Con `--credenziali-stdin` sono ammessi solo `paziente` e `segreto` (passphrase o PIN di accesso). Come nella compilazione manuale, la singola scheda non richiede il PIN di conferma dei lotti. Il comando rifiuta il campo `pin` prima dell’accesso.
 
 Usare dati già verificati sulla fonte. Il controllo del codice fiscale, delle lettere di nome e cognome e della data non dimostra l’identità né distingue il secolo. Se il nome ufficiale ha una codifica particolare, verificare nel Web. Il comando restituisce solo l’esito. Per «da verificare» controllare la scheda nel Web. Per «incerta» ripetere prima la verifica senza `--crea`. Il comando restituisce «creata» solo dopo aver riletto la stessa scheda.
+
+## Completare i recapiti di una scheda esistente
+
+Il comando `recapiti` legge da stdin nome, cognome, cf e nascita come `anagrafica`. Richiede anche `sha256` dell’originale, `telefono` (da 5 a 15 cifre, con eventuale + iniziale), `indirizzo` e `caregiver`. Con `--credenziali-stdin` racchiudere i dati in `paziente` e aggiungere solo `segreto`.
+
+Il Dossier deve contenere un unico passaggio accettato e scritto nel Diario per quei recapiti. Il testo verificato deve riportare per intero `Telefono personale: … | Residenza: … | Caregiver: …` in questo ordine. Il comando controlla i byte dell’originale, il codice fiscale della persona e il collegamento alla voce del Diario. Per formati diversi, verificare i dati sulla fonte e compilare i campi manualmente.
+
+L’anteprima elenca i campi vuoti. Ripetere la richiesta aggiungendo `conferma` con il valore restituito. La conferma vale per quella sede, versione della scheda, fonte e modifica. Un campo già uguale resta intatto. Un valore diverso blocca tutti i campi. Dopo l’unico aggiornamento il comando rilegge scheda e fonte. Se restituisce «incerto», controllare la scheda prima di riprovare.

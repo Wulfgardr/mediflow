@@ -16,11 +16,24 @@ const fonte = z.strictObject({
     data, consultazione: data, lettura: z.enum(['estratto', 'scheda', 'testo integrale']),
 }).refine(f => f.data <= f.consultazione);
 
-const schema = z.strictObject({
+export const identita = z.strictObject({
     nome, cognome: nome, cf: z.string().trim().refine(isValidItalianTaxCode).toUpperCase(),
-    nascita: data, fonti: z.array(fonte).min(1).max(8),
+    nascita: data,
 }).refine(p => birthDateMatchesTaxCode(p.cf, p.nascita)
     && p.cf.startsWith(tripla(p.cognome, false) + tripla(p.nome, true)));
+
+const schema = identita.safeExtend({ fonti: z.array(fonte).min(1).max(8) });
+
+export function trovaPersona(elenco: Patient[], p: z.output<typeof identita>) {
+    const stessaPersona = (r: Patient) => r.firstName.toUpperCase() === p.nome.toUpperCase()
+        && r.lastName.toUpperCase() === p.cognome.toUpperCase() && r.birthDate?.toISOString().slice(0, 10) === p.nascita;
+    const candidati = elenco.filter(r => r.taxCode?.trim().toUpperCase() === p.cf || stessaPersona(r));
+    const [r] = candidati;
+    if (!r) return null;
+    if (candidati.length !== 1 || r.isArchived || r.deletedAt || r.taxCode !== p.cf
+        || (r.identifierType ?? 'cf') !== 'cf' || !stessaPersona(r)) return false;
+    return r;
+}
 
 export function leggiAnagrafica(input: unknown, conCredenziali: boolean) {
     const risultato = conCredenziali ? z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema }).safeParse(input)
@@ -29,29 +42,25 @@ export function leggiAnagrafica(input: unknown, conCredenziali: boolean) {
     return risultato.data;
 }
 
+export async function contesto(signal: AbortSignal) {
+    const risposta = await fetch('/api/patients/create-context', { signal, cache: 'no-store' });
+    if (!risposta.ok) throw new Error('Sede non disponibile.');
+    return z.object({ version: z.literal(1), ambulatoryId: z.string().min(1), nonce: z.string(), expiresAt: z.int() }).parse(await risposta.json());
+}
+
 export async function anagrafica(p: z.output<typeof schema>, crea: boolean, fissaSede: (id: string) => void) {
     const { db } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
-    const contesto = async () => {
-        const risposta = await fetch('/api/patients/create-context', { signal, cache: 'no-store' });
-        if (!risposta.ok) throw new Error('Sede non disponibile.');
-        return z.object({ version: z.literal(1), ambulatoryId: z.string().min(1), nonce: z.string(), expiresAt: z.int() }).parse(await risposta.json());
-    };
-    const sede = await contesto();
+    const sede = await contesto(signal);
     fissaSede(sede.ambulatoryId);
     const note = ['Fonti dell’anagrafica · documenti non allegati in questo inserimento', ...p.fonti.map(f =>
         `${f.portale} · ${f.riferimento} del ${f.data} (${f.lettura}, consultazione del ${f.consultazione})`)].join('\n');
     const leggi = async (verifica = false) => {
         const elenco = await db.patients.toArray({ signal, rejectAuthUnavailable: true });
-        if ((await contesto()).ambulatoryId !== sede.ambulatoryId) return false;
+        if ((await contesto(signal)).ambulatoryId !== sede.ambulatoryId) return false;
         signal.throwIfAborted();
-        const stessaPersona = (r: Patient) => r.firstName.toUpperCase() === p.nome.toUpperCase()
-            && r.lastName.toUpperCase() === p.cognome.toUpperCase() && r.birthDate?.toISOString().slice(0, 10) === p.nascita;
-        const candidati = elenco.filter(r => r.taxCode?.trim().toUpperCase() === p.cf || stessaPersona(r));
-        const [r] = candidati;
-        if (!r) return null;
-        if (candidati.length !== 1 || r.isArchived || r.deletedAt || r.taxCode !== p.cf
-            || (r.identifierType ?? 'cf') !== 'cf' || !stessaPersona(r)) return false;
+        const r = trovaPersona(elenco, p);
+        if (!r) return r;
         return verifica && r.notes !== note ? false : r.id;
     };
     const trovato = await leggi();
