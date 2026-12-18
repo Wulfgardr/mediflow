@@ -36,7 +36,7 @@ function stripPatientIdentityTail(value: string): string {
         .trim();
 }
 
-function extractPatientName(text: string): { firstName?: string; lastName?: string } {
+function extractPatientName(text: string, cleanText: string): { firstName?: string; lastName?: string } {
     const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 
     let firstName: string | undefined;
@@ -44,35 +44,22 @@ function extractPatientName(text: string): { firstName?: string; lastName?: stri
 
     for (const line of lines) {
         const nameMatch = line.match(/^nome(?!\s*(?:e|\/|-)?\s*cognome)\s*[:.]?\s*(.+)$/i);
-        if (!firstName && nameMatch) {
-            firstName = sanitizePersonValue(stripPatientIdentityTail(nameMatch[1]));
-            continue;
-        }
+        if (!firstName && nameMatch) firstName = sanitizePersonValue(stripPatientIdentityTail(nameMatch[1]));
 
         const surnameMatch = line.match(/^cognome(?!\s*(?:e|\/|-)?\s*nome)\s*[:.]?\s*(.+)$/i);
-        if (!lastName && surnameMatch) {
-            lastName = sanitizePersonValue(stripPatientIdentityTail(surnameMatch[1]));
-            continue;
-        }
+        if (!lastName && surnameMatch) lastName = sanitizePersonValue(stripPatientIdentityTail(surnameMatch[1]));
 
         const fullNameMatch = line.match(/^(cognome\s*(?:e|\/|-)?\s*nome|nome\s*(?:e|\/|-)?\s*cognome|sig(?:\.|\.ra)?|signor(?:a)?)\s*[:.]?\s*(.+)$/i);
-        if (fullNameMatch) {
-            const label = fullNameMatch[1].toLowerCase();
-            const candidate = sanitizePersonValue(stripPatientIdentityTail(fullNameMatch[2]));
-            if (!candidate) continue;
-            const parts = candidate.split(/\s+/).filter(Boolean);
-            if (parts.length >= 2) {
-                const surnameFirst = /^cognome\b/i.test(label);
-                const given = surnameFirst ? parts.slice(-1).join(' ') : parts.slice(0, -1).join(' ');
-                const family = surnameFirst ? parts.slice(0, -1).join(' ') : parts.slice(-1).join(' ');
-                firstName ||= sanitizePersonValue(given);
-                lastName ||= sanitizePersonValue(family);
-            }
-        }
+        if (!fullNameMatch) continue;
+        const parts = sanitizePersonValue(stripPatientIdentityTail(fullNameMatch[2]))?.split(' ');
+        if (!parts || parts.length < 2) continue;
+        const surnameFirst = /^cognome\b/i.test(fullNameMatch[1]);
+        const last = parts.pop(), rest = parts.join(' ');
+        firstName ||= sanitizePersonValue(surnameFirst ? last : rest);
+        lastName ||= sanitizePersonValue(surnameFirst ? rest : last);
     }
 
     if (!firstName || !lastName) {
-        const cleanText = text.replace(/\s+/g, ' ');
         const fallbackName = cleanText.match(/(?:^|\b)nome\s*[:.]?\s*([A-Za-zÀ-ÖØ-öø-ÿ' -]{2,60}?)(?=\s+(?:cognome|codice|cf|nato|nata|data|indirizzo|telefono|medico|$))/i);
         const fallbackSurname = cleanText.match(/(?:^|\b)cognome\s*[:.]?\s*([A-Za-zÀ-ÖØ-öø-ÿ' -]{2,60}?)(?=\s+(?:nome|codice|cf|nato|nata|data|indirizzo|telefono|medico|$))/i);
         firstName ||= sanitizePersonValue(fallbackName?.[1]);
@@ -82,8 +69,7 @@ function extractPatientName(text: string): { firstName?: string; lastName?: stri
     return { firstName, lastName };
 }
 
-function extractPatientAddress(text: string): string | undefined {
-    const cleanText = text.replace(/\s+/g, ' ');
+function extractPatientAddress(cleanText: string): string | undefined {
     const match = cleanText.match(/\bindirizzo\s*[:.]?\s*(.{4,140}?)(?=\s+(?:ausl|asl|medico curante|diagnosi|farmaco|posologia|codice fiscale|cf|telefono|data\b|$))/i);
     if (!match?.[1]) return undefined;
 
@@ -132,13 +118,10 @@ export function parsePatientData(text: string): ExtractedPatientData {
     // worse than leaving birthDate empty.
     const dateKeywords = /\b(?:nato|nata|nascita)\b(?:\s+a\s+(?:(?!\bil\b)[A-Za-zÀ-ÖØ-öø-ÿ'\u2019 -]){2,80}?\s+il|\s+il)?\s*[:\.]?\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{4})/i;
     const dateMatch = cleanText.match(dateKeywords);
-    if (dateMatch) {
-        const [, dateStr] = dateMatch;
-        data.birthDate = parseItalianBirthDate(dateStr);
-    }
+    if (dateMatch) data.birthDate = parseItalianBirthDate(dateMatch[1]);
 
-    Object.assign(data, extractPatientName(text));
-    data.address = extractPatientAddress(text);
+    Object.assign(data, extractPatientName(text, cleanText));
+    data.address = extractPatientAddress(cleanText);
     const start = cleanText.search(/diagnosi|motivo|anamnesi|storia|problema|conclusioni|valutazione|quesito/i);
     if (start < 0) return data;
     const snippet = cleanText.slice(start, start + 400).replace(/^[^:]{0,19}:/, '');

@@ -15,7 +15,7 @@ const farmaco = fonte.safeExtend({ terapia: z.strictObject({
     farmaco: testo.regex(/^[\p{L}\p{N} '/+.-]+$/u), posologia: testo.regex(/^(?:[^.]|\.(?=\d))+$/u), fonte: testo,
     principio: testo.regex(/^[\p{L}\p{N} '+/-]+$/u), atc: z.string().regex(/^[A-Z]\d{2}[A-Z]{2}\d{2}$/u),
 }) });
-const clinica = z.union([codici, farmaco]);
+const clinica = z.union([codici, farmaco, identita.safeExtend({ sha256: impronta, riepilogo: z.literal(true), conferma: z.never().optional() })]);
 type Richiesta = z.output<typeof contatti | typeof clinica>;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -56,6 +56,19 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     const prova = [doc.attachment.id, doc.attachment.currentness, p.sha256];
     let entry: { id: string; version: number } | undefined;
     const fatti = doc.record.facts.filter(f => f.decision === 'accepted');
+    if ('riepilogo' in p) {
+        const { current, assessments, invalidDocuments } = vista;
+        const fonte = Object.fromEntries([...Map.groupBy(fatti, f => f.kind)].map(([kind, gruppo]) => {
+            const stati = Map.groupBy(gruppo, f => assessments.get(dossierFactRef(doc.attachment.id, f.factId))?.status ?? 'unknown');
+            return [kind, Object.fromEntries([...stati].map(([stato, elenco]) => [stato, elenco.length]))];
+        }));
+        const scheda = Object.fromEntries(Object.entries(current).map(([k, lista]) => [k, lista.length]));
+        const senzaCodice = { diagnosi: current.diagnoses.filter(d => !d.code || !d.system).length,
+            terapie: current.therapies.filter(t => !t.atc).length, parametri: current.observations.filter(o => !o.code).length,
+            ausili: current.prostheticPrescriptions.filter(a => !a.isoCode).length };
+        return { riepilogo: { fonte, scheda, senzaCodice, documentiIlleggibili: invalidDocuments, daRivedere: doc.coverage.gaps,
+            terapieDaVerificare: current.therapies.filter(t => t.status === 'unverified').length } };
+    }
     const testo = doc.text;
     const verifica = (candidati: typeof fatti) => {
         const [f] = candidati;
@@ -80,7 +93,9 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     let terapia: Omit<Therapy, 'createdAt'> | undefined;
     if ('terapia' in p) {
         const { db } = await import('@/lib/db');
-        const { sameDrug, identityName } = await import('@/lib/domain/documents/dossier-clinical-equality');
+        const { sameDrug, identityName, sameClinicalText } = await import('@/lib/domain/documents/dossier-clinical-equality');
+        const { isLockedDataPlaceholder } = await import('@/lib/locked-field-guard');
+        if (vista.current.therapies.some(t => Object.values(t).some(isLockedDataPlaceholder))) return null;
         const { farmaco: drugName, posologia: dosage, fonte, principio: activePrinciple, atc } = p.terapia;
         const frase = `Assunzione da verificare. ${drugName}, ${dosage}. ${fonte} ${activePrinciple} (ATC ${atc}).`;
         const esito = verifica(fatti.filter(f => f.kind === 'anamnesis' && f.values.text === frase));
@@ -88,7 +103,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
         const id = hash([r.id, identityName(activePrinciple)]);
         const attesa = { id, patientId: r.id, drugName, activePrinciple, atc, dosage, status: 'unverified' as const,
             startDate: null, motivation: `${esito.f.values.date} · ${fonte}` };
-        const [presente, altra] = vista.current.therapies.filter(t => sameDrug(t, attesa) || t.atc === atc);
+        const [presente, altra] = vista.current.therapies.filter(t => sameDrug(t, attesa) || sameClinicalText(t.atc, atc));
         if (presente) {
             const letta = (await db.therapies.query({ patientId: r.id }).toArray({ signal, rejectAuthUnavailable: true })).find(t => t.id === presente.id);
             if (altra || !letta || letta.sourceEntryId !== esito.diario.id || letta.deletedAt || letta.endDate || letta.reportedOn || letta.reportSource
@@ -160,6 +175,7 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
     if (!previsto || (await contesto(signal)).ambulatoryId !== sede) return blocco;
     const riletta = await leggi();
     if (!riletta || riletta.id !== r.id || riletta.version !== r.version) return blocco;
+    if (previsto.riepilogo) return { esito: 'riepilogo', ...previsto.riepilogo };
     const { patch, campi, prova, riscontro, terapia } = previsto;
     if (!campi.length) return { esito: 'invariato', riscontro };
     const reconciliation = { ambulatoryId: sede, patientVersion: r.version, ...previsto.snapshot };
@@ -171,7 +187,7 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
     try {
         if (terapia) {
             const nuova = { ...terapia, createdAt: new Date(), reconciliation };
-            await db.therapies.add(nuova);
+            await db.therapies.add(nuova, { signal });
         } else {
             const aggiornamento = { ...patch, version: r.version, updatedAt: new Date(), reconciliation };
             await db.patients.update(r.id, aggiornamento, { signal });
@@ -181,7 +197,7 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
             || !Object.entries(patch).every(([key, val]) => isDeepStrictEqual(Reflect.get(dopo, key), val))
         ) return incerto;
         const rilettura = await piano(p, dopo, signal);
-        if (!rilettura || rilettura.campi.length || !isDeepStrictEqual(rilettura.prova, prova) || (await contesto(signal)).ambulatoryId !== sede) return incerto;
+        if (!rilettura || rilettura.riepilogo || rilettura.campi.length || !isDeepStrictEqual(rilettura.prova, prova) || (await contesto(signal)).ambulatoryId !== sede) return incerto;
         return { esito: 'verificato', compilati: campi.length };
     } catch (errore) { return errore instanceof ApiConflictError || errore instanceof ApiWriteRejectedError ? blocco : incerto; }
 }

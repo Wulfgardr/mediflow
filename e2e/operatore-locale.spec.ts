@@ -412,6 +412,12 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
         expect.soft(await chiama('recapiti', a.prosa)).toMatchObject({ esito: 'invariato', riscontro: 'testo libero' });
         const { diagnosi: elenco, ...base } = a.richiesta;
         const farmaco = { ...base, terapia };
+        const lettura = { ...base, riepilogo: true };
+        const riepilogo = (atteso: object) => chiama('riconcilia', { ...atteso, riepilogo: true });
+        expect.soft(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 0 }, senzaCodice: { diagnosi: 1 }, terapieDaVerificare: 0 });
+        expect(await riepilogo({ ...base, sha256: b.prosa.sha256 })).toEqual({ esito: 'da verificare' });
+        expect(await chiama('riconcilia', { ...lettura, conferma: 'a'.repeat(64) })).toEqual({});
         const attesa = await chiama('riconcilia', farmaco);
         expect.soft(attesa).toMatchObject({ esito: 'anteprima', campi: ['terapia da verificare'] });
         const proposta = await chiama('riconcilia', { ...base, diagnosi: elenco });
@@ -439,6 +445,10 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
         expect(await chiama('riconcilia', { ...farmaco, conferma: nuovo.conferma })).toEqual({ esito: 'invariato' });
         expect(await trattamenti(prima.id)).toMatchObject([{ patientId: prima.id, status: 'unverified', startDate: null, endDate: null }]);
         expect(await trattamenti(iniziale.id)).toHaveLength(0);
+        expect(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 1 }, senzaCodice: { diagnosi: 0, terapie: 0 }, terapieDaVerificare: 1 });
+        expect((await a.riga()).version).toBe(Number(prima.version) + 1);
+        expect(await trattamenti(prima.id)).toHaveLength(1);
         const altra = await chiama('riconcilia', b.richiesta);
         expect(altra.conferma).not.toBe(proposta.conferma);
         expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');

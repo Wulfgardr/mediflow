@@ -298,7 +298,7 @@ type ApiDeleteOptions = {
     deletionReason?: string;
     deleteContext?: TherapyDeleteClientContext;
 };
-type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView };
+type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView; signal?: AbortSignal };
 export type PatientAddOptions = ApiAddOptions & { createContext?: PatientCreateClientContext };
 
 const rowDateFields = [
@@ -452,8 +452,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const fenced = options != null && 'createContext' in options;
         const context = fenced ? (options as PatientAddOptions).createContext : undefined;
         const key = fenced ? this.getMasterKey() : null;
+        const signal = context?.signal ?? options?.signal;
         const assertCurrent = () => {
-            if (!fenced) return;
+            if (!fenced) { signal?.throwIfAborted(); return; }
             if (this.tableName !== 'patients' || !context || !/^[a-f0-9]{64}$/u.test(context.nonce)
                 || typeof context.ambulatoryId !== 'string' || !context.ambulatoryId || context.ambulatoryId.length > 128
                 || /[\u0000-\u0020\u007f]/u.test(context.ambulatoryId)
@@ -480,7 +481,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 'X-MediFlow-Patient-Create-Context': context.nonce,
                 'X-MediFlow-Patient-Create-Target': context.ambulatoryId,
             } : {}) },
-            ...(context ? { signal: context.signal } : {}),
+            ...(signal ? { signal } : {}),
             body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected() } : encryptedItem)
         });
         const res = await (collection ? retireOnFailure(request, collection) : request);

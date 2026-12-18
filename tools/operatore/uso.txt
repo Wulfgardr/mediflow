@@ -17,6 +17,7 @@ Comandi
                              Confronta la fonte con la scheda. Per completare i codici ICD-11 vuoti ripeti con la conferma.
                              In alternativa a diagnosi, terapia con farmaco, posologia, fonte, principio e atc.
                              La terapia richiede un riscontro testuale in anamnesi. Resta da verificare, senza data di inizio.
+                             Con riepilogo: true al posto di diagnosi o terapia legge i conteggi per fonte e scheda.
   dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
         [--senza-creare]     non crea schede nuove

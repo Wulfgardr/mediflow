@@ -1136,7 +1136,7 @@ function keys(kind: DossierFactKind, v: Values, chart: boolean) {
             add(identityName(v.drugName), start);
             add(identityName(v.activePrinciple), start);
             if (v.aic) add('aic:' + v.aic.trim(), start);
-            if (v.atc) add('atc:' + v.atc.trim(), start);
+            if (v.atc) add('atc:' + v.atc.trim().toUpperCase(), start);
             break;
         }
         case 'observation': {
@@ -1172,7 +1172,7 @@ function differences(a: Values, { kind, values: b }: DossierFact, chart: boolean
             check('posologia', sameDosage(a.dosage, b.dosage)); check('stato', sameOptional(a.status, b.status));
             check('inizio', sameDay(a.startDate, b.startDate)); check('fine', sameDay(a.endDate, b.endDate));
             if (a.activePrinciple && b.activePrinciple) check('principio attivo', identityName(a.activePrinciple) === identityName(b.activePrinciple));
-            check('AIC', sameOptional(a.aic, b.aic)); check('ATC', sameOptional(a.atc, b.atc));
+            check('AIC', sameOptional(a.aic, b.aic)); check('ATC', sameClinicalText(a.atc, b.atc));
             break;
         case 'observation':
             check('codice', sameClinicalText(a.code, b.code));
