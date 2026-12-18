@@ -42,7 +42,7 @@ export function riscontroTesto(frase: string, { indirizzo, telefono, caregiver }
 async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     const { createDossierPorts } = await import('@/lib/document-dossier-ports');
     const { loadPatientDossier } = await import('@/lib/document-dossier-session');
-    const { latestAppliedOutcome, dossierFactFingerprint, dossierFactRef } = await import('@/lib/domain/documents/dossier-import');
+    const { latestAppliedOutcome, dossierFactFingerprint, dossierFactRef, unreadableClinicalRow } = await import('@/lib/domain/documents/dossier-import');
     const ports = createDossierPorts();
     const vista = await loadPatientDossier(ports, r.id, signal);
     const documenti = vista?.documents.filter(d => d.record.source.sha256 === p.sha256);
@@ -94,8 +94,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     if ('terapia' in p) {
         const { db } = await import('@/lib/db');
         const { sameDrug, identityName, sameClinicalText } = await import('@/lib/domain/documents/dossier-clinical-equality');
-        const { isLockedDataPlaceholder } = await import('@/lib/locked-field-guard');
-        if (vista.current.therapies.some(t => Object.values(t).some(isLockedDataPlaceholder))) return null;
+        if (vista.current.therapies.some(unreadableClinicalRow)) return null;
         const { farmaco: drugName, posologia: dosage, fonte, principio: activePrinciple, atc } = p.terapia;
         const frase = `Assunzione da verificare. ${drugName}, ${dosage}. ${fonte} ${activePrinciple} (ATC ${atc}).`;
         const esito = verifica(fatti.filter(f => f.kind === 'anamnesis' && f.values.text === frase));
@@ -115,7 +114,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     } else if ('diagnosi' in p) {
         const { checkWhoCode } = await import('@/lib/icd-code-check-client');
         const { sameDay, sameClinicalText } = await import('@/lib/domain/documents/dossier-clinical-equality');
-        if (!Array.isArray(r.diagnoses)) return null;
+        if (!Array.isArray(r.diagnoses) || r.diagnoses.some(unreadableClinicalRow)) return null;
         const lista = [...r.diagnoses];
         const usati = new Set<string>();
         for (const { descrizione, codice, titolo } of p.diagnosi) {

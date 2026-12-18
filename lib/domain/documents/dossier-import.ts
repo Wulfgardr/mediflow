@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { isEncryptedFieldValue, isLockedDataPlaceholder } from '../../locked-field-guard';
 import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
 import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
@@ -1207,9 +1208,13 @@ function insert(index: Index, labels: Set<string>, row: Indexed) {
     }
 }
 
+export const unreadableClinicalRow = (row: object) => Object.values(row).some(v => isLockedDataPlaceholder(v) || isEncryptedFieldValue(v));
+
 function chartIndex(current: DossierCurrentRecords) {
+    const unreadable = new Set<DossierFactKind>();
     const index: Index = new Map();
     const rows = (kind: DossierFactKind, list: readonly Values[]) => {
+        if (list.some(unreadableClinicalRow)) unreadable.add(kind);
         for (const values of list) insert(index, keys(kind, values, true), { ref: '', values });
     };
     rows('diagnosis', current.diagnoses);
@@ -1220,7 +1225,7 @@ function chartIndex(current: DossierCurrentRecords) {
     rows('prosthetic', current.prostheticPrescriptions);
     rows('reported_scale', current.entries);
     const refs = new Set(current.entries.map(e => e.dossierFactRef).filter(Boolean));
-    return { index, refs };
+    return { index, refs, unreadable };
 }
 
 function compare(fact: DossierFact, ref: string, index: Index, chart: boolean): DossierFactAssessment | null {
@@ -1241,6 +1246,7 @@ function compare(fact: DossierFact, ref: string, index: Index, chart: boolean): 
 }
 
 function inChart(fact: DossierFact, ref: string, chart: ReturnType<typeof chartIndex>): DossierFactAssessment | null {
+    if (chart.unreadable.has(fact.kind)) return { status: 'conflict', detail: 'Una voce di questa categoria in scheda è illeggibile. Verificala prima di proseguire.', relatedFactRefs: [] };
     return compare(fact, ref, chart.index, true) ?? (chart.refs.has(ref) ? { status: 'already_present', detail: 'Voce già nel diario.', relatedFactRefs: [] } : null);
 }
 
