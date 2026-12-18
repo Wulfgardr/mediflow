@@ -74,14 +74,15 @@ for (const arch of ['x64', 'arm64']) test(`real verification CLI selects the ${a
         assert.equal(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'), manifest);
         return result;
     };
-    for (const [i, version] of ['14.51', '14.52'].entries()) {
+    for (const [i, version] of ['19.51.36260.0', '19.52.37029.0', '19.52.37032.0'].entries()) {
         await t.test(`${version} accepts its complete rebuild`, () => {
+            assert.equal(records[i].toolchain.compiler, version);
             const result = run(records[i].toolchain, payloads[i]);
             assert.equal(result.status, 0, result.stderr);
             assert.match(result.stdout, i === deliveredIndex ? /byte for byte/u : /SHA-256 for measured toolchain/u);
         });
         await t.test(`${version} rejects the other compiler's complete rebuild`, () => {
-            const result = run(records[i].toolchain, payloads[1 - i]);
+            const result = run(records[i].toolchain, payloads[(i + 1) % payloads.length]);
             assert.notEqual(result.status, 0);
             assert.match(result.stderr, /differs from source rebuild/u);
         });

@@ -28,5 +28,20 @@
       "job": "https://github.com/Wulfgardr/mediflow/actions/runs/44377677866/job/135061089954",
       "image": "20261116.315.1"
     }
+  },
+  {
+    "toolchain": {
+      "architecture": "x64",
+      "compiler": "19.52.37032.0",
+      "linker": "14.52.37032.0",
+      "msvc": "14.52.37025",
+      "windowsSdk": "10.0.26100.0"
+    },
+    "sha256": "db853b1d9f6145ae402c6febadb141df4bdb08be70c3fc9b5ff819b099926c96",
+    "provenance": {
+      "run": "https://github.com/Wulfgardr/mediflow/actions/runs/50342002605",
+      "job": "https://github.com/Wulfgardr/mediflow/actions/runs/50342002605/job/155296745300",
+      "image": "20261213.340.1"
+    }
   }
 ]
