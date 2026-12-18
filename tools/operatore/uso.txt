@@ -9,6 +9,9 @@ Comandi
   anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD, fonti). --crea inserisce se assente
         --credenziali-stdin  solo {"segreto":"…","paziente":{…}}. Il campo pin viene rifiutato
         fonti              elenco con portale (FSE o SGDT), riferimento, data, consultazione e lettura (estratto, scheda o testo integrale)
+  recapiti                   JSON su stdin con nome, cognome, cf, nascita, sha256, telefono, indirizzo e caregiver
+                             Per compilare i campi vuoti ripeti il JSON con la conferma restituita dall’anteprima.
+                             Con --credenziali-stdin usa segreto e paziente, senza pin.
   dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
         [--senza-creare]     non crea schede nuove

@@ -285,3 +285,67 @@ for (const caso of ['sede', 'nota', 'pin']) test(`anagrafica rifiuta la conferma
         rmSync(stato, { recursive: true, force: true });
     }
 });
+
+test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vuoti', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-recapiti-'));
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const segreto = onboardingPassphrase(PIN);
+        const identita = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const cartella = path.join(stato, 'docs');
+        mkdirSync(cartella);
+        const telefono = '0001234567', indirizzo = 'Via Esempio 4', caregiver = 'Persona Sintetica 0005551212';
+        const text = `Telefono personale: ${telefono} | Residenza: ${indirizzo} | Caregiver: ${caregiver}`;
+        const pdf = await textPdf(['Visita sintetica', 'Paziente: Inventata Prima', 'Nato il ' + person.birth,
+            'Codice fiscale paziente: ' + person.code, 'Data referto: 01/02/2025', text]);
+        writeFileSync(path.join(cartella, 'visita.pdf'), pdf);
+        const sha256 = createHash('sha256').update(pdf).digest('hex');
+        const estrazione = path.join(stato, 'fonte.json');
+        writeFileSync(estrazione, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources: [{
+            sha256, fileName: 'visita.pdf', documentDate: '2025-02-01', documentType: 'altro',
+            patient: { taxCode: person.code, firstName: identita.nome, lastName: identita.cognome, birthDate: person.iso },
+            coverage: { pages: 1, complete: true, unreadablePages: [] },
+            facts: [{ kind: 'care_context', values: { text }, quote: text }],
+        }] }));
+        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
+        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1, vociDaDecidere: 0 });
+        const input = { ...identita, sha256, telefono, indirizzo, caregiver };
+        const run = async (extra: object = {}) => {
+            const result = await operatore(isolatedRuntime.url, stato, ['recapiti'], { segreto, paziente: { ...input, ...extra } });
+            for (const value of [person.code, telefono, indirizzo, caregiver, sha256]) expect(result.stdout + result.stderr).not.toContain(value);
+            return result;
+        };
+        const patient = async () => (await rows(page, 'patients')).find(row => row.taxCode === person.code)!;
+        const before = await patient();
+        const preview = await run();
+        expect(preview.code, preview.stderr + preview.stdout).toBe(0);
+        expect(JSON.parse(preview.stdout)).toMatchObject({ esito: 'anteprima', campi: ['telefono', 'indirizzo', 'caregiver'] });
+        const { conferma } = JSON.parse(preview.stdout);
+        expect(conferma).toMatch(/^[a-f0-9]{64}$/);
+        for (const change of [{ telefono: '0005551212' }, { sha256: '0'.repeat(64) }, { nome: 'Primia' }, { conferma: 'a'.repeat(64) }]) {
+            expect((await run(change)).code).toBe(4);
+        }
+        expect((await run({ conferma, telefono: '0005551212' })).code).toBe(4);
+        expect((await patient()).version).toBe(before.version);
+        const audit = () => {
+            const db = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true });
+            try {
+                return db.prepare("SELECT event_id FROM audit_events WHERE event_type = 'patient.updated' AND subject_ref = ? AND outcome = 'success' AND request_id LIKE 'mfop-%'").all(String(before.id)).length;
+            } finally { db.close(); }
+        };
+        const iniziale = audit();
+        const saved = await run({ conferma });
+        expect(JSON.parse(saved.stdout), saved.stderr).toMatchObject({ esito: 'verificato', compilati: 3 });
+        expect(JSON.parse((await run({ conferma })).stdout)).toMatchObject({ esito: 'invariato' });
+        expect(audit()).toBe(iniziale + 1);
+        const after = await patient();
+        expect(after.version).toBe(Number(before.version) + 1);
+        for (const value of [telefono, indirizzo, caregiver]) expect(JSON.stringify(after)).not.toContain(value);
+        await openUnlockedDocument(page, `/patients/${before.id}/edit`, PIN);
+        for (const [field, value] of Object.entries({ phone: telefono, address: indirizzo, caregiver })) {
+            await expect(page.locator('#patient-' + field)).toHaveValue(value);
+        }
+    } finally { rmSync(stato, { recursive: true, force: true }); }
+});
