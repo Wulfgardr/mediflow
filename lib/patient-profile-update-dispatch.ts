@@ -29,14 +29,12 @@ class ProfileUpdateExecution {
     readonly #audit: RequiredAuditContext;
     readonly #authorizeCommit: NetworkPatientCommitGuard | undefined;
     readonly #requiresNotesReview: boolean;
-    readonly #reconciliation: unknown;
     #result: Promise<PatientProfileUpdateOutcome> | undefined;
 
     constructor(input: HostUpdateInput, requiresNotesReview = false) {
         this.#audit = { ...input.audit, flags: [...input.audit.flags] };
         this.#authorizeCommit = input.authorizeCommit;
         this.#requiresNotesReview = requiresNotesReview;
-        this.#reconciliation = input.reconciliation;
         this.command = createPatientProfileUpdateCommand(input);
         Object.freeze(this);
     }
@@ -52,7 +50,7 @@ class ProfileUpdateExecution {
             purpose: this.command.purpose, executionId: this.command.executionId,
             correlationId: this.command.correlationId, idempotencyKey: this.command.idempotencyKey };
         try {
-            const result = executeLegacyPatientProfileUpdate(this.command, this.#audit, this.#authorizeCommit, notesPermit, this.#reconciliation);
+            const result = executeLegacyPatientProfileUpdate(this.command, this.#audit, this.#authorizeCommit, notesPermit);
             resolve(Object.freeze(result.status === 200 ? { ...identity, kind: 'applied', result } : { ...identity, kind: 'refused', result }));
         } catch (error) { resolve(Object.freeze({ ...identity, kind: 'uncertain', error })); }
         return pending;
@@ -76,14 +74,15 @@ export function createPatientProfileUpdateCommand(input: HostUpdateInput): Patie
                 commitGuard: input.authorizeCommit ? 'paired-transaction' : 'archive-audit' }),
             scope: Object.freeze(input.scopeAmbulatoryId === undefined ? { kind: 'local' } : { kind: 'ambulatory', ambulatoryId: input.scopeAmbulatoryId }),
             confirmation: 'legacy-not-attested',
-            target: Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion }),
+            target: Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion,
+                ...(input.reconciliation === undefined ? {} : { reconciliation: JSON.stringify(input.reconciliation) }) }),
             payload: Object.freeze(payload), normalizedAt: input.values.updatedAt!.toISOString(),
             setPrimaryAmbulatory: input.setPrimaryAmbulatory,
     });
 }
 
 function executeLegacyPatientProfileUpdate(command: PatientProfileUpdateEnvelope, audit: RequiredAuditContext,
-    authorizeCommit: NetworkPatientCommitGuard | undefined, notesPermit: ProfileNotesCommitPermit | undefined, reconciliation: unknown): PatientUpdateOperationResult {
+    authorizeCommit: NetworkPatientCommitGuard | undefined, notesPermit: ProfileNotesCommitPermit | undefined): PatientUpdateOperationResult {
     const values = { ...command.payload,
         birthDate: command.payload.birthDate === undefined ? undefined : command.payload.birthDate === null ? null : new Date(command.payload.birthDate),
         aiSummaryGeneratedAt: command.payload.aiSummaryGeneratedAt === undefined ? undefined : command.payload.aiSummaryGeneratedAt === null ? null : new Date(command.payload.aiSummaryGeneratedAt),
@@ -93,7 +92,8 @@ function executeLegacyPatientProfileUpdate(command: PatientProfileUpdateEnvelope
         patientId: command.target.patientId, expectedVersion: command.target.expectedVersion,
         values: values, setPrimaryAmbulatory: command.setPrimaryAmbulatory,
         scopeAmbulatoryId: command.scope.kind === 'ambulatory' ? command.scope.ambulatoryId : undefined,
-        authorizeCommit, reconciliation, reviewedNotes: notesPermit ? { command, permit: notesPermit } : undefined, audit: audit,
+        reconciliation: command.target.reconciliation,
+        authorizeCommit, reviewedNotes: notesPermit ? { command, permit: notesPermit } : undefined, audit: audit,
     });
 }
 

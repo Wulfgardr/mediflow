@@ -4,7 +4,7 @@ import { ApiConflictError, captureAttachmentWritePrecondition, db, type Attachme
 import { parseClinicalDate } from './clinical-date';
 import { AttachmentCollectionChangedError, AttachmentCollectionView } from './attachment-collection-client';
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
-import { isLockedDataPlaceholder } from './locked-field-guard';
+import { isLockedDataPlaceholder, LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { readEncryptedList } from './encrypted-list';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
@@ -14,7 +14,7 @@ import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './domain/documents/attachment-extraction-projection-protocol';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import { acquireVerifiedDocument, loadAcquisition, withdrawAcquisition } from './dossier-acquisition-client';
-import type { DossierHostExtraction } from './domain/documents/dossier-import';
+import { unreadableClinicalRow, type DossierHostExtraction } from './domain/documents/dossier-import';
 import { readDossierPrescriptionProfiles } from './domain/documents/dossier-prescription';
 
 const EXTRACTION_ENDPOINT = '/api/documents/dossier-extraction';
@@ -227,7 +227,8 @@ export function createDossierPorts(): DossierPorts {
                 entries: own(entries).map(({ id, version, metadata, title, date }) => {
                     const dossierFactRef = entryFactRef(metadata);
                     const scale = dossierFactRef ? /^Scala riportata: (.+) = ([^/]+)(?:\/(.+))?$/u.exec(title) : null;
-                    return { id, version, dossierFactRef, date: day(date), scaleName: scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
+                    return { id, version, dossierFactRef, date: day(date),
+                        scaleName: unreadableClinicalRow({ title }) ? LOCKED_DATA_PLACEHOLDER : scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
                 }),
                 servicePrescriptions: servicePrescriptions.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, serviceName: item.serviceName,
                     prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority, clinicalQuestion: item.clinicalQuestion,

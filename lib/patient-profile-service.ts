@@ -643,7 +643,6 @@ export function isCurrentScopedPatientProfileResult(port: PatientProfileQueryHos
 }
 
 export type PatientProfileUpdateContext = {
-    reconciliation?: unknown;
     patientId: string;
     expectedVersion: number;
     // These callbacks come from the admitted host adapter, never a decoded body.
@@ -667,7 +666,8 @@ export async function updatePatientProfile(
     if (!normalized.ok) return { status: 400, value: { error: normalized.error } };
     const authorizeCommit = context.prepareCommitGuard ? await context.prepareCommitGuard() : undefined;
     const execution = createPatientProfileUpdateExecution({
-        patientId: context.patientId, reconciliation: context.reconciliation,
+        patientId: context.patientId,
+        reconciliation: context.scopeAmbulatoryId === undefined ? body.reconciliation : undefined,
         expectedVersion: context.expectedVersion,
         values: normalized.values,
         setPrimaryAmbulatory: Object.prototype.hasOwnProperty.call(body, 'ambulatoryId'),
