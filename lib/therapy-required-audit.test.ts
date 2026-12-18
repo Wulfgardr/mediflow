@@ -999,3 +999,16 @@ test('Reconciliation refuses stale evidence on the real profile route without ch
     assert.deepEqual(sql.prepare('SELECT version, phone FROM patients WHERE id=?').get(patientId), { version: 2, phone: 'ENC:synthetic:phone' });
     assert.equal(sql.prepare('SELECT * FROM audit_events WHERE subject_ref=?').all(patientId).length, 1);
 });
+
+test('retiring the session while encrypting the therapy prevents the POST', async t => {
+    clientDb.setKey(await generateMasterKey());
+    t.after(() => clientDb.setKey(null));
+    const signal = clientDb.getSessionReadSignal();
+    const dispatch = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'unexpected' }));
+    const pending = clientDb.therapies.add({ id: 'held', patientId: 'synthetic', drugName: 'A', dosage: '5 mg',
+        status: 'unverified', startDate: null, createdAt: new Date() }, { signal });
+    clientDb.setKey(null);
+    assert.equal(signal.aborted, true);
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(dispatch.mock.callCount(), 0);
+});

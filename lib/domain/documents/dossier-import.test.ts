@@ -1117,4 +1117,7 @@ test('un codice in comune non nasconde dosi, descrizioni o intervalli diversi', 
         fact('observation', { ...lab, refHigh: '5' }, 'o'),
     ] }], current);
     assert.deepEqual([...result.values()].map(v => v.status), ['conflict', 'conflict', 'conflict']);
+    const alternate = fact('therapy', { ...drug, drugName: 'Other', atc: 'z99xx00' }, 'alt');
+    const byAtc = reconcileDossierFacts([{ documentKey: 'a', documentDate: day, facts: [alternate] }], current);
+    assert.equal(byAtc.get('a#alt')?.status, 'conflict');
 });

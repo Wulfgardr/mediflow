@@ -85,7 +85,7 @@ async function main(argv: string[]): Promise<number> {
         if (richiesta) {
             const risultato = await riconcilia(richiesta.paziente, ambiente.fissaSede).catch(() => ({ esito: 'da verificare' }));
             stampa(risultato);
-            return ['anteprima', 'invariato', 'verificato'].includes(risultato.esito) ? 0 : 4;
+            return ['anteprima', 'invariato', 'verificato', 'riepilogo'].includes(risultato.esito) ? 0 : 4;
         }
         if (ingresso) {
             const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea), ambiente.fissaSede).catch(() => 'da verificare');
