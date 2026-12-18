@@ -151,8 +151,8 @@ test('therapy required-audit guard follows all six handlers and rejects detached
         const sourceKey = mode === 'network' ? 'bridgeSource' : 'routeSource';
         if (operation === 'create') {
             assert.notDeepEqual(validate({ coreSource: change(coreSource,
-                'const inserted = tx.insert(therapies).values(values).run();',
-                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values(values).run() }).run();') }), []);
+                'const inserted = tx.insert(therapies).values({ ...values, ...source }).run();',
+                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values({ ...values, ...source }).run() }).run();') }), []);
         }
         const source = original[sourceKey];
         assert.notDeepEqual(validate({ [sourceKey]: change(source, `mode: '${mode}'`, "mode: 'unadmitted'") }), []);
@@ -1220,6 +1220,9 @@ for (const [routePath, auditContextExport] of [
                 'async function createPatientProfileUpdateCommand(')],
             ['profile swaps descriptor property', change('dispatchSource', 'operationId: PATIENT_PROFILE_UPDATE_OPERATION.id,', 'operationId: PATIENT_PROFILE_UPDATE_OPERATION.version,')],
             ['profile changes the patient subject', change('profileSource', 'patientId: context.patientId,', 'patientId: body.patientId as string,')],
+            ['profile accepts evidence from a remote scope', change('profileSource', 'context.scopeAmbulatoryId === undefined ? body.reconciliation : undefined', 'body.reconciliation')],
+            ['profile retains mutable evidence', change('dispatchSource', 'JSON.stringify(input.reconciliation)', 'input.reconciliation')],
+            ['profile loses the source precondition', change('dispatchSource', 'reconciliation: command.target.reconciliation,', 'reconciliation: undefined,')],
             ['profile changes the admitted version', change('profileSource', 'expectedVersion: context.expectedVersion,', 'expectedVersion: 0,')],
             ['profile omits mandatory audit', change('profileSource', 'audit: context.audit(),', 'audit: undefined,')],
             ['profile reads audit from decoded body', change('profileSource', 'audit: context.audit(),', 'audit: body.audit(),')],

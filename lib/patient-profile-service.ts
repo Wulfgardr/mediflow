@@ -667,6 +667,7 @@ export async function updatePatientProfile(
     const authorizeCommit = context.prepareCommitGuard ? await context.prepareCommitGuard() : undefined;
     const execution = createPatientProfileUpdateExecution({
         patientId: context.patientId,
+        reconciliation: context.scopeAmbulatoryId === undefined ? body.reconciliation : undefined,
         expectedVersion: context.expectedVersion,
         values: normalized.values,
         setPrimaryAmbulatory: Object.prototype.hasOwnProperty.call(body, 'ambulatoryId'),

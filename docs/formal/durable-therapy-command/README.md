@@ -34,3 +34,12 @@ la creazione, prima degli aggiornamenti descritti da questo modello. Il
 nucleo del comando durevole conserva controllo di versione, audit e ricevuta
 nella transazione esistente. Il reinvio di creazione è provato a parte nei
 [test SQLite](../../../lib/therapy-required-audit.test.ts).
+
+## Riconciliazione dal Dossier (WUL-847)
+
+La creazione di una terapia da verificare controlla la fonte, il Diario e le
+versioni delle terapie nella transazione che registra il nuovo dato e l’audit.
+Il modello parte da una terapia esistente. Il codice da
+`updateTherapyOperationInTransaction` in poi è invariato. I
+[test della creazione](../../../lib/therapy-required-audit.test.ts) verificano
+separatamente il rifiuto di una fonte superata e il collegamento al Diario.

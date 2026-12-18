@@ -1,3 +1,4 @@
+import { currentReconciliation, reconciliationConflict } from './dossier-reconciliation';
 import { clinicalDayInRome } from './clinical-date';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
@@ -18,7 +19,7 @@ type Mode = 'web' | 'v1' | 'network';
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type CreateInput = {
     patientId: string; therapyId: string; values: typeof therapies.$inferInsert; changedFields: string[];
-    mode: Mode; dossier?: boolean; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
+    mode: Mode; dossier?: boolean; reconciliation?: unknown; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 export type TherapyUpdateInput = {
     patientId?: string; therapyId: string; expectedVersion: number; request?: Request;
@@ -82,6 +83,8 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
         && activeParentExists(tx, input.patientId);
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
+    const source = input.reconciliation === undefined ? {} : currentReconciliation(tx, input.patientId, input.reconciliation, 'therapy');
+    if (!source) return reconciliationConflict;
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
     if (input.dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
         .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
@@ -102,7 +105,7 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     }
     const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate, values.reportedOn);
     if (invalidPeriod) return invalidPeriod;
-    const inserted = tx.insert(therapies).values(values).run();
+    const inserted = tx.insert(therapies).values({ ...values, ...source }).run();
     if (inserted.changes !== 1) throw new Error('Therapy create did not write exactly one row');
     writeAuditEventInTransaction(tx, {
         eventType: 'therapy.created', outcome: 'success',

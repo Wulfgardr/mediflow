@@ -21,6 +21,7 @@ test('the production page cannot reach the retired apply route', () => {
     const page = fs.readFileSync(pagePath, 'utf8');
     const card = fs.readFileSync(path.join(root, 'components/patient-smart-import-fabric-preview-card.tsx'), 'utf8');
 
+    assert.doesNotMatch(fs.readFileSync(path.join(root, 'lib/db.ts'), 'utf8'), /applyPatientSmartImport|\/smart-import`/u);
     assert.doesNotMatch(page, /api\/patients\/.*smart-import/u);
     assert.doesNotMatch(card, /patient-smart-import-service|applyPatientSmartImportSelection|generatePatientSmartImportAnalysis/u);
 });

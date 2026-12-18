@@ -114,3 +114,17 @@ test('collegare o scollegare agenti, cambiare credenziali, ripristinare e cancel
         }
     } finally { globalThis.fetch = originale; await server.chiudi(); }
 });
+
+test('i recapiti in prosa richiedono tre corrispondenze distinte, complete e attribuite correttamente', async () => {
+    const { riscontroTesto } = await import('./recapiti.ts');
+    const r = { indirizzo: 'Via G. Esempio 1', telefono: '000111222', caregiver: 'A. Esempio 000333444' };
+    const base = `Residenza: ${r.indirizzo}, ingresso B. Telefono in cartella ${r.telefono}, da verificare. Caregiver ${r.caregiver}.`;
+    assert.equal(riscontroTesto(base, r), true);
+    assert.equal(riscontroTesto(base.replaceAll('. ', '; ').replace('G; ', 'G. ').replace('A; ', 'A. '), r), true);
+    for (const frase of [base.replace('in cartella', 'in cartella familiare'), base.replace('in cartella', 'del caregiver'),
+        base.replace('ingresso B', 'indirizzo errato'), base.replace('ingresso B', '000111222'), base + ' Cellulare 000987654.',
+        base.replace(r.telefono, r.telefono + '0'), base.replace(r.indirizzo, r.indirizzo + '0'), base.replace('Caregiver', 'Contatto'),
+        base.replace('Caregiver', 'Caregiver precedente'), base.replace(r.caregiver, r.caregiver + '0'), base.replace('Telefono', 'Non usare. Telefono')]) {
+        assert.equal(riscontroTesto(frase, r), false, frase);
+    }
+});

@@ -349,3 +349,109 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         }
     } finally { rmSync(stato, { recursive: true, force: true }); }
 });
+
+test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra schede', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-confronto-'));
+    const segreto = onboardingPassphrase(PIN);
+    const diagnosi = [{ descrizione: 'Emicrania', codice: '8A80.Z', titolo: 'Migraine, unspecified' }];
+    const telefono = '000111222', indirizzo = 'Via Fittizia 7', caregiver = 'Esempio 000333444';
+    const canonico = `Telefono personale: ${telefono} | Residenza: ${indirizzo} | Caregiver: ${caregiver}`;
+    const narrativo = `${indirizzo}, ingresso A. Telefono in cartella ${telefono}, da verificare. Caregiver ${caregiver}.`;
+    const terapia = { farmaco: 'Preparato A', principio: 'Prova', atc: 'Z99XX00', posologia: '7 mg al giorno', fonte: 'Riferito al controllo.' };
+    const dichiarazione = 'Assunzione da verificare. Preparato A, 7 mg al giorno. Riferito al controllo. Prova (ATC Z99XX00).';
+    const chiama = async (comando: string, paziente: object) => {
+        const result = await operatore(isolatedRuntime.url, stato, [comando], { segreto, paziente });
+        for (const value of [telefono, caregiver, indirizzo, 'Emicrania', '8A80.Z', 'Preparato A', 'Z99XX00', ...Object.values(paziente).filter(x => typeof x === 'string' && x.length === 16)]) {
+            expect(result.stdout + result.stderr).not.toContain(value);
+        }
+        return JSON.parse(result.stdout || '{}');
+    };
+    const carica = async (nome: string, prefisso: string) => {
+        const person = syntheticPerson(prefisso);
+        const identita = { nome, cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const cartella = path.join(stato, nome);
+        mkdirSync(cartella);
+        const sources = [];
+        for (const [index, text] of [canonico, narrativo].entries()) {
+            const fileName = 'esempio-' + index + '.pdf';
+            const pdf = await textPdf(['Visita sintetica', 'Paziente: Inventata ' + nome, 'Nato il ' + person.birth,
+                'Codice fiscale paziente: ' + person.code, 'Data referto: 01/02/2025', text, ...(index ? ['Emicrania documentata al controllo del 01/02/2025.', dichiarazione] : [])]);
+            writeFileSync(path.join(cartella, fileName), pdf);
+            sources.push({
+                sha256: createHash('sha256').update(pdf).digest('hex'), fileName, documentDate: '2025-02-01', documentType: 'altro',
+                patient: { taxCode: person.code, firstName: nome, lastName: identita.cognome, birthDate: person.iso },
+                coverage: { pages: 1, complete: true, unreadablePages: [] },
+                facts: [{ kind: 'care_context', values: { text }, quote: index ? text.slice(0, -1) : text },
+                    ...(index ? [{ kind: 'diagnosis', values: { description: 'Emicrania', date: '2025-02-01' }, quote: 'Emicrania documentata al controllo del 01/02/2025.' },
+                        { kind: 'anamnesis', values: { title: 'Riferito', date: '2025-02-01', text: dichiarazione }, quote: dichiarazione }] : [])],
+            });
+        }
+        const estrazione = path.join(stato, nome + '.json');
+        writeFileSync(estrazione, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
+        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1 });
+        const [fonte, referto] = sources;
+        if (!fonte || !referto) throw new Error('Mancano i documenti sintetici');
+        const recapiti = { ...identita, telefono, indirizzo, caregiver };
+        const tipico = { ...recapiti, sha256: fonte.sha256 };
+        const prosa = { ...recapiti, sha256: referto.sha256 };
+        const richiesta = { ...identita, sha256: prosa.sha256, diagnosi };
+        const riga = async () => (await rows(page, 'patients')).find(row => row.taxCode === person.code)!;
+        return { tipico, prosa, richiesta, riga };
+    };
+    try {
+        const a = await carica('Prima', 'NVNPRM');
+        const b = await carica('Seconda', 'NVNSND');
+        const iniziale = await b.riga();
+        expect(await chiama('recapiti', a.prosa)).toEqual({ esito: 'da verificare' });
+        const anteprima = await chiama('recapiti', a.tipico);
+        expect(await chiama('recapiti', { ...a.tipico, conferma: anteprima.conferma })).toMatchObject({ esito: 'verificato' });
+        const prima = await a.riga();
+        expect.soft(await chiama('recapiti', a.prosa)).toMatchObject({ esito: 'invariato', riscontro: 'testo libero' });
+        const { diagnosi: elenco, ...base } = a.richiesta;
+        const farmaco = { ...base, terapia };
+        const lettura = { ...base, riepilogo: true };
+        const riepilogo = (atteso: object) => chiama('riconcilia', { ...atteso, riepilogo: true });
+        expect.soft(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 0 }, senzaCodice: { diagnosi: 1 }, terapieDaVerificare: 0 });
+        expect(await riepilogo({ ...base, sha256: b.prosa.sha256 })).toEqual({ esito: 'da verificare' });
+        expect(await chiama('riconcilia', { ...lettura, conferma: 'a'.repeat(64) })).toEqual({});
+        const attesa = await chiama('riconcilia', farmaco);
+        expect.soft(attesa).toMatchObject({ esito: 'anteprima', campi: ['terapia da verificare'] });
+        const proposta = await chiama('riconcilia', { ...base, diagnosi: elenco });
+        expect(proposta).toMatchObject({ esito: 'anteprima', campi: ['diagnosi'] });
+        expect(proposta.conferma).toMatch(/^[a-f0-9]{64}$/);
+        for (const diff of [{ sha256: a.tipico.sha256 }, { sha256: b.prosa.sha256 }, { conferma: '0'.repeat(64) },
+            { diagnosi: [...diagnosi, ...diagnosi] }, ...[{ codice: 'ZZ00.Z' }, { titolo: 'Altro' }, { descrizione: 'Altro' }].map(d => ({ diagnosi: [{ ...diagnosi[0], ...d }] }))]) {
+            expect((await chiama('riconcilia', { ...a.richiesta, ...diff })).esito).toBe('da verificare');
+        }
+        expect((await chiama('riconcilia', { ...b.richiesta, conferma: proposta.conferma })).esito).toBe('da verificare');
+        expect((await a.riga()).version).toBe(prima.version);
+        expect((await b.riga()).version).toBe(iniziale.version);
+        expect(await chiama('riconcilia', { ...a.richiesta, conferma: proposta.conferma })).toEqual({ esito: 'verificato', compilati: 1 });
+        expect(await chiama('riconcilia', a.richiesta)).toEqual({ esito: 'invariato' });
+        expect((await a.riga()).version).toBe(Number(prima.version) + 1);
+        expect((await b.riga()).version).toBe(iniziale.version);
+        const trattamenti = (id: unknown) => rows(page, 'therapies', String(id));
+        expect((await chiama('riconcilia', { ...farmaco, conferma: attesa.conferma })).esito).toBe('da verificare');
+        const nuovo = await chiama('riconcilia', farmaco);
+        for (const diff of [{ posologia: '70 mg al giorno' }, { atc: 'Z99XX01' }, { farmaco: 'Preparato B' }, { fonte: 'Altro.' }]) {
+            expect((await chiama('riconcilia', { ...base, terapia: { ...terapia, ...diff }, conferma: nuovo.conferma })).esito).toBe('da verificare');
+        }
+        expect(await trattamenti(prima.id)).toHaveLength(0);
+        expect(await chiama('riconcilia', { ...farmaco, conferma: nuovo.conferma })).toEqual({ esito: 'verificato', compilati: 1 });
+        expect(await chiama('riconcilia', { ...farmaco, conferma: nuovo.conferma })).toEqual({ esito: 'invariato' });
+        expect(await trattamenti(prima.id)).toMatchObject([{ patientId: prima.id, status: 'unverified', startDate: null, endDate: null }]);
+        expect(await trattamenti(iniziale.id)).toHaveLength(0);
+        expect(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 1 }, senzaCodice: { diagnosi: 0, terapie: 0 }, terapieDaVerificare: 1 });
+        expect((await a.riga()).version).toBe(Number(prima.version) + 1);
+        expect(await trattamenti(prima.id)).toHaveLength(1);
+        const altra = await chiama('riconcilia', b.richiesta);
+        expect(altra.conferma).not.toBe(proposta.conferma);
+        expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');
+        expect((await b.riga()).version).toBe(Number(iniziale.version) + 1);
+    } finally { rmSync(stato, { recursive: true, force: true }); }
+});

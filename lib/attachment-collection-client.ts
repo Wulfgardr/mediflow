@@ -33,7 +33,7 @@ export function isAttachmentCollectionChangedPayload(payload: unknown): boolean 
         && (payload as { code?: unknown }).code === ATTACHMENT_COLLECTION_CHANGED_CODE);
 }
 
-function validCurrentness(value: unknown): value is Currentness {
+export function validCurrentness(value: unknown): value is Currentness {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3) return false;
     const { sourceRef, revision, freshnessEpoch } = value as Record<string, unknown>;
     return typeof sourceRef === 'string' && /^[a-f0-9]{64}$/u.test(sourceRef)
