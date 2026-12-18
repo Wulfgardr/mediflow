@@ -1,3 +1,4 @@
+import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq } from 'drizzle-orm';
 // WUL-306 (ADR 0066): network replicas never see soft-deleted patients
 import { activePatients } from './patient-lifecycle';
@@ -6,27 +7,16 @@ import { patients, patientsToAmbulatories } from './schema';
 import type { PatientSummary } from './api/v1/types';
 import { readPatientProfile } from './patient-profile-service';
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function toPatientSummary(patient: typeof patients.$inferSelect, includeDiagnoses = false): PatientSummary {
+    const { id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, isAdi, isArchived,
+        deletionReason, version } = patient;
     return {
-        id: patient.id,
-        firstName: patient.firstName,
-        lastName: patient.lastName,
+        id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, isAdi, isArchived,
+        deletionReason, version,
         birthDate: toIsoString(patient.birthDate),
-        taxCode: patient.taxCode,
-        identifierType: patient.identifierType, birthDatePrecision: patient.birthDatePrecision, birthYear: patient.birthYear,
-        isAdi: patient.isAdi ?? null,
-        isArchived: patient.isArchived ?? null,
         deletedAt: toIsoString(patient.deletedAt),
-        deletionReason: patient.deletionReason ?? null,
-        version: patient.version,
         updatedAt: toIsoString(patient.updatedAt),
-        ...(includeDiagnoses ? { diagnoses: patient.diagnoses ?? null } : {}),
+        ...(includeDiagnoses ? { diagnoses: patient.diagnoses } : {}),
     };
 }
 
@@ -36,9 +26,7 @@ export async function listNetworkScopedPatients(
     options: { includeDeleted?: boolean; includeDiagnoses?: boolean } = {}
 ): Promise<PatientSummary[]> {
     const filters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)];
-    if (!options.includeDeleted) {
-        filters.push(activePatients());
-    }
+    if (!options.includeDeleted) filters.push(activePatients());
 
     const rows = await dbServer
         .select({ patient: patients })
