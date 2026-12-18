@@ -151,8 +151,8 @@ test('therapy required-audit guard follows all six handlers and rejects detached
         const sourceKey = mode === 'network' ? 'bridgeSource' : 'routeSource';
         if (operation === 'create') {
             assert.notDeepEqual(validate({ coreSource: change(coreSource,
-                'const inserted = tx.insert(therapies).values(values).run();',
-                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values(values).run() }).run();') }), []);
+                'const inserted = tx.insert(therapies).values({ ...values, ...source }).run();',
+                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values({ ...values, ...source }).run() }).run();') }), []);
         }
         const source = original[sourceKey];
         assert.notDeepEqual(validate({ [sourceKey]: change(source, `mode: '${mode}'`, "mode: 'unadmitted'") }), []);

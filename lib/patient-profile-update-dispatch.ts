@@ -93,7 +93,7 @@ function executeLegacyPatientProfileUpdate(command: PatientProfileUpdateEnvelope
         values: values, setPrimaryAmbulatory: command.setPrimaryAmbulatory,
         scopeAmbulatoryId: command.scope.kind === 'ambulatory' ? command.scope.ambulatoryId : undefined,
         reconciliation: command.target.reconciliation,
-        authorizeCommit, reviewedNotes: notesPermit ? { command, permit: notesPermit } : undefined, audit: audit,
+        authorizeCommit: authorizeCommit, reviewedNotes: notesPermit ? { command, permit: notesPermit } : undefined, audit: audit,
     });
 }
 
