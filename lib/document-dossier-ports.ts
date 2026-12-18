@@ -206,24 +206,32 @@ export function createDossierPorts(): DossierPorts {
         },
         async currentRecords(patientId, signal) {
             const options = { signal, rejectAuthUnavailable: true };
-            const [patient, therapies, observations, entries, servicePrescriptions, prosthetic] = await Promise.all([
+            const [patient, therapies, observations, entries, servicePrescriptions, items, prosthetic] = await Promise.all([
                 db.patients.get(patientId, { signal }),
                 db.therapies.query({ patientId }).toArray(options),
                 db.observations.query({ patientId }).toArray(options),
                 db.entries.query({ patientId }).toArray(options),
                 db.servicePrescriptions.query({ patientId }).toArray(options),
+                db.servicePrescriptionItems.query({ patientId }).toArray(options),
                 db.prostheticPrescriptions.query({ patientId }).toArray(options),
             ]);
             const view = patient ? patientView(patient) : null;
+            const byOrder = Map.groupBy(items.filter(item => item.patientId === patientId), item => item.prescriptionId);
             const own = <T extends { patientId?: string; deletedAt?: Date | null }>(rows: T[]) => rows.filter((row) => row.patientId === patientId && !row.deletedAt);
             return {
                 diagnoses: view?.diagnoses?.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
                 exemptions: view?.exemptions ? [...view.exemptions] : [],
-                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, activePrinciple: item.activePrinciple, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
-                observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt) })),
-                entries: own(entries).map((item) => ({ id: item.id, dossierFactRef: entryFactRef(item.metadata) })),
+                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, activePrinciple: item.activePrinciple, atc: item.atc, aic: item.aic, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
+                observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt),
+                    refLow: item.refLow, refHigh: item.refHigh, refText: item.refText })),
+                entries: own(entries).map(({ id, metadata, title, date }) => {
+                    const dossierFactRef = entryFactRef(metadata);
+                    const scale = dossierFactRef ? /^Scala riportata: (.+) = ([^/]+)(?:\/(.+))?$/u.exec(title) : null;
+                    return { id, dossierFactRef, date: day(date), scaleName: scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
+                }),
                 servicePrescriptions: servicePrescriptions.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, serviceName: item.serviceName,
-                    prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority })),
+                    prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority, clinicalQuestion: item.clinicalQuestion,
+                    items: (byOrder.get(item.id) ?? []).map(i => i.serviceName).join('\n') })),
                 prostheticPrescriptions: prosthetic.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, description: item.description, prescribedAt: day(item.prescribedAt), status: item.status, isoCode: item.isoCode })),
             };
         },
