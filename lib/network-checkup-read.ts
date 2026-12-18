@@ -1,4 +1,4 @@
-import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { CheckupSummary } from './api/v1/types';
@@ -19,12 +19,10 @@ export const NETWORK_AGENDA_READ_CAPABILITY = 'network.replica.readonly-agenda';
 function toCheckupSummary(checkup: typeof checkups.$inferSelect): CheckupSummary {
     const { id, patientId, title, notes, source, version, deletionReason } = checkup;
     return {
+        ...apiRecordDates(checkup),
         id, patientId, title, notes, source, version, deletionReason,
         date: toIsoString(checkup.date) ?? new Date(0).toISOString(),
         status: normalizeCheckupStatus(checkup.status),
-        createdAt: toIsoString(checkup.createdAt),
-        updatedAt: toIsoString(checkup.updatedAt),
-        deletedAt: toIsoString(checkup.deletedAt),
     };
 }
 

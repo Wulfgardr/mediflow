@@ -1,4 +1,4 @@
-import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 /** Host admission and the existing patient profile application service. */
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
@@ -101,22 +101,18 @@ async function admitProfileRead(input: PatientProfileReadInput, consume: (admitt
 }
 
 function projectDetail(patient: PatientRecord): PatientProfileView {
-    const {
-        id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, address, phone,
+    const { id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, address, phone,
         caregiver, exemptions, diagnoses, allergies, monitoringProfile, statusReason, archiveReason,
         archiveNote, notes, aiSummary, aiSummaryContextHash, documentInsights, isAdi, isArchived,
-        deletionReason, version, ambulatoryId,
-    } = patient;
+        deletionReason, version, ambulatoryId } = patient;
     return {
+        ...apiRecordDates(patient),
         id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, address, phone,
         caregiver, exemptions, diagnoses, allergies, monitoringProfile, statusReason, archiveReason,
         archiveNote, notes, aiSummary, aiSummaryContextHash, documentInsights, isAdi, isArchived,
         deletionReason, version, ambulatoryId,
         birthDate: toIsoString(patient.birthDate),
         aiSummaryGeneratedAt: toIsoString(patient.aiSummaryGeneratedAt),
-        deletedAt: toIsoString(patient.deletedAt),
-        createdAt: toIsoString(patient.createdAt),
-        updatedAt: toIsoString(patient.updatedAt),
     };
 }
 

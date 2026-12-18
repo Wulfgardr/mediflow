@@ -9,5 +9,5 @@ export async function listAmbulatorySummaries(): Promise<AmbulatorySummary[]> {
     return rows.map(({ id, name, address, parentId, type, description, isDefault, version, createdAt }) => ({
         id, name, address, parentId, type, description, isDefault, version,
         createdAt: toIsoString(createdAt),
-        }));
+    }));
 }

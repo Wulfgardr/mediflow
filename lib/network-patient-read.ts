@@ -8,10 +8,8 @@ import type { PatientSummary } from './api/v1/types';
 import { readPatientProfile } from './patient-profile-service';
 
 function toPatientSummary(patient: typeof patients.$inferSelect, includeDiagnoses = false): PatientSummary {
-    const {
-        id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, isAdi, isArchived,
-        deletionReason, version,
-    } = patient;
+    const { id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, isAdi, isArchived,
+        deletionReason, version } = patient;
     return {
         id, firstName, lastName, taxCode, identifierType, birthDatePrecision, birthYear, isAdi, isArchived,
         deletionReason, version,
@@ -28,9 +26,7 @@ export async function listNetworkScopedPatients(
     options: { includeDeleted?: boolean; includeDiagnoses?: boolean } = {}
 ): Promise<PatientSummary[]> {
     const filters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId)];
-    if (!options.includeDeleted) {
-        filters.push(activePatients());
-    }
+    if (!options.includeDeleted) filters.push(activePatients());
 
     const rows = await dbServer
         .select({ patient: patients })
