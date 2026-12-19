@@ -390,6 +390,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
         const draft = toVisitDraft({ entryAttempt: entryId, patientId: id, ambulatoryId, expectedVersion: patient.version, attachmentIds,
             entry: { type, date: new Date(entryDate).toISOString(), setting, title: ENTRY_TITLES[type], content: html } }, elements.items);
+        if (type !== 'note') draft.assessment = { mode: type === 'remote' ? 'remoto' : setting === 'home' ? 'domicilio' : 'presenza' };
         const result = await runVisitCommit(draft, preparedCommit.current, { prepare: value => db.prepareVisitCommit(value), send: sendVisitCommit });
         preparedCommit.current = result.prepared;
         if (result.outcome.outcome === 'committed') {

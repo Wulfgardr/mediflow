@@ -362,7 +362,7 @@ for (const [field, value] of Object.entries({ code: 'TEST-B', description: 'Chan
         const draft = session.getDefaultValues();
         draft.diagnoses[0] = { ...draft.diagnoses[0], [field]: value };
         assert.deepEqual(await session.submit(draft, memory.port, newId), { status: 'complete', confirmed: 1, total: 1 });
-        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, date: row.date ? new Date(row.date) : null })) });
+        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, id: newId(), date: row.date ? new Date(row.date) : null })) });
         assert.equal(memory.calls.length, 1);
     });
 }
@@ -377,7 +377,8 @@ for (const action of ['reorder', 'add duplicate', 'remove'] as const) {
         else if (action === 'add duplicate') draft.diagnoses.push({ ...draft.diagnoses[0] });
         else draft.diagnoses.splice(0, 1);
         assert.equal((await session.submit(draft, memory.port, newId)).confirmed, 1);
-        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, date: row.date ? new Date(row.date) : null })) });
+        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map((row, i) => ({
+            ...row, ...(action === 'add duplicate' && i === 2 ? { id: newId() } : {}), date: row.date ? new Date(row.date) : null })) });
         assert.equal(memory.calls.length, 1);
     });
 }
@@ -406,7 +407,7 @@ test('retained opaque metadata comes from the snapshot, not a draft or the row i
     const draft = { ...values, diagnoses: [edited, untrusted] };
     await session.submit(draft, memory.port, newId);
     assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: [
-        { ...edited, date: edited.date ? new Date(edited.date) : null }, record.diagnoses[0],
+        { ...edited, id: newId(), date: edited.date ? new Date(edited.date) : null }, record.diagnoses[0],
     ] });
     assert.equal(memory.calls.length, 1);
     assert.deepEqual(session.getDefaultValues(), values);
@@ -475,4 +476,26 @@ test('allergies: form preserves the structured list and records changes and remo
         assert.equal((await session.submit(draft, port, () => 'synthetic-new')).status, 'complete');
         assert.deepEqual(writes, [{ id: seed.id, changes: { version: 3, allergies: next } }]);
     }
+});
+
+test('La diagnosi manuale mantiene il proprio ID alle modifiche successive e rifiuta ID estranei o ripetuti', async () => {
+    const record = fixture();
+    const original = record.diagnoses?.at(0);
+    assert.ok(original);
+    const manual = { ...original, id: 'manual' };
+    const linked = { ...manual, id: 'linked', sourceEntryId: 'source', description: 'Da visita' };
+    const seed = { ...record, checkups: [], diagnoses: [manual, linked] };
+    const memory = store(seed);
+    const session = new PatientEditSession(seed);
+    const draft = { ...session.getDefaultValues(), checkups: [] };
+    const [first, second] = draft.diagnoses;
+    assert.ok(first && second);
+    first.description = 'Modifica sintetica';
+    for (const id of ['linked', 'estraneo']) {
+        const invalid = { ...draft, diagnoses: [{ ...first, id }, second] };
+        await assert.rejects(new PatientEditSession(seed).submit(invalid, memory.port, newId));
+    }
+    assert.equal(memory.calls.length, 0);
+    await session.submit(draft, memory.port, newId);
+    assert.deepEqual(memory.patient.diagnoses, [{ ...manual, description: 'Modifica sintetica' }, linked]);
 });
