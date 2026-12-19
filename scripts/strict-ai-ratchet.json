@@ -953,11 +953,11 @@
   },
   "components/therapy-manager.tsx": {
     "catch-discards-error": 1,
-    "eslint-disable-without-reason": 2,
+    "eslint-disable-without-reason": 1,
     "exact-optional-property-types": 9,
-    "no-explicit-any": 2,
+    "no-explicit-any": 1,
     "no-misused-promises": 9,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/timeline-entry-card.tsx": {
     "exact-optional-property-types": 2,
