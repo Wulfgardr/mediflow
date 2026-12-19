@@ -23,6 +23,7 @@ jobs:
   windows-bootstrap:
     name: Native launcher bootstrap (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +84,7 @@ jobs:
     needs: windows-bootstrap
     name: Headless contracts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -137,6 +139,7 @@ jobs:
     needs: windows-bootstrap
     name: build + start (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -207,6 +210,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.regenerate_bootstrap
     name: lint + typecheck (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -227,6 +231,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.regenerate_bootstrap
     name: SQLite and launcher (Windows ARM, Node x64)
     runs-on: windows-11-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
