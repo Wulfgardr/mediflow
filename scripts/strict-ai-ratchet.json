@@ -1761,7 +1761,7 @@
     "type-assertion": 1
   },
   "lib/agent-visit-facts.ts": {
-    "no-unchecked-indexed-access": 5
+    "no-unchecked-indexed-access": 4
   },
   "lib/agent-visit-item-decision.test.ts": {
     "type-assertion": 9
@@ -1774,7 +1774,6 @@
     "empty-catch": 3
   },
   "lib/agent-visit-review.test.ts": {
-    "no-unchecked-indexed-access": 23,
     "type-assertion": 8
   },
   "lib/agent-visit-review.ts": {
@@ -2352,9 +2351,9 @@
   "lib/ai-task-contracts.ts": {
     "catch-discards-error": 5,
     "empty-catch": 3,
-    "exact-optional-property-types": 7,
+    "exact-optional-property-types": 6,
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 15
+    "type-assertion": 8
   },
   "lib/aifa-catalog-download-recovery.test.ts": {
     "type-assertion": 2
@@ -3182,7 +3181,7 @@
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
-    "no-unchecked-indexed-access": 23,
+    "no-unchecked-indexed-access": 22,
     "switch-default-over-union": 1,
     "type-assertion": 2
   },
@@ -3427,8 +3426,8 @@
   "lib/domain/documents/dossier-prepared.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 29,
-    "switch-default-over-union": 4,
+    "no-unchecked-indexed-access": 23,
+    "switch-default-over-union": 2,
     "type-assertion": 4
   },
   "lib/domain/documents/dossier-prescription-table-invariant.test.ts": {
