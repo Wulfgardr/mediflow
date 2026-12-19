@@ -1738,3 +1738,19 @@ test('document synthesis and smart import parsers strip document provenance from
     }));
     assert.deepEqual(smartImport.value.data.diagnoses.map((item) => item.label), ['Scompenso cardiaco cronico']);
 });
+
+test('WUL-1039: la categoria segue la prestazione anche se il passo menziona esami diversi', () => {
+    const evidence = 'Radiografia del torace, emocromo di controllo ed esecuzione ECG.';
+    const parsed = parseSmartImportExtractionResponse(JSON.stringify({
+        schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task: 'smart_import', summary: '',
+        data: { diagnoses: [], therapies: [], servicePrescriptions: [
+            { serviceName: 'Radiografia del torace', evidence, confidence: 'medium',
+                items: [{ serviceName: 'Emocromo di controllo' }, { serviceName: 'ECG a riposo' }] },
+            { serviceName: 'Esecuzione ECG', evidence, confidence: 'medium' },
+        ] },
+    }));
+    assert.ok(parsed.validTask);
+    const services = parsed.value.data.servicePrescriptions;
+    assert.deepEqual(services.map(item => item.category), ['imaging', 'procedure']);
+    assert.deepEqual(services[0]?.items?.map(item => item.category), ['lab', 'procedure']);
+});

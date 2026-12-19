@@ -828,7 +828,7 @@ function clearDraftStart(fact: DossierFact): DossierFact {
 
 const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTherapies?.[fact.factId] === dossierFactFingerprint(fact);
 
-function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null): DossierRecord {
+function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null, exemptionCodes: ReadonlySet<string>): DossierRecord {
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
@@ -838,7 +838,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
         if (unconfirmed) fact = clearDraftStart(fact);
-        const checked = recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value ?? null);
+        const checked = recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value, exemptionCodes);
         return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
     });
     return { ...record, facts };
@@ -864,7 +864,7 @@ export async function loadPatientDossier(ports: DossierPorts, patientId: string,
         let artifactCiphertextChars: number | null = null;
         try { artifactCiphertextChars = await ports.measureArtifact(attachment.parseEvidenceArtifactSnapshot!); } catch { artifactCiphertextChars = null; }
         const identity = evaluateDossierRecordIdentity(read.record, patient, physicianTaxCode);
-        const record = recheckUnwrittenPreparedFacts(read.record, textVerified ? text : null);
+        const record = recheckUnwrittenPreparedFacts(read.record, textVerified ? text : null, exemptionCodes);
         const coverageRecord = { ...record, identity: { ...record.identity, status: identity.status } };
         documents.push({ attachment, record, text, textVerified,
             preservationCurrent: preservationIsCurrent(read.record, attachment.currentness?.sourceRef),
@@ -1321,17 +1321,15 @@ export async function applyDossierDocument(
     const verifiedText = (record: DossierRecord) => record.extraction.state === 'extracted'
         && textHash === record.extraction.text.sha256 ? documentText : null;
     const referencesByRecord = new WeakMap<DossierRecord, ReturnType<typeof dossierCdaReferences>>();
-    const mayApply = (record: DossierRecord, fact: DossierFact) => {
+    const canProcess = (record: DossierRecord, fact: DossierFact, purpose: 'inspect' | 'send') => {
         if (!eligible(record, fact, exemptionCodes, input.verifiedOnly)) return false;
         const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
         const text = verifiedText(record);
-        let references = referencesByRecord.get(record);
-        if (!references) {
-            references = dossierCdaReferences(record.cda, record.extraction.stepMap);
-            referencesByRecord.set(record, references);
-        }
+        const references = referencesByRecord.get(record) ?? dossierCdaReferences(record.cda, record.extraction.stepMap);
+        referencesByRecord.set(record, references);
         return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
-            && (fact.decidedBy !== 'accept_verified' || recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value ?? null) === fact);
+            && (fact.decidedBy !== 'accept_verified' || purpose === 'inspect' && record.pendingWrites?.some(claim => claim.factId === fact.factId)
+                || recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value, exemptionCodes) === fact);
     };
     const manualSection = async (fact: DossierFact) => {
         if (fact.origin !== 'parser:cda' || !fact.cdaEvidence || !ports.acquisition || ports.sessionSignal().aborted) return true;
@@ -1341,7 +1339,7 @@ export async function applyDossierDocument(
             && item.source?.xml && fact.cdaEvidence?.sectionId ===
                 `cda2:v1:${receipt.sourceSha256}:${item.source.xml.attachmentSha256}:${item.source.xml.path}`);
     };
-    const planned = first.record.facts.filter(fact => mayApply(first.record, fact)).map(fact => fact.factId);
+    const planned = first.record.facts.filter(fact => canProcess(first.record, fact, 'inspect')).map(fact => fact.factId);
     for (const factId of planned) {
         guard();
         // 1. Autorizzazione persistita.
@@ -1349,8 +1347,9 @@ export async function applyDossierDocument(
         guard();
         if (!doc || !sameAdmittedSource(doc) || !preservationIsCurrent(doc.record, doc.attachment.currentness?.sourceRef)) return finish('stale');
         let fact = doc.record.facts.find((item) => item.factId === factId);
-        if (!fact || !mayApply(doc.record, fact) || !await manualSection(fact)) continue;
+        if (!fact || !canProcess(doc.record, fact, 'inspect') || !await manualSection(fact)) continue;
         let claim = doc.record.pendingWrites?.find((item) => item.factId === factId);
+        const resuming = Boolean(claim);
         const target = DOSSIER_FACT_TARGET[fact.kind];
         const codeTarget = target === 'patient_diagnoses' || target === 'patient_exemptions';
         if (!claim) {
@@ -1399,7 +1398,7 @@ export async function applyDossierDocument(
             guard();
             const freshFact = fresh?.record.facts.find((item) => item.factId === factId);
             return Boolean(fresh && sameAdmittedSource(fresh) && linked && !evaluateDossierRecordIdentity(fresh.record, linked, await ports.physicianTaxCode?.(signal)).blocking
-                && freshFact && mayApply(fresh.record, freshFact) && await manualSection(freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
+                && freshFact && canProcess(fresh.record, freshFact, 'send') && await manualSection(freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
                 && dossierFactFingerprint(freshFact) === activeClaim.factFingerprint && freshFact.decision === 'accepted'
                 && preservationIsCurrent(fresh.record, fresh.attachment.currentness?.sourceRef));
         };
@@ -1433,8 +1432,7 @@ export async function applyDossierDocument(
             }
         }
         if (write === 'unauthorized') {
-            // Nessun invio: l'autorizzazione si rilascia senza registrare un esito per la nuova revisione.
-            await releaseClaim(ports, patientId, attachmentId, activeClaim, null, signal, guard);
+            if (!resuming) await releaseClaim(ports, patientId, attachmentId, activeClaim, null, signal, guard);
             return finish('stale');
         }
         const entry: DossierAppliedEntry = { factId, target, recordId: activeClaim.recordId, outcome: write.outcome, at: ports.now().toISOString(),
@@ -1523,7 +1521,7 @@ export async function acceptVerifiedAndApply(
     for (const document of selectedDocuments(view)) {
         if (document.coverage.gaps.includes('identity_conflict') || !document.preservationCurrent || !document.attachment.currentness) { result.skipped += 1; continue; }
         const decide = (record: DossierRecord) => preparedBulkDecisions({ ...context,
-            record: recheckUnwrittenPreparedFacts(record, document.textVerified ? document.text : null),
+            record: recheckUnwrittenPreparedFacts(record, document.textVerified ? document.text : null, context.exemptionCodes),
             documentKey: document.attachment.id, acceptedElsewhere, setAsideElsewhere, includeSummaries });
         const preview = decide(document.record);
         const acknowledge = preview.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';

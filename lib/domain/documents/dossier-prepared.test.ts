@@ -238,7 +238,7 @@ test('the document dates the observation, not the start of treatment', () => {
     const [original] = preparedOn(quote, [fact]);
     assert.ok(original);
     const saved = { ...original, values: { ...original.values, startDate: '2026-09-01', preparedCheck: 'verified' } };
-    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units).values.preparedCheck, 'verified');
+    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units, '2026-10-20').values.preparedCheck, 'verified');
     assert.equal(preparedOn('Dal 01/09/2026 in terapia Ramipril 5 mg 1 cp al mattino', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
     ])[0]?.values.startDate, '');
@@ -1044,12 +1044,12 @@ test('WUL-1039: ECG e radiografia conservano la categoria nella verifica della p
         ['ECG a riposo', 'procedure', 'imaging'],
         ['Elettrocardiogramma basale', 'procedure', 'imaging'],
         ['RX torace', 'imaging', 'procedure'],
-    ]) {
+    ] as const) {
         const quote = 'Si richiede ' + serviceName;
         const fact = only(preparedOn(quote, [{ kind: 'service_prescription', quote, values: { serviceName, category } }]));
         assert.equal(fact.values.preparedCheck, 'verified', serviceName);
         const altered = { ...fact, values: { ...fact.values, category: wrong } };
-        assert.equal(recheckPreparedWrittenFields(altered, quote, splitDossierUnits(quote, null).units)
+        assert.equal(recheckPreparedWrittenFields(altered, quote, splitDossierUnits(quote, null).units, '2026-10-20')
             .values.preparedCheck, 'value_missing', serviceName);
     }
 });
@@ -1066,7 +1066,7 @@ test('WUL-1039: il quesito sulla riga seguente appartiene alla sola seconda pres
     assert.equal(a.values.clinicalQuestion, undefined);
     assert.match(a.values.preparedNotes ?? '', /Quesito/u);
     assert.equal(recheckPreparedWrittenFields({ ...a, values: { ...a.values, clinicalQuestion } }, body,
-        splitDossierUnits(body, null).units).values.preparedCheck, 'value_missing');
+        splitDossierUnits(body, null).units, '2026-10-20').values.preparedCheck, 'value_missing');
 });
 
 const aids = 'Carrozzina manuale 2 pezzi; Deambulatore pieghevole 4 pezzi';
@@ -1087,10 +1087,10 @@ for (const [item, change] of matrix) {
     test('WUL-1039: rivalidazione ' + label, () => {
         const fact = only(preparedOn(body, [item]));
         assert.equal(fact.values.preparedCheck, 'verified');
-        assert.equal(recheckPreparedWrittenFields(fact, body, pages), fact);
+        assert.equal(recheckPreparedWrittenFields(fact, body, pages, '2026-10-20'), fact);
         for (const preparedCheck of ['verified', 'approximate']) {
             const saved = { ...fact, values: { ...fact.values, ...change, preparedCheck } };
-            assert.equal(recheckPreparedWrittenFields(saved, body, pages).values.preparedCheck, 'value_missing');
+            assert.equal(recheckPreparedWrittenFields(saved, body, pages, '2026-10-20').values.preparedCheck, 'value_missing');
         }
     });
     test('WUL-1039: preparazione ' + label, () => {

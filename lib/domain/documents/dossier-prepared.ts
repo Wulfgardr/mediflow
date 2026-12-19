@@ -319,9 +319,13 @@ function proposedPassage(field: string, body: string, start: number, end: number
     return rows.find(row => contiguous(words(row), words(service)) >= 0) ?? '';
 }
 
-export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[], date?: string | null): DossierFact {
+export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[],
+    date: string | null = null, exemptionCodes: ReadonlySet<string> = new Set()): DossierFact {
     const { values, evidence, kind, origin } = fact;
-    if (origin !== 'prepared' || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
+    if (origin !== 'prepared') return fact;
+    if (fact.decidedBy === 'accept_verified' && !preparedFactEligible(fact, exemptionCodes, true))
+        return { ...fact, decision: 'pending', decidedBy: undefined, note: undefined };
+    if (!VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
@@ -331,7 +335,7 @@ export function recheckPreparedWrittenFields(fact: DossierFact, text: string | n
         const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
         if (fields.negated && !fact.negated) fields.check = 'value_missing';
-        if (doubtfulDiagnosis(kind, body, start, end) && (fact.decidedBy === 'accept_verified' || !declaresDoubt(values.certainty))) fields.check = 'value_missing';
+        if (!declaresDoubt(values.certainty) && doubtfulDiagnosis(kind, body, start, end)) fields.check = 'value_missing';
         const narrative = words(values.text);
         if (NARRATIVE.has(kind) && (tokens.length !== narrative.length || quoteDifferences(tokens, 0, narrative) > Math.max(1, Math.floor(narrative.length / 6)))) fields.check = 'value_missing';
         if (end <= body.length && fields.check === 'ok' && !fields.drop.length) return fact;
@@ -761,9 +765,8 @@ export const BULK_NOTE = {
     supersededBySummary: 'Sostituita dalla sintesi accettata; il testo completo resta nell’allegato.',
 } as const;
 
-export function isPreparedSummary(fact: DossierFact): boolean {
-    return fact.origin === 'prepared' && fact.values.preparedCheck === 'summary';
-}
+export const isPreparedSummary = (fact: DossierFact) =>
+    fact.kind === 'document_entry' && fact.origin === 'prepared' && fact.values.preparedCheck === 'summary';
 
 /** Una proposta entra nel blocco solo se verificabile sulla fonte (la sintesi solo su richiesta esplicita). */
 export function preparedFactEligible(fact: DossierFact, exemptionCodes: ReadonlySet<string>, includeSummaries = false): boolean {
